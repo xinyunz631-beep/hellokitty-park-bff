@@ -1,0 +1,133 @@
+package com.example.hellokitty.bff.security;
+
+import com.example.hellokitty.common.error.BizException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.Optional;
+
+/**
+ * 认证相关的 Redis 存储。
+ */
+@Service
+public class AuthTokenStore {
+
+    private static final String REFRESH_PREFIX = "hellokitty:bff:auth:refresh:";
+
+    private static final String SIGN_SECRET_PREFIX = "hellokitty:bff:auth:sign-secret:";
+
+    private static final String NONCE_PREFIX = "hellokitty:bff:auth:nonce:";
+
+    private static final String BLACKLIST_PREFIX = "hellokitty:bff:auth:blacklist:";
+
+    private final StringRedisTemplate redisTemplate;
+
+    private final ObjectMapper objectMapper;
+
+    public AuthTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * 保存 refreshToken，会话值只存 token 摘要对应的 JSON。
+     */
+    public void saveRefreshToken(String refreshToken, RefreshTokenSession session, Duration ttl) {
+        try {
+            redisTemplate.opsForValue().set(refreshKey(refreshToken), objectMapper.writeValueAsString(session), ttl);
+        } catch (JacksonException exception) {
+            throw new BizException("AUTH_REFRESH_TOKEN_STORE_FAILED", "保存刷新令牌失败");
+        }
+    }
+
+    /**
+     * 查询 refreshToken 会话。
+     */
+    public Optional<RefreshTokenSession> findRefreshToken(String refreshToken) {
+        String value = redisTemplate.opsForValue().get(refreshKey(refreshToken));
+        if (value == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(objectMapper.readValue(value, RefreshTokenSession.class));
+        } catch (JacksonException exception) {
+            throw new BizException("AUTH_REFRESH_TOKEN_READ_FAILED", "读取刷新令牌失败");
+        }
+    }
+
+    /**
+     * 删除 refreshToken，用于刷新令牌轮换和登出。
+     */
+    public void deleteRefreshToken(String refreshToken) {
+        redisTemplate.delete(refreshKey(refreshToken));
+    }
+
+    /**
+     * 保存当前 accessToken 对应的接口签名密钥。
+     */
+    public void saveSignSecret(String tokenId, String signSecret, Duration ttl) {
+        redisTemplate.opsForValue().set(signSecretKey(tokenId), signSecret, ttl);
+    }
+
+    /**
+     * 查询当前 accessToken 对应的接口签名密钥。
+     */
+    public Optional<String> findSignSecret(String tokenId) {
+        return Optional.ofNullable(redisTemplate.opsForValue().get(signSecretKey(tokenId)));
+    }
+
+    /**
+     * 删除接口签名密钥。
+     */
+    public void deleteSignSecret(String tokenId) {
+        redisTemplate.delete(signSecretKey(tokenId));
+    }
+
+    /**
+     * 记录 nonce，返回 false 表示短时间内重复提交。
+     */
+    public boolean markNonce(String tokenId, String nonce, Duration ttl) {
+        String key = NONCE_PREFIX + tokenId + ":" + nonce;
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", ttl));
+    }
+
+    /**
+     * 将 accessToken 加入黑名单，便于登出后立即失效。
+     */
+    public void blacklist(String tokenId, Duration ttl) {
+        if (!ttl.isNegative() && !ttl.isZero()) {
+            redisTemplate.opsForValue().set(BLACKLIST_PREFIX + tokenId, "1", ttl);
+        }
+    }
+
+    /**
+     * 判断 accessToken 是否已经被登出失效。
+     */
+    public boolean isBlacklisted(String tokenId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + tokenId));
+    }
+
+    private String refreshKey(String refreshToken) {
+        return REFRESH_PREFIX + sha256(refreshToken);
+    }
+
+    private String signSecretKey(String tokenId) {
+        return SIGN_SECRET_PREFIX + tokenId;
+    }
+
+    private String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new BizException("AUTH_HASH_FAILED", "生成令牌摘要失败");
+        }
+    }
+}

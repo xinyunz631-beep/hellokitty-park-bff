@@ -1,0 +1,18 @@
+package com.example.hellokitty.xxljob;
+
+import com.example.hellokitty.xxljob.config.HolidaySyncProperties;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+
+/**
+ * XXL-JOB 服务独立启动入口。
+ */
+@SpringBootApplication(scanBasePackages = "com.example.hellokitty")
+@EnableConfigurationProperties(HolidaySyncProperties.class)
+public class XxlJobApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(XxlJobApplication.class, args);
+    }
+}

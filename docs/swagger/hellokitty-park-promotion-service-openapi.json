@@ -1,0 +1,272 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HelloKitty 乐园 Promotion API",
+    "description": "促销服务内部接口，支持门票、乐园商城、园区餐饮统一促销试算、锁定、核销、释放和可用券查询。",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8082",
+      "description": "本地 Promotion 服务"
+    }
+  ],
+  "paths": {
+    "/api/promotion/status": {
+      "get": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "查询促销服务状态",
+        "responses": {
+          "200": {
+            "description": "返回模块状态"
+          }
+        }
+      }
+    },
+    "/api/promotion/quote": {
+      "post": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "促销试算",
+        "description": "根据 sceneType 对门票、商城、餐饮统一计算自动优惠和优惠券最优组合。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "examples": {
+                "ticket": {
+                  "summary": "乐园门票试算",
+                  "value": {
+                    "sceneType": "TICKET",
+                    "userId": "USER10001",
+                    "memberLevel": "VIP",
+                    "channel": "WECHAT",
+                    "freightAmountCent": 0,
+                    "items": [
+                      {
+                        "lineNo": "L1",
+                        "itemId": "TICKET_ADULT",
+                        "itemType": "TICKET",
+                        "itemName": "成人票",
+                        "categoryId": "ADULT_TICKET",
+                        "unitPriceCent": 19900,
+                        "quantity": 1,
+                        "attributes": {
+                          "visitDate": "2026-05-01"
+                        }
+                      },
+                      {
+                        "lineNo": "L2",
+                        "itemId": "TICKET_CHILD",
+                        "itemType": "TICKET",
+                        "itemName": "儿童票",
+                        "categoryId": "CHILD_TICKET",
+                        "unitPriceCent": 9900,
+                        "quantity": 1,
+                        "attributes": {
+                          "visitDate": "2026-05-01"
+                        }
+                      }
+                    ],
+                    "selectedCouponNos": [],
+                    "context": {
+                      "visitDate": "2026-05-01"
+                    }
+                  }
+                },
+                "mall": {
+                  "summary": "乐园商城试算",
+                  "value": {
+                    "sceneType": "MALL",
+                    "userId": "USER10001",
+                    "memberLevel": "VIP",
+                    "channel": "WECHAT",
+                    "freightAmountCent": 1200,
+                    "items": [
+                      {
+                        "lineNo": "L1",
+                        "itemId": "SKU_KITTY_BAG",
+                        "itemType": "SKU",
+                        "itemName": "HelloKitty 双肩包",
+                        "categoryId": "BAG",
+                        "brandId": "HELLOKITTY",
+                        "unitPriceCent": 15900,
+                        "quantity": 1
+                      }
+                    ],
+                    "selectedCouponNos": [],
+                    "context": {
+                      "province": "Shanghai"
+                    }
+                  }
+                },
+                "dining": {
+                  "summary": "园区餐饮试算",
+                  "value": {
+                    "sceneType": "DINING",
+                    "userId": "USER10001",
+                    "memberLevel": "NORMAL",
+                    "channel": "WECHAT",
+                    "freightAmountCent": 600,
+                    "items": [
+                      {
+                        "lineNo": "L1",
+                        "itemId": "DISH_BURGER",
+                        "itemType": "DISH",
+                        "itemName": "主题汉堡",
+                        "categoryId": "MAIN",
+                        "unitPriceCent": 6800,
+                        "quantity": 1
+                      },
+                      {
+                        "lineNo": "L2",
+                        "itemId": "DISH_DRINK",
+                        "itemType": "DISH",
+                        "itemName": "草莓饮品",
+                        "categoryId": "DRINK",
+                        "unitPriceCent": 2800,
+                        "quantity": 1
+                      }
+                    ],
+                    "selectedCouponNos": [],
+                    "context": {
+                      "deliveryType": "DELIVERY"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回最优优惠方案、优惠分摊、可用券和 quoteSnapshotNo"
+          }
+        }
+      }
+    },
+    "/api/promotion/lock": {
+      "post": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "锁定优惠",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "quoteSnapshotNo": "QUOTE202604271200001234567890",
+                "orderNo": "ORDER202604270001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回 promotionSnapshotNo"
+          }
+        }
+      }
+    },
+    "/api/promotion/confirm": {
+      "post": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "核销优惠",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "promotionSnapshotNo": "PROMO202604271200001234567890",
+                "orderNo": "ORDER202604270001",
+                "payNo": "PAY202604270001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回 USED 快照状态"
+          }
+        }
+      }
+    },
+    "/api/promotion/release": {
+      "post": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "释放优惠",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "promotionSnapshotNo": "PROMO202604271200001234567890",
+                "orderNo": "ORDER202604270001",
+                "reason": "支付超时"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回 RELEASED 快照状态"
+          }
+        }
+      }
+    },
+    "/api/promotion/coupons/available": {
+      "get": {
+        "tags": [
+          "Promotion 促销接口"
+        ],
+        "summary": "查询可用优惠券",
+        "parameters": [
+          {
+            "name": "sceneType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TICKET",
+                "MALL",
+                "DINING"
+              ]
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderAmountCent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回当前场景下用户可用券列表"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户/小程序
+    participant BFF as hellokitty-park-bff-service
+    participant MALL as 乐园商城/订单服务
+    participant MEMBER as hellokitty-park-member-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant DB as Postgres 促销/券/库存表
+
+    U->>BFF: 乐园商城购物车结算
+    BFF->>MALL: 查询 SKU 价格、库存、运费模板
+    MALL-->>BFF: 返回商品、类目、品牌、库存、运费
+    BFF->>MEMBER: 查询会员等级/标签/权益
+    MEMBER-->>BFF: 返回会员信息
+
+    BFF->>PROMO: POST /api/promotion/quote<br/>sceneType=MALL
+    Note over BFF,PROMO: SKU、类目、品牌、店铺/自营、数量、运费、会员、指定券
+
+    PROMO->>DB: 查询商城活动和用户可用券
+    DB-->>PROMO: 商品直降、满减、满折、N件折扣、满赠、包邮、商品券、平台券
+
+    PROMO->>RULE: 构建商城促销上下文并执行规则
+    Note over PROMO,RULE: 商品、类目、品牌、会员、收货地、渠道、支付方式
+    RULE-->>PROMO: 返回商城优惠候选
+
+    PROMO->>PROMO: 执行商城互斥过滤
+    Note over PROMO: 秒杀价/会员价/特价互斥<br/>商品券/店铺券/平台券叠加规则<br/>满赠与满减是否同享
+    PROMO->>PROMO: 计算商城最优折扣、赠品和运费优惠
+    PROMO->>DB: 保存商城试算快照
+    PROMO-->>BFF: 返回商品优惠、券优惠、赠品、运费优惠、最终应付
+
+    U->>BFF: 提交商城订单
+    BFF->>PROMO: POST /api/promotion/lock
+    PROMO->>DB: 锁券、校验活动库存/预算/使用次数
+    PROMO-->>BFF: 返回 promotionSnapshotId
+
+    BFF->>MALL: 创建商城订单，携带优惠快照ID
+    MALL-->>BFF: 返回待支付商城订单
+    BFF-->>U: 返回下单结果

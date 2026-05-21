@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    participant BFF as hellokitty-park-bff-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant DB as Postgres 促销/券/快照表
+    participant ORDER as hellokitty-park-order-service
+    participant PAY as hellokitty-park-pay-service
+    participant MQ as RabbitMQ
+
+    BFF->>PROMO: POST /api/promotion/quote
+    PROMO->>DB: 保存 QUOTED 试算快照
+    PROMO-->>BFF: 返回 quoteSnapshotId
+
+    BFF->>PROMO: POST /api/promotion/lock
+    PROMO->>DB: QUOTED/候选优惠复核
+    PROMO->>DB: 券状态 AVAILABLE -> LOCKED<br/>快照状态 LOCKED
+    PROMO-->>BFF: 返回 promotionSnapshotId
+
+    BFF->>ORDER: 创建订单
+    ORDER-->>BFF: 返回待支付订单
+
+    alt 支付成功
+        PAY->>MQ: 发送 order.payment.paid
+        MQ->>ORDER: 通知订单已支付
+        ORDER->>PROMO: POST /api/promotion/confirm
+        PROMO->>DB: 券状态 LOCKED -> USED<br/>快照状态 USED
+        PROMO-->>ORDER: 核销成功
+    else 订单取消或支付超时
+        ORDER->>PROMO: POST /api/promotion/release
+        PROMO->>DB: 券状态 LOCKED -> AVAILABLE<br/>快照状态 RELEASED
+        PROMO-->>ORDER: 释放成功
+    end

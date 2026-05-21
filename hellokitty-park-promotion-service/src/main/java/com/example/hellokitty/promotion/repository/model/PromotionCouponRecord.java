@@ -1,0 +1,118 @@
+package com.example.hellokitty.promotion.repository.model;
+
+import java.time.OffsetDateTime;
+
+/**
+ * 用户优惠券查询结果。
+ */
+public class PromotionCouponRecord {
+
+    private String couponNo;
+    private String templateNo;
+    private String couponName;
+    private String userId;
+    private String sceneType;
+    private Long thresholdAmountCent;
+    private Long discountAmountCent;
+    private String mutualGroupCode;
+    private Boolean stackable;
+    private Boolean holidayAvailable;
+    private OffsetDateTime validEndAt;
+    private String couponStatus;
+
+    public String getCouponNo() {
+        return couponNo;
+    }
+
+    public void setCouponNo(String couponNo) {
+        this.couponNo = couponNo;
+    }
+
+    public String getTemplateNo() {
+        return templateNo;
+    }
+
+    public void setTemplateNo(String templateNo) {
+        this.templateNo = templateNo;
+    }
+
+    public String getCouponName() {
+        return couponName;
+    }
+
+    public void setCouponName(String couponName) {
+        this.couponName = couponName;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = userId;
+    }
+
+    public String getSceneType() {
+        return sceneType;
+    }
+
+    public void setSceneType(String sceneType) {
+        this.sceneType = sceneType;
+    }
+
+    public Long getThresholdAmountCent() {
+        return thresholdAmountCent;
+    }
+
+    public void setThresholdAmountCent(Long thresholdAmountCent) {
+        this.thresholdAmountCent = thresholdAmountCent;
+    }
+
+    public Long getDiscountAmountCent() {
+        return discountAmountCent;
+    }
+
+    public void setDiscountAmountCent(Long discountAmountCent) {
+        this.discountAmountCent = discountAmountCent;
+    }
+
+    public String getMutualGroupCode() {
+        return mutualGroupCode;
+    }
+
+    public void setMutualGroupCode(String mutualGroupCode) {
+        this.mutualGroupCode = mutualGroupCode;
+    }
+
+    public Boolean getStackable() {
+        return stackable;
+    }
+
+    public void setStackable(Boolean stackable) {
+        this.stackable = stackable;
+    }
+
+    public Boolean getHolidayAvailable() {
+        return holidayAvailable;
+    }
+
+    public void setHolidayAvailable(Boolean holidayAvailable) {
+        this.holidayAvailable = holidayAvailable;
+    }
+
+    public OffsetDateTime getValidEndAt() {
+        return validEndAt;
+    }
+
+    public void setValidEndAt(OffsetDateTime validEndAt) {
+        this.validEndAt = validEndAt;
+    }
+
+    public String getCouponStatus() {
+        return couponStatus;
+    }
+
+    public void setCouponStatus(String couponStatus) {
+        this.couponStatus = couponStatus;
+    }
+}

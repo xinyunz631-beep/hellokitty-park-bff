@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序端
+    participant BFF as hellokitty-park-bff-service<br/>AuthController
+    participant REDIS as Redis
+    participant SEC as BFF 安全过滤链
+
+    MP->>BFF: POST /api/bff/auth/refresh<br/>refreshToken
+    BFF->>REDIS: 查询 refreshToken 摘要
+    REDIS-->>BFF: 返回会话信息
+    BFF->>REDIS: 删除旧 refreshToken
+    BFF->>BFF: 签发新 accessToken
+    BFF->>BFF: 生成新 refreshToken 和新 signSecret
+    BFF->>REDIS: 保存新 refreshToken 摘要与会话信息
+    BFF->>REDIS: 保存新 accessToken.jti 对应的 signSecret
+    BFF-->>MP: 返回新的 accessToken、refreshToken、signSecret
+
+    MP->>BFF: POST /api/bff/auth/logout<br/>Authorization: Bearer accessToken
+    BFF->>SEC: 校验 accessToken
+    SEC-->>BFF: 返回当前登录用户
+    BFF->>REDIS: 删除 refreshToken
+    BFF->>REDIS: 删除 signSecret
+    BFF->>REDIS: 写入 accessToken.jti 黑名单直到 token 过期
+    BFF-->>MP: 登出成功

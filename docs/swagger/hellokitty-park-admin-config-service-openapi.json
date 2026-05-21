@@ -1,0 +1,98 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HelloKitty 乐园 Admin Config API",
+    "description": "后台配置服务接口，支持后台默认配置查询和促销活动、优惠券模板、节假日配置增量发布到 Redis。",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8086",
+      "description": "本地 Admin Config 服务"
+    }
+  ],
+  "paths": {
+    "/api/admin-config/status": {
+      "get": {
+        "tags": [
+          "Admin Config 后台配置接口"
+        ],
+        "summary": "查询后台配置服务状态",
+        "responses": {
+          "200": {
+            "description": "返回模块状态"
+          }
+        }
+      }
+    },
+    "/api/admin-config/defaults": {
+      "get": {
+        "tags": [
+          "Admin Config 后台配置接口"
+        ],
+        "summary": "查询后台默认配置",
+        "responses": {
+          "200": {
+            "description": "返回默认配置"
+          }
+        }
+      }
+    },
+    "/api/admin-config/promotion/publish/incremental": {
+      "post": {
+        "tags": [
+          "后台促销配置发布"
+        ],
+        "summary": "增量发布促销配置",
+        "description": "控制台保存促销活动、优惠券模板或节假日配置后调用，服务写入发布流水并同步 Redis 增量事件。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "examples": {
+                "holiday": {
+                  "summary": "发布节假日促销可用配置",
+                  "value": {
+                    "publishType": "HOLIDAY",
+                    "changeType": "UPSERT",
+                    "sceneType": "DINING",
+                    "targetNo": "HOLIDAY_DINING_20260505",
+                    "syncVersion": 202604270001,
+                    "payload": {
+                      "holidayDate": "2026-05-05",
+                      "holidayName": "餐饮促销黑名单日",
+                      "holidayType": "BLACKOUT_DAY",
+                      "promotionAvailable": false
+                    },
+                    "publishedBy": "admin"
+                  }
+                },
+                "activity": {
+                  "summary": "发布促销活动配置",
+                  "value": {
+                    "publishType": "ACTIVITY",
+                    "changeType": "UPSERT",
+                    "sceneType": "MALL",
+                    "targetNo": "ACT_MALL_ORDER_200_30",
+                    "payload": {
+                      "activityNo": "ACT_MALL_ORDER_200_30",
+                      "activityName": "乐园商城满200减30",
+                      "holidayAvailable": true,
+                      "priority": 80
+                    },
+                    "publishedBy": "admin"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回发布流水号、Redis key 和增量版本号"
+          }
+        }
+      }
+    }
+  }
+}

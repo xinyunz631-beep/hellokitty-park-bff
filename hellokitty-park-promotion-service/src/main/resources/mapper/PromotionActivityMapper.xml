@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.promotion.mapper.PromotionActivityMapper">
+
+    <resultMap id="PromotionActivityRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionActivityRecord">
+        <result column="activity_no" property="activityNo"/>
+        <result column="scene_type" property="sceneType"/>
+        <result column="activity_name" property="activityName"/>
+        <result column="discount_type" property="discountType"/>
+        <result column="target_scope" property="targetScope"/>
+        <result column="target_id" property="targetId"/>
+        <result column="threshold_amount_cent" property="thresholdAmountCent"/>
+        <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
+        <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="holiday_available" property="holidayAvailable"/>
+        <result column="stackable" property="stackable"/>
+        <result column="item_occupy" property="itemOccupy"/>
+        <result column="priority" property="priority"/>
+    </resultMap>
+
+    <select id="selectAvailableActivities" resultMap="PromotionActivityRecordMap">
+        SELECT
+            activity_no,
+            scene_type,
+            activity_name,
+            CASE
+                WHEN activity_type = 'ITEM_DISCOUNT' AND discount_method = 'PERCENT' THEN 'ITEM_PERCENT'
+                WHEN activity_type = 'ITEM_DISCOUNT' THEN 'ITEM_AMOUNT'
+                WHEN activity_type = 'PACKAGE' THEN 'PACKAGE_AMOUNT'
+                WHEN activity_type = 'ORDER_THRESHOLD' THEN 'ORDER_THRESHOLD_AMOUNT'
+                WHEN activity_type = 'FREIGHT' THEN 'FREIGHT_REDUCTION'
+                ELSE activity_type
+            END AS discount_type,
+            target_scope,
+            CASE
+                WHEN jsonb_typeof(target_ids) = 'array' THEN COALESCE(target_ids ->> 0, '')
+                ELSE ''
+            END AS target_id,
+            threshold_amount_cent,
+            discount_amount_cent,
+            discount_percent,
+            max_discount_cent,
+            mutual_group_code,
+            holiday_available,
+            stack_mode = 'STACKABLE' AS stackable,
+            target_scope IN ('ITEM', 'CATEGORY') AS item_occupy,
+            priority
+        FROM promotion_activity
+        WHERE deleted = FALSE
+          AND status = 'ENABLED'
+          AND scene_type = #{sceneType}
+          AND #{bizTime} BETWEEN start_at AND end_at
+          AND (#{holidayMode} = FALSE OR holiday_available = TRUE)
+          AND (budget_total_cent IS NULL OR budget_total_cent > budget_used_cent)
+          AND (total_stock IS NULL OR total_stock > used_stock)
+        ORDER BY priority DESC, id DESC
+    </select>
+</mapper>

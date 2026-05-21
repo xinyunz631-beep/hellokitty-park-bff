@@ -1,0 +1,53 @@
+package com.example.hellokitty.promotion.repository;
+
+import com.example.hellokitty.promotion.domain.MemberCoupon;
+import com.example.hellokitty.promotion.domain.PromotionActivity;
+import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
+import com.example.hellokitty.promotion.domain.PromotionSceneType;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 促销数据读取与优惠券状态写入仓库。
+ */
+public interface PromotionDataRepository {
+
+    /**
+     * 查询当前可参与试算的自动促销活动。
+     */
+    List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode);
+
+    /**
+     * 查询用户当前可用的优惠券。
+     */
+    List<MemberCoupon> findCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            long orderAmountCent,
+            OffsetDateTime bizTime,
+            boolean holidayMode
+    );
+
+    /**
+     * 查询某个业务日期的节假日促销配置。
+     */
+    Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate);
+
+    /**
+     * 锁定优惠券，防止重复下单使用。
+     */
+    void lockCoupon(String couponNo, String promotionSnapshotNo, String orderNo);
+
+    /**
+     * 支付成功后核销优惠券。
+     */
+    void useCoupon(String couponNo, String orderNo);
+
+    /**
+     * 订单取消或支付超时后释放优惠券。
+     */
+    void releaseCoupon(String couponNo);
+}

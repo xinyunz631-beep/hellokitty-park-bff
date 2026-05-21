@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户/小程序
+    participant BFF as hellokitty-park-bff-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant EX as 互斥过滤器
+    participant CALC as 最优折扣计算器
+    participant DB as Postgres 促销/券/快照表
+    participant ORDER as hellokitty-park-order-service
+
+    U->>BFF: 门票/商城/餐饮结算试算
+    BFF->>PROMO: POST /api/promotion/quote
+    Note over BFF,PROMO: sceneType=TICKET/MALL/DINING<br/>商品明细、会员、渠道、优惠券、业务上下文
+
+    PROMO->>DB: 查询场景可用活动、券、叠加规则、互斥规则
+    DB-->>PROMO: 返回规则配置和用户可用券
+
+    PROMO->>RULE: 构建 PromotionContext 并执行规则
+    RULE-->>PROMO: 返回自动促销候选和可用券候选
+
+    PROMO->>EX: 执行互斥过滤
+    Note over EX: 活动互斥组、商品占用、券叠加、会员价/特价互斥、预算库存
+    EX-->>PROMO: 返回合法候选集合
+
+    PROMO->>CALC: 枚举合法组合并计算最优折扣
+    CALC-->>PROMO: 返回最优方案、优惠明细、分摊结果
+
+    PROMO->>DB: 保存 QUOTED 试算快照
+    DB-->>PROMO: 返回 quoteSnapshotId
+    PROMO-->>BFF: 返回试算结果
+    BFF-->>U: 展示最终应付、优惠明细、推荐券
+
+    U->>BFF: 提交订单
+    BFF->>PROMO: POST /api/promotion/lock
+    PROMO->>DB: 复核规则有效性、库存、券状态、互斥快照
+    PROMO->>DB: 锁券并保存 LOCKED 优惠快照
+    DB-->>PROMO: 返回 promotionSnapshotId
+    PROMO-->>BFF: 返回锁定结果
+
+    BFF->>ORDER: 创建订单，携带 promotionSnapshotId
+    ORDER-->>BFF: 返回待支付订单
+    BFF-->>U: 返回下单结果

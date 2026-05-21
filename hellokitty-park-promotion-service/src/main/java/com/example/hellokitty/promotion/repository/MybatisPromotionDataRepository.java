@@ -1,0 +1,143 @@
+package com.example.hellokitty.promotion.repository;
+
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.promotion.domain.CouponStatus;
+import com.example.hellokitty.promotion.domain.MemberCoupon;
+import com.example.hellokitty.promotion.domain.PromotionActivity;
+import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
+import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.mapper.PromotionActivityMapper;
+import com.example.hellokitty.promotion.mapper.PromotionHolidayCalendarMapper;
+import com.example.hellokitty.promotion.mapper.PromotionMemberCouponMapper;
+import com.example.hellokitty.promotion.repository.model.PromotionActivityRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 基于 MyBatis XML SQL 的促销数据仓库。
+ */
+@Repository
+@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "false")
+public class MybatisPromotionDataRepository implements PromotionDataRepository {
+
+    private final PromotionActivityMapper activityMapper;
+
+    private final PromotionMemberCouponMapper memberCouponMapper;
+
+    private final PromotionHolidayCalendarMapper holidayCalendarMapper;
+
+    public MybatisPromotionDataRepository(
+            PromotionActivityMapper activityMapper,
+            PromotionMemberCouponMapper memberCouponMapper,
+            PromotionHolidayCalendarMapper holidayCalendarMapper
+    ) {
+        this.activityMapper = activityMapper;
+        this.memberCouponMapper = memberCouponMapper;
+        this.holidayCalendarMapper = holidayCalendarMapper;
+    }
+
+    @Override
+    public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
+        return activityMapper.selectAvailableActivities(sceneType.name(), bizTime, holidayMode).stream()
+                .map(this::toActivity)
+                .toList();
+    }
+
+    @Override
+    public List<MemberCoupon> findCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            long orderAmountCent,
+            OffsetDateTime bizTime,
+            boolean holidayMode
+    ) {
+        return memberCouponMapper.selectAvailableCoupons(userId, sceneType.name(), orderAmountCent, bizTime, holidayMode).stream()
+                .map(this::toCoupon)
+                .toList();
+    }
+
+    @Override
+    public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
+        PromotionHolidayRecord record = holidayCalendarMapper.selectHoliday(sceneType.name(), holidayDate);
+        if (record == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new PromotionHolidayInfo(
+                PromotionSceneType.valueOf(record.getSceneType()),
+                record.getHolidayDate(),
+                record.getHolidayName(),
+                record.getHolidayType(),
+                Boolean.TRUE.equals(record.getPromotionAvailable()),
+                record.getSyncVersion() == null ? 0 : record.getSyncVersion()
+        ));
+    }
+
+    @Override
+    public void lockCoupon(String couponNo, String promotionSnapshotNo, String orderNo) {
+        int affected = memberCouponMapper.lockCoupon(couponNo, promotionSnapshotNo, orderNo);
+        if (affected == 0) {
+            throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "优惠券不可用");
+        }
+    }
+
+    @Override
+    public void useCoupon(String couponNo, String orderNo) {
+        int affected = memberCouponMapper.useCoupon(couponNo, orderNo);
+        if (affected == 0) {
+            throw new BizException("PROMOTION_COUPON_NOT_LOCKED", "优惠券未锁定，不能核销");
+        }
+    }
+
+    @Override
+    public void releaseCoupon(String couponNo) {
+        memberCouponMapper.releaseCoupon(couponNo);
+    }
+
+    private PromotionActivity toActivity(PromotionActivityRecord record) {
+        return new PromotionActivity(
+                record.getActivityNo(),
+                PromotionSceneType.valueOf(record.getSceneType()),
+                record.getActivityName(),
+                record.getDiscountType(),
+                record.getTargetScope(),
+                record.getTargetId() == null ? "" : record.getTargetId(),
+                value(record.getThresholdAmountCent()),
+                value(record.getDiscountAmountCent()),
+                record.getDiscountPercent() == null ? 0 : record.getDiscountPercent().intValue(),
+                value(record.getMaxDiscountCent()),
+                record.getMutualGroupCode(),
+                Boolean.TRUE.equals(record.getHolidayAvailable()),
+                Boolean.TRUE.equals(record.getStackable()),
+                Boolean.TRUE.equals(record.getItemOccupy()),
+                record.getPriority() == null ? 0 : record.getPriority()
+        );
+    }
+
+    private MemberCoupon toCoupon(PromotionCouponRecord record) {
+        return new MemberCoupon(
+                record.getCouponNo(),
+                record.getTemplateNo(),
+                record.getCouponName(),
+                record.getUserId(),
+                PromotionSceneType.valueOf(record.getSceneType()),
+                value(record.getThresholdAmountCent()),
+                value(record.getDiscountAmountCent()),
+                record.getMutualGroupCode(),
+                Boolean.TRUE.equals(record.getStackable()),
+                Boolean.TRUE.equals(record.getHolidayAvailable()),
+                record.getValidEndAt(),
+                CouponStatus.valueOf(record.getCouponStatus())
+        );
+    }
+
+    private long value(Long value) {
+        return value == null ? 0 : value;
+    }
+}

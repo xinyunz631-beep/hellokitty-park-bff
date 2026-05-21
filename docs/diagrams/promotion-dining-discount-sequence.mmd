@@ -1,0 +1,49 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户/小程序
+    participant BFF as hellokitty-park-bff-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant REDIS as Redis 规则/券缓存
+    participant DB as Postgres 促销/券/活动表
+    participant ORDER as hellokitty-park-order-service
+
+    U->>BFF: 进入园区餐饮点餐页/购物车变更
+    BFF->>PROMO: POST /api/promotion/quote<br/>餐饮试算请求
+    Note over BFF,PROMO: sceneType=DINING<br/>门店、桌台/外卖、菜品、分类、会员、配送费、指定优惠券
+
+    PROMO->>REDIS: 查询门店促销规则缓存
+    alt 缓存未命中
+        PROMO->>DB: 查询有效餐饮促销活动
+        DB-->>PROMO: 单品促销、整单满减、A+B、配送费减免
+        PROMO->>REDIS: 写入规则缓存
+    end
+
+    PROMO->>DB: 查询用户可用优惠券
+    DB-->>PROMO: 商品券、品类券、整单券、配送券
+
+    PROMO->>RULE: 构建餐饮促销上下文并执行规则
+    Note over PROMO,RULE: 菜品、分类、套餐、堂食/外卖、门店、时段、会员等级
+    RULE-->>PROMO: 返回命中的自动促销候选
+    Note over RULE,PROMO: 主食立减、饮品八折、主食+饮品立减、第二份半价、满100减10、配送费减免
+
+    PROMO->>PROMO: 执行互斥过滤
+    Note over PROMO: 商品占用互斥、活动互斥组、同类优惠互斥、会员价/秒杀价互斥、券与活动互斥
+    PROMO->>PROMO: 生成可叠加自动优惠组合
+    PROMO->>PROMO: 枚举可用优惠券组合
+    PROMO->>PROMO: 计算最优折扣方案
+    Note over PROMO: 自动折扣 + 优惠券组合，按最低应付金额/最大优惠额选优
+
+    PROMO-->>BFF: 返回试算结果
+    Note over PROMO,BFF: 商品级优惠、整单优惠、配送费优惠、推荐券、最终应付
+    BFF-->>U: 展示最优优惠明细
+
+    U->>BFF: 提交订单
+    BFF->>PROMO: POST /api/promotion/lock<br/>锁定优惠方案
+    PROMO->>DB: 校验活动有效期、库存、用户券状态、互斥快照
+    PROMO->>DB: 锁定优惠券并保存促销快照
+    PROMO-->>BFF: 返回 promotionSnapshotId
+
+    BFF->>ORDER: 创建订单，携带优惠快照ID
+    ORDER-->>BFF: 返回订单创建结果
+    BFF-->>U: 返回待支付订单

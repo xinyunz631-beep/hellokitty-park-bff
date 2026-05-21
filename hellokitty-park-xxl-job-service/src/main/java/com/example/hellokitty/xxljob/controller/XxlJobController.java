@@ -1,0 +1,46 @@
+package com.example.hellokitty.xxljob.controller;
+
+import com.example.hellokitty.xxljob.service.XxlJobService;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * XXL-JOB 服务对 BFF 暴露的内部接口。
+ */
+@Tag(name = "XXL-JOB 调度接口", description = "调度服务状态和节假日同步任务")
+@RestController
+@RequestMapping("/api/xxl-job")
+public class XxlJobController {
+
+    private final XxlJobService xxlJobService;
+
+    public XxlJobController(XxlJobService xxlJobService) {
+        this.xxlJobService = xxlJobService;
+    }
+
+    @GetMapping("/status")
+    @Operation(summary = "查询调度服务状态")
+    public ApiResponse<ModuleStatus> status() {
+        return ApiResponse.ok(xxlJobService.status());
+    }
+
+    /**
+     * 手动触发节假日同步。
+     *
+     * <p>years 为空时同步当前年和下一年；也支持 2026、2026,2027、2026-2028。</p>
+     */
+    @PostMapping("/holiday/sync")
+    @Operation(summary = "手动同步节假日", description = "同步指定年份节假日到 promotion_holiday_calendar，并刷新 Redis 缓存。")
+    public ApiResponse<HolidaySyncResult> syncHoliday(@RequestParam(required = false) String years) {
+        return ApiResponse.ok(xxlJobService.syncHoliday(years));
+    }
+}

@@ -1,0 +1,80 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: hellokitty-park-pay-service
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      discovery:
+        namespace: ${NACOS_NAMESPACE:}
+      config:
+        namespace: ${NACOS_NAMESPACE:}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+      eager: true
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DB:hellokitty_park}
+    username: ${POSTGRES_USER:hellokitty}
+    password: ${POSTGRES_PASSWORD:hellokitty}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    table: flyway_schema_history_pay
+    baseline-on-migrate: true
+    baseline-version: 0
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:0}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:hellokitty}
+    password: ${RABBITMQ_PASSWORD:hellokitty}
+
+mybatis-plus:
+  type-enums-package: com.example.hellokitty.pay.domain
+  configuration:
+    map-underscore-to-camel-case: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+hellokitty:
+  pay:
+    mock-enabled: ${PAY_MOCK_ENABLED:true}
+    wechat:
+      app-id: ${WECHAT_PAY_APP_ID:}
+      mch-id: ${WECHAT_PAY_MCH_ID:}
+      merchant-serial-number: ${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}
+      private-key: ${WECHAT_PAY_PRIVATE_KEY:}
+      private-key-path: ${WECHAT_PAY_PRIVATE_KEY_PATH:}
+      api-v3-key: ${WECHAT_PAY_API_V3_KEY:}
+      notify-url: ${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}
+    alipay:
+      app-id: ${ALIPAY_PAY_APP_ID:}
+      private-key: ${ALIPAY_PAY_PRIVATE_KEY:}
+      alipay-public-key: ${ALIPAY_PAY_PUBLIC_KEY:}
+      gateway-url: ${ALIPAY_PAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
+      notify-url: ${ALIPAY_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/alipay}
+      charset: UTF-8
+      sign-type: RSA2
+    order-mq:
+      exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
+      payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}

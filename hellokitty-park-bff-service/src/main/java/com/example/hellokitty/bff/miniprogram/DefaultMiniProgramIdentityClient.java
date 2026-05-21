@@ -1,0 +1,212 @@
+package com.example.hellokitty.bff.miniprogram;
+
+import com.example.hellokitty.bff.security.MiniProgramSecurityProperties;
+import com.example.hellokitty.common.error.BizException;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/**
+ * 对接微信、支付宝小程序官方登录接口。
+ */
+@Service
+public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClient {
+
+    private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE = new ParameterizedTypeReference<>() {
+    };
+
+    private static final DateTimeFormatter ALIPAY_TIMESTAMP_FORMATTER = DateTimeFormatter
+            .ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.of("Asia/Shanghai"));
+
+    private final MiniProgramSecurityProperties properties;
+
+    private final RestClient restClient;
+
+    public DefaultMiniProgramIdentityClient(MiniProgramSecurityProperties properties) {
+        this.properties = properties;
+        this.restClient = RestClient.builder().build();
+    }
+
+    @Override
+    public MiniProgramIdentity exchangeCode(MiniProgramPlatform platform, String appId, String code) {
+        return switch (platform) {
+            case WECHAT -> exchangeWechat(appId, code);
+            case ALIPAY -> exchangeAlipay(appId, code);
+        };
+    }
+
+    private MiniProgramIdentity exchangeWechat(String requestAppId, String code) {
+        MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
+        String appId = firstText(requestAppId, wechat.getAppId());
+        if (!StringUtils.hasText(appId) || !StringUtils.hasText(wechat.getAppSecret())) {
+            return mockOrFail(MiniProgramPlatform.WECHAT, appId, code, "微信小程序 appId/appSecret 未配置");
+        }
+
+        URI uri = UriComponentsBuilder.fromUriString(wechat.getCode2SessionUrl())
+                .queryParam("appid", appId)
+                .queryParam("secret", wechat.getAppSecret())
+                .queryParam("js_code", code)
+                .queryParam("grant_type", "authorization_code")
+                .build()
+                .toUri();
+
+        Map<String, Object> response = restClient.get()
+                .uri(uri)
+                .retrieve()
+                .body(MAP_TYPE);
+
+        if (response == null) {
+            throw new BizException("MINI_PROGRAM_WECHAT_EMPTY_RESPONSE", "微信登录接口返回为空");
+        }
+        Object errcode = response.get("errcode");
+        if (errcode != null && !"0".equals(String.valueOf(errcode))) {
+            throw new BizException("MINI_PROGRAM_WECHAT_LOGIN_FAILED",
+                    "微信登录失败: " + firstText(asString(response.get("errmsg")), String.valueOf(errcode)));
+        }
+
+        String openId = asString(response.get("openid"));
+        if (!StringUtils.hasText(openId)) {
+            throw new BizException("MINI_PROGRAM_WECHAT_OPENID_MISSING", "微信登录未返回 openid");
+        }
+        return new MiniProgramIdentity(
+                MiniProgramPlatform.WECHAT,
+                appId,
+                openId,
+                asString(response.get("unionid")),
+                asString(response.get("session_key"))
+        );
+    }
+
+    private MiniProgramIdentity exchangeAlipay(String requestAppId, String code) {
+        MiniProgramSecurityProperties.Alipay alipay = properties.getMiniProgram().getAlipay();
+        String appId = firstText(requestAppId, alipay.getAppId());
+        if (!StringUtils.hasText(appId) || !StringUtils.hasText(alipay.getPrivateKey())) {
+            return mockOrFail(MiniProgramPlatform.ALIPAY, appId, code, "支付宝小程序 appId/privateKey 未配置");
+        }
+
+        Map<String, String> params = new TreeMap<>();
+        params.put("app_id", appId);
+        params.put("method", "alipay.system.oauth.token");
+        params.put("format", "JSON");
+        params.put("charset", StandardCharsets.UTF_8.name());
+        params.put("sign_type", "RSA2");
+        params.put("timestamp", ALIPAY_TIMESTAMP_FORMATTER.format(Instant.now()));
+        params.put("version", "1.0");
+        params.put("grant_type", "authorization_code");
+        params.put("code", code);
+        params.put("sign", rsa2Sign(signContent(params), alipay.getPrivateKey()));
+
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        params.forEach(form::add);
+
+        Map<String, Object> response = restClient.post()
+                .uri(alipay.getGatewayUrl())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(MAP_TYPE);
+
+        Map<String, Object> tokenResponse = nestedMap(response, "alipay_system_oauth_token_response");
+        if (tokenResponse.isEmpty()) {
+            Map<String, Object> errorResponse = nestedMap(response, "error_response");
+            throw new BizException("MINI_PROGRAM_ALIPAY_LOGIN_FAILED",
+                    "支付宝登录失败: " + firstText(asString(errorResponse.get("sub_msg")), asString(errorResponse.get("msg"))));
+        }
+
+        String userId = firstText(asString(tokenResponse.get("user_id")), asString(tokenResponse.get("open_id")));
+        if (!StringUtils.hasText(userId)) {
+            throw new BizException("MINI_PROGRAM_ALIPAY_USER_ID_MISSING", "支付宝登录未返回 user_id");
+        }
+        return new MiniProgramIdentity(MiniProgramPlatform.ALIPAY, appId, userId, "", "");
+    }
+
+    private MiniProgramIdentity mockOrFail(MiniProgramPlatform platform, String appId, String code, String message) {
+        if (!properties.getMiniProgram().isMockEnabled()) {
+            throw new BizException("MINI_PROGRAM_CONFIG_MISSING", message);
+        }
+        String resolvedAppId = firstText(appId, "dev-mini-program");
+        String externalUserId = "dev-" + platform.name().toLowerCase() + "-" + sha256(resolvedAppId + ":" + code).substring(0, 24);
+        return new MiniProgramIdentity(platform, resolvedAppId, externalUserId, "", "dev-session-key");
+    }
+
+    private String rsa2Sign(String content, String privateKeyText) {
+        try {
+            PrivateKey privateKey = readPrivateKey(privateKeyText);
+            Signature signature = Signature.getInstance("SHA256withRSA");
+            signature.initSign(privateKey);
+            signature.update(content.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(signature.sign());
+        } catch (GeneralSecurityException exception) {
+            throw new BizException("MINI_PROGRAM_ALIPAY_SIGN_FAILED", "支付宝登录请求签名失败");
+        }
+    }
+
+    private PrivateKey readPrivateKey(String privateKeyText) throws GeneralSecurityException {
+        String normalized = privateKeyText
+                .replace("-----BEGIN PRIVATE KEY-----", "")
+                .replace("-----END PRIVATE KEY-----", "")
+                .replaceAll("\\s", "");
+        byte[] keyBytes = Base64.getDecoder().decode(normalized);
+        return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+    }
+
+    private String signContent(Map<String, String> params) {
+        return params.entrySet().stream()
+                .filter(entry -> StringUtils.hasText(entry.getValue()))
+                .filter(entry -> !"sign".equals(entry.getKey()))
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(Collectors.joining("&"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> nestedMap(Map<String, Object> response, String key) {
+        if (response == null || !(response.get(key) instanceof Map<?, ?> value)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        value.forEach((nestedKey, nestedValue) -> result.put(String.valueOf(nestedKey), nestedValue));
+        return result;
+    }
+
+    private String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new BizException("MINI_PROGRAM_HASH_FAILED", "生成开发登录身份失败");
+        }
+    }
+
+    private String firstText(String first, String second) {
+        return StringUtils.hasText(first) ? first : second;
+    }
+
+    private String asString(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+}

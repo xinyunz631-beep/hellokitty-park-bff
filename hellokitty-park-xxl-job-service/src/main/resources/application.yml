@@ -1,0 +1,73 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: hellokitty-park-xxl-job-service
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      discovery:
+        namespace: ${NACOS_NAMESPACE:}
+      config:
+        namespace: ${NACOS_NAMESPACE:}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+      eager: true
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DB:hellokitty_park}
+    username: ${POSTGRES_USER:hellokitty}
+    password: ${POSTGRES_PASSWORD:hellokitty}
+    driver-class-name: org.postgresql.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:0}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:hellokitty}
+    password: ${RABBITMQ_PASSWORD:hellokitty}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+xxl:
+  job:
+    enabled: ${XXL_JOB_ENABLED:false}
+    admin-addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://127.0.0.1:8088/xxl-job-admin}
+    access-token: ${XXL_JOB_ACCESS_TOKEN:}
+    appname: ${spring.application.name}
+    address: ${XXL_JOB_EXECUTOR_ADDRESS:}
+    ip: ${XXL_JOB_EXECUTOR_IP:}
+    port: ${XXL_JOB_EXECUTOR_PORT:9997}
+    log-path: ./logs/xxl-job/${spring.application.name}
+    log-retention-days: 30
+
+holiday:
+  sync:
+    # XXL-JOB Admin 推荐 cron：0 30 2 * * ?，每天凌晨 02:30 同步当前年和下一年。
+    provider-url: ${HOLIDAY_SYNC_PROVIDER_URL:https://timor.tech/api/holiday/year/{year}}
+    sync-current-year: true
+    sync-next-year: true
+    include-weekend: true
+    holiday-promotion-available: true
+    weekend-promotion-available: true
+    makeup-workday-promotion-available: true
+    connect-timeout: 5s
+    request-timeout: 15s

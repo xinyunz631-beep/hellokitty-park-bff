@@ -1,0 +1,94 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: hellokitty-park-bff-service
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      discovery:
+        namespace: ${NACOS_NAMESPACE:}
+      config:
+        namespace: ${NACOS_NAMESPACE:}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+      eager: true
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:0}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:hellokitty}
+    password: ${RABBITMQ_PASSWORD:hellokitty}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+hellokitty:
+  security:
+    public-paths:
+      - /api/bff/auth/mini-program/login
+      - /api/bff/auth/refresh
+      - /swagger-ui.html
+      - /swagger-ui/**
+      - /v3/api-docs/**
+      - /actuator/health
+      - /actuator/health/**
+      - /error
+    jwt:
+      issuer: ${BFF_JWT_ISSUER:hellokitty-park-bff-service}
+      secret: ${BFF_JWT_SECRET:please-change-this-hellokitty-park-bff-jwt-secret}
+      access-token-ttl: ${BFF_ACCESS_TOKEN_TTL:30m}
+      refresh-token-ttl: ${BFF_REFRESH_TOKEN_TTL:30d}
+    signature:
+      enabled: ${BFF_SIGNATURE_ENABLED:true}
+      window: ${BFF_SIGNATURE_WINDOW:5m}
+      protected-methods:
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+      protected-paths:
+        - /api/bff/**
+    mini-program:
+      mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:true}
+      wechat:
+        app-id: ${WECHAT_MINI_APP_ID:}
+        app-secret: ${WECHAT_MINI_APP_SECRET:}
+        code2-session-url: ${WECHAT_CODE2_SESSION_URL:https://api.weixin.qq.com/sns/jscode2session}
+      alipay:
+        app-id: ${ALIPAY_MINI_APP_ID:}
+        private-key: ${ALIPAY_PRIVATE_KEY:}
+        gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
+
+external:
+  inventory:
+    url: ${INVENTORY_API_URL:http://localhost:19090}
+
+xxl:
+  job:
+    enabled: ${XXL_JOB_ENABLED:false}
+    admin-addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://127.0.0.1:8088/xxl-job-admin}
+    access-token: ${XXL_JOB_ACCESS_TOKEN:}
+    appname: ${spring.application.name}
+    port: ${XXL_JOB_EXECUTOR_PORT:9990}
+    log-path: ./logs/xxl-job/${spring.application.name}
+    log-retention-days: 30

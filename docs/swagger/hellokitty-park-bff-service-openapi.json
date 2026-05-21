@@ -1,0 +1,317 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HelloKitty 乐园 BFF API",
+    "description": "面向小程序和后台前端的 BFF 接口，统一处理登录、鉴权、签名和内部服务聚合。",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "本地 BFF"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/bff/auth/mini-program/login": {
+      "post": {
+        "tags": [
+          "小程序认证接口"
+        ],
+        "summary": "小程序登录",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "platform": "WECHAT",
+                "code": "wx-login-code",
+                "appId": "wx-app-id"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回 accessToken、refreshToken 和 signSecret"
+          }
+        }
+      }
+    },
+    "/api/bff/auth/refresh": {
+      "post": {
+        "tags": [
+          "小程序认证接口"
+        ],
+        "summary": "刷新登录令牌",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "refreshToken": "refresh-token"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回新的 accessToken、refreshToken 和 signSecret"
+          }
+        }
+      }
+    },
+    "/api/bff/auth/logout": {
+      "post": {
+        "tags": [
+          "小程序认证接口"
+        ],
+        "summary": "登出",
+        "responses": {
+          "200": {
+            "description": "登出成功"
+          }
+        }
+      }
+    },
+    "/api/bff/modules": {
+      "get": {
+        "tags": [
+          "BFF 聚合接口"
+        ],
+        "summary": "查询模块状态",
+        "responses": {
+          "200": {
+            "description": "返回 BFF 聚合后的模块状态"
+          }
+        }
+      }
+    },
+    "/api/bff/admin-config/defaults": {
+      "get": {
+        "tags": [
+          "BFF 聚合接口"
+        ],
+        "summary": "查询后台默认配置",
+        "responses": {
+          "200": {
+            "description": "返回后台配置服务默认配置"
+          }
+        }
+      }
+    },
+    "/api/bff/pay/prepay": {
+      "post": {
+        "tags": [
+          "BFF 支付接口"
+        ],
+        "summary": "创建预支付单",
+        "description": "需要 JWT；高风险写接口需要 X-Timestamp、X-Nonce、X-Body-Sha256、X-Signature。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "orderNo": "ORDER202604260001",
+                "channel": "WECHAT",
+                "amountCent": 9900,
+                "subject": "HelloKitty 乐园门票",
+                "userUuid": "MEMBER-UUID-001",
+                "channelOpenId": "openid-or-user-id"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回小程序拉起支付参数"
+          }
+        }
+      }
+    },
+    "/api/bff/pay/payments/{payNo}": {
+      "get": {
+        "tags": [
+          "BFF 支付接口"
+        ],
+        "summary": "查询支付状态",
+        "parameters": [
+          {
+            "name": "payNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回支付状态；pay 服务会主动查询渠道并同步本地流水"
+          }
+        }
+      }
+    },
+    "/api/bff/promotion/quote": {
+      "post": {
+        "tags": [
+          "BFF 促销接口"
+        ],
+        "summary": "促销试算",
+        "description": "需要 JWT；高风险写接口需要 X-Timestamp、X-Nonce、X-Body-Sha256、X-Signature。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "sceneType": "TICKET",
+                "userId": "USER10001",
+                "memberLevel": "VIP",
+                "channel": "WECHAT",
+                "freightAmountCent": 0,
+                "items": [
+                  {
+                    "lineNo": "L1",
+                    "itemId": "TICKET_ADULT",
+                    "itemType": "TICKET",
+                    "itemName": "成人票",
+                    "categoryId": "ADULT_TICKET",
+                    "unitPriceCent": 19900,
+                    "quantity": 1
+                  }
+                ],
+                "selectedCouponNos": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回最优优惠方案"
+          }
+        }
+      }
+    },
+    "/api/bff/promotion/lock": {
+      "post": {
+        "tags": [
+          "BFF 促销接口"
+        ],
+        "summary": "锁定优惠",
+        "responses": {
+          "200": {
+            "description": "返回 promotionSnapshotNo"
+          }
+        }
+      }
+    },
+    "/api/bff/promotion/confirm": {
+      "post": {
+        "tags": [
+          "BFF 促销接口"
+        ],
+        "summary": "核销优惠",
+        "responses": {
+          "200": {
+            "description": "返回 USED 状态"
+          }
+        }
+      }
+    },
+    "/api/bff/promotion/release": {
+      "post": {
+        "tags": [
+          "BFF 促销接口"
+        ],
+        "summary": "释放优惠",
+        "responses": {
+          "200": {
+            "description": "返回 RELEASED 状态"
+          }
+        }
+      }
+    },
+    "/api/bff/promotion/coupons/available": {
+      "get": {
+        "tags": [
+          "BFF 促销接口"
+        ],
+        "summary": "查询可用优惠券",
+        "parameters": [
+          {
+            "name": "sceneType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderAmountCent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回可用券列表"
+          }
+        }
+      }
+    },
+    "/api/bff/xxl-job/holiday/sync": {
+      "post": {
+        "tags": [
+          "BFF 调度任务接口"
+        ],
+        "summary": "手动同步节假日",
+        "description": "BFF 校验 JWT 和请求签名后，转发到 xxl-job 服务同步节假日并刷新 Redis。",
+        "parameters": [
+          {
+            "name": "years",
+            "in": "query",
+            "required": false,
+            "description": "为空时同步当前年和下一年；支持 2026、2026,2027、2026-2028。",
+            "schema": {
+              "type": "string",
+              "example": "2026,2027"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回调度服务同步结果"
+          }
+        }
+      }
+    }
+  }
+}

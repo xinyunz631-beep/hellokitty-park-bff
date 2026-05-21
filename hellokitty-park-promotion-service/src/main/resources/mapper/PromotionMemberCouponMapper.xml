@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.promotion.mapper.PromotionMemberCouponMapper">
+
+    <resultMap id="PromotionCouponRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponRecord">
+        <result column="coupon_no" property="couponNo"/>
+        <result column="template_no" property="templateNo"/>
+        <result column="coupon_name" property="couponName"/>
+        <result column="user_id" property="userId"/>
+        <result column="scene_type" property="sceneType"/>
+        <result column="threshold_amount_cent" property="thresholdAmountCent"/>
+        <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="stackable" property="stackable"/>
+        <result column="holiday_available" property="holidayAvailable"/>
+        <result column="valid_end_at" property="validEndAt"/>
+        <result column="coupon_status" property="couponStatus"/>
+    </resultMap>
+
+    <select id="selectAvailableCoupons" resultMap="PromotionCouponRecordMap">
+        SELECT
+            mc.coupon_no,
+            mc.template_no,
+            ct.template_name AS coupon_name,
+            mc.user_id,
+            mc.scene_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+            mc.coupon_status
+        FROM promotion_member_coupon mc
+        INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+        WHERE mc.user_id = #{userId}
+          AND mc.scene_type = #{sceneType}
+          AND mc.coupon_status = 'AVAILABLE'
+          AND ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
+          AND ct.threshold_amount_cent &lt;= #{orderAmountCent}
+          AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
+          AND (mc.expired_at IS NULL OR mc.expired_at >= #{bizTime})
+          AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)
+        ORDER BY ct.discount_amount_cent DESC, valid_end_at ASC, mc.id ASC
+    </select>
+
+    <update id="lockCoupon">
+        UPDATE promotion_member_coupon
+        SET coupon_status = 'LOCKED',
+            lock_snapshot_no = #{promotionSnapshotNo},
+            lock_order_no = #{orderNo},
+            locked_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE coupon_no = #{couponNo}
+          AND coupon_status = 'AVAILABLE'
+    </update>
+
+    <update id="useCoupon">
+        UPDATE promotion_member_coupon
+        SET coupon_status = 'USED',
+            used_order_no = #{orderNo},
+            used_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE coupon_no = #{couponNo}
+          AND coupon_status = 'LOCKED'
+    </update>
+
+    <update id="releaseCoupon">
+        UPDATE promotion_member_coupon
+        SET coupon_status = 'AVAILABLE',
+            lock_snapshot_no = NULL,
+            lock_order_no = NULL,
+            locked_at = NULL,
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE coupon_no = #{couponNo}
+          AND coupon_status = 'LOCKED'
+    </update>
+</mapper>

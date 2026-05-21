@@ -1,0 +1,206 @@
+package com.example.hellokitty.promotion.service;
+
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.promotion.domain.PromotionItemType;
+import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
+import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionLockRequest;
+import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
+import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
+import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
+import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
+import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import com.example.hellokitty.promotion.repository.MockPromotionDataRepository;
+import com.example.hellokitty.promotion.repository.NoopPromotionHolidayCache;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class PromotionServiceTest {
+
+    private PromotionMockData mockData;
+
+    private PromotionService promotionService;
+
+    @BeforeEach
+    void setUp() {
+        mockData = new PromotionMockData();
+        promotionService = new PromotionService(
+                new MockPromotionRuleEngine(),
+                new MockPromotionDataRepository(mockData),
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer()
+        );
+    }
+
+    @Test
+    void ticketQuoteShouldApplyPackageAndCoupon() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.TICKET,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "TICKET_ADULT", PromotionItemType.TICKET, "成人票", "ADULT_TICKET", null, 19900, 1, Map.of("visitDate", "2026-05-01")),
+                        new PromotionQuoteItem("L2", "TICKET_CHILD", PromotionItemType.TICKET, "儿童票", "CHILD_TICKET", null, 9900, 1, Map.of("visitDate", "2026-05-01"))
+                ),
+                0,
+                List.of(),
+                Map.of("visitDate", "2026-05-01")
+        ));
+
+        assertThat(response.sceneType()).isEqualTo(PromotionSceneType.TICKET);
+        assertThat(response.quoteSnapshotNo()).startsWith("QUOTE");
+        assertThat(response.discountAmountCent()).isGreaterThan(0);
+        assertThat(response.payableAmountCent()).isLessThan(response.originalAmountCent());
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_TICKET_FAMILY_PACKAGE", "CP_TICKET_BIRTHDAY_50");
+    }
+
+    @Test
+    void mallQuoteShouldApplyOrderDiscountCouponAndFreightDiscount() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                List.of(),
+                Map.of("province", "Shanghai")
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(6200);
+        assertThat(response.freightDiscountCent()).isEqualTo(1200);
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_MALL_ORDER_200_30", "ACT_MALL_FREE_FREIGHT", "CP_MALL_PLATFORM_20");
+    }
+
+    @Test
+    void diningQuoteShouldApplyItemPackageOrderCouponAndDeliveryDiscount() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.DINING,
+                "USER10001",
+                "NORMAL",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "DISH_BURGER", PromotionItemType.DISH, "主题汉堡", "MAIN", null, 6800, 1, Map.of("storeId", "STORE01")),
+                        new PromotionQuoteItem("L2", "DISH_DRINK", PromotionItemType.DISH, "草莓饮品", "DRINK", null, 2800, 1, Map.of("storeId", "STORE01")),
+                        new PromotionQuoteItem("L3", "DISH_FRIES", PromotionItemType.DISH, "薯条", "SNACK", null, 1800, 1, Map.of("storeId", "STORE01"))
+                ),
+                600,
+                List.of(),
+                Map.of("deliveryType", "DELIVERY")
+        ));
+
+        assertThat(response.discountAmountCent()).isGreaterThanOrEqualTo(3100);
+        assertThat(response.freightDiscountCent()).isEqualTo(600);
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_DINING_AB_10_OFF", "ACT_DINING_ORDER_100_10", "CP_DINING_10")
+                .doesNotContain("ACT_DINING_MAIN_5_OFF");
+        assertThat(response.mutualExclusionMessages())
+                .anyMatch(message -> message.contains("主食每份立减5元"));
+    }
+
+    @Test
+    void lockAndConfirmShouldMoveSnapshotToUsed() {
+        PromotionQuoteResponse quote = promotionService.quote(mallRequest());
+        PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                quote.quoteSnapshotNo(),
+                "ORDER_PROMO_001"
+        ));
+
+        assertThat(lock.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.LOCKED);
+        assertThat(lock.promotionSnapshotNo()).startsWith("PROMO");
+
+        PromotionSnapshotResponse confirm = promotionService.confirm(new PromotionConfirmRequest(
+                lock.promotionSnapshotNo(),
+                "ORDER_PROMO_001",
+                "PAY_PROMO_001"
+        ));
+
+        assertThat(confirm.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.USED);
+    }
+
+    @Test
+    void releaseShouldMoveSnapshotToReleased() {
+        PromotionQuoteResponse quote = promotionService.quote(mallRequest());
+        PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                quote.quoteSnapshotNo(),
+                "ORDER_PROMO_002"
+        ));
+
+        PromotionSnapshotResponse release = promotionService.release(new PromotionReleaseRequest(
+                lock.promotionSnapshotNo(),
+                "ORDER_PROMO_002",
+                "支付超时"
+        ));
+
+        assertThat(release.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.RELEASED);
+    }
+
+    @Test
+    void selectedUnavailableCouponShouldFail() {
+        PromotionQuoteRequest request = new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(new PromotionQuoteItem("L1", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())),
+                0,
+                List.of("CP_NOT_EXISTS"),
+                Map.of()
+        );
+
+        assertThatThrownBy(() -> promotionService.quote(request))
+                .isInstanceOf(BizException.class)
+                .hasMessage("选择的优惠券不可用");
+    }
+
+    @Test
+    void holidayUnavailableShouldRejectPromotionQuote() {
+        PromotionQuoteRequest request = new PromotionQuoteRequest(
+                PromotionSceneType.DINING,
+                "USER10001",
+                "NORMAL",
+                "WECHAT",
+                List.of(new PromotionQuoteItem("L1", "DISH_BURGER", PromotionItemType.DISH, "主题汉堡", "MAIN", null, 6800, 1, Map.of())),
+                0,
+                List.of(),
+                Map.of("bizDate", "2026-05-05")
+        );
+
+        assertThatThrownBy(() -> promotionService.quote(request))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("当前日期不允许使用促销");
+    }
+
+    private PromotionQuoteRequest mallRequest() {
+        return new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                List.of(),
+                Map.of("province", "Shanghai")
+        );
+    }
+}

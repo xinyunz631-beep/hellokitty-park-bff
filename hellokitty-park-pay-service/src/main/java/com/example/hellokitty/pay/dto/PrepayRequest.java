@@ -1,0 +1,41 @@
+package com.example.hellokitty.pay.dto;
+
+import com.example.hellokitty.pay.domain.PaymentChannel;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
+/**
+ * BFF 调用支付服务创建预支付单的请求。
+ *
+ * @param orderNo     订单号
+ * @param channel     支付渠道
+ * @param amountCent  支付金额，单位分
+ * @param subject     支付标题
+ * @param description 支付描述
+ * @param userUuid      本系统会员 UUID
+ * @param channelOpenId 微信 openid 或支付宝 user_id/open_id
+ * @param payerId       兼容字段，未传 channelOpenId 时作为渠道用户标识
+ */
+public record PrepayRequest(
+        @NotBlank(message = "订单号不能为空")
+        String orderNo,
+
+        @NotNull(message = "支付渠道不能为空")
+        PaymentChannel channel,
+
+        @Min(value = 1, message = "支付金额必须大于 0")
+        long amountCent,
+
+        @NotBlank(message = "支付标题不能为空")
+        String subject,
+
+        String description,
+
+        String userUuid,
+
+        String channelOpenId,
+
+        String payerId
+) {
+}

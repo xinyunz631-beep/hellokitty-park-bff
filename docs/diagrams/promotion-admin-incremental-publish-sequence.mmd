@@ -1,0 +1,23 @@
+sequenceDiagram
+    autonumber
+    participant Console as 后台控制台
+    participant Admin as hellokitty-park-admin-config-service
+    participant DB as Postgres
+    participant Redis as Redis
+    participant Promo as hellokitty-park-promotion-service
+
+    Console->>Admin: POST /api/admin-config/promotion/publish/incremental
+    Admin->>Admin: 校验 publishType/changeType/sceneType/targetNo
+    Admin->>Redis: 写入 hellokitty:promotion:config:{type}:{scene}:{target}
+    alt 发布节假日配置
+        Admin->>Redis: 写入 hellokitty:promotion:holiday:{scene}:{date}
+    end
+    Admin->>Redis: LPUSH hellokitty:promotion:sync:incremental
+    Admin->>DB: INSERT admin_promotion_publish_log
+    Admin-->>Console: 返回 publishNo、redisKey、syncVersion
+    Promo->>Redis: 促销试算时优先读取节假日缓存
+    alt Redis 未命中
+        Promo->>DB: 查询 promotion_holiday_calendar
+    end
+    Promo->>DB: MyBatis 查询活动、用户券
+    Promo-->>Console: 促销可用性已按增量配置生效

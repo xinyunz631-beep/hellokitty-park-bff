@@ -1,0 +1,53 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户/小程序
+    participant BFF as hellokitty-park-bff-service
+    participant MEMBER as hellokitty-park-member-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant REDIS as Redis 规则/券缓存
+    participant DB as Postgres 促销/券/活动表
+    participant ORDER as hellokitty-park-order-service
+
+    U->>BFF: 乐园商城购物车结算
+    BFF->>MEMBER: 查询会员等级/标签/权益
+    MEMBER-->>BFF: 返回会员信息
+
+    BFF->>PROMO: POST /api/promotion/quote<br/>商城试算请求
+    Note over BFF,PROMO: sceneType=MALL<br/>SKU、品牌、类目、金额、会员、地址、运费、指定优惠券
+
+    PROMO->>REDIS: 查询促销规则缓存
+    alt 缓存未命中
+        PROMO->>DB: 查询有效乐园商城促销
+        DB-->>PROMO: 商品促销、商城满减、平台满减、会员价、包邮规则
+        PROMO->>REDIS: 写入规则缓存
+    end
+
+    PROMO->>DB: 查询用户可用优惠券
+    DB-->>PROMO: 平台券、店铺券、商品券、品类券、运费券
+
+    PROMO->>RULE: 构建乐园商城促销上下文并执行规则
+    Note over PROMO,RULE: SKU、店铺、品牌、类目、会员等级、地域、支付渠道、活动时段
+    RULE-->>PROMO: 返回命中的自动促销候选
+    Note over RULE,PROMO: 秒杀价、会员价、N件折扣、满减、满折、满赠、包邮
+
+    PROMO->>PROMO: 执行互斥过滤
+    Note over PROMO: 商品价互斥、商城券/平台券叠加规则、活动互斥组、赠品互斥、预算互斥
+    PROMO->>PROMO: 生成商品/商城/平台促销组合
+    PROMO->>PROMO: 枚举可用优惠券组合
+    PROMO->>PROMO: 计算最优折扣方案
+    Note over PROMO: 商品维度分摊、商城维度分摊、平台维度分摊、运费优惠
+
+    PROMO-->>BFF: 返回试算结果
+    Note over PROMO,BFF: 商品优惠、店铺优惠、平台优惠、券优惠、运费优惠、推荐券、最终应付
+    BFF-->>U: 展示最优优惠方案
+
+    U->>BFF: 提交订单
+    BFF->>PROMO: POST /api/promotion/lock<br/>锁定优惠方案
+    PROMO->>DB: 校验活动/券库存/用户使用次数/互斥快照
+    PROMO->>DB: 锁券、扣减券库存、保存优惠快照
+    PROMO-->>BFF: 返回 promotionSnapshotId
+
+    BFF->>ORDER: 创建订单，携带优惠快照ID
+    ORDER-->>BFF: 返回订单创建结果
+    BFF-->>U: 返回待支付订单

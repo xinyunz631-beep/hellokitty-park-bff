@@ -1,0 +1,107 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HelloKitty 乐园 Pay API",
+    "description": "支付服务内部接口，包含微信/支付宝预支付、主动查询和支付回调。",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8084",
+      "description": "本地 Pay 服务"
+    }
+  ],
+  "paths": {
+    "/api/pay/status": {
+      "get": {
+        "tags": [
+          "支付服务"
+        ],
+        "summary": "查询支付服务状态",
+        "responses": {
+          "200": {
+            "description": "返回模块状态"
+          }
+        }
+      }
+    },
+    "/api/pay/prepay": {
+      "post": {
+        "tags": [
+          "支付服务"
+        ],
+        "summary": "创建微信或支付宝预支付单",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "orderNo": "ORDER202604260001",
+                "channel": "WECHAT",
+                "amountCent": 9900,
+                "subject": "HelloKitty 乐园门票",
+                "description": "单日成人票",
+                "userUuid": "MEMBER-UUID-001",
+                "channelOpenId": "openid-or-user-id"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回 payNo、状态和小程序拉起支付参数"
+          }
+        }
+      }
+    },
+    "/api/pay/payments/{payNo}": {
+      "get": {
+        "tags": [
+          "支付服务"
+        ],
+        "summary": "主动查询支付状态",
+        "parameters": [
+          {
+            "name": "payNo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回支付状态，必要时同步渠道已支付结果并发送订单 MQ"
+          }
+        }
+      }
+    },
+    "/api/pay/callback/wechat": {
+      "post": {
+        "tags": [
+          "支付回调"
+        ],
+        "summary": "微信支付成功回调",
+        "responses": {
+          "200": {
+            "description": "返回微信要求的 SUCCESS 响应"
+          }
+        }
+      }
+    },
+    "/api/pay/callback/alipay": {
+      "post": {
+        "tags": [
+          "支付回调"
+        ],
+        "summary": "支付宝支付成功回调",
+        "responses": {
+          "200": {
+            "description": "返回支付宝要求的 success 文本"
+          }
+        }
+      }
+    }
+  }
+}

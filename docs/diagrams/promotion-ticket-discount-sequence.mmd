@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户/小程序
+    participant BFF as hellokitty-park-bff-service
+    participant TICKET as 门票/订单服务
+    participant MEMBER as hellokitty-park-member-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant DB as Postgres 促销/券/库存表
+
+    U->>BFF: 选择票种、入园日期、游客信息
+    BFF->>TICKET: 查询票种基础价、日历库存、实名限制
+    TICKET-->>BFF: 成人票、儿童票、亲子票、年卡、库存
+    BFF->>MEMBER: 查询会员等级、生日、权益标签
+    MEMBER-->>BFF: 返回会员信息
+
+    BFF->>PROMO: POST /api/promotion/quote<br/>sceneType=TICKET
+    Note over BFF,PROMO: 票种、入园日期、游客类型、会员、渠道、指定券
+
+    PROMO->>DB: 查询门票活动和用户可用券
+    DB-->>PROMO: 早鸟价、亲子套票、会员折扣、生日券、渠道券、满减券
+
+    PROMO->>RULE: 构建门票促销上下文并执行规则
+    Note over PROMO,RULE: 日期、节假日、票种、游客年龄、会员等级、购票数量、渠道
+    RULE-->>PROMO: 返回门票优惠候选
+
+    PROMO->>PROMO: 执行门票互斥过滤
+    Note over PROMO: 早鸟价/会员价/特价互斥<br/>亲子套票占用成人票+儿童票<br/>门票券与平台券按配置叠加
+    PROMO->>PROMO: 计算门票最优折扣和分摊
+    PROMO->>DB: 保存门票试算快照
+    PROMO-->>BFF: 返回门票优惠明细、最终应付、推荐券
+
+    U->>BFF: 提交门票订单
+    BFF->>PROMO: POST /api/promotion/lock
+    PROMO->>DB: 锁券、校验活动和票种上下文
+    PROMO-->>BFF: 返回 promotionSnapshotId
+
+    BFF->>TICKET: 创建门票订单，携带优惠快照ID
+    TICKET-->>BFF: 返回待支付门票订单
+    BFF-->>U: 返回下单结果

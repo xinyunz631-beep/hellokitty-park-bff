@@ -1,0 +1,100 @@
+package com.example.hellokitty.promotion.controller;
+
+import com.example.hellokitty.promotion.service.PromotionService;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
+import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionLockRequest;
+import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
+import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
+import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
+import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * 营销促销服务对 BFF 暴露的内部接口。
+ */
+@Tag(name = "Promotion 促销接口", description = "门票、乐园商城、园区餐饮统一促销试算、锁定、核销和释放")
+@Validated
+@RestController
+@RequestMapping("/api/promotion")
+public class PromotionController {
+
+    private final PromotionService promotionService;
+
+    public PromotionController(PromotionService promotionService) {
+        this.promotionService = promotionService;
+    }
+
+    @GetMapping("/status")
+    @Operation(summary = "查询促销服务状态")
+    public ApiResponse<ModuleStatus> status() {
+        return ApiResponse.ok(promotionService.status());
+    }
+
+    /**
+     * 促销试算，返回最优优惠方案。
+     */
+    @PostMapping("/quote")
+    @Operation(summary = "促销试算", description = "根据 sceneType 对门票、商城、餐饮统一计算自动优惠和优惠券最优组合。")
+    public ApiResponse<PromotionQuoteResponse> quote(@Valid @RequestBody PromotionQuoteRequest request) {
+        return ApiResponse.ok(promotionService.quote(request));
+    }
+
+    /**
+     * 下单前锁定优惠方案。
+     */
+    @PostMapping("/lock")
+    @Operation(summary = "锁定优惠", description = "下单前锁定试算快照和已使用优惠券，返回 promotionSnapshotNo。")
+    public ApiResponse<PromotionLockResponse> lock(@Valid @RequestBody PromotionLockRequest request) {
+        return ApiResponse.ok(promotionService.lock(request));
+    }
+
+    /**
+     * 支付成功后核销优惠。
+     */
+    @PostMapping("/confirm")
+    @Operation(summary = "核销优惠", description = "支付成功后将锁定快照改为已核销，并将优惠券改为已使用。")
+    public ApiResponse<PromotionSnapshotResponse> confirm(@Valid @RequestBody PromotionConfirmRequest request) {
+        return ApiResponse.ok(promotionService.confirm(request));
+    }
+
+    /**
+     * 订单取消或支付超时释放优惠。
+     */
+    @PostMapping("/release")
+    @Operation(summary = "释放优惠", description = "订单取消或支付超时后释放锁定的优惠券和促销快照。")
+    public ApiResponse<PromotionSnapshotResponse> release(@Valid @RequestBody PromotionReleaseRequest request) {
+        return ApiResponse.ok(promotionService.release(request));
+    }
+
+    /**
+     * 查询用户在某个场景下的可用券。
+     */
+    @GetMapping("/coupons/available")
+    @Operation(summary = "查询可用优惠券", description = "按促销场景和用户查询当前订单金额可用的优惠券。")
+    public ApiResponse<AvailableCouponsResponse> availableCoupons(
+            @RequestParam PromotionSceneType sceneType,
+            @NotBlank(message = "用户 ID 不能为空")
+            @RequestParam String userId,
+            @Min(value = 0, message = "订单金额不能小于 0")
+            @RequestParam(defaultValue = "0") long orderAmountCent
+    ) {
+        return ApiResponse.ok(promotionService.availableCoupons(sceneType, userId, orderAmountCent));
+    }
+}

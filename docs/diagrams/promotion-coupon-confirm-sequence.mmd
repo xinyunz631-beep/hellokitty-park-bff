@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant PAY as hellokitty-park-pay-service
+    participant MQ as RabbitMQ order.payment.paid
+    participant ORDER as hellokitty-park-order-service
+    participant PROMO as hellokitty-park-promotion-service
+    participant DB as Postgres 促销/券/快照表
+
+    PAY->>MQ: 发送支付成功消息
+    MQ->>ORDER: 订单服务消费支付成功
+    ORDER->>PROMO: POST /api/promotion/confirm<br/>核销优惠快照
+    PROMO->>DB: 查询 promotionSnapshotId
+    PROMO->>DB: 校验快照状态为 LOCKED
+    PROMO->>DB: 优惠券从 LOCKED 改为 USED
+    PROMO->>DB: 活动使用次数、预算、优惠分摊累计
+    PROMO-->>ORDER: 返回核销成功
+    ORDER->>ORDER: 更新订单为已支付

@@ -1,0 +1,38 @@
+sequenceDiagram
+    autonumber
+    participant PROMO as hellokitty-park-promotion-service
+    participant RULE as Drools 规则引擎
+    participant EX as 互斥过滤器
+    participant CALC as 最优折扣计算器
+    participant DB as Postgres 促销/券/活动表
+
+    PROMO->>RULE: 输入订单上下文，执行活动命中规则
+    RULE-->>PROMO: 返回自动促销候选、可用券候选、叠加配置
+
+    PROMO->>EX: 载入候选优惠并执行互斥判断
+    EX->>EX: 按活动互斥组过滤
+    EX->>EX: 按优惠类型互斥过滤
+    Note over EX: 会员价、秒杀价、特价、第二份半价通常只保留一个商品价优惠
+    EX->>EX: 按商品占用互斥过滤
+    Note over EX: 同一件商品不能同时参与两个会改变商品价的活动，除非规则明确允许
+    EX->>EX: 按券叠加规则过滤
+    Note over EX: 商品券、品类券、店铺券、平台券、运费券按配置决定是否可叠加
+    EX->>EX: 按预算/库存/次数过滤
+    EX-->>PROMO: 返回合法候选集合
+
+    PROMO->>CALC: 生成所有合法优惠组合
+    CALC->>CALC: 先计算商品级自动优惠
+    CALC->>CALC: 再计算订单级自动优惠
+    CALC->>CALC: 再计算优惠券优惠
+    CALC->>CALC: 最后计算配送费/运费优惠
+    Note over CALC: 每一步都记录分摊明细，避免退款、售后、对账时无法还原
+
+    CALC->>CALC: 对比每个组合的最终应付金额
+    alt 多个组合应付金额相同
+        CALC->>CALC: 按优先级排序
+        Note over CALC: 用户券优先、临期券优先、平台成本低优先、活动优先级高优先
+    end
+
+    CALC-->>PROMO: 返回最优优惠方案
+    PROMO->>DB: 保存试算快照/锁定快照时写入互斥结果
+    DB-->>PROMO: 返回快照ID

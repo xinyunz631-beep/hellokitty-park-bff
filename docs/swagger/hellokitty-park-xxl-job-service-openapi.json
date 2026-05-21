@@ -1,0 +1,55 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HelloKitty 乐园 XXL-JOB API",
+    "description": "调度服务内部接口，支持状态查询和节假日定时/手动同步。",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8087",
+      "description": "本地 XXL-JOB 服务"
+    }
+  ],
+  "paths": {
+    "/api/xxl-job/status": {
+      "get": {
+        "tags": [
+          "XXL-JOB 调度接口"
+        ],
+        "summary": "查询调度服务状态",
+        "responses": {
+          "200": {
+            "description": "返回模块状态"
+          }
+        }
+      }
+    },
+    "/api/xxl-job/holiday/sync": {
+      "post": {
+        "tags": [
+          "XXL-JOB 调度接口"
+        ],
+        "summary": "手动同步节假日",
+        "description": "同步指定年份节假日到 promotion_holiday_calendar，并刷新 Redis 缓存。",
+        "parameters": [
+          {
+            "name": "years",
+            "in": "query",
+            "required": false,
+            "description": "为空时同步当前年和下一年；支持 2026、2026,2027、2026-2028。",
+            "schema": {
+              "type": "string",
+              "example": "2026,2027"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回同步年份、拉取数量、入库数量和缓存刷新数量"
+          }
+        }
+      }
+    }
+  }
+}
