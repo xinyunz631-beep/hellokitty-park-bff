@@ -10,7 +10,7 @@
 | Markdown 兼容性 | 使用标题、表格、列表、代码块和 PNG 图片引用，不依赖 HTML |
 | 金额单位 | 示例字段中 `amountCent`、`unitPriceCent`、`orderAmountCent` 使用分作为单位 |
 | 外部入口建议 | 小程序/前端优先调用 BFF；业务服务接口主要用于内部联调 |
-| 公网测试入口 | `https://probiotic-bounce-feisty.ngrok-free.dev` |
+| 公网测试入口 | `https://hellokitty-uat.yoursite.xin` |
 
 ## 2. 服务地址
 
@@ -26,15 +26,15 @@
 
 | 用途 | 地址 |
 | --- | --- |
-| BFF 公网测试地址 | `https://probiotic-bounce-feisty.ngrok-free.dev` |
-| 促销试算完整地址 | `https://probiotic-bounce-feisty.ngrok-free.dev/api/bff/promotion/quote` |
+| BFF 公网测试地址 | `https://hellokitty-uat.yoursite.xin` |
+| 促销试算完整地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/quote` |
 
 ## 3. 公共调用约定
 
 | 类型 | 约定 |
 | --- | --- |
 | Content-Type | `application/json` |
-| ngrok 免费域名提示页 | API 调用需加请求头 `ngrok-skip-browser-warning: 1`；浏览器访问会先出现提示页，点击 `Visit Site` 后继续 |
+| 公网 HTTPS 域名 | 使用已备案域名 `https://hellokitty-uat.yoursite.xin`，无需 ngrok 额外请求头 |
 | 登录接口 | `POST /api/bff/auth/mini-program/login` 不需要认证 |
 | BFF 业务接口 | 通常需要登录态；高风险写接口按接口描述携带 `X-Timestamp`、`X-Nonce`、`X-Body-Sha256`、`X-Signature` |
 | 支付回调 | 微信、支付宝回调接口由支付渠道调用，返回内容以接口响应说明为准 |

@@ -76,11 +76,31 @@ set +a
 测试环境 BFF 前端入口：
 
 ```text
-https://probiotic-bounce-feisty.ngrok-free.dev
+https://hellokitty-uat.yoursite.xin
 http://47.99.149.184:8080
 ```
 
-BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`；临时 HTTPS 域名由 `hellokitty-ngrok` 转发到公网 IP 的 Nginx，再反代到 BFF `8080`。
+BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`；备案 HTTPS 域名由 Nginx 配置证书并反代到 BFF `8080`。ngrok 免费域名只作为临时兜底入口。
+
+## Git 分支约定
+
+| 分支 | 角色 | 说明 |
+| --- | --- | --- |
+| `dev` | 开发分支 | 日常开发入口 |
+| `uat` | 测试分支 | 联调和验收 |
+| `prod` | 预发布分支 | 生产发布候选 |
+| `main` | 主分支 | 稳定基线，最终归档 |
+
+分支流转顺序：
+
+```text
+dev -> uat -> prod -> main -> dev
+```
+
+每次更新和提交都记录在根目录的 [release-records](release-records/README.md) 里：
+
+- [上传记录](release-records/upload-log.md)
+- [提交版本记录](release-records/commit-log.md)
 
 ## 本地测试域名
 
@@ -110,7 +130,13 @@ DUCKDNS_DOMAIN=hellokitty-park DUCKDNS_TOKEN=your-token scripts/update-duckdns.s
 scripts/start-ngrok-tunnel.sh
 ```
 
-当前 ngrok 免费静态域名：
+当前公网测试主域名：
+
+```text
+https://hellokitty-uat.yoursite.xin
+```
+
+ngrok 免费静态域名作为临时兜底：
 
 ```text
 https://probiotic-bounce-feisty.ngrok-free.dev

@@ -58,7 +58,13 @@ DuckDNS only maps a domain to your public IP. To access local services from the 
 
 ## Stable Public HTTPS Tunnel
 
-For other people, phones outside your Wi-Fi, or WeChat callback testing, use ngrok. This Mac already has the ngrok agent token configured, and the free static HTTPS domain is:
+The current public HTTPS entry for the deployed test environment is:
+
+```text
+https://hellokitty-uat.yoursite.xin
+```
+
+For other people, phones outside your Wi-Fi, or WeChat callback testing against a local service, use ngrok. This Mac already has the ngrok agent token configured, and the free static HTTPS domain is:
 
 ```text
 https://probiotic-bounce-feisty.ngrok-free.dev
