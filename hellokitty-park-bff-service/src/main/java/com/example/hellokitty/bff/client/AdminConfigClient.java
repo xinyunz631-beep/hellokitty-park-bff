@@ -2,8 +2,13 @@ package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.List;
 
 /**
  * 后台配置服务的 Feign 客户端。
@@ -22,4 +27,19 @@ public interface AdminConfigClient extends ModuleStatusClient {
      */
     @GetMapping("/defaults")
     ApiResponse<AdminConfigSnapshot> defaults();
+
+    /**
+     * 查询 CMS 资源位可见列表。
+     */
+    @GetMapping("/cms/resources/active")
+    ApiResponse<List<CmsResourceSlotView>> activeCmsResources(
+            @RequestParam("sceneType") String sceneType,
+            @RequestParam("pageCode") String pageCode
+    );
+
+    /**
+     * 查询单个 CMS 资源位。
+     */
+    @GetMapping("/cms/resources/{slotCode}")
+    ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
 }

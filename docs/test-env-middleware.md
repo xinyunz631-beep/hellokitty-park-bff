@@ -20,6 +20,16 @@
 | BFF 临时 HTTPS | `https://probiotic-bounce-feisty.ngrok-free.dev` | ngrok 免费域名，临时兜底入口 | - | - |
 | BFF 历史 HTTPS | `https://hellokitty-uat.wrwdb.cn` | 历史域名，不再作为前端主入口 | - | - |
 
+## 本地业务服务地址
+
+| 服务 | 地址 | 说明 |
+| --- | --- | --- |
+| menu-service | `http://localhost:8085` | 购票列表、菜单读接口 |
+| admin-config-service | `http://localhost:8086` | CMS 资源位、后台配置和发布接口 |
+| promotion-service | `http://localhost:8082` | 通用促销试算和核销 |
+| pay-service | `http://localhost:8084` | 支付预下单和回调 |
+| xxl-job-service | `http://localhost:8087` | 节假日同步调度 |
+
 ## 本地连接测试环境
 
 项目的各服务 `application.yml` 已经使用环境变量读取 PostgreSQL、Redis、RabbitMQ、Nacos 地址。启动服务前先导入测试环境变量：
