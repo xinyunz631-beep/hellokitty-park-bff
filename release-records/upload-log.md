@@ -4,3 +4,4 @@
 | --- | --- | --- | --- | --- |
 | 2026-05-22 | main | `release-records/uploads/` | 初始发布记录目录 | 以后每次更新追加一行 |
 | 2026-05-27 | main | `release-records/uploads/2026-05-27-purchase-module/` | 购票模块 SQL、接口说明和发布归档 | 统一追加购票模块记录 |
+| 2026-05-27 | main | `release-records/uploads/2026-05-27-purchase-module/purchase-module-api.md` | 补充 BFF CMS 和后台购票配置接口说明 | 修正接口文档缺口 |

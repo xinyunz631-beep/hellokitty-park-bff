@@ -13,8 +13,8 @@
 
 ## 2. 模块边界
 
-- `menu-service` 负责购票列表、票种列表、页面菜单类读接口
-- `admin-config-service` 负责 CMS 资源位、后台配置、发布类接口
+- `menu-service` 负责购票列表、票种列表、页面菜单类前台读接口
+- `admin-config-service` 负责 CMS 资源位、后台购票列表配置、后台配置、发布类接口
 - `bff-service` 只做聚合和鉴权，不直接访问业务数据库
 
 ## 3. 接口分层

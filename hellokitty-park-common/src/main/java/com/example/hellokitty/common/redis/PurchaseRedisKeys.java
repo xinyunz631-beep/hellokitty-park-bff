@@ -18,10 +18,24 @@ public final class PurchaseRedisKeys {
     }
 
     /**
+     * 购票列表全量配置缓存 key。
+     */
+    public static String menuAllList(String sceneType) {
+        return PREFIX + ":menu:list:ALL:" + sceneType;
+    }
+
+    /**
      * 单个购票菜单项缓存 key。
      */
     public static String menuItem(String menuNo) {
         return PREFIX + ":menu:item:" + menuNo;
+    }
+
+    /**
+     * 后台购票列表配置详情缓存 key。
+     */
+    public static String menuConfigItem(String menuNo) {
+        return PREFIX + ":menu:config:item:" + menuNo;
     }
 
     /**

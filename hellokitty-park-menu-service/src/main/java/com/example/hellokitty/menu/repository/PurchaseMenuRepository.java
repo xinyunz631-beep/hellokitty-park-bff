@@ -64,7 +64,7 @@ public class PurchaseMenuRepository {
 
         Optional<PurchaseMenuItemView> cached = readOne(redisKey);
         if (cached.isPresent()) {
-            return cached;
+            return cached.filter(this::isVisible);
         }
 
         try {
@@ -73,9 +73,12 @@ public class PurchaseMenuRepository {
                             SELECT menu_no, scene_type, menu_name, subtitle, image_url, link_type, link_target,
                                    price_cent, original_price_cent, badge_text, sort_order, status,
                                    holiday_available, start_at, end_at, description
-                              FROM menu_purchase_item
+                             FROM menu_purchase_item
                              WHERE menu_no = ?
+                               AND status = 'ENABLED'
                                AND deleted = FALSE
+                               AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
+                               AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)
                             """,
                     new BeanPropertyRowMapper<>(PurchaseMenuRecord.class),
                     normalizedMenuNo
@@ -177,6 +180,10 @@ public class PurchaseMenuRepository {
         );
     }
 
+    private boolean isVisible(PurchaseMenuItemView view) {
+        return "ENABLED".equalsIgnoreCase(view.status());
+    }
+
     private int value(Integer value) {
         return value == null ? 0 : value;
     }
@@ -193,6 +200,6 @@ public class PurchaseMenuRepository {
         if (!StringUtils.hasText(value)) {
             throw new BizException("MENU_PURCHASE_PARAM_INVALID", "menuNo 不能为空");
         }
-        return value.trim();
+        return value.trim().toUpperCase();
     }
 }

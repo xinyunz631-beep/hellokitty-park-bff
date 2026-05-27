@@ -6,6 +6,7 @@
 
 - `menu_purchase_item.sql`：购票列表表结构与种子数据
 - `admin_cms_resource_slot.sql`：CMS 资源位表结构与种子数据
+- `purchase-module-api.md`：小程序前端和后台控制台接口说明
 
 ## 对应代码
 

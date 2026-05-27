@@ -23,6 +23,8 @@ public class MiniProgramSecurityProperties {
             "/v3/api-docs/**",
             "/actuator/health",
             "/actuator/health/**",
+            "/api/bff/purchase/**",
+            "/api/bff/cms/**",
             "/error"
     ));
 
