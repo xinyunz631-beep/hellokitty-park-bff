@@ -17,6 +17,7 @@
 | BFF | `http://47.99.149.184:8080` | 前端测试入口，直连 Java 端口 | - | - |
 | BFF | `http://47.99.149.184` | Nginx 反代入口，80 -> 8080 | - | - |
 | BFF HTTPS | `https://hellokitty-uat.yoursite.xin` | 当前备案主测试入口，Nginx 443 -> BFF 8080 | - | - |
+| Jenkins | `https://hellokitty-uat.yoursite.xin/jenkins/` | CI/CD 控制台，Nginx 443 -> 127.0.0.1:8088 | - | 首次安装密码见 `/opt/hellokitty-park/jenkins_home/secrets/initialAdminPassword` |
 | BFF 临时 HTTPS | `https://probiotic-bounce-feisty.ngrok-free.dev` | ngrok 免费域名，临时兜底入口 | - | - |
 | BFF 历史 HTTPS | `https://hellokitty-uat.wrwdb.cn` | 历史域名，不再作为前端主入口 | - | - |
 
@@ -76,6 +77,16 @@ tail -f /opt/hellokitty-park/logs/admin-config/supervisor.log
 tail -f /opt/hellokitty-park/logs/bff/supervisor.log
 ```
 
+Jenkins 也由 supervisor 托管，必要时手动启动：
+
+```bash
+supervisorctl status hellokitty-jenkins
+supervisorctl start hellokitty-jenkins
+supervisorctl stop hellokitty-jenkins
+supervisorctl restart hellokitty-jenkins
+tail -f /opt/hellokitty-park/logs/jenkins/supervisor.log
+```
+
 应用日志按级别分开写入文件。`LOG_PATH` 默认是 `./logs/${spring.application.name}`，测试环境按服务分别设置到 `/opt/hellokitty-park/logs/{service}`：
 
 ```bash
@@ -97,9 +108,12 @@ tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-error.log
 /opt/hellokitty-park/apps/admin-config/run-admin-config.sh
 /opt/hellokitty-park/apps/bff/hellokitty-park-bff-service.jar
 /opt/hellokitty-park/apps/bff/bff.env
+/opt/hellokitty-park/jenkins/jenkins.war
+/opt/hellokitty-park/jenkins_home/
 /etc/supervisord.d/hellokitty-menu.ini
 /etc/supervisord.d/hellokitty-admin-config.ini
 /etc/supervisord.d/hellokitty-bff.ini
+/etc/supervisord.d/hellokitty-jenkins.ini
 /etc/supervisord.d/hellokitty-ngrok.ini
 /etc/nginx/conf.d/hellokitty-bff.conf
 /etc/nginx/ssl/hellokitty-uat.xyz/fullchain.pem
@@ -124,6 +138,8 @@ mvn -Djava.version=21 -pl hellokitty-park-menu-service,hellokitty-park-admin-con
 BFF 启动脚本会先等待本机 Redis、RabbitMQ、Nacos 端口可用，再额外等待一段缓冲时间启动 Java。当前测试机内存较小，BFF JVM 已限制为 `-Xmx256m`，menu/admin-config JVM 限制为 `-Xmx192m`。
 
 HTTPS 证书已部署到 Nginx，当前主测试域名证书包含 `hellokitty-uat.yoursite.xin` 和 `www.hellokitty-uat.yoursite.xin`，有效期到 `2026-08-19 23:59:59 GMT`。历史 `.xyz`、`.wrwdb.cn` 域名证书仍保留，但不再作为前端主入口。
+
+Jenkins 当前监听 `127.0.0.1:8088`，通过 Nginx 的 `/jenkins/` 前缀对外暴露。首次安装密码文件位于 `/opt/hellokitty-park/jenkins_home/secrets/initialAdminPassword`。
 
 ## 测试域名说明
 
