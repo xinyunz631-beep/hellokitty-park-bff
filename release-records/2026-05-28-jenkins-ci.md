@@ -59,7 +59,7 @@ Jenkins 任务 `hellokitty-park-deploy` 已补充分支和模块勾选参数：
 
 | 参数 | 类型 | 可选值/示例 | 说明 |
 | --- | --- | --- | --- |
-| `GIT_BRANCH` | 下拉选择 | `main`、`dev`、`uat`、`prod` | 从 GitHub 拉取指定分支构建 |
+| `GIT_BRANCH` | 下拉选择 | `dev`、`uat`、`prod`、`main` | 从 GitHub 拉取指定分支构建 |
 | `DEPLOY_MENU` | 勾选框 | 勾选/不勾选 | 是否部署 `menu` 模块 |
 | `DEPLOY_MEMBER` | 勾选框 | 勾选/不勾选 | 是否部署 `member` 模块 |
 | `DEPLOY_ADMIN_CONFIG` | 勾选框 | 勾选/不勾选 | 是否部署 `admin-config` 模块 |
@@ -108,7 +108,7 @@ Jar not found for module: bff
 
 原因是 Jenkins 进程仍在使用旧脚本，旧脚本按 `artifact-*.jar` 查找产物；实际 Spring Boot 产物为 `hellokitty-park-bff-service.jar`。重启 `hellokitty-jenkins` 后，Jenkins 已加载新的 `artifact*.jar` 匹配规则。
 
-已重新触发 `main` 分支只发布 `bff` 的第 3 次构建，结果为 `SUCCESS`，并确认发布脚本安装的是：
+已重新触发 `uat` 分支只发布 `bff` 的第 3 次构建，结果为 `SUCCESS`，并确认发布脚本安装的是：
 
 ```text
 hellokitty-park-bff-service/target/hellokitty-park-bff-service.jar
@@ -131,4 +131,4 @@ BFF 启动脚本也已补充对 `8085` 和 `8086` 的等待，避免 BFF 在本�
 /opt/hellokitty-park/apps/bff/run-bff.sh.before-admin-wait.*
 ```
 
-已重新触发 `main` 分支只发布 `bff` 的第 5 次构建，结果为 `SUCCESS`，日志确认已等待 BFF、member、menu、admin-config 健康检查。
+已重新触发 `uat` 分支只发布 `bff` 的第 5 次构建，结果为 `SUCCESS`，日志确认已等待 BFF、member、menu、admin-config 健康检查。
