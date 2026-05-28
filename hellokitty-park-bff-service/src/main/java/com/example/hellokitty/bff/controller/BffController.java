@@ -8,17 +8,28 @@ import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.client.XxlJobClient;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.crm.CrmMemberAddressView;
+import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 
@@ -95,5 +106,44 @@ public class BffController {
     public ApiResponse<AdminConfigSnapshot> adminConfigDefaults() {
         log.info("查询后台默认配置");
         return adminConfigClient.defaults();
+    }
+
+    @GetMapping("/crm/center")
+    @RateLimited(resource = "bff-crm-center")
+    @Operation(summary = "查询会员中心聚合数据", description = "小程序会员页顶部资料、等级规则和当前等级权益。")
+    public ApiResponse<CrmMemberCenterView> crmCenter(@AuthenticationPrincipal AuthenticatedUser user) {
+        return memberClient.center(identity(user));
+    }
+
+    @GetMapping("/crm/profile")
+    @RateLimited(resource = "bff-crm-profile")
+    @Operation(summary = "查询会员资料", description = "小程序个人资料页使用。")
+    public ApiResponse<CrmMemberProfileView> crmProfile(@AuthenticationPrincipal AuthenticatedUser user) {
+        return memberClient.profile(identity(user));
+    }
+
+    @PostMapping("/crm/profile")
+    @RateLimited(resource = "bff-crm-profile-save")
+    @Operation(summary = "保存会员资料", description = "小程序个人资料编辑使用，POST 接口需要携带 BFF 签名头。")
+    public ApiResponse<CrmMemberProfileView> crmUpdateProfile(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CrmMemberProfileUpdateRequest request
+    ) {
+        return memberClient.updateProfile(new CrmMemberProfileSaveRequest(identity(user), request));
+    }
+
+    @GetMapping("/crm/addresses")
+    @RateLimited(resource = "bff-crm-addresses")
+    @Operation(summary = "查询会员地址列表", description = "小程序我的地址入口使用。")
+    public ApiResponse<List<CrmMemberAddressView>> crmAddresses(@AuthenticationPrincipal AuthenticatedUser user) {
+        return memberClient.addresses(identity(user));
+    }
+
+    private CrmMemberIdentity identity(AuthenticatedUser user) {
+        return new CrmMemberIdentity(
+                user.platform().name(),
+                user.appId(),
+                user.externalUserId()
+        );
     }
 }
