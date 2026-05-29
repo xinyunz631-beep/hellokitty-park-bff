@@ -72,3 +72,35 @@ HOTEL=1
 MALL=1
 SERVICE=5
 ```
+
+## 6. UAT 发布验证
+
+代码提交：
+
+```text
+027908e feat(crm): 补齐小程序 P0/P1 接口
+```
+
+Jenkins 发布：
+
+| 项目 | 结果 |
+| --- | --- |
+| Job | `hellokitty-park-deploy` |
+| Build | `#8` |
+| 分支 | `uat` |
+| 模块 | `member`、`admin-config`、`bff` |
+| 结果 | `SUCCESS` |
+
+部署后验证：
+
+```text
+GET https://hellokitty-uat.yoursite.xin/bff/actuator/health
+HTTP 200
+{"groups":["liveness","readiness"],"status":"UP"}
+```
+
+```text
+GET http://47.99.149.184:8086/api/admin-config/crm/p1/items/active?itemType=MALL
+HTTP 200
+data[0].itemNo = MALL_OFFICIAL
+```
