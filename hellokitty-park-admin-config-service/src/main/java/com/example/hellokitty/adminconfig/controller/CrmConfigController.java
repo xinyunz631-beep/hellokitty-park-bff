@@ -2,10 +2,12 @@ package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.CrmBenefitUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.CrmLevelRuleUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.CrmP1ConfigItemUpsertRequest;
 import com.example.hellokitty.adminconfig.service.CrmConfigService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
+import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -122,6 +124,51 @@ public class CrmConfigController {
     public ApiResponse<Void> deleteBenefit(@PathVariable String benefitNo) {
         log.info("删除 CRM 会员权益 benefitNo={}", benefitNo);
         crmConfigService.deleteBenefit(benefitNo);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/p1/items")
+    @Operation(summary = "查询 P1 功能配置", description = "后台配置使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-p1-item-list")
+    public ApiResponse<List<CrmP1ConfigItemView>> p1Items(
+            @RequestParam(defaultValue = "SERVICE") String itemType
+    ) {
+        log.info("查询 CRM P1 全量配置 itemType={}", itemType);
+        return ApiResponse.ok(crmConfigService.listP1ConfigItems(itemType, false));
+    }
+
+    @GetMapping("/p1/items/active")
+    @Operation(summary = "查询启用 P1 功能配置", description = "小程序展示使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-p1-item-active-list")
+    public ApiResponse<List<CrmP1ConfigItemView>> activeP1Items(
+            @RequestParam(defaultValue = "SERVICE") String itemType
+    ) {
+        log.info("查询 CRM P1 启用配置 itemType={}", itemType);
+        return ApiResponse.ok(crmConfigService.listP1ConfigItems(itemType, true));
+    }
+
+    @GetMapping("/p1/items/{itemNo}")
+    @Operation(summary = "查询 P1 功能配置详情", description = "后台编辑使用，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-p1-item-detail")
+    public ApiResponse<CrmP1ConfigItemView> p1Item(@PathVariable String itemNo) {
+        log.info("查询 CRM P1 配置详情 itemNo={}", itemNo);
+        return ApiResponse.ok(crmConfigService.p1ConfigItem(itemNo));
+    }
+
+    @PostMapping("/p1/items")
+    @Operation(summary = "保存 P1 功能配置", description = "新增或更新商城、领券、兑换、酒店、服务入口配置，保存后刷新 Redis 缓存。")
+    @RateLimited(resource = "admin-config-http-crm-p1-item-upsert")
+    public ApiResponse<CrmP1ConfigItemView> upsertP1Item(@Valid @RequestBody CrmP1ConfigItemUpsertRequest request) {
+        log.info("保存 CRM P1 配置 itemNo={} itemType={}", request.itemNo(), request.itemType());
+        return ApiResponse.ok(crmConfigService.upsertP1ConfigItem(request));
+    }
+
+    @DeleteMapping("/p1/items/{itemNo}")
+    @Operation(summary = "删除 P1 功能配置", description = "软删除 P1 配置并刷新 Redis 缓存。")
+    @RateLimited(resource = "admin-config-http-crm-p1-item-delete")
+    public ApiResponse<Void> deleteP1Item(@PathVariable String itemNo) {
+        log.info("删除 CRM P1 配置 itemNo={}", itemNo);
+        crmConfigService.deleteP1ConfigItem(itemNo);
         return ApiResponse.ok(null);
     }
 }

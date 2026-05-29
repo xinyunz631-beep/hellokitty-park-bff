@@ -1,9 +1,14 @@
 package com.example.hellokitty.member.service;
 
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
@@ -47,6 +52,31 @@ public class MemberService {
     @RateLimited(resource = "member-service-crm-addresses")
     public List<CrmMemberAddressView> addresses(CrmMemberIdentity identity) {
         return crmMemberRepository.findAddresses(identity);
+    }
+
+    @RateLimited(resource = "member-service-crm-address-save")
+    public CrmMemberAddressView saveAddress(CrmMemberAddressSaveRequest request) {
+        return crmMemberRepository.saveAddress(request);
+    }
+
+    @RateLimited(resource = "member-service-crm-address-delete")
+    public void deleteAddress(CrmMemberAddressActionRequest request) {
+        crmMemberRepository.deleteAddress(request);
+    }
+
+    @RateLimited(resource = "member-service-crm-address-default")
+    public CrmMemberAddressView setDefaultAddress(CrmMemberAddressActionRequest request) {
+        return crmMemberRepository.setDefaultAddress(request);
+    }
+
+    @RateLimited(resource = "member-service-crm-member-code")
+    public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
+        return crmMemberRepository.memberCode(identity);
+    }
+
+    @RateLimited(resource = "member-service-crm-legacy-bind")
+    public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
+        return crmMemberRepository.bindLegacyMember(request);
     }
 
     /**

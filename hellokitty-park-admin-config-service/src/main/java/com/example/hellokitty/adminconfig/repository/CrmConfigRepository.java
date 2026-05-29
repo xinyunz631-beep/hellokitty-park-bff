@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
+import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.slf4j.Logger;
@@ -35,6 +36,9 @@ public class CrmConfigRepository {
     };
 
     private static final TypeReference<List<CrmMemberBenefitView>> BENEFIT_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<CrmP1ConfigItemView>> P1_CONFIG_LIST_TYPE = new TypeReference<>() {
     };
 
     private final JdbcTemplate jdbcTemplate;
@@ -292,6 +296,169 @@ public class CrmConfigRepository {
         evictBenefits(current.levelCode(), normalizedBenefitNo);
     }
 
+    public List<CrmP1ConfigItemView> findP1ConfigItems(String itemType, boolean activeOnly) {
+        String normalizedItemType = normalizeCode(itemType, "itemType");
+        String redisKey = activeOnly
+                ? CrmRedisKeys.p1ConfigActiveList(normalizedItemType)
+                : CrmRedisKeys.p1ConfigAllList(normalizedItemType);
+        Optional<List<CrmP1ConfigItemView>> cached = readList(redisKey, P1_CONFIG_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        String sql = """
+                SELECT item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
+                       price_cent, original_price_cent, points_cost, stock_total, stock_available,
+                       badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
+                       description, created_at, updated_at
+                  FROM crm_p1_config_item
+                 WHERE item_type = ?
+                   AND deleted = FALSE
+                """;
+        if (activeOnly) {
+            sql += """
+                   AND status = 'ENABLED'
+                   AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
+                   AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)
+                """;
+        }
+        sql += " ORDER BY sort_order DESC, id DESC";
+        List<CrmP1ConfigItemView> items = jdbcTemplate.query(sql, this::mapP1ConfigItem, normalizedItemType);
+        writeList(redisKey, items);
+        return items;
+    }
+
+    public Optional<CrmP1ConfigItemView> findP1ConfigItem(String itemNo) {
+        String normalizedItemNo = normalizeCode(itemNo, "itemNo");
+        String redisKey = CrmRedisKeys.p1ConfigItem(normalizedItemNo);
+        Optional<CrmP1ConfigItemView> cached = readOne(redisKey, CrmP1ConfigItemView.class);
+        if (cached.isPresent()) {
+            return cached;
+        }
+        Optional<CrmP1ConfigItemView> loaded = loadP1ConfigItem(normalizedItemNo);
+        loaded.ifPresent(item -> writeOne(redisKey, item));
+        return loaded;
+    }
+
+    public CrmP1ConfigItemView upsertP1ConfigItem(
+            String itemNo,
+            String itemType,
+            String itemName,
+            String subtitle,
+            String imageUrl,
+            String linkType,
+            String linkTarget,
+            Long priceCent,
+            Long originalPriceCent,
+            Integer pointsCost,
+            Integer stockTotal,
+            Integer stockAvailable,
+            String badgeText,
+            String tagText,
+            Integer sortOrder,
+            String status,
+            OffsetDateTime startAt,
+            OffsetDateTime endAt,
+            String extraPayload,
+            String description,
+            String updatedBy
+    ) {
+        String normalizedItemNo = normalizeCode(itemNo, "itemNo");
+        String normalizedItemType = normalizeCode(itemType, "itemType");
+        String finalLinkType = StringUtils.hasText(linkType) ? linkType.trim().toUpperCase() : "PAGE";
+        int finalSortOrder = sortOrder == null ? 0 : sortOrder;
+        String finalStatus = normalizeStatus(status);
+        Integer finalStockAvailable = stockAvailable == null ? stockTotal : stockAvailable;
+        OffsetDateTime now = OffsetDateTime.now();
+        Optional<CrmP1ConfigItemView> existing = loadP1ConfigItem(normalizedItemNo);
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_p1_config_item (
+                            item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
+                            price_cent, original_price_cent, points_cost, stock_total, stock_available,
+                            badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
+                            description, created_by, updated_by, created_at, updated_at, deleted, version
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 0)
+                        ON CONFLICT (item_no) DO UPDATE SET
+                            item_type = EXCLUDED.item_type,
+                            item_name = EXCLUDED.item_name,
+                            subtitle = EXCLUDED.subtitle,
+                            image_url = EXCLUDED.image_url,
+                            link_type = EXCLUDED.link_type,
+                            link_target = EXCLUDED.link_target,
+                            price_cent = EXCLUDED.price_cent,
+                            original_price_cent = EXCLUDED.original_price_cent,
+                            points_cost = EXCLUDED.points_cost,
+                            stock_total = EXCLUDED.stock_total,
+                            stock_available = EXCLUDED.stock_available,
+                            badge_text = EXCLUDED.badge_text,
+                            tag_text = EXCLUDED.tag_text,
+                            sort_order = EXCLUDED.sort_order,
+                            status = EXCLUDED.status,
+                            start_at = EXCLUDED.start_at,
+                            end_at = EXCLUDED.end_at,
+                            extra_payload = EXCLUDED.extra_payload,
+                            description = EXCLUDED.description,
+                            updated_by = EXCLUDED.updated_by,
+                            updated_at = EXCLUDED.updated_at,
+                            deleted = FALSE,
+                            version = crm_p1_config_item.version + 1
+                        """,
+                normalizedItemNo,
+                normalizedItemType,
+                itemName,
+                subtitle,
+                imageUrl,
+                finalLinkType,
+                linkTarget,
+                priceCent,
+                originalPriceCent,
+                pointsCost,
+                stockTotal,
+                finalStockAvailable,
+                badgeText,
+                tagText,
+                finalSortOrder,
+                finalStatus,
+                startAt,
+                endAt,
+                extraPayload,
+                description,
+                updatedBy,
+                updatedBy,
+                now,
+                now
+        );
+        evictP1Config(normalizedItemType, normalizedItemNo);
+        existing
+                .filter(item -> !item.itemType().equals(normalizedItemType))
+                .ifPresent(item -> evictP1Config(item.itemType(), normalizedItemNo));
+        return loadP1ConfigItem(normalizedItemNo)
+                .orElseThrow(() -> new IllegalStateException("保存 CRM P1 配置后无法读取"));
+    }
+
+    public void deleteP1ConfigItem(String itemNo) {
+        String normalizedItemNo = normalizeCode(itemNo, "itemNo");
+        CrmP1ConfigItemView current = loadP1ConfigItem(normalizedItemNo)
+                .orElseThrow(() -> new BizException("ADMIN_CRM_P1_ITEM_NOT_FOUND", "CRM P1 配置不存在"));
+        int affected = jdbcTemplate.update(
+                """
+                        UPDATE crm_p1_config_item
+                           SET deleted = TRUE,
+                               status = 'DISABLED',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE item_no = ?
+                           AND deleted = FALSE
+                        """,
+                normalizedItemNo
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_CRM_P1_ITEM_NOT_FOUND", "CRM P1 配置不存在");
+        }
+        evictP1Config(current.itemType(), normalizedItemNo);
+    }
+
     private Optional<CrmMemberLevelRuleView> loadLevel(String levelCode) {
         try {
             CrmMemberLevelRuleView level = jdbcTemplate.queryForObject(
@@ -306,6 +473,27 @@ public class CrmConfigRepository {
                     levelCode
             );
             return Optional.ofNullable(level);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<CrmP1ConfigItemView> loadP1ConfigItem(String itemNo) {
+        try {
+            CrmP1ConfigItemView item = jdbcTemplate.queryForObject(
+                    """
+                            SELECT item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
+                                   price_cent, original_price_cent, points_cost, stock_total, stock_available,
+                                   badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
+                                   description, created_at, updated_at
+                              FROM crm_p1_config_item
+                             WHERE item_no = ?
+                               AND deleted = FALSE
+                            """,
+                    this::mapP1ConfigItem,
+                    itemNo
+            );
+            return Optional.ofNullable(item);
         } catch (EmptyResultDataAccessException ex) {
             return Optional.empty();
         }
@@ -365,6 +553,43 @@ public class CrmConfigRepository {
         );
     }
 
+    private CrmP1ConfigItemView mapP1ConfigItem(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmP1ConfigItemView(
+                rs.getString("item_no"),
+                rs.getString("item_type"),
+                rs.getString("item_name"),
+                rs.getString("subtitle"),
+                rs.getString("image_url"),
+                rs.getString("link_type"),
+                rs.getString("link_target"),
+                nullableLong(rs, "price_cent"),
+                nullableLong(rs, "original_price_cent"),
+                nullableInteger(rs, "points_cost"),
+                nullableInteger(rs, "stock_total"),
+                nullableInteger(rs, "stock_available"),
+                rs.getString("badge_text"),
+                rs.getString("tag_text"),
+                rs.getInt("sort_order"),
+                rs.getString("status"),
+                rs.getObject("start_at", OffsetDateTime.class),
+                rs.getObject("end_at", OffsetDateTime.class),
+                rs.getString("extra_payload"),
+                rs.getString("description"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    private Integer nullableInteger(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
+    }
+
     private <T> Optional<T> readOne(String redisKey, Class<T> type) {
         try {
             String value = redisTemplate.opsForValue().get(redisKey);
@@ -413,6 +638,12 @@ public class CrmConfigRepository {
         redisTemplate.delete(CrmRedisKeys.benefitItem(benefitNo));
         redisTemplate.delete(CrmRedisKeys.benefitActiveList(levelCode));
         redisTemplate.delete(CrmRedisKeys.benefitAllList(levelCode));
+    }
+
+    private void evictP1Config(String itemType, String itemNo) {
+        redisTemplate.delete(CrmRedisKeys.p1ConfigItem(itemNo));
+        redisTemplate.delete(CrmRedisKeys.p1ConfigActiveList(itemType));
+        redisTemplate.delete(CrmRedisKeys.p1ConfigAllList(itemType));
     }
 
     private String normalizeCode(String value, String field) {

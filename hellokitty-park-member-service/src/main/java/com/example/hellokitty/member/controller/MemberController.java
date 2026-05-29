@@ -2,8 +2,13 @@ package com.example.hellokitty.member.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -53,5 +58,31 @@ public class MemberController {
     @PostMapping("/crm/addresses")
     public ApiResponse<List<CrmMemberAddressView>> addresses(@Valid @RequestBody CrmMemberIdentity identity) {
         return ApiResponse.ok(memberService.addresses(identity));
+    }
+
+    @PostMapping("/crm/addresses/save")
+    public ApiResponse<CrmMemberAddressView> saveAddress(@Valid @RequestBody CrmMemberAddressSaveRequest request) {
+        return ApiResponse.ok(memberService.saveAddress(request));
+    }
+
+    @PostMapping("/crm/addresses/delete")
+    public ApiResponse<Void> deleteAddress(@Valid @RequestBody CrmMemberAddressActionRequest request) {
+        memberService.deleteAddress(request);
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/crm/addresses/default")
+    public ApiResponse<CrmMemberAddressView> setDefaultAddress(@Valid @RequestBody CrmMemberAddressActionRequest request) {
+        return ApiResponse.ok(memberService.setDefaultAddress(request));
+    }
+
+    @PostMapping("/crm/member-code")
+    public ApiResponse<CrmMemberCodeView> memberCode(@Valid @RequestBody CrmMemberIdentity identity) {
+        return ApiResponse.ok(memberService.memberCode(identity));
+    }
+
+    @PostMapping("/crm/legacy-bind")
+    public ApiResponse<CrmLegacyMemberBindView> bindLegacyMember(@Valid @RequestBody CrmLegacyMemberBindRequest request) {
+        return ApiResponse.ok(memberService.bindLegacyMember(request));
     }
 }

@@ -1,11 +1,17 @@
 package com.example.hellokitty.member.repository;
 
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.slf4j.Logger;
@@ -213,6 +219,192 @@ public class CrmMemberRepository {
         return addresses;
     }
 
+    public CrmMemberAddressView saveAddress(CrmMemberAddressSaveRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        CrmMemberAddressUpdateRequest address = request.address();
+        String addressNo = StringUtils.hasText(address.addressNo())
+                ? address.addressNo().trim()
+                : "ADDR_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        boolean shouldDefault = address.defaultAddress() || findAddresses(request.identity()).isEmpty();
+
+        if (shouldDefault) {
+            clearDefaultAddress(profile.memberNo());
+        }
+
+        if (StringUtils.hasText(address.addressNo())) {
+            ensureAddressBelongs(profile.memberNo(), addressNo);
+            jdbcTemplate.update(
+                    """
+                            UPDATE crm_member_address
+                               SET contact_name = ?,
+                                   phone = ?,
+                                   province_code = ?,
+                                   province_name = ?,
+                                   city_code = ?,
+                                   city_name = ?,
+                                   district_code = ?,
+                                   district_name = ?,
+                                   detail_address = ?,
+                                   default_address = ?,
+                                   status = 'ENABLED',
+                                   updated_at = CURRENT_TIMESTAMP,
+                                   version = version + 1
+                             WHERE member_no = ?
+                               AND address_no = ?
+                               AND deleted = FALSE
+                            """,
+                    normalizeText(address.contactName(), "contactName"),
+                    normalizeText(address.phone(), "phone"),
+                    blankToNull(address.provinceCode()),
+                    blankToNull(address.provinceName()),
+                    blankToNull(address.cityCode()),
+                    blankToNull(address.cityName()),
+                    blankToNull(address.districtCode()),
+                    blankToNull(address.districtName()),
+                    normalizeText(address.detailAddress(), "detailAddress"),
+                    shouldDefault,
+                    profile.memberNo(),
+                    addressNo
+            );
+        } else {
+            jdbcTemplate.update(
+                    """
+                            INSERT INTO crm_member_address (
+                                address_no, member_no, contact_name, phone, province_code, province_name,
+                                city_code, city_name, district_code, district_name, detail_address,
+                                default_address, status, created_at, updated_at, deleted, version
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                            """,
+                    addressNo,
+                    profile.memberNo(),
+                    normalizeText(address.contactName(), "contactName"),
+                    normalizeText(address.phone(), "phone"),
+                    blankToNull(address.provinceCode()),
+                    blankToNull(address.provinceName()),
+                    blankToNull(address.cityCode()),
+                    blankToNull(address.cityName()),
+                    blankToNull(address.districtCode()),
+                    blankToNull(address.districtName()),
+                    normalizeText(address.detailAddress(), "detailAddress"),
+                    shouldDefault
+            );
+        }
+
+        evictAddresses(profile.memberNo());
+        return loadAddress(profile.memberNo(), addressNo)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_ADDRESS_SAVE_FAILED", "保存地址失败"));
+    }
+
+    public void deleteAddress(CrmMemberAddressActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        ensureAddressBelongs(profile.memberNo(), request.addressNo());
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET deleted = TRUE,
+                               status = 'DISABLED',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND address_no = ?
+                           AND deleted = FALSE
+                        """,
+                profile.memberNo(),
+                request.addressNo().trim()
+        );
+        evictAddresses(profile.memberNo());
+    }
+
+    public CrmMemberAddressView setDefaultAddress(CrmMemberAddressActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String addressNo = request.addressNo().trim();
+        ensureAddressBelongs(profile.memberNo(), addressNo);
+        clearDefaultAddress(profile.memberNo());
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET default_address = TRUE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND address_no = ?
+                           AND deleted = FALSE
+                        """,
+                profile.memberNo(),
+                addressNo
+        );
+        evictAddresses(profile.memberNo());
+        return loadAddress(profile.memberNo(), addressNo)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_ADDRESS_NOT_FOUND", "地址不存在"));
+    }
+
+    public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        String redisKey = CrmRedisKeys.memberCode(profile.memberNo());
+        Optional<CrmMemberCodeView> cached = readOne(redisKey, CrmMemberCodeView.class);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        Optional<LegacyBindRow> legacyBind = loadLegacyBind(profile.memberNo());
+        CrmMemberCodeView view = new CrmMemberCodeView(
+                profile.memberNo(),
+                "HKP_MEMBER:" + profile.memberNo(),
+                legacyBind.isPresent(),
+                legacyBind.map(LegacyBindRow::legacyMemberNo).orElse(null),
+                legacyBind.map(LegacyBindRow::updatedAt).orElse(profile.updatedAt())
+        );
+        writeOne(redisKey, view);
+        return view;
+    }
+
+    public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String phone = normalizeText(request.phone(), "phone");
+        String legacyMemberNo = "LEGACY_" + phone.replaceAll("\\D", "");
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_legacy_member_bind (
+                            member_no, phone, legacy_member_no, bind_status, created_at, updated_at, version
+                        )
+                        VALUES (?, ?, ?, 'BOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET phone = EXCLUDED.phone,
+                               legacy_member_no = EXCLUDED.legacy_member_no,
+                               bind_status = 'BOUND',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_legacy_member_bind.version + 1
+                        """,
+                profile.memberNo(),
+                phone,
+                legacyMemberNo
+        );
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET phone = COALESCE(phone, ?),
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                        """,
+                phone,
+                profile.memberNo()
+        );
+        evictProfile(request.identity());
+        redisTemplate.delete(CrmRedisKeys.memberCode(profile.memberNo()));
+        redisTemplate.delete(CrmRedisKeys.legacyBind(profile.memberNo()));
+        return new CrmLegacyMemberBindView(
+                profile.memberNo(),
+                legacyMemberNo,
+                phone,
+                true,
+                "绑定成功",
+                OffsetDateTime.now()
+        );
+    }
+
     private Optional<CrmMemberProfileView> loadProfile(String platform, String appId, String externalUserId) {
         try {
             CrmMemberProfileView base = jdbcTemplate.queryForObject(
@@ -389,6 +581,81 @@ public class CrmMemberRepository {
         );
     }
 
+    private Optional<CrmMemberAddressView> loadAddress(String memberNo, String addressNo) {
+        try {
+            CrmMemberAddressView address = jdbcTemplate.queryForObject(
+                    """
+                            SELECT address_no, member_no, contact_name, phone, province_code, province_name,
+                                   city_code, city_name, district_code, district_name, detail_address,
+                                   default_address, status, created_at, updated_at
+                              FROM crm_member_address
+                             WHERE member_no = ?
+                               AND address_no = ?
+                               AND deleted = FALSE
+                            """,
+                    this::mapAddress,
+                    memberNo,
+                    addressNo
+            );
+            return Optional.ofNullable(address);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private void ensureAddressBelongs(String memberNo, String addressNo) {
+        if (loadAddress(memberNo, addressNo.trim()).isEmpty()) {
+            throw new BizException("CRM_MEMBER_ADDRESS_NOT_FOUND", "地址不存在");
+        }
+    }
+
+    private void clearDefaultAddress(String memberNo) {
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET default_address = FALSE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND default_address = TRUE
+                           AND deleted = FALSE
+                        """,
+                memberNo
+        );
+    }
+
+    private Optional<LegacyBindRow> loadLegacyBind(String memberNo) {
+        String redisKey = CrmRedisKeys.legacyBind(memberNo);
+        Optional<LegacyBindRow> cached = readOne(redisKey, LegacyBindRow.class);
+        if (cached.isPresent()) {
+            return cached;
+        }
+        try {
+            LegacyBindRow loaded = jdbcTemplate.queryForObject(
+                    """
+                            SELECT member_no, phone, legacy_member_no, bind_status, updated_at
+                              FROM crm_legacy_member_bind
+                             WHERE member_no = ?
+                               AND bind_status = 'BOUND'
+                            """,
+                    (rs, rowNum) -> new LegacyBindRow(
+                            rs.getString("member_no"),
+                            rs.getString("phone"),
+                            rs.getString("legacy_member_no"),
+                            rs.getString("bind_status"),
+                            rs.getObject("updated_at", OffsetDateTime.class)
+                    ),
+                    memberNo
+            );
+            if (loaded != null) {
+                writeOne(redisKey, loaded);
+            }
+            return Optional.ofNullable(loaded);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
     private <T> Optional<T> readOne(String redisKey, Class<T> type) {
         try {
             String value = redisTemplate.opsForValue().get(redisKey);
@@ -435,6 +702,10 @@ public class CrmMemberRepository {
         ));
     }
 
+    private void evictAddresses(String memberNo) {
+        redisTemplate.delete(CrmRedisKeys.memberAddresses(memberNo));
+    }
+
     private String normalizePlatform(String value) {
         String normalized = normalizeText(value, "platform").toUpperCase();
         if (!"WECHAT".equals(normalized) && !"ALIPAY".equals(normalized)) {
@@ -467,5 +738,14 @@ public class CrmMemberRepository {
 
     private String blankToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private record LegacyBindRow(
+            String memberNo,
+            String phone,
+            String legacyMemberNo,
+            String bindStatus,
+            OffsetDateTime updatedAt
+    ) {
     }
 }

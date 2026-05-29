@@ -1,8 +1,13 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -29,4 +34,19 @@ public interface MemberClient extends ModuleStatusClient {
 
     @PostMapping("/crm/addresses")
     ApiResponse<List<CrmMemberAddressView>> addresses(@RequestBody CrmMemberIdentity identity);
+
+    @PostMapping("/crm/addresses/save")
+    ApiResponse<CrmMemberAddressView> saveAddress(@RequestBody CrmMemberAddressSaveRequest request);
+
+    @PostMapping("/crm/addresses/delete")
+    ApiResponse<Void> deleteAddress(@RequestBody CrmMemberAddressActionRequest request);
+
+    @PostMapping("/crm/addresses/default")
+    ApiResponse<CrmMemberAddressView> setDefaultAddress(@RequestBody CrmMemberAddressActionRequest request);
+
+    @PostMapping("/crm/member-code")
+    ApiResponse<CrmMemberCodeView> memberCode(@RequestBody CrmMemberIdentity identity);
+
+    @PostMapping("/crm/legacy-bind")
+    ApiResponse<CrmLegacyMemberBindView> bindLegacyMember(@RequestBody CrmLegacyMemberBindRequest request);
 }

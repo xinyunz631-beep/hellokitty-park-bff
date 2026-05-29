@@ -7,3 +7,4 @@
 | 2026-05-27 | main | `release-records/uploads/2026-05-27-purchase-module/purchase-module-api.md` | 补充 BFF CMS 和后台购票配置接口说明 | 修正接口文档缺口 |
 | 2026-05-28 | uat | `release-records/uploads/2026-05-28-jenkins-ci/` | Jenkins CI 部署记录和归档说明 | 继续追加测试环境 Jenkins 记录 |
 | 2026-05-28 | uat | `release-records/uploads/2026-05-28-crm-module/` | CRM 会员中心 SQL、接口说明和发布归档 | 新增会员等级、权益、资料和地址接口 |
+| 2026-05-29 | uat | `release-records/uploads/2026-05-29-mini-program-p0-p1/` | 小程序 P0/P1 接口记录、CRM P0/P1 扩展 SQL | 剔除分销模块，补会员码、老会员绑定、地址写接口、商城/领券/兑换/酒店配置接口 |

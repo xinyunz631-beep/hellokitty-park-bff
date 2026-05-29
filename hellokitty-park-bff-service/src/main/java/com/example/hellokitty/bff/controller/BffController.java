@@ -11,8 +11,14 @@ import com.example.hellokitty.bff.client.XxlJobClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
@@ -30,6 +36,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
 
@@ -139,11 +146,70 @@ public class BffController {
         return memberClient.addresses(identity(user));
     }
 
+    @PostMapping("/crm/addresses")
+    @RateLimited(resource = "bff-crm-address-save")
+    @Operation(summary = "保存会员地址", description = "小程序我的地址新增/编辑使用，保存后清理地址缓存。")
+    public ApiResponse<CrmMemberAddressView> crmSaveAddress(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CrmMemberAddressUpdateRequest request
+    ) {
+        return memberClient.saveAddress(new CrmMemberAddressSaveRequest(identity(user), request));
+    }
+
+    @PostMapping("/crm/addresses/delete")
+    @RateLimited(resource = "bff-crm-address-delete")
+    @Operation(summary = "删除会员地址", description = "小程序我的地址删除使用，逻辑删除后清理地址缓存。")
+    public ApiResponse<Void> crmDeleteAddress(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CrmAddressActionSubmitRequest request
+    ) {
+        return memberClient.deleteAddress(new CrmMemberAddressActionRequest(identity(user), request.addressNo()));
+    }
+
+    @PostMapping("/crm/addresses/default")
+    @RateLimited(resource = "bff-crm-address-default")
+    @Operation(summary = "设置默认地址", description = "小程序我的地址设置默认地址使用。")
+    public ApiResponse<CrmMemberAddressView> crmSetDefaultAddress(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CrmAddressActionSubmitRequest request
+    ) {
+        return memberClient.setDefaultAddress(new CrmMemberAddressActionRequest(identity(user), request.addressNo()));
+    }
+
+    @GetMapping("/crm/member-code")
+    @RateLimited(resource = "bff-crm-member-code")
+    @Operation(summary = "查询会员码", description = "小程序中间会员码入口使用，未绑定老会员时仍返回当前会员码内容。")
+    public ApiResponse<CrmMemberCodeView> crmMemberCode(@AuthenticationPrincipal AuthenticatedUser user) {
+        return memberClient.memberCode(identity(user));
+    }
+
+    @PostMapping("/crm/legacy-bind")
+    @RateLimited(resource = "bff-crm-legacy-bind")
+    @Operation(summary = "绑定老会员", description = "小程序老会员绑定页使用，按手机号绑定老会员档案。")
+    public ApiResponse<CrmLegacyMemberBindView> crmLegacyBind(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CrmLegacyBindSubmitRequest request
+    ) {
+        return memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), request.phone()));
+    }
+
     private CrmMemberIdentity identity(AuthenticatedUser user) {
         return new CrmMemberIdentity(
                 user.platform().name(),
                 user.appId(),
                 user.externalUserId()
         );
+    }
+
+    public record CrmAddressActionSubmitRequest(
+            @NotBlank(message = "addressNo 不能为空")
+            String addressNo
+    ) {
+    }
+
+    public record CrmLegacyBindSubmitRequest(
+            @NotBlank(message = "手机号不能为空")
+            String phone
+    ) {
     }
 }

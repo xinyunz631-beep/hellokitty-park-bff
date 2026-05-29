@@ -18,6 +18,14 @@ public final class CrmRedisKeys {
         return PREFIX + ":member:addresses:" + memberNo;
     }
 
+    public static String memberCode(String memberNo) {
+        return PREFIX + ":member:code:" + memberNo;
+    }
+
+    public static String legacyBind(String memberNo) {
+        return PREFIX + ":member:legacy-bind:" + memberNo;
+    }
+
     public static String levelActiveList() {
         return PREFIX + ":level:list:ACTIVE";
     }
@@ -40,5 +48,17 @@ public final class CrmRedisKeys {
 
     public static String benefitItem(String benefitNo) {
         return PREFIX + ":benefit:item:" + benefitNo;
+    }
+
+    public static String p1ConfigActiveList(String itemType) {
+        return PREFIX + ":p1:config:list:ACTIVE:" + itemType;
+    }
+
+    public static String p1ConfigAllList(String itemType) {
+        return PREFIX + ":p1:config:list:ALL:" + itemType;
+    }
+
+    public static String p1ConfigItem(String itemNo) {
+        return PREFIX + ":p1:config:item:" + itemNo;
     }
 }

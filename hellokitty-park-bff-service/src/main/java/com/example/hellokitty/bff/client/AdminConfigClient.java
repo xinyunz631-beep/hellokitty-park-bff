@@ -2,6 +2,7 @@ package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,4 +43,16 @@ public interface AdminConfigClient extends ModuleStatusClient {
      */
     @GetMapping("/cms/resources/{slotCode}")
     ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
+
+    /**
+     * 查询 CRM P1 启用配置。
+     */
+    @GetMapping("/crm/p1/items/active")
+    ApiResponse<List<CrmP1ConfigItemView>> activeCrmP1Items(@RequestParam("itemType") String itemType);
+
+    /**
+     * 查询单个 CRM P1 配置。
+     */
+    @GetMapping("/crm/p1/items/{itemNo}")
+    ApiResponse<CrmP1ConfigItemView> crmP1Item(@PathVariable("itemNo") String itemNo);
 }
