@@ -1,0 +1,32 @@
+package com.example.hellokitty.common.order;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 订单展示模型。
+ */
+public record OrderView(
+        String orderNo,
+        String userId,
+        String sceneType,
+        String orderStatus,
+        String paymentChannel,
+        String channel,
+        long originalAmountCent,
+        long freightAmountCent,
+        long discountAmountCent,
+        long freightDiscountCent,
+        long payableAmountCent,
+        String quoteSnapshotNo,
+        String promotionSnapshotNo,
+        String contactName,
+        String contactPhone,
+        String remark,
+        Map<String, String> context,
+        List<OrderItemView> items,
+        OffsetDateTime createdAt,
+        OffsetDateTime updatedAt
+) {
+}

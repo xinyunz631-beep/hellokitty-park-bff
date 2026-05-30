@@ -8,3 +8,4 @@
 | 2026-05-28 | uat | `release-records/uploads/2026-05-28-jenkins-ci/` | Jenkins CI 部署记录和归档说明 | 继续追加测试环境 Jenkins 记录 |
 | 2026-05-28 | uat | `release-records/uploads/2026-05-28-crm-module/` | CRM 会员中心 SQL、接口说明和发布归档 | 新增会员等级、权益、资料和地址接口 |
 | 2026-05-29 | uat | `release-records/uploads/2026-05-29-mini-program-p0-p1/` | 小程序 P0/P1 接口记录、CRM P0/P1 扩展 SQL | 剔除分销模块，补会员码、老会员绑定、地址写接口、商城/领券/兑换/酒店配置接口 |
+| 2026-05-30 | uat | `release-records/uploads/2026-05-30-order-checkout/` | 订单下单链路 SQL、接口说明和发布归档 | 补 BFF 下单编排、order-service 落单、订单列表和详情 |
