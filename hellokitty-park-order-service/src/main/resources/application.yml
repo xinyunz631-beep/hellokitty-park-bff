@@ -23,6 +23,10 @@ spring:
     username: ${POSTGRES_USER:hellokitty}
     password: ${POSTGRES_PASSWORD:hellokitty}
     driver-class-name: org.postgresql.Driver
+  flyway:
+    table: flyway_schema_history_order
+    baseline-on-migrate: true
+    baseline-version: 0
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
