@@ -11,3 +11,4 @@
 | 2026-05-30 | uat | `135785b` | v0.1.4 | 补齐 order-service 下单链路、BFF 下单编排、订单表 SQL 和接口文档 | 下单默认创建预支付，订单查询遵守 Redis -> PostgreSQL -> 回填 Redis |
 | 2026-05-30 | uat | `20e662c` | v0.1.5 | 配置 order-service 独立 Flyway 历史表和 baseline | 避免测试库已有表时 order-service 启动失败 |
 | 2026-06-03 | uat | `4370ca1` | v0.1.6 | 修复微信小程序登录响应解析 500 | 兼容微信 text/plain JSON 响应，微信错误码转业务错误 |
+| 2026-06-03 | uat | `5c8be5e` | v0.1.7 | 关闭 BFF HttpClient wire debug | 避免微信 app secret 继续写入 DEBUG 日志 |

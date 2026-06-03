@@ -4,6 +4,7 @@
 
 ```text
 hellokitty-park-bff-service/src/main/java/com/example/hellokitty/bff/miniprogram/DefaultMiniProgramIdentityClient.java
+hellokitty-park-bff-service/src/main/resources/logback-spring.xml
 ```
 
 ## 修复点
@@ -11,6 +12,7 @@ hellokitty-park-bff-service/src/main/java/com/example/hellokitty/bff/miniprogram
 - 兼容微信 `jscode2session` 返回 `Content-Type: text/plain` 的 JSON 文本。
 - 避免 Spring `UnknownContentTypeException` 导致 BFF 返回 500。
 - 微信 code 过期、已使用、无效等场景返回业务错误码。
+- 禁止 Apache HttpClient 底层 DEBUG 输出，避免微信 app secret 继续落日志。
 
 ## 无数据库变更
 

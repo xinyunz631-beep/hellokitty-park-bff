@@ -33,6 +33,7 @@ UnknownContentTypeException: Could not extract response: no suitable HttpMessage
 - 微信返回 `errcode` 时抛出业务异常 `MINI_PROGRAM_WECHAT_LOGIN_FAILED`，不再返回 `INTERNAL_ERROR`。
 - 空响应返回 `MINI_PROGRAM_WECHAT_EMPTY_RESPONSE`。
 - 非 JSON 响应返回 `MINI_PROGRAM_WECHAT_RESPONSE_INVALID`。
+- BFF 日志保留业务 DEBUG，但关闭 Apache HttpClient 底层 wire/header DEBUG，避免微信请求 URL 中的 app secret 继续进入日志。
 
 ## 影响接口
 
@@ -58,4 +59,5 @@ BUILD SUCCESS
 
 ```text
 4370ca1 fix(bff): 修复微信登录响应解析
+5c8be5e fix(bff): 禁止 HttpClient wire debug 泄露密钥
 ```
