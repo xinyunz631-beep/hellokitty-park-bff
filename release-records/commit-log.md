@@ -12,3 +12,4 @@
 | 2026-05-30 | uat | `20e662c` | v0.1.5 | 配置 order-service 独立 Flyway 历史表和 baseline | 避免测试库已有表时 order-service 启动失败 |
 | 2026-06-03 | uat | `4370ca1` | v0.1.6 | 修复微信小程序登录响应解析 500 | 兼容微信 text/plain JSON 响应，微信错误码转业务错误 |
 | 2026-06-03 | uat | `5c8be5e` | v0.1.7 | 关闭 BFF HttpClient wire debug | 避免微信 app secret 继续写入 DEBUG 日志 |
+| 2026-06-03 | uat | `c85408f` | v0.1.8 | 强制关闭 BFF HttpClient 敏感调试日志 | 同时通过 Spring Boot logging.level 和 logback 压制 wire/header 输出 |
