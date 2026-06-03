@@ -4,6 +4,8 @@ import com.example.hellokitty.common.api.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -31,6 +33,24 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleValidationException(Exception exception) {
         return ApiResponse.failure("VALIDATION_ERROR", exception.getMessage());
+    }
+
+    /**
+     * 处理 JSON 请求体缺失、格式错误等解析失败。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleRequestBodyException(HttpMessageNotReadableException exception) {
+        return ApiResponse.failure("REQUEST_BODY_INVALID", "请求体格式不正确");
+    }
+
+    /**
+     * 处理 Content-Type 未按接口要求传递的请求。
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    @ResponseStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+    public ApiResponse<Void> handleMediaTypeException(HttpMediaTypeNotSupportedException exception) {
+        return ApiResponse.failure("UNSUPPORTED_MEDIA_TYPE", "请求 Content-Type 不支持，请使用 application/json");
     }
 
     /**
