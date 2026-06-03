@@ -74,6 +74,9 @@
         </rollingPolicy>
     </appender>
 
+    <!-- Avoid logging third-party request URLs that may contain app secrets. -->
+    <logger name="org.apache.hc.client5.http" level="INFO"/>
+
     <root level="DEBUG">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="INFO_FILE"/>
