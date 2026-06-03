@@ -135,13 +135,17 @@ public class JwtTokenService {
     }
 
     private String hmacSha256(String value) {
+        String secret = properties.getJwt().getSecret();
+        if (!StringUtils.hasText(secret)) {
+            throw new BizException("AUTH_TOKEN_SECRET_MISSING", "登录令牌签名密钥未配置");
+        }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(properties.getJwt().getSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return Base64.getUrlEncoder()
                     .withoutPadding()
                     .encodeToString(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (GeneralSecurityException exception) {
+        } catch (GeneralSecurityException | IllegalArgumentException exception) {
             throw new BizException("AUTH_TOKEN_SIGN_FAILED", "登录令牌签名失败");
         }
     }

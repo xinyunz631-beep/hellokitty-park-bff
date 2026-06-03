@@ -13,4 +13,4 @@
 | 2026-06-03 | uat | `4370ca1` | v0.1.6 | 修复微信小程序登录响应解析 500 | 兼容微信 text/plain JSON 响应，微信错误码转业务错误 |
 | 2026-06-03 | uat | `5c8be5e` | v0.1.7 | 关闭 BFF HttpClient wire debug | 避免微信 app secret 继续写入 DEBUG 日志 |
 | 2026-06-03 | uat | `c85408f` | v0.1.8 | 强制关闭 BFF HttpClient 敏感调试日志 | 同时通过 Spring Boot logging.level 和 logback 压制 wire/header 输出 |
-| 2026-06-03 | uat | `3812236` | v0.1.9 | 处理小程序登录请求 Content-Type 错误 | 客户端请求体或媒体类型错误返回 400/415，不再落入通用 500 |
+| 2026-06-03 | uat | `3f09c5b` | v0.1.9 | 处理小程序登录请求 Content-Type 错误 | 客户端请求体或媒体类型错误返回 400/415，不再落入通用 500 |

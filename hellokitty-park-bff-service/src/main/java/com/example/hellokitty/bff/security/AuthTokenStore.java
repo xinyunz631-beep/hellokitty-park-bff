@@ -44,6 +44,8 @@ public class AuthTokenStore {
             redisTemplate.opsForValue().set(refreshKey(refreshToken), objectMapper.writeValueAsString(session), ttl);
         } catch (JacksonException exception) {
             throw new BizException("AUTH_REFRESH_TOKEN_STORE_FAILED", "保存刷新令牌失败");
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
         }
     }
 
@@ -51,7 +53,12 @@ public class AuthTokenStore {
      * 查询 refreshToken 会话。
      */
     public Optional<RefreshTokenSession> findRefreshToken(String refreshToken) {
-        String value = redisTemplate.opsForValue().get(refreshKey(refreshToken));
+        String value;
+        try {
+            value = redisTemplate.opsForValue().get(refreshKey(refreshToken));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
         if (value == null) {
             return Optional.empty();
         }
@@ -66,28 +73,44 @@ public class AuthTokenStore {
      * 删除 refreshToken，用于刷新令牌轮换和登出。
      */
     public void deleteRefreshToken(String refreshToken) {
-        redisTemplate.delete(refreshKey(refreshToken));
+        try {
+            redisTemplate.delete(refreshKey(refreshToken));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     /**
      * 保存当前 accessToken 对应的接口签名密钥。
      */
     public void saveSignSecret(String tokenId, String signSecret, Duration ttl) {
-        redisTemplate.opsForValue().set(signSecretKey(tokenId), signSecret, ttl);
+        try {
+            redisTemplate.opsForValue().set(signSecretKey(tokenId), signSecret, ttl);
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     /**
      * 查询当前 accessToken 对应的接口签名密钥。
      */
     public Optional<String> findSignSecret(String tokenId) {
-        return Optional.ofNullable(redisTemplate.opsForValue().get(signSecretKey(tokenId)));
+        try {
+            return Optional.ofNullable(redisTemplate.opsForValue().get(signSecretKey(tokenId)));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     /**
      * 删除接口签名密钥。
      */
     public void deleteSignSecret(String tokenId) {
-        redisTemplate.delete(signSecretKey(tokenId));
+        try {
+            redisTemplate.delete(signSecretKey(tokenId));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     /**
@@ -95,7 +118,11 @@ public class AuthTokenStore {
      */
     public boolean markNonce(String tokenId, String nonce, Duration ttl) {
         String key = NONCE_PREFIX + tokenId + ":" + nonce;
-        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", ttl));
+        try {
+            return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", ttl));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     /**
@@ -103,7 +130,11 @@ public class AuthTokenStore {
      */
     public void blacklist(String tokenId, Duration ttl) {
         if (!ttl.isNegative() && !ttl.isZero()) {
-            redisTemplate.opsForValue().set(BLACKLIST_PREFIX + tokenId, "1", ttl);
+            try {
+                redisTemplate.opsForValue().set(BLACKLIST_PREFIX + tokenId, "1", ttl);
+            } catch (RuntimeException exception) {
+                throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+            }
         }
     }
 
@@ -111,7 +142,11 @@ public class AuthTokenStore {
      * 判断 accessToken 是否已经被登出失效。
      */
     public boolean isBlacklisted(String tokenId) {
-        return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + tokenId));
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + tokenId));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
     }
 
     private String refreshKey(String refreshToken) {
