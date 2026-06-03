@@ -10,6 +10,9 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +42,9 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE = new ParameterizedTypeReference<>() {
     };
 
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
+
     private static final DateTimeFormatter ALIPAY_TIMESTAMP_FORMATTER = DateTimeFormatter
             .ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.of("Asia/Shanghai"));
@@ -47,8 +53,11 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
 
     private final RestClient restClient;
 
-    public DefaultMiniProgramIdentityClient(MiniProgramSecurityProperties properties) {
+    private final ObjectMapper objectMapper;
+
+    public DefaultMiniProgramIdentityClient(MiniProgramSecurityProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
+        this.objectMapper = objectMapper;
         this.restClient = RestClient.builder().build();
     }
 
@@ -75,14 +84,15 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
                 .build()
                 .toUri();
 
-        Map<String, Object> response = restClient.get()
+        String responseBody = restClient.get()
                 .uri(uri)
                 .retrieve()
-                .body(MAP_TYPE);
+                .body(String.class);
 
-        if (response == null) {
+        if (!StringUtils.hasText(responseBody)) {
             throw new BizException("MINI_PROGRAM_WECHAT_EMPTY_RESPONSE", "微信登录接口返回为空");
         }
+        Map<String, Object> response = parseWechatResponse(responseBody);
         Object errcode = response.get("errcode");
         if (errcode != null && !"0".equals(String.valueOf(errcode))) {
             throw new BizException("MINI_PROGRAM_WECHAT_LOGIN_FAILED",
@@ -143,6 +153,14 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
             throw new BizException("MINI_PROGRAM_ALIPAY_USER_ID_MISSING", "支付宝登录未返回 user_id");
         }
         return new MiniProgramIdentity(MiniProgramPlatform.ALIPAY, appId, userId, "", "");
+    }
+
+    private Map<String, Object> parseWechatResponse(String responseBody) {
+        try {
+            return objectMapper.readValue(responseBody, JSON_MAP_TYPE);
+        } catch (JacksonException exception) {
+            throw new BizException("MINI_PROGRAM_WECHAT_RESPONSE_INVALID", "微信登录接口返回格式不正确");
+        }
     }
 
     private MiniProgramIdentity mockOrFail(MiniProgramPlatform platform, String appId, String code, String message) {
