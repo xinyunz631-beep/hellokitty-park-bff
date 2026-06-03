@@ -1,0 +1,17 @@
+# 微信小程序登录 500 修复归档
+
+## 变更文件
+
+```text
+hellokitty-park-bff-service/src/main/java/com/example/hellokitty/bff/miniprogram/DefaultMiniProgramIdentityClient.java
+```
+
+## 修复点
+
+- 兼容微信 `jscode2session` 返回 `Content-Type: text/plain` 的 JSON 文本。
+- 避免 Spring `UnknownContentTypeException` 导致 BFF 返回 500。
+- 微信 code 过期、已使用、无效等场景返回业务错误码。
+
+## 无数据库变更
+
+本次不涉及 SQL。
