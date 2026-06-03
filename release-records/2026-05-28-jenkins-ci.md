@@ -59,7 +59,7 @@ Jenkins 任务 `hellokitty-park-deploy` 已补充分支和模块勾选参数：
 
 | 参数 | 类型 | 可选值/示例 | 说明 |
 | --- | --- | --- | --- |
-| `GIT_BRANCH` | 下拉选择 | `dev`、`uat`、`prod`、`main` | 从 GitHub 拉取指定分支构建 |
+| `GIT_BRANCH` | 下拉选择 | `uat`、`prod`、`main` | 从 GitHub 拉取指定分支构建，默认优先使用 `uat` |
 | `DEPLOY_MENU` | 勾选框 | 勾选/不勾选 | 是否部署 `menu` 模块 |
 | `DEPLOY_MEMBER` | 勾选框 | 勾选/不勾选 | 是否部署 `member` 模块 |
 | `DEPLOY_ADMIN_CONFIG` | 勾选框 | 勾选/不勾选 | 是否部署 `admin-config` 模块 |
