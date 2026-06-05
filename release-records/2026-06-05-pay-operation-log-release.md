@@ -13,6 +13,7 @@
 | 预支付 | 成功/失败都记录请求、响应、状态、错误和耗时 |
 | 回调 | 成功、重复、未支付、解析/验签失败、金额不匹配都记录 |
 | 主动查询 | 每次查询记录本地状态、渠道响应、支付状态和耗时 |
+| 运行修复 | JSONB 字段更新显式使用 `::jsonb` cast，避免 LambdaUpdate 按 varchar 写入 |
 | 文档 | 更新 pay 模块支付集成说明 |
 
 ## 3. 文件清单
@@ -66,7 +67,18 @@ git diff --check -- hellokitty-park-pay-service docs/pay-module-payment-integrat
 
 结果：通过。
 
-## 6. 需要部署模块
+## 6. UAT 发布后验证
+
+第一次 Jenkins 发布后，UAT mock 预支付验证发现 `payment_params` 更新 JSONB 字段时被 MyBatis-Plus `LambdaUpdateWrapper` 按 varchar 传参，PostgreSQL 返回类型错误。
+
+已补充修复：
+
+```text
+payment_params = {0}::jsonb
+callback_payload = {0}::jsonb
+```
+
+## 7. 需要部署模块
 
 | 模块 | 原因 |
 | --- | --- |

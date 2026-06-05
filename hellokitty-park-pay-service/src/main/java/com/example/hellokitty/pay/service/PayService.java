@@ -411,7 +411,7 @@ public class PayService {
                 .set(PaymentRecord::getStatus, PaymentStatus.PAYING)
                 .set(PaymentRecord::getChannelTradeNo, channelTradeNo)
                 .set(PaymentRecord::getChannelPrepayId, channelPrepayId)
-                .set(PaymentRecord::getPaymentParams, paymentParams)
+                .setSql("payment_params = {0}::jsonb", paymentParams)
                 .setSql("updated_at = CURRENT_TIMESTAMP")
                 .setSql("version = version + 1"));
     }
@@ -420,7 +420,7 @@ public class PayService {
         paymentRecordMapper.update(null, new LambdaUpdateWrapper<PaymentRecord>()
                 .eq(PaymentRecord::getPayNo, payNo)
                 .set(PaymentRecord::getStatus, PaymentStatus.FAILED)
-                .set(PaymentRecord::getCallbackPayload, callbackPayload)
+                .setSql("callback_payload = {0}::jsonb", callbackPayload)
                 .setSql("updated_at = CURRENT_TIMESTAMP")
                 .setSql("version = version + 1"));
     }
@@ -438,7 +438,7 @@ public class PayService {
                 .ne(PaymentRecord::getStatus, PaymentStatus.PAID)
                 .set(PaymentRecord::getStatus, PaymentStatus.PAID)
                 .set(PaymentRecord::getChannelTradeNo, channelTradeNo)
-                .set(PaymentRecord::getCallbackPayload, callbackPayload)
+                .setSql("callback_payload = {0}::jsonb", callbackPayload)
                 .set(PaymentRecord::getPaidAt, paidAt)
                 .setSql("updated_at = CURRENT_TIMESTAMP")
                 .setSql("version = version + 1"));
