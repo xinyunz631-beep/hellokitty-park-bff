@@ -10,3 +10,4 @@
 | 2026-05-29 | uat | `release-records/uploads/2026-05-29-mini-program-p0-p1/` | 小程序 P0/P1 接口记录、CRM P0/P1 扩展 SQL | 剔除分销模块，补会员码、老会员绑定、地址写接口、商城/领券/兑换/酒店配置接口 |
 | 2026-05-30 | uat | `release-records/uploads/2026-05-30-order-checkout/` | 订单下单链路 SQL、接口说明和发布归档 | 补 BFF 下单编排、order-service 落单、订单列表和详情 |
 | 2026-06-03 | uat | `release-records/uploads/2026-06-03-wechat-login-fix/` | 微信小程序登录 500 修复归档 | 兼容微信 text/plain JSON 响应，关闭 HttpClient wire debug，本次无 SQL |
+| 2026-06-05 | uat | `release-records/uploads/2026-06-05-interface-comments-logs/` | 小程序接口变动说明 | 本次接口契约不变，补齐 OpenAPI 注释、入口日志和调用链路图 |

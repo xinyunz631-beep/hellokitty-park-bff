@@ -6,6 +6,8 @@ import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,8 @@ import java.util.List;
 @RequestMapping("/api/bff/crm/p1")
 public class BffCrmP1Controller {
 
+    private static final Logger log = LoggerFactory.getLogger(BffCrmP1Controller.class);
+
     private final AdminConfigClient adminConfigClient;
 
     public BffCrmP1Controller(AdminConfigClient adminConfigClient) {
@@ -31,6 +35,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询官方商城入口", description = "小程序 CRM 页面 onlineStore 使用，底层 Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-crm-p1-mall")
     public ApiResponse<List<CrmP1ConfigItemView>> mall() {
+        log.info("bff.crm.p1.mall");
         return adminConfigClient.activeCrmP1Items("MALL");
     }
 
@@ -38,6 +43,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询领券中心列表", description = "小程序优惠券入口使用，底层 Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-crm-p1-coupons")
     public ApiResponse<List<CrmP1ConfigItemView>> coupons() {
+        log.info("bff.crm.p1.coupons");
         return adminConfigClient.activeCrmP1Items("COUPON");
     }
 
@@ -45,6 +51,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询兑换专区列表", description = "小程序 K 币/成长值兑换入口使用，底层 Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-crm-p1-exchanges")
     public ApiResponse<List<CrmP1ConfigItemView>> exchanges() {
+        log.info("bff.crm.p1.exchanges");
         return adminConfigClient.activeCrmP1Items("EXCHANGE");
     }
 
@@ -52,6 +59,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询酒店服务列表", description = "小程序酒店入口使用，底层 Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-crm-p1-hotels")
     public ApiResponse<List<CrmP1ConfigItemView>> hotels() {
+        log.info("bff.crm.p1.hotels");
         return adminConfigClient.activeCrmP1Items("HOTEL");
     }
 
@@ -59,6 +67,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询服务工具入口", description = "小程序服务与工具区域使用，底层 Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-crm-p1-services")
     public ApiResponse<List<CrmP1ConfigItemView>> services() {
+        log.info("bff.crm.p1.services");
         return adminConfigClient.activeCrmP1Items("SERVICE");
     }
 
@@ -66,6 +75,7 @@ public class BffCrmP1Controller {
     @Operation(summary = "查询 P1 配置详情", description = "小程序按配置编号读取单个商城、领券、兑换、酒店或服务入口。")
     @RateLimited(resource = "bff-crm-p1-item-detail")
     public ApiResponse<CrmP1ConfigItemView> item(@PathVariable String itemNo) {
+        log.info("bff.crm.p1.item itemNo={}", itemNo);
         return adminConfigClient.crmP1Item(itemNo);
     }
 }

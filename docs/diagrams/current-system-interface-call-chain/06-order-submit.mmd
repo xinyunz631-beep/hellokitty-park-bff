@@ -1,0 +1,45 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序
+    participant BFF as bff-service BffOrderController
+    participant Promo as promotion-service
+    participant Order as order-service
+    participant Pay as pay-service
+    participant DB as PostgreSQL
+    participant Redis as Redis
+    participant Channel as 微信/支付宝
+
+    MP->>BFF: POST /api/bff/orders/submit
+    BFF->>BFF: 生成 orderNo，组装场景/渠道
+    BFF->>Promo: POST /api/promotion/quote
+    Promo-->>BFF: quoteSnapshotNo/应付金额
+    BFF->>Promo: POST /api/promotion/lock
+    Promo-->>BFF: promotionSnapshotNo
+    BFF->>Order: POST /api/order/orders
+    Order->>DB: insert park_order + park_order_item(PENDING_PAYMENT)
+    Order->>Redis: 清理订单详情/列表缓存
+    Order-->>BFF: OrderView
+    alt 订单创建失败
+        BFF->>Promo: POST /api/promotion/release
+        Promo-->>BFF: release
+    end
+    opt createPayment=true 且 payableAmountCent > 0
+        BFF->>Pay: POST /api/pay/prepay
+        Pay->>DB: insert pay_payment_record(INIT)
+        Pay->>Channel: 发起预支付
+        Channel-->>Pay: prepayId/paymentParams
+        Pay->>DB: update pay_payment_record(PAYING)
+        Pay->>DB: insert pay_payment_operation_log(PREPAY)
+        Pay-->>BFF: payNo/paymentParams
+    end
+    BFF-->>MP: order + quote + lock + prepay
+
+    MP->>BFF: GET /api/bff/orders 或 /{orderNo}
+    BFF->>Order: GET /api/order/orders/**
+    Order->>Redis: 查订单缓存
+    alt 未命中
+        Order->>DB: 查 park_order/park_order_item
+        Order->>Redis: 写缓存
+    end
+    Order-->>BFF: OrderView/list
+    BFF-->>MP: ApiResponse

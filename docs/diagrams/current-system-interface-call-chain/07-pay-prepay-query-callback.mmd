@@ -1,0 +1,44 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序
+    participant BFF as bff-service
+    participant Pay as pay-service
+    participant DB as PostgreSQL
+    participant Channel as 微信/支付宝
+    participant MQ as RabbitMQ
+    participant Order as order-service
+
+    MP->>BFF: POST /api/bff/pay/prepay
+    BFF->>Pay: POST /api/pay/prepay
+    Pay->>DB: insert pay_payment_record
+    Pay->>Channel: prepay(record)
+    Channel-->>Pay: paymentParams
+    Pay->>DB: update record PAYING
+    Pay->>DB: insert operation_log PREPAY SUCCESS/FAILED
+    Pay-->>BFF: PrepayResponse
+    BFF-->>MP: 拉起支付参数
+
+    MP->>BFF: GET /api/bff/pay/payments/{payNo}
+    BFF->>Pay: GET /api/pay/payments/{payNo}
+    Pay->>DB: 查支付流水
+    alt 本地已 PAID
+        Pay->>DB: insert operation_log QUERY IGNORED
+    else 未支付/处理中
+        Pay->>Channel: queryStatus(record)
+        Channel-->>Pay: 支付状态
+        Pay->>DB: insert operation_log QUERY SUCCESS/FAILED
+        opt 渠道返回 PAID
+            Pay->>DB: update record PAID
+            Pay->>MQ: afterCommit publish order.payment.paid
+        end
+    end
+    Pay-->>BFF: PaymentStatusResponse
+    BFF-->>MP: 支付状态
+
+    Channel->>Pay: POST /api/pay/callback/wechat|alipay
+    Pay->>Pay: parseCallback + 验签/解析
+    Pay->>DB: 查支付流水，校验渠道/金额/幂等
+    Pay->>DB: update record PAID
+    Pay->>DB: insert operation_log CALLBACK SUCCESS/FAILED/IGNORED
+    Pay->>MQ: afterCommit publish order.payment.paid
+    MQ--xOrder: 当前仓库未发现 order-service 支付成功消费者

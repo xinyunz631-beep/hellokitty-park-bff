@@ -14,6 +14,8 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,6 +41,8 @@ import java.util.UUID;
 @RequestMapping("/api/bff/orders")
 public class BffOrderController {
 
+    private static final Logger log = LoggerFactory.getLogger(BffOrderController.class);
+
     private final OrderClient orderClient;
 
     private final PromotionClient promotionClient;
@@ -58,6 +62,8 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody OrderSubmitRequest request
     ) {
+        log.info("bff.order.submit sceneType={} paymentChannel={} itemCount={} createPayment={}",
+                request.sceneType(), request.paymentChannel(), request.items().size(), request.createPayment());
         String orderNo = nextOrderNo();
         String userId = user.externalUserId();
         String sceneType = normalizeDefault(request.sceneType(), "TICKET");
@@ -121,6 +127,7 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String orderNo
     ) {
+        log.info("bff.order.detail orderNo={}", orderNo);
         return orderClient.detail(orderNo, user.externalUserId());
     }
 
@@ -131,6 +138,7 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(defaultValue = "TICKET") String sceneType
     ) {
+        log.info("bff.order.list sceneType={}", sceneType);
         return orderClient.list(user.externalUserId(), sceneType);
     }
 

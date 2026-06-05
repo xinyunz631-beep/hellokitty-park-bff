@@ -8,6 +8,8 @@ import com.example.hellokitty.common.purchase.PurchaseMenuItemView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +25,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/bff/purchase")
 public class BffPurchaseController {
+
+    private static final Logger log = LoggerFactory.getLogger(BffPurchaseController.class);
 
     private static final String DEFAULT_SCENE_TYPE = "TICKET";
     private static final String DEFAULT_PAGE_CODE = "PURCHASE_HOME";
@@ -41,6 +45,7 @@ public class BffPurchaseController {
     public ApiResponse<List<PurchaseMenuItemView>> menus(
             @RequestParam(defaultValue = DEFAULT_SCENE_TYPE) String sceneType
     ) {
+        log.info("bff.purchase.menus sceneType={}", sceneType);
         return menuClient.purchaseMenus(sceneType);
     }
 
@@ -48,6 +53,7 @@ public class BffPurchaseController {
     @Operation(summary = "查询购票详情", description = "BFF 通过 menu-service 获取单个购票详情。")
     @RateLimited(resource = "bff-purchase-menu-detail")
     public ApiResponse<PurchaseMenuItemView> menuDetail(@PathVariable String menuNo) {
+        log.info("bff.purchase.menu-detail menuNo={}", menuNo);
         return menuClient.purchaseMenu(menuNo);
     }
 
@@ -58,6 +64,7 @@ public class BffPurchaseController {
             @RequestParam(defaultValue = DEFAULT_SCENE_TYPE) String sceneType,
             @RequestParam(defaultValue = DEFAULT_PAGE_CODE) String pageCode
     ) {
+        log.info("bff.purchase.resources sceneType={} pageCode={}", sceneType, pageCode);
         return adminConfigClient.activeCmsResources(sceneType, pageCode);
     }
 }

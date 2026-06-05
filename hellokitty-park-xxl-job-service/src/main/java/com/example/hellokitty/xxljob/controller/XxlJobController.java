@@ -7,6 +7,8 @@ import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/xxl-job")
 public class XxlJobController {
 
+    private static final Logger log = LoggerFactory.getLogger(XxlJobController.class);
+
     private final XxlJobService xxlJobService;
 
     public XxlJobController(XxlJobService xxlJobService) {
@@ -30,6 +34,7 @@ public class XxlJobController {
     @GetMapping("/status")
     @Operation(summary = "查询调度服务状态")
     public ApiResponse<ModuleStatus> status() {
+        log.info("xxl-job.http.status");
         return ApiResponse.ok(xxlJobService.status());
     }
 
@@ -41,6 +46,7 @@ public class XxlJobController {
     @PostMapping("/holiday/sync")
     @Operation(summary = "手动同步节假日", description = "同步指定年份节假日到 promotion_holiday_calendar，并刷新 Redis 缓存。")
     public ApiResponse<HolidaySyncResult> syncHoliday(@RequestParam(required = false) String years) {
+        log.info("xxl-job.holiday.sync years={}", years);
         return ApiResponse.ok(xxlJobService.syncHoliday(years));
     }
 }

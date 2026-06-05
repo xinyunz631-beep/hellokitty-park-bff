@@ -1,0 +1,23 @@
+sequenceDiagram
+    autonumber
+    participant Caller as 内部调用方/控制台
+    participant Order as order-service OrderThirdPartyController
+    participant Third as thirdparty-service
+    participant Log as thirdparty_api_call_log
+    participant Shenda as 深大移动平台
+    participant ZYB as 智游宝网关
+
+    Caller->>Order: /api/order/thirdparty/**
+    Order->>Third: /api/thirdparty/order/**
+    alt 深大订单/退货
+        Third->>Shenda: login/token 缓存必要时刷新
+        Third->>Shenda: tryCalc/confirm/return form POST
+        Shenda-->>Third: JSON
+        Third->>Log: 保存脱敏请求/响应/耗时
+    else 智游宝票务
+        Third->>ZYB: XML + sign POST
+        ZYB-->>Third: XML
+        Third->>Log: 保存脱敏请求/响应/耗时
+    end
+    Third-->>Order: 三方结果
+    Order-->>Caller: ApiResponse

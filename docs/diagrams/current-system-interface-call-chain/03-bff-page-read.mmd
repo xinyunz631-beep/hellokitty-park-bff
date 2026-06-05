@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序/前端
+    participant BFF as bff-service
+    participant Order as order-service
+    participant Promo as promotion-service
+    participant Member as member-service
+    participant Pay as pay-service
+    participant Menu as menu-service
+    participant Admin as admin-config-service
+    participant Job as xxl-job-service
+    participant Redis as Redis
+    participant DB as PostgreSQL
+
+    MP->>BFF: GET /api/bff/modules
+    par 聚合模块状态
+        BFF->>Order: GET /api/order/status
+        BFF->>Promo: GET /api/promotion/status
+        BFF->>Member: GET /api/member/status
+        BFF->>Pay: GET /api/pay/status
+        BFF->>Menu: GET /api/menu/status
+        BFF->>Admin: GET /api/admin-config/status
+        BFF->>Job: GET /api/xxl-job/status
+    end
+    BFF-->>MP: services[]
+
+    MP->>BFF: GET purchase/cms/crm-p1/admin defaults
+    alt 购票菜单
+        BFF->>Menu: GET /api/menu/purchase/list 或 /{menuNo}
+        Menu->>Redis: 读菜单缓存
+        alt 未命中
+            Menu->>DB: 查 purchase menu
+            Menu->>Redis: 写缓存
+        end
+    else CMS/CRM P1/默认配置
+        BFF->>Admin: GET /api/admin-config/**
+        Admin->>Redis: 读配置缓存
+        alt 未命中
+            Admin->>DB: 查配置表
+            Admin->>Redis: 写缓存
+        end
+    end
+    BFF-->>MP: 页面数据

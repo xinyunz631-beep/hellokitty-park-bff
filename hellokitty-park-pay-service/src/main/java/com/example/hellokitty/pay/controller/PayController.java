@@ -9,8 +9,12 @@ import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.example.hellokitty.pay.dto.PrepayResponse;
 import com.example.hellokitty.pay.provider.PaymentProviderRouter;
 import com.example.hellokitty.pay.service.PayService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,9 +30,12 @@ import java.util.Map;
 /**
  * 支付服务对 BFF 暴露的内部接口。
  */
+@Tag(name = "Pay 支付接口", description = "支付预下单、主动查询和渠道回调")
 @RestController
 @RequestMapping("/api/pay")
 public class PayController {
+
+    private static final Logger log = LoggerFactory.getLogger(PayController.class);
 
     private final PayService payService;
 
@@ -43,7 +50,9 @@ public class PayController {
     }
 
     @GetMapping("/status")
+    @Operation(summary = "查询支付服务状态", description = "BFF 聚合模块状态时调用。")
     public ApiResponse<ModuleStatus> status() {
+        log.info("pay.http.status");
         return ApiResponse.ok(payService.status());
     }
 
@@ -51,7 +60,10 @@ public class PayController {
      * 创建微信或支付宝预支付单。
      */
     @PostMapping("/prepay")
+    @Operation(summary = "创建预支付单", description = "创建本地支付流水并向微信或支付宝发起预支付。")
     public ApiResponse<PrepayResponse> prepay(@Valid @RequestBody PrepayRequest request) {
+        log.info("pay.prepay orderNo={} channel={} amountCent={}",
+                request.orderNo(), request.channel(), request.amountCent());
         return ApiResponse.ok(payService.prepay(request));
     }
 
@@ -59,7 +71,9 @@ public class PayController {
      * 主动查询支付状态，必要时同步渠道已支付结果。
      */
     @GetMapping("/payments/{payNo}")
+    @Operation(summary = "查询支付状态", description = "主动查询渠道支付状态，必要时同步本地支付流水并发布支付成功消息。")
     public ApiResponse<PaymentStatusResponse> queryStatus(@PathVariable String payNo) {
+        log.info("pay.query payNo={}", payNo);
         return ApiResponse.ok(payService.queryStatus(payNo));
     }
 
@@ -67,14 +81,18 @@ public class PayController {
      * 微信支付成功回调。
      */
     @PostMapping("/callback/wechat")
+    @Operation(summary = "微信支付回调", description = "解析微信支付回调，幂等更新支付流水并发布支付成功消息。")
     public Map<String, String> wechatCallback(
             HttpServletRequest request,
             @RequestBody String rawBody
     ) {
+        log.info("pay.callback.wechat bodySize={}", rawBody == null ? 0 : rawBody.length());
         PaymentCallbackResult result;
         try {
             result = providerRouter.get(PaymentChannel.WECHAT)
                     .parseCallback(request, rawBody, Map.of());
+            log.info("pay.callback.wechat.parsed payNo={} amountCent={}",
+                    result.payNo(), result.amountCent());
         } catch (RuntimeException exception) {
             payService.recordCallbackParseFailure(PaymentChannel.WECHAT, null, rawBody, exception);
             throw exception;
@@ -87,14 +105,18 @@ public class PayController {
      * 支付宝支付成功回调。
      */
     @PostMapping("/callback/alipay")
+    @Operation(summary = "支付宝支付回调", description = "解析支付宝支付回调，幂等更新支付流水并发布支付成功消息。")
     public String alipayCallback(
             HttpServletRequest request,
             @RequestParam Map<String, String> formParams
     ) {
+        log.info("pay.callback.alipay formKeys={}", formParams.keySet());
         PaymentCallbackResult result;
         try {
             result = providerRouter.get(PaymentChannel.ALIPAY)
                     .parseCallback(request, "", formParams);
+            log.info("pay.callback.alipay.parsed payNo={} amountCent={}",
+                    result.payNo(), result.amountCent());
         } catch (RuntimeException exception) {
             payService.recordCallbackParseFailure(
                     PaymentChannel.ALIPAY,

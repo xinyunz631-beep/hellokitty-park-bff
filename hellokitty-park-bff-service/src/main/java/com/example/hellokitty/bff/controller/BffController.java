@@ -119,6 +119,7 @@ public class BffController {
     @RateLimited(resource = "bff-crm-center")
     @Operation(summary = "查询会员中心聚合数据", description = "小程序会员页顶部资料、等级规则和当前等级权益。")
     public ApiResponse<CrmMemberCenterView> crmCenter(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.center platform={} appId={}", user.platform(), user.appId());
         return memberClient.center(identity(user));
     }
 
@@ -126,6 +127,7 @@ public class BffController {
     @RateLimited(resource = "bff-crm-profile")
     @Operation(summary = "查询会员资料", description = "小程序个人资料页使用。")
     public ApiResponse<CrmMemberProfileView> crmProfile(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.profile platform={} appId={}", user.platform(), user.appId());
         return memberClient.profile(identity(user));
     }
 
@@ -136,6 +138,7 @@ public class BffController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmMemberProfileUpdateRequest request
     ) {
+        log.info("bff.crm.profile.save platform={} appId={}", user.platform(), user.appId());
         return memberClient.updateProfile(new CrmMemberProfileSaveRequest(identity(user), request));
     }
 
@@ -143,6 +146,7 @@ public class BffController {
     @RateLimited(resource = "bff-crm-addresses")
     @Operation(summary = "查询会员地址列表", description = "小程序我的地址入口使用。")
     public ApiResponse<List<CrmMemberAddressView>> crmAddresses(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.addresses platform={} appId={}", user.platform(), user.appId());
         return memberClient.addresses(identity(user));
     }
 
@@ -153,6 +157,8 @@ public class BffController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmMemberAddressUpdateRequest request
     ) {
+        log.info("bff.crm.addresses.save platform={} appId={} addressNo={}",
+                user.platform(), user.appId(), request.addressNo());
         return memberClient.saveAddress(new CrmMemberAddressSaveRequest(identity(user), request));
     }
 
@@ -163,6 +169,8 @@ public class BffController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmAddressActionSubmitRequest request
     ) {
+        log.info("bff.crm.addresses.delete platform={} appId={} addressNo={}",
+                user.platform(), user.appId(), request.addressNo());
         return memberClient.deleteAddress(new CrmMemberAddressActionRequest(identity(user), request.addressNo()));
     }
 
@@ -173,6 +181,8 @@ public class BffController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmAddressActionSubmitRequest request
     ) {
+        log.info("bff.crm.addresses.default platform={} appId={} addressNo={}",
+                user.platform(), user.appId(), request.addressNo());
         return memberClient.setDefaultAddress(new CrmMemberAddressActionRequest(identity(user), request.addressNo()));
     }
 
@@ -180,6 +190,7 @@ public class BffController {
     @RateLimited(resource = "bff-crm-member-code")
     @Operation(summary = "查询会员码", description = "小程序中间会员码入口使用，未绑定老会员时仍返回当前会员码内容。")
     public ApiResponse<CrmMemberCodeView> crmMemberCode(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.member-code platform={} appId={}", user.platform(), user.appId());
         return memberClient.memberCode(identity(user));
     }
 
@@ -190,6 +201,7 @@ public class BffController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmLegacyBindSubmitRequest request
     ) {
+        log.info("bff.crm.legacy-bind platform={} appId={}", user.platform(), user.appId());
         return memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), request.phone()));
     }
 

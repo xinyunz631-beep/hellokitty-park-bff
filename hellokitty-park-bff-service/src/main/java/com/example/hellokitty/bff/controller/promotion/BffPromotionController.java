@@ -4,6 +4,8 @@ import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.common.api.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,6 +23,8 @@ import java.util.Map;
 @RequestMapping("/api/bff/promotion")
 public class BffPromotionController {
 
+    private static final Logger log = LoggerFactory.getLogger(BffPromotionController.class);
+
     private final PromotionClient promotionClient;
 
     public BffPromotionController(PromotionClient promotionClient) {
@@ -33,6 +37,8 @@ public class BffPromotionController {
     @PostMapping("/quote")
     @Operation(summary = "促销试算", description = "BFF 校验 JWT 和请求签名后，转发到 promotion 服务计算最优优惠。")
     public ApiResponse<Map<String, Object>> quote(@RequestBody Map<String, Object> request) {
+        log.info("bff.promotion.quote sceneType={} itemCount={}",
+                request.get("sceneType"), collectionSize(request.get("items")));
         return promotionClient.quote(request);
     }
 
@@ -42,6 +48,8 @@ public class BffPromotionController {
     @PostMapping("/lock")
     @Operation(summary = "锁定优惠", description = "BFF 转发到 promotion 服务锁定试算快照和优惠券。")
     public ApiResponse<Map<String, Object>> lock(@RequestBody Map<String, Object> request) {
+        log.info("bff.promotion.lock quoteSnapshotNo={} orderNo={}",
+                request.get("quoteSnapshotNo"), request.get("orderNo"));
         return promotionClient.lock(request);
     }
 
@@ -51,6 +59,8 @@ public class BffPromotionController {
     @PostMapping("/confirm")
     @Operation(summary = "核销优惠", description = "BFF 转发到 promotion 服务核销已锁定优惠。")
     public ApiResponse<Map<String, Object>> confirm(@RequestBody Map<String, Object> request) {
+        log.info("bff.promotion.confirm promotionSnapshotNo={} orderNo={} payNo={}",
+                request.get("promotionSnapshotNo"), request.get("orderNo"), request.get("payNo"));
         return promotionClient.confirm(request);
     }
 
@@ -60,6 +70,8 @@ public class BffPromotionController {
     @PostMapping("/release")
     @Operation(summary = "释放优惠", description = "BFF 转发到 promotion 服务释放已锁定优惠。")
     public ApiResponse<Map<String, Object>> release(@RequestBody Map<String, Object> request) {
+        log.info("bff.promotion.release promotionSnapshotNo={} orderNo={} reason={}",
+                request.get("promotionSnapshotNo"), request.get("orderNo"), request.get("reason"));
         return promotionClient.release(request);
     }
 
@@ -73,6 +85,15 @@ public class BffPromotionController {
             @RequestParam String userId,
             @RequestParam(defaultValue = "0") long orderAmountCent
     ) {
+        log.info("bff.promotion.coupons.available sceneType={} orderAmountCent={}",
+                sceneType, orderAmountCent);
         return promotionClient.availableCoupons(sceneType, userId, orderAmountCent);
+    }
+
+    private int collectionSize(Object value) {
+        if (value instanceof java.util.Collection<?> collection) {
+            return collection.size();
+        }
+        return 0;
     }
 }

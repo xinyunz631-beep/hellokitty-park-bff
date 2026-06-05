@@ -12,6 +12,8 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +29,7 @@ import java.util.function.Supplier;
 /**
  * 三方订单链路对内部服务暴露的接口。
  */
+@Tag(name = "Thirdparty 三方订单接口", description = "深大移动平台和智游宝票务网关内部代理")
 @RestController
 @RequestMapping("/api/thirdparty/order")
 public class ThirdPartyOrderController {
@@ -47,7 +50,9 @@ public class ThirdPartyOrderController {
      * 查询三方服务健康状态，供订单链路做连通性检查。
      */
     @GetMapping("/status")
+    @Operation(summary = "查询三方订单服务状态", description = "供订单链路做三方服务连通性检查。")
     public ApiResponse<ModuleStatus> status() {
+        log.info("thirdparty.order.status");
         return ApiResponse.ok(new ModuleStatus("thirdparty", "UP"));
     }
 
@@ -55,6 +60,7 @@ public class ThirdPartyOrderController {
      * 调用深大移动平台订单试算接口，返回外部平台试算结果。
      */
     @PostMapping("/shenda/orders/try-calc")
+    @Operation(summary = "深大订单试算", description = "调用深大移动平台订单试算接口，返回外部平台试算结果。")
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
             @RequestBody ShendaTryCalcOrderRequest request
     ) {
@@ -65,6 +71,7 @@ public class ThirdPartyOrderController {
      * 调用深大移动平台订单确认接口，完成外部订单确认。
      */
     @PostMapping("/shenda/orders/confirm")
+    @Operation(summary = "深大订单确认", description = "调用深大移动平台订单确认接口，完成外部订单确认。")
     public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
             @RequestBody ShendaConfirmOrderRequest request
     ) {
@@ -75,6 +82,7 @@ public class ThirdPartyOrderController {
      * 调用深大移动平台退货试算接口，返回外部平台退货试算结果。
      */
     @PostMapping("/shenda/returns/try-calc")
+    @Operation(summary = "深大退货试算", description = "调用深大移动平台退货试算接口，返回外部平台退货试算结果。")
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
@@ -85,6 +93,7 @@ public class ThirdPartyOrderController {
      * 调用深大移动平台退货确认接口，完成外部退货确认。
      */
     @PostMapping("/shenda/returns/confirm")
+    @Operation(summary = "深大退货确认", description = "调用深大移动平台退货确认接口，完成外部退货确认。")
     public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
@@ -95,6 +104,7 @@ public class ThirdPartyOrderController {
      * 调用智游宝发送电子码接口，为订单下发入园凭证。
      */
     @PostMapping("/zhiyoubao/orders/send-code")
+    @Operation(summary = "智游宝发码", description = "调用智游宝发送电子码接口，为订单下发入园凭证。")
     public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoCode(
             @RequestBody ZhiyoubaoSendCodeRequest request
     ) {
@@ -105,6 +115,7 @@ public class ThirdPartyOrderController {
      * 查询智游宝订单核销状态，用于订单履约状态同步。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/check-status")
+    @Operation(summary = "查询智游宝核销状态", description = "查询智游宝订单核销状态，用于订单履约状态同步。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCheckStatus(
             @PathVariable("orderCode") String orderCode
     ) {
@@ -115,6 +126,7 @@ public class ThirdPartyOrderController {
      * 取消智游宝订单，释放未使用的外部票券。
      */
     @PostMapping("/zhiyoubao/orders/{orderCode}/cancel")
+    @Operation(summary = "取消智游宝订单", description = "取消智游宝订单，释放未使用的外部票券。")
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.cancelOrder", () -> zhiyoubaoGatewayClient.cancelOrder(orderCode));
     }
@@ -123,6 +135,7 @@ public class ThirdPartyOrderController {
      * 查询智游宝订单二维码图片，供订单链路展示电子凭证。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/code-image")
+    @Operation(summary = "查询智游宝二维码图片", description = "查询智游宝订单二维码图片，供订单链路展示电子凭证。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCodeImage(
             @PathVariable("orderCode") String orderCode
     ) {
@@ -133,6 +146,7 @@ public class ThirdPartyOrderController {
      * 查询智游宝订单详情，供订单链路补偿或状态确认。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}")
+    @Operation(summary = "查询智游宝订单详情", description = "查询智游宝订单详情，供订单链路补偿或状态确认。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.queryOrder", () -> zhiyoubaoGatewayClient.queryOrder(orderCode));
     }
@@ -141,6 +155,7 @@ public class ThirdPartyOrderController {
      * 发起智游宝单笔退票，处理订单售后退款链路。
      */
     @PostMapping("/zhiyoubao/tickets/return")
+    @Operation(summary = "智游宝单笔退票", description = "发起智游宝单笔退票，处理订单售后退款链路。")
     public ApiResponse<ZhiyoubaoGatewayResponse> returnZhiyoubaoTicket(
             @RequestBody ZhiyoubaoReturnTicketRequest request
     ) {
@@ -151,6 +166,7 @@ public class ThirdPartyOrderController {
      * 发起智游宝批量退票，处理同一订单多票券售后。
      */
     @PostMapping("/zhiyoubao/tickets/batch-return")
+    @Operation(summary = "智游宝批量退票", description = "发起智游宝批量退票，处理同一订单多票券售后。")
     public ApiResponse<ZhiyoubaoGatewayResponse> batchReturnZhiyoubaoTickets(
             @RequestBody List<ZhiyoubaoReturnTicketItem> request
     ) {
@@ -161,6 +177,7 @@ public class ThirdPartyOrderController {
      * 查询智游宝退票批次状态，用于售后结果回查。
      */
     @GetMapping("/zhiyoubao/tickets/retreat-status/{retreatBatchNo}")
+    @Operation(summary = "查询智游宝退票批次状态", description = "查询智游宝退票批次状态，用于售后结果回查。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoRetreatStatus(
             @PathVariable("retreatBatchNo") String retreatBatchNo
     ) {
@@ -172,6 +189,7 @@ public class ThirdPartyOrderController {
      * 查询智游宝子订单核销记录，用于核销明细同步。
      */
     @GetMapping("/zhiyoubao/sub-orders/{subOrderCode}/check-records")
+    @Operation(summary = "查询智游宝子订单核销记录", description = "查询智游宝子订单核销记录，用于核销明细同步。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoSubOrderCheckRecords(
             @PathVariable("subOrderCode") String subOrderCode
     ) {
@@ -183,6 +201,7 @@ public class ThirdPartyOrderController {
      * 取消智游宝景区现付订单，处理到景区支付类订单撤销。
      */
     @PostMapping("/zhiyoubao/spot-orders/{orderCode}/cancel")
+    @Operation(summary = "取消智游宝景区现付订单", description = "取消智游宝景区现付订单，处理到景区支付类订单撤销。")
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoSpotOrder(
             @PathVariable("orderCode") String orderCode
     ) {

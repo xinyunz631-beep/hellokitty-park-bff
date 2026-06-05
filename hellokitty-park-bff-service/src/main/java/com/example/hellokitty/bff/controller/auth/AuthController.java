@@ -12,6 +12,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/bff/auth")
 public class AuthController {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
+
     private final MiniProgramAuthService authService;
 
     public AuthController(MiniProgramAuthService authService) {
@@ -39,6 +43,7 @@ public class AuthController {
     @Operation(summary = "小程序登录", description = "微信使用 wx.login 的 code，支付宝使用 my.getAuthCode 的 authCode。")
     @SecurityRequirements
     public ApiResponse<AuthTokenResponse> login(@Valid @RequestBody MiniProgramLoginRequest request) {
+        log.info("bff.auth.login platform={} appId={}", request.platform(), request.appId());
         return ApiResponse.ok(authService.login(request));
     }
 
@@ -49,6 +54,7 @@ public class AuthController {
     @Operation(summary = "刷新登录令牌", description = "使用 refreshToken 换取新的 accessToken、refreshToken 和 signSecret。")
     @SecurityRequirements
     public ApiResponse<AuthTokenResponse> refresh(@Valid @RequestBody TokenRefreshRequest request) {
+        log.info("bff.auth.refresh");
         return ApiResponse.ok(authService.refresh(request));
     }
 
@@ -61,6 +67,7 @@ public class AuthController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody(required = false) LogoutRequest request
     ) {
+        log.info("bff.auth.logout platform={} appId={}", user.platform(), user.appId());
         authService.logout(user, request);
         return ApiResponse.ok(null);
     }
