@@ -8,6 +8,8 @@ import com.example.hellokitty.thirdparty.dto.shenda.ShendaOrderLine;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnGoodsRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnLine;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaTryCalcOrderRequest;
+import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
+import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -49,15 +51,20 @@ public class ShendaMobileApiClient {
 
     private final ObjectMapper objectMapper;
 
+    private final ThirdPartyApiCallLogRepository callLogRepository;
+
     private final RestClient restClient;
 
     private final Object tokenMonitor = new Object();
 
     private volatile CachedToken cachedToken;
 
-    public ShendaMobileApiClient(ShendaMobileApiProperties properties, ObjectMapper objectMapper) {
+    public ShendaMobileApiClient(ShendaMobileApiProperties properties,
+                                 ObjectMapper objectMapper,
+                                 ThirdPartyApiCallLogRepository callLogRepository) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.callLogRepository = callLogRepository;
         this.restClient = RestClient.builder()
                 .requestFactory(requestFactory(properties.getConnectTimeout(), properties.getReadTimeout()))
                 .build();
@@ -121,6 +128,7 @@ public class ShendaMobileApiClient {
         ensureEnabled();
         URI uri = endpoint(path);
         Instant start = Instant.now();
+        Map<String, Object> requestPayload = shendaRequestPayload(form);
         // 只记录路径、字段名和耗时，避免日志泄露账号、密码、token 和完整表单值。
         log.info("thirdparty.shenda.http.start path={} formKeys={}", path, form.keySet());
         try {
@@ -131,14 +139,94 @@ public class ShendaMobileApiClient {
                     .retrieve()
                     .body(String.class);
             Map<String, Object> fields = parseJsonObject(responseBody);
+            long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            callLogRepository.save(new ThirdPartyApiCallLogRecord(
+                    "SHENDA",
+                    shendaOperation(path),
+                    path,
+                    "POST",
+                    shendaBusinessOrderNo(form),
+                    requestPayload,
+                    sanitizeMap(fields),
+                    null,
+                    "SUCCESS",
+                    asText(fields.get("code")),
+                    null,
+                    null,
+                    elapsedMs
+            ));
             log.info("thirdparty.shenda.http.success path={} elapsedMs={} responseKeys={}",
-                    path, Duration.between(start, Instant.now()).toMillis(), fields.keySet());
+                    path, elapsedMs, fields.keySet());
             return fields;
         } catch (RuntimeException exception) {
+            long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            callLogRepository.save(new ThirdPartyApiCallLogRecord(
+                    "SHENDA",
+                    shendaOperation(path),
+                    path,
+                    "POST",
+                    shendaBusinessOrderNo(form),
+                    requestPayload,
+                    null,
+                    null,
+                    "FAILED",
+                    null,
+                    exception.getClass().getSimpleName(),
+                    exception.getMessage(),
+                    elapsedMs
+            ));
             log.warn("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
-                    path, Duration.between(start, Instant.now()).toMillis(), exception.getMessage(), exception);
+                    path, elapsedMs, exception.getMessage(), exception);
             throw exception;
         }
+    }
+
+    private Map<String, Object> shendaRequestPayload(MultiValueMap<String, String> form) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        form.forEach((key, values) -> payload.put(key, sensitiveKey(key) ? "***" : values));
+        return payload;
+    }
+
+    private Map<String, Object> sanitizeMap(Map<String, Object> fields) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        fields.forEach((key, value) -> payload.put(key, sensitiveKey(key) ? "***" : value));
+        return payload;
+    }
+
+    private String shendaOperation(String path) {
+        ShendaMobileApiProperties.Endpoints endpoints = properties.getEndpoints();
+        if (path.equals(endpoints.getLogin())) {
+            return "login";
+        }
+        if (path.equals(endpoints.getTryCalcOrder())) {
+            return "tryCalcOrder";
+        }
+        if (path.equals(endpoints.getConfirmOrder())) {
+            return "confirmOrder";
+        }
+        if (path.equals(endpoints.getTryCalcReturnGoods())) {
+            return "tryCalcReturn";
+        }
+        if (path.equals(endpoints.getConfirmReturnGoods())) {
+            return "confirmReturn";
+        }
+        return path;
+    }
+
+    private String shendaBusinessOrderNo(MultiValueMap<String, String> form) {
+        String billNum = form.getFirst("billNum");
+        if (StringUtils.hasText(billNum)) {
+            return billNum;
+        }
+        return form.getFirst("orderId");
+    }
+
+    private static boolean sensitiveKey(String key) {
+        String normalizedKey = key == null ? "" : key.toLowerCase();
+        return normalizedKey.contains("password")
+                || normalizedKey.contains("token")
+                || normalizedKey.contains("login")
+                || normalizedKey.contains("key");
     }
 
     private MultiValueMap<String, String> orderForm(String partyId, List<ShendaOrderLine> productLines,

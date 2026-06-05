@@ -18,6 +18,15 @@ spring:
       transport:
         dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
       eager: true
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DB:hellokitty_park}
+    username: ${POSTGRES_USER:hellokitty}
+    password: ${POSTGRES_PASSWORD:hellokitty}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    table: flyway_schema_history_thirdparty
+    baseline-on-migrate: true
+    baseline-version: 0
 
 management:
   endpoints:

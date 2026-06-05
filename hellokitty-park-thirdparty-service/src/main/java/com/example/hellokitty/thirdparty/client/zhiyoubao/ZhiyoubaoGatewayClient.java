@@ -7,6 +7,8 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoTicketOrder;
+import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
+import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -40,6 +42,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 智游宝/票务宝 XML 网关客户端。
@@ -77,12 +81,20 @@ public class ZhiyoubaoGatewayClient {
 
     private static final DateTimeFormatter REQUEST_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final Pattern BUSINESS_ORDER_PATTERN = Pattern.compile(
+            "<(orderCode|retreatBatchNo)>([^<]*)</\\1>"
+    );
+
     private final ZhiyoubaoApiProperties properties;
+
+    private final ThirdPartyApiCallLogRepository callLogRepository;
 
     private final RestClient restClient;
 
-    public ZhiyoubaoGatewayClient(ZhiyoubaoApiProperties properties) {
+    public ZhiyoubaoGatewayClient(ZhiyoubaoApiProperties properties,
+                                  ThirdPartyApiCallLogRepository callLogRepository) {
         this.properties = properties;
+        this.callLogRepository = callLogRepository;
         this.restClient = RestClient.builder()
                 .requestFactory(requestFactory(properties.getConnectTimeout(), properties.getReadTimeout()))
                 .build();
@@ -103,25 +115,100 @@ public class ZhiyoubaoGatewayClient {
         // 只记录交易名、报文长度、耗时和返回码，
         // 避免日志泄露身份证、手机号、私钥和 XML 原文。
         log.info("thirdparty.zhiyoubao.http.start transaction={} xmlSize={}", transactionName, xml.length());
+        String responseBody = null;
+        Map<String, Object> requestPayload = zhiyoubaoRequestPayload(transactionName, xml);
         try {
-            String responseBody = restClient.post()
+            responseBody = restClient.post()
                     .uri(URI.create(requireText(properties.getGatewayUrl(), "智游宝网关地址未配置")))
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)
                     .retrieve()
                     .body(String.class);
             ZhiyoubaoGatewayResponse response = parseResponse(responseBody);
+            long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            callLogRepository.save(new ThirdPartyApiCallLogRecord(
+                    "ZHIYOUBAO",
+                    transactionName,
+                    properties.getGatewayUrl(),
+                    "POST",
+                    businessOrderNo(xml),
+                    requestPayload,
+                    sanitizeFields(response.fields()),
+                    redactXml(response.rawXml()),
+                    "SUCCESS",
+                    response.code(),
+                    null,
+                    null,
+                    elapsedMs
+            ));
             log.info("thirdparty.zhiyoubao.http.success transaction={} code={} elapsedMs={}",
-                    transactionName, response.code(), Duration.between(start, Instant.now()).toMillis());
+                    transactionName, response.code(), elapsedMs);
             return response;
         } catch (RuntimeException exception) {
+            long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            callLogRepository.save(new ThirdPartyApiCallLogRecord(
+                    "ZHIYOUBAO",
+                    transactionName,
+                    properties.getGatewayUrl(),
+                    "POST",
+                    businessOrderNo(xml),
+                    requestPayload,
+                    null,
+                    redactXml(responseBody),
+                    "FAILED",
+                    null,
+                    exception.getClass().getSimpleName(),
+                    exception.getMessage(),
+                    elapsedMs
+            ));
             log.warn("thirdparty.zhiyoubao.http.failed transaction={} elapsedMs={} error={}",
                     transactionName,
-                    Duration.between(start, Instant.now()).toMillis(),
+                    elapsedMs,
                     exception.getMessage(),
                     exception);
             throw exception;
         }
+    }
+
+    private Map<String, Object> zhiyoubaoRequestPayload(String transactionName, String xml) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("transactionName", transactionName);
+        payload.put("gatewayUrl", properties.getGatewayUrl());
+        payload.put("xmlSize", xml.length());
+        payload.put("xmlMsg", redactXml(xml));
+        payload.put("sign", "***");
+        return payload;
+    }
+
+    private Map<String, Object> sanitizeFields(Map<String, String> fields) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        fields.forEach((key, value) -> payload.put(key, sensitiveField(key) ? "***" : value));
+        return payload;
+    }
+
+    private String businessOrderNo(String xml) {
+        Matcher matcher = BUSINESS_ORDER_PATTERN.matcher(xml);
+        if (matcher.find()) {
+            return matcher.group(2);
+        }
+        return "";
+    }
+
+    private static String redactXml(String xml) {
+        if (!StringUtils.hasText(xml)) {
+            return xml;
+        }
+        return xml.replaceAll("(?s)<(certificateNo|linkName|linkMobile|tel|userName)>.*?</\\1>", "<$1>***</$1>");
+    }
+
+    private static boolean sensitiveField(String fieldName) {
+        String normalized = fieldName == null ? "" : fieldName.toLowerCase();
+        return normalized.contains("certificate")
+                || normalized.contains("linkname")
+                || normalized.contains("mobile")
+                || normalized.contains("tel")
+                || normalized.contains("username")
+                || normalized.contains("sign");
     }
 
     public ZhiyoubaoGatewayResponse send(ZhiyoubaoGatewayRequest request) {
