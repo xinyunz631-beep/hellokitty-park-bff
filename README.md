@@ -59,10 +59,10 @@
 - PostgreSQL: `5432`
 - Redis: `6379`
 - RabbitMQ: `5672`, 管理台 `15672`
-- XXL-JOB Admin: `8088`
+- XXL-JOB Admin: UAT 通过 `/xxl-job-admin/` 访问，内部监听 `18088`
 
-Nacos 控制台地址：`http://localhost:18848`。控制台账号密码为 `nacos` / `nacos`；`./scripts/start-local-infra.sh` 会在首次启动时自动初始化这个本地管理员账号。
-XXL-JOB 后台地址：`http://localhost:8088/xxl-job-admin`，账号密码为 `admin` / `123456`。本地初始化时已创建执行器 `HelloKitty Park Job Executor` 和节假日任务 `holidaySyncJobHandler`。
+UAT Nacos 控制台地址：`http://47.99.149.184:18848`。控制台账号密码为 `nacos` / `nacos`。
+UAT XXL-JOB 执行器服务地址：`http://47.99.149.184:8087`。UAT XXL-JOB Admin 地址：`https://hellokitty-uat.yoursite.xin/xxl-job-admin/`，账号密码为 `admin` / `123456`。
 
 RabbitMQ 本地镜像会启用 `rabbitmq_delayed_message_exchange` 延时消息插件，支持 `x-delayed-message` 交换机。完整本地组件说明见：[infra/README.md](infra/README.md)。
 
@@ -87,7 +87,6 @@ BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`�
 
 | 分支 | 角色 | 说明 |
 | --- | --- | --- |
-| `dev` | 开发分支 | 日常开发入口 |
 | `uat` | 测试分支 | 联调和验收 |
 | `prod` | 预发布分支 | 生产发布候选 |
 | `main` | 主分支 | 稳定基线，最终归档 |
@@ -95,7 +94,7 @@ BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`�
 分支流转顺序：
 
 ```text
-dev -> uat -> prod -> main -> dev
+uat -> prod -> main -> dev
 ```
 
 每次更新和提交都记录在根目录的 [release-records](release-records/README.md) 里：
@@ -210,14 +209,14 @@ hellokitty-park-thirdparty-service/target/hellokitty-park-thirdparty-service.jar
 
 ## BFF 小程序 API 安全
 
-BFF 对外接口默认需要 `Authorization: Bearer <accessToken>`。本地开发时，如果没有配置微信/支付宝密钥，`MINI_PROGRAM_MOCK_ENABLED` 默认为 `true`，可以用任意 code 走通登录流程；生产环境需要关闭 mock 并配置真实小程序密钥。
+BFF 对外接口默认需要 `Authorization: Bearer <accessToken>`。UAT 当前通过 `https://hellokitty-uat.yoursite.xin` 访问；本地开发时如果没有配置微信/支付宝密钥，`MINI_PROGRAM_MOCK_ENABLED` 默认为 `true`，可以用任意 code 走通登录流程；生产环境需要关闭 mock 并配置真实小程序密钥。
 
 完整时序图见：[BFF 小程序接口安全时序图](docs/bff-mini-program-security-sequence.md)，图片文件放在 `docs/images`，Mermaid 源文件放在 `docs/diagrams`。
 
 小程序登录：
 
 ```bash
-curl -X POST http://localhost:8080/api/bff/auth/mini-program/login \
+curl -X POST https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/login \
   -H "Content-Type: application/json" \
   -d '{"platform":"WECHAT","code":"dev-code"}'
 ```
@@ -251,16 +250,16 @@ BODY_SHA256
 模块状态接口示例：
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/modules
-curl http://localhost:8081/api/order/status
-curl http://localhost:8082/api/promotion/status
-curl http://localhost:8083/api/member/status
-curl http://localhost:8084/api/pay/status
-curl http://localhost:8085/api/menu/status
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/admin-config/defaults
-curl http://localhost:8086/api/admin-config/defaults
-curl http://localhost:8087/api/xxl-job/status
-curl http://localhost:8089/api/thirdparty/order/status
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/modules
+curl http://47.99.149.184:8081/api/order/status
+curl http://47.99.149.184:8082/api/promotion/status
+curl http://47.99.149.184:8083/api/member/status
+curl http://47.99.149.184:8084/api/pay/status
+curl http://47.99.149.184:8085/api/menu/status
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/admin-config/defaults
+curl http://47.99.149.184:8086/api/admin-config/defaults
+curl http://47.99.149.184:8087/api/xxl-job/status
+curl http://47.99.149.184:8089/api/thirdparty/order/status
 ```
 
 ## Pay 支付集成
@@ -276,7 +275,7 @@ hellokitty-park-pay-service/src/main/resources/db/migration/V1__create_pay_payme
 BFF 预支付入口：
 
 ```bash
-curl -X POST http://localhost:8080/api/bff/pay/prepay \
+curl -X POST https://hellokitty-uat.yoursite.xin/api/bff/pay/prepay \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"orderNo":"ORDER202604260001","channel":"WECHAT","amountCent":9900,"subject":"HelloKitty 乐园门票","userUuid":"MEMBER-UUID-001","channelOpenId":"openid-or-user-id"}'
@@ -285,7 +284,7 @@ curl -X POST http://localhost:8080/api/bff/pay/prepay \
 主动查询支付状态：
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/pay/payments/PAY202604261030001234567890ab
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/pay/payments/PAY202604261030001234567890ab
 ```
 
 支付成功回调后，pay 服务会向 `hellokitty.order.exchange` 发送路由键为 `order.payment.paid` 的 MQ 消息；订单服务消费逻辑后续补。
@@ -326,15 +325,15 @@ mvn -pl hellokitty-park-bff-service -am spring-boot:run
 所有可启动服务都会读取请求头 `X-Trace-Id`，如果请求没有传入则自动生成，并写入响应头和日志 MDC。BFF 通过 Feign 调内部服务时会继续透传该请求头。控制台日志格式已统一包含 `traceId=...`，方便按一次请求串联排查。
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" http://localhost:8080/api/bff/modules
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" https://hellokitty-uat.yoursite.xin/api/bff/modules
 ```
 
 ## Swagger 文档
 
 启动 BFF 后访问：
 
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+- Swagger UI: `https://hellokitty-uat.yoursite.xin/swagger-ui.html`
+- OpenAPI JSON: `https://hellokitty-uat.yoursite.xin/v3/api-docs`
 
 项目内静态 Swagger/OpenAPI 文档：
 
@@ -350,32 +349,28 @@ curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" 
 
 ## XXL-JOB
 
-`hellokitty-park-xxl-job-service` 已接入 `XxlJobSpringExecutor`，默认不启用，避免本地未部署 admin 时影响启动。
+`hellokitty-park-xxl-job-service` 已接入 `XxlJobSpringExecutor`，默认不启用 Admin 注册，避免未开放调度后台时影响启动。
 
-```bash
-XXL_JOB_ENABLED=true XXL_JOB_ADMIN_ADDRESSES=http://127.0.0.1:8088/xxl-job-admin XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:9997 mvn -pl hellokitty-park-xxl-job-service -am spring-boot:run
-```
+UAT 已部署执行器服务，直连地址为 `http://47.99.149.184:8087`。UAT XXL-JOB Admin 地址为 `https://hellokitty-uat.yoursite.xin/xxl-job-admin/`。
 
-如果从 IntelliJ 启动 `XxlJobApplication`，也要在启动配置的环境变量里加：
+如果从 IntelliJ 启动 `XxlJobApplication` 连接 UAT 环境，使用 UAT 后台地址：
 
 ```text
 XXL_JOB_ENABLED=true
-XXL_JOB_ADMIN_ADDRESSES=http://127.0.0.1:8088/xxl-job-admin
-XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:9997
+XXL_JOB_ADMIN_ADDRESSES=https://hellokitty-uat.yoursite.xin/xxl-job-admin
+XXL_JOB_SERVICE_BASE_URL=http://47.99.149.184:8087
 ```
 
-本地后台登录：
+UAT 后台登录：
 
-- 地址：`http://localhost:8088/xxl-job-admin`
+- 地址：`https://hellokitty-uat.yoursite.xin/xxl-job-admin/`
 - 账号：`admin`
 - 密码：`123456`
-
-执行节假日同步：进入 `任务管理`，选择 `HelloKitty Park Job Executor`，执行器地址列表应为 `http://host.docker.internal:9997`；找到 `Sync holiday calendar to promotion_holiday_calendar`，点 `执行一次`。任务参数可以填 `2026`、`2026,2027` 或 `2026-2028`。
 
 也可以直接调用执行器接口：
 
 ```bash
-curl -X POST 'http://localhost:8087/api/xxl-job/holiday/sync?years=2026,2027'
+curl -X POST 'http://47.99.149.184:8087/api/xxl-job/holiday/sync?years=2026,2027'
 ```
 
 ## 三方外部系统服务
@@ -416,7 +411,7 @@ hellokitty-park-order-service
 订单侧内部入口统一在 `/api/order/thirdparty/*`，例如：
 
 ```bash
-curl http://localhost:8081/api/order/thirdparty/status
+curl http://47.99.149.184:8081/api/order/thirdparty/status
 ```
 
 外部接口真实参数不要写入源码或 `application.yml`，统一放到 Nacos 的 `hellokitty-park-thirdparty-service.yaml`。配置模板见：
