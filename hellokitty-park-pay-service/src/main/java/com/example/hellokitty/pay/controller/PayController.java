@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 
@@ -32,9 +34,12 @@ public class PayController {
 
     private final PaymentProviderRouter providerRouter;
 
-    public PayController(PayService payService, PaymentProviderRouter providerRouter) {
+    private final ObjectMapper objectMapper;
+
+    public PayController(PayService payService, PaymentProviderRouter providerRouter, ObjectMapper objectMapper) {
         this.payService = payService;
         this.providerRouter = providerRouter;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/status")
@@ -66,8 +71,14 @@ public class PayController {
             HttpServletRequest request,
             @RequestBody String rawBody
     ) {
-        PaymentCallbackResult result = providerRouter.get(PaymentChannel.WECHAT)
-                .parseCallback(request, rawBody, Map.of());
+        PaymentCallbackResult result;
+        try {
+            result = providerRouter.get(PaymentChannel.WECHAT)
+                    .parseCallback(request, rawBody, Map.of());
+        } catch (RuntimeException exception) {
+            payService.recordCallbackParseFailure(PaymentChannel.WECHAT, null, rawBody, exception);
+            throw exception;
+        }
         payService.handlePaidCallback(result);
         return Map.of("code", "SUCCESS", "message", "成功");
     }
@@ -80,9 +91,28 @@ public class PayController {
             HttpServletRequest request,
             @RequestParam Map<String, String> formParams
     ) {
-        PaymentCallbackResult result = providerRouter.get(PaymentChannel.ALIPAY)
-                .parseCallback(request, "", formParams);
+        PaymentCallbackResult result;
+        try {
+            result = providerRouter.get(PaymentChannel.ALIPAY)
+                    .parseCallback(request, "", formParams);
+        } catch (RuntimeException exception) {
+            payService.recordCallbackParseFailure(
+                    PaymentChannel.ALIPAY,
+                    formParams.get("out_trade_no"),
+                    safeJson(formParams),
+                    exception
+            );
+            throw exception;
+        }
         payService.handlePaidCallback(result);
         return "success";
+    }
+
+    private String safeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            return "{\"serializationFailed\":true}";
+        }
     }
 }

@@ -35,6 +35,34 @@ hellokitty-park-pay-service/src/main/resources/db/migration/V1__create_pay_payme
 | `callback_payload` | 支付渠道回调原始内容 |
 | `paid_at` | 支付成功时间 |
 
+## 支付操作明细表
+
+每次预支付拉起、渠道回调、主动支付订单查询都会追加写入明细表：
+
+```text
+hellokitty-park-pay-service/src/main/resources/db/migration/V2__create_pay_payment_operation_log.sql
+```
+
+核心表：`pay_payment_operation_log`
+
+| 字段 | 说明 |
+| --- | --- |
+| `pay_no` | 本系统支付流水号，允许为空以记录解析失败的未知回调 |
+| `order_no` | 订单号 |
+| `channel` | 支付渠道：`WECHAT`、`ALIPAY` |
+| `operation_type` | 操作类型：`PREPAY`、`CALLBACK`、`QUERY` |
+| `operation_status` | 操作结果：`SUCCESS`、`FAILED`、`IGNORED` |
+| `payment_status` | 本次操作后的支付状态 |
+| `channel_trade_no` | 微信 `transaction_id` 或支付宝 `trade_no` |
+| `amount_cent` | 本次操作关联金额，单位分 |
+| `request_payload` | 本次操作请求快照或回调原始内容 |
+| `response_payload` | 渠道响应、解析结果、本地处理结果或错误摘要 |
+| `error_code` | 业务异常码或异常类型 |
+| `error_message` | 错误信息 |
+| `duration_ms` | 本次操作耗时 |
+
+留痕使用独立事务写入；即使预支付调用失败导致主支付流程回滚，也会保留失败操作记录，便于排查支付拉起、回调验签/解析、主动查询链路。
+
 ## 接口
 
 BFF 对小程序暴露：

@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.pay.domain.PaymentChannel;
+import com.example.hellokitty.pay.domain.PaymentOperationStatus;
+import com.example.hellokitty.pay.domain.PaymentOperationType;
 import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
@@ -30,6 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,17 +51,21 @@ public class PayService {
 
     private final OrderPaymentPublisher orderPaymentPublisher;
 
+    private final PaymentOperationLogService paymentOperationLogService;
+
     private final ObjectMapper objectMapper;
 
     public PayService(
             PaymentRecordMapper paymentRecordMapper,
             PaymentProviderRouter providerRouter,
             OrderPaymentPublisher orderPaymentPublisher,
+            PaymentOperationLogService paymentOperationLogService,
             ObjectMapper objectMapper
     ) {
         this.paymentRecordMapper = paymentRecordMapper;
         this.providerRouter = providerRouter;
         this.orderPaymentPublisher = orderPaymentPublisher;
+        this.paymentOperationLogService = paymentOperationLogService;
         this.objectMapper = objectMapper;
     }
 
@@ -74,7 +82,9 @@ public class PayService {
      */
     @Transactional
     public PrepayResponse prepay(PrepayRequest request) {
+        long startedAtNanos = System.nanoTime();
         String payNo = nextPayNo();
+        String requestPayload = toJson(prepayRequestPayload(payNo, request));
         log.info(
                 "创建预支付单 payNo={} orderNo={} channel={} amountCent={}",
                 payNo,
@@ -94,7 +104,7 @@ public class PayService {
         record.setChannelOpenId(resolveChannelOpenId(request));
         record.setPayerId(resolveChannelOpenId(request));
         record.setStatus(PaymentStatus.INIT);
-        record.setRequestPayload(toJson(request));
+        record.setRequestPayload(requestPayload);
         paymentRecordMapper.insert(record);
 
         PaymentProvider provider = providerRouter.get(request.channel());
@@ -102,6 +112,20 @@ public class PayService {
             ChannelPrepayResult result = provider.prepay(record);
             String paymentParams = toJson(result.paymentParams());
             markPrepay(payNo, result.channelTradeNo(), result.channelPrepayId(), paymentParams);
+            paymentOperationLogService.record(
+                    payNo,
+                    request.orderNo(),
+                    request.channel(),
+                    PaymentOperationType.PREPAY,
+                    PaymentOperationStatus.SUCCESS,
+                    PaymentStatus.PAYING,
+                    result.channelTradeNo(),
+                    request.amountCent(),
+                    requestPayload,
+                    toJson(prepayResponsePayload(result)),
+                    null,
+                    startedAtNanos
+            );
             log.info("预支付单创建成功 payNo={} orderNo={} channel={}", payNo, request.orderNo(), request.channel());
             return new PrepayResponse(
                     payNo,
@@ -112,7 +136,22 @@ public class PayService {
                     result.paymentParams()
             );
         } catch (RuntimeException exception) {
-            markFailed(payNo, toJson(Map.of("message", String.valueOf(exception.getMessage()))));
+            String failurePayload = toJson(errorPayload(exception));
+            markFailed(payNo, failurePayload);
+            paymentOperationLogService.record(
+                    payNo,
+                    request.orderNo(),
+                    request.channel(),
+                    PaymentOperationType.PREPAY,
+                    PaymentOperationStatus.FAILED,
+                    PaymentStatus.FAILED,
+                    null,
+                    request.amountCent(),
+                    requestPayload,
+                    failurePayload,
+                    exception,
+                    startedAtNanos
+            );
             log.warn("预支付单创建失败 payNo={} orderNo={} channel={}", payNo, request.orderNo(), request.channel());
             throw exception;
         }
@@ -123,21 +162,84 @@ public class PayService {
      */
     @Transactional
     public PaymentStatusResponse queryStatus(String payNo) {
+        long startedAtNanos = System.nanoTime();
         PaymentRecord record = findByPayNo(payNo);
+        String requestPayload = toJson(queryRequestPayload(record));
         log.info("主动查询支付状态 payNo={} orderNo={} channel={} localStatus={}",
                 payNo, record.getOrderNo(), record.getChannel(), record.getStatus());
         if (record.getStatus() == PaymentStatus.PAID) {
+            paymentOperationLogService.record(
+                    payNo,
+                    record.getOrderNo(),
+                    record.getChannel(),
+                    PaymentOperationType.QUERY,
+                    PaymentOperationStatus.IGNORED,
+                    record.getStatus(),
+                    record.getChannelTradeNo(),
+                    record.getAmountCent(),
+                    requestPayload,
+                    toJson(localPaidQueryResponsePayload(record)),
+                    null,
+                    startedAtNanos
+            );
             return toStatusResponse(record);
         }
 
         PaymentProvider provider = providerRouter.get(record.getChannel());
-        PaymentQueryResult result = provider.queryStatus(record);
-        if (result.status() == PaymentStatus.PAID) {
-            syncPaidResult(record, result);
-            PaymentRecord refreshed = findByPayNo(payNo);
-            return toStatusResponse(refreshed);
+        PaymentQueryResult result = null;
+        try {
+            result = provider.queryStatus(record);
+            if (result.status() == PaymentStatus.PAID) {
+                syncPaidResult(record, result);
+                PaymentRecord refreshed = findByPayNo(payNo);
+                paymentOperationLogService.record(
+                        payNo,
+                        refreshed.getOrderNo(),
+                        refreshed.getChannel(),
+                        PaymentOperationType.QUERY,
+                        PaymentOperationStatus.SUCCESS,
+                        refreshed.getStatus(),
+                        result.channelTradeNo(),
+                        result.amountCent(),
+                        requestPayload,
+                        toJson(queryResponsePayload(result)),
+                        null,
+                        startedAtNanos
+                );
+                return toStatusResponse(refreshed);
+            }
+            paymentOperationLogService.record(
+                    payNo,
+                    record.getOrderNo(),
+                    record.getChannel(),
+                    PaymentOperationType.QUERY,
+                    PaymentOperationStatus.SUCCESS,
+                    result.status(),
+                    result.channelTradeNo(),
+                    result.amountCent(),
+                    requestPayload,
+                    toJson(queryResponsePayload(result)),
+                    null,
+                    startedAtNanos
+            );
+            return toStatusResponse(record);
+        } catch (RuntimeException exception) {
+            paymentOperationLogService.record(
+                    payNo,
+                    record.getOrderNo(),
+                    record.getChannel(),
+                    PaymentOperationType.QUERY,
+                    PaymentOperationStatus.FAILED,
+                    result == null ? record.getStatus() : result.status(),
+                    result == null ? record.getChannelTradeNo() : result.channelTradeNo(),
+                    result == null ? record.getAmountCent() : result.amountCent(),
+                    requestPayload,
+                    result == null ? toJson(errorPayload(exception)) : toJson(queryResponsePayload(result)),
+                    exception,
+                    startedAtNanos
+            );
+            throw exception;
         }
-        return toStatusResponse(record);
     }
 
     /**
@@ -145,40 +247,124 @@ public class PayService {
      */
     @Transactional
     public boolean handlePaidCallback(PaymentCallbackResult result) {
-        if (!result.paid()) {
-            return false;
-        }
-        PaymentRecord record = findByPayNo(result.payNo());
-        if (record.getChannel() != result.channel()) {
-            throw new BizException("PAY_CHANNEL_NOT_MATCH", "支付回调渠道与支付流水不一致");
-        }
-        if (!record.getAmountCent().equals(result.amountCent())) {
-            throw new BizException("PAY_AMOUNT_NOT_MATCH", "支付回调金额与支付流水不一致");
-        }
-        if (record.getStatus() == PaymentStatus.PAID) {
-            return false;
-        }
+        long startedAtNanos = System.nanoTime();
+        PaymentRecord record = null;
+        try {
+            if (!result.paid()) {
+                paymentOperationLogService.record(
+                        result.payNo(),
+                        null,
+                        result.channel(),
+                        PaymentOperationType.CALLBACK,
+                        PaymentOperationStatus.IGNORED,
+                        null,
+                        result.channelTradeNo(),
+                        result.amountCent(),
+                        result.rawPayload(),
+                        toJson(callbackResponsePayload(result, "UNPAID")),
+                        null,
+                        startedAtNanos
+                );
+                return false;
+            }
+            record = findByPayNo(result.payNo());
+            if (record.getChannel() != result.channel()) {
+                throw new BizException("PAY_CHANNEL_NOT_MATCH", "支付回调渠道与支付流水不一致");
+            }
+            if (!record.getAmountCent().equals(result.amountCent())) {
+                throw new BizException("PAY_AMOUNT_NOT_MATCH", "支付回调金额与支付流水不一致");
+            }
+            if (record.getStatus() == PaymentStatus.PAID) {
+                paymentOperationLogService.record(
+                        result.payNo(),
+                        record.getOrderNo(),
+                        result.channel(),
+                        PaymentOperationType.CALLBACK,
+                        PaymentOperationStatus.IGNORED,
+                        record.getStatus(),
+                        result.channelTradeNo(),
+                        result.amountCent(),
+                        result.rawPayload(),
+                        toJson(callbackResponsePayload(result, "DUPLICATE_PAID")),
+                        null,
+                        startedAtNanos
+                );
+                return false;
+            }
 
-        boolean changed = markPaidIfNecessary(
-                result.payNo(),
-                result.channelTradeNo(),
-                result.amountCent(),
-                result.paidAt(),
-                result.rawPayload()
-        );
-        if (changed) {
-            log.info("支付成功回调已更新流水 payNo={} orderNo={} channel={}",
-                    result.payNo(), record.getOrderNo(), result.channel());
-            publishAfterCommit(new PaymentNotifyMessage(
+            boolean changed = markPaidIfNecessary(
+                    result.payNo(),
+                    result.channelTradeNo(),
+                    result.amountCent(),
+                    result.paidAt(),
+                    result.rawPayload()
+            );
+            paymentOperationLogService.record(
                     result.payNo(),
                     record.getOrderNo(),
                     result.channel(),
+                    PaymentOperationType.CALLBACK,
+                    changed ? PaymentOperationStatus.SUCCESS : PaymentOperationStatus.IGNORED,
+                    PaymentStatus.PAID,
                     result.channelTradeNo(),
                     result.amountCent(),
-                    result.paidAt()
-            ));
+                    result.rawPayload(),
+                    toJson(callbackResponsePayload(result, changed ? "PAID_UPDATED" : "NO_CHANGE")),
+                    null,
+                    startedAtNanos
+            );
+            if (changed) {
+                log.info("支付成功回调已更新流水 payNo={} orderNo={} channel={}",
+                        result.payNo(), record.getOrderNo(), result.channel());
+                publishAfterCommit(new PaymentNotifyMessage(
+                        result.payNo(),
+                        record.getOrderNo(),
+                        result.channel(),
+                        result.channelTradeNo(),
+                        result.amountCent(),
+                        result.paidAt()
+                ));
+            }
+            return changed;
+        } catch (RuntimeException exception) {
+            paymentOperationLogService.record(
+                    result.payNo(),
+                    record == null ? null : record.getOrderNo(),
+                    result.channel(),
+                    PaymentOperationType.CALLBACK,
+                    PaymentOperationStatus.FAILED,
+                    record == null ? null : record.getStatus(),
+                    result.channelTradeNo(),
+                    result.amountCent(),
+                    result.rawPayload(),
+                    toJson(callbackResponsePayload(result, "FAILED")),
+                    exception,
+                    startedAtNanos
+            );
+            throw exception;
         }
-        return changed;
+    }
+
+    public void recordCallbackParseFailure(
+            PaymentChannel channel,
+            String payNo,
+            String requestPayload,
+            RuntimeException exception
+    ) {
+        paymentOperationLogService.record(
+                payNo,
+                null,
+                channel,
+                PaymentOperationType.CALLBACK,
+                PaymentOperationStatus.FAILED,
+                null,
+                null,
+                null,
+                requestPayload,
+                toJson(errorPayload(exception)),
+                exception,
+                System.nanoTime()
+        );
     }
 
     private void syncPaidResult(PaymentRecord record, PaymentQueryResult result) {
@@ -298,6 +484,82 @@ public class PayService {
             return request.payerId();
         }
         throw new BizException("PAY_PAYER_ID_MISSING", "支付渠道用户标识不能为空");
+    }
+
+    private Map<String, Object> prepayRequestPayload(String payNo, PrepayRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", payNo);
+        payload.put("orderNo", request.orderNo());
+        payload.put("channel", request.channel());
+        payload.put("amountCent", request.amountCent());
+        payload.put("subject", request.subject());
+        payload.put("description", request.description());
+        payload.put("userUuid", request.userUuid());
+        payload.put("channelOpenId", request.channelOpenId());
+        payload.put("payerId", request.payerId());
+        return payload;
+    }
+
+    private Map<String, Object> prepayResponsePayload(ChannelPrepayResult result) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("channelTradeNo", result.channelTradeNo());
+        payload.put("channelPrepayId", result.channelPrepayId());
+        payload.put("paymentParams", result.paymentParams());
+        payload.put("rawResponse", result.rawResponse());
+        return payload;
+    }
+
+    private Map<String, Object> queryRequestPayload(PaymentRecord record) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", record.getPayNo());
+        payload.put("orderNo", record.getOrderNo());
+        payload.put("channel", record.getChannel());
+        payload.put("localStatus", record.getStatus());
+        payload.put("channelTradeNo", record.getChannelTradeNo());
+        return payload;
+    }
+
+    private Map<String, Object> queryResponsePayload(PaymentQueryResult result) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", result.payNo());
+        payload.put("channel", result.channel());
+        payload.put("paymentStatus", result.status());
+        payload.put("channelTradeNo", result.channelTradeNo());
+        payload.put("amountCent", result.amountCent());
+        payload.put("paidAt", result.paidAt());
+        payload.put("rawPayload", result.rawPayload());
+        return payload;
+    }
+
+    private Map<String, Object> localPaidQueryResponsePayload(PaymentRecord record) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", record.getPayNo());
+        payload.put("paymentStatus", record.getStatus());
+        payload.put("channelTradeNo", record.getChannelTradeNo());
+        payload.put("skippedChannelQuery", true);
+        return payload;
+    }
+
+    private Map<String, Object> callbackResponsePayload(PaymentCallbackResult result, String action) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", result.payNo());
+        payload.put("channel", result.channel());
+        payload.put("channelTradeNo", result.channelTradeNo());
+        payload.put("amountCent", result.amountCent());
+        payload.put("paid", result.paid());
+        payload.put("paidAt", result.paidAt());
+        payload.put("action", action);
+        return payload;
+    }
+
+    private Map<String, Object> errorPayload(RuntimeException exception) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("errorType", exception.getClass().getName());
+        payload.put("message", exception.getMessage());
+        if (exception instanceof BizException bizException) {
+            payload.put("code", bizException.code());
+        }
+        return payload;
     }
 
     private String toJson(Object value) {
