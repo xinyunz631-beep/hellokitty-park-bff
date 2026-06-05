@@ -12,15 +12,20 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * 订单服务调用三方对接服务的业务入口。
  */
 @Service
 public class OrderThirdPartyService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderThirdPartyService.class);
 
     private final ThirdPartyOrderClient thirdPartyOrderClient;
 
@@ -29,69 +34,105 @@ public class OrderThirdPartyService {
     }
 
     public ModuleStatus status() {
-        return requireOk(thirdPartyOrderClient.status(), "ORDER_THIRDPARTY_STATUS_FAILED");
+        return callThirdParty("status", thirdPartyOrderClient::status, "ORDER_THIRDPARTY_STATUS_FAILED");
     }
 
     public ShendaMobileApiResponse tryCalcShendaOrder(ShendaTryCalcOrderRequest request) {
-        return requireOk(thirdPartyOrderClient.tryCalcShendaOrder(request), "ORDER_SHENDA_TRY_CALC_FAILED");
+        return callThirdParty("shenda.tryCalcOrder",
+                () -> thirdPartyOrderClient.tryCalcShendaOrder(request),
+                "ORDER_SHENDA_TRY_CALC_FAILED");
     }
 
     public ShendaMobileApiResponse confirmShendaOrder(ShendaConfirmOrderRequest request) {
-        return requireOk(thirdPartyOrderClient.confirmShendaOrder(request), "ORDER_SHENDA_CONFIRM_FAILED");
+        return callThirdParty("shenda.confirmOrder",
+                () -> thirdPartyOrderClient.confirmShendaOrder(request),
+                "ORDER_SHENDA_CONFIRM_FAILED");
     }
 
     public ShendaMobileApiResponse tryCalcShendaReturn(ShendaReturnGoodsRequest request) {
-        return requireOk(thirdPartyOrderClient.tryCalcShendaReturn(request), "ORDER_SHENDA_RETURN_TRY_CALC_FAILED");
+        return callThirdParty("shenda.tryCalcReturn",
+                () -> thirdPartyOrderClient.tryCalcShendaReturn(request),
+                "ORDER_SHENDA_RETURN_TRY_CALC_FAILED");
     }
 
     public ShendaMobileApiResponse confirmShendaReturn(ShendaReturnGoodsRequest request) {
-        return requireOk(thirdPartyOrderClient.confirmShendaReturn(request), "ORDER_SHENDA_RETURN_CONFIRM_FAILED");
+        return callThirdParty("shenda.confirmReturn",
+                () -> thirdPartyOrderClient.confirmShendaReturn(request),
+                "ORDER_SHENDA_RETURN_CONFIRM_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse sendZhiyoubaoCode(ZhiyoubaoSendCodeRequest request) {
-        return requireOk(thirdPartyOrderClient.sendZhiyoubaoCode(request), "ORDER_ZHIYOUBAO_SEND_CODE_FAILED");
+        return callThirdParty("zhiyoubao.sendCode",
+                () -> thirdPartyOrderClient.sendZhiyoubaoCode(request),
+                "ORDER_ZHIYOUBAO_SEND_CODE_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoCheckStatus(String orderCode) {
-        return requireOk(thirdPartyOrderClient.queryZhiyoubaoCheckStatus(orderCode),
+        return callThirdParty("zhiyoubao.queryCheckStatus",
+                () -> thirdPartyOrderClient.queryZhiyoubaoCheckStatus(orderCode),
                 "ORDER_ZHIYOUBAO_CHECK_STATUS_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse cancelZhiyoubaoOrder(String orderCode) {
-        return requireOk(thirdPartyOrderClient.cancelZhiyoubaoOrder(orderCode), "ORDER_ZHIYOUBAO_CANCEL_FAILED");
+        return callThirdParty("zhiyoubao.cancelOrder",
+                () -> thirdPartyOrderClient.cancelZhiyoubaoOrder(orderCode),
+                "ORDER_ZHIYOUBAO_CANCEL_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoCodeImage(String orderCode) {
-        return requireOk(thirdPartyOrderClient.queryZhiyoubaoCodeImage(orderCode),
+        return callThirdParty("zhiyoubao.queryCodeImage",
+                () -> thirdPartyOrderClient.queryZhiyoubaoCodeImage(orderCode),
                 "ORDER_ZHIYOUBAO_CODE_IMAGE_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoOrder(String orderCode) {
-        return requireOk(thirdPartyOrderClient.queryZhiyoubaoOrder(orderCode), "ORDER_ZHIYOUBAO_QUERY_FAILED");
+        return callThirdParty("zhiyoubao.queryOrder",
+                () -> thirdPartyOrderClient.queryZhiyoubaoOrder(orderCode),
+                "ORDER_ZHIYOUBAO_QUERY_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse returnZhiyoubaoTicket(ZhiyoubaoReturnTicketRequest request) {
-        return requireOk(thirdPartyOrderClient.returnZhiyoubaoTicket(request), "ORDER_ZHIYOUBAO_RETURN_FAILED");
+        return callThirdParty("zhiyoubao.returnTicket",
+                () -> thirdPartyOrderClient.returnZhiyoubaoTicket(request),
+                "ORDER_ZHIYOUBAO_RETURN_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse batchReturnZhiyoubaoTickets(List<ZhiyoubaoReturnTicketItem> request) {
-        return requireOk(thirdPartyOrderClient.batchReturnZhiyoubaoTickets(request),
+        return callThirdParty("zhiyoubao.batchReturnTickets",
+                () -> thirdPartyOrderClient.batchReturnZhiyoubaoTickets(request),
                 "ORDER_ZHIYOUBAO_BATCH_RETURN_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoRetreatStatus(String retreatBatchNo) {
-        return requireOk(thirdPartyOrderClient.queryZhiyoubaoRetreatStatus(retreatBatchNo),
+        return callThirdParty("zhiyoubao.queryRetreatStatus",
+                () -> thirdPartyOrderClient.queryZhiyoubaoRetreatStatus(retreatBatchNo),
                 "ORDER_ZHIYOUBAO_RETREAT_STATUS_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoSubOrderCheckRecords(String subOrderCode) {
-        return requireOk(thirdPartyOrderClient.queryZhiyoubaoSubOrderCheckRecords(subOrderCode),
+        return callThirdParty("zhiyoubao.querySubOrderCheckRecords",
+                () -> thirdPartyOrderClient.queryZhiyoubaoSubOrderCheckRecords(subOrderCode),
                 "ORDER_ZHIYOUBAO_CHECK_RECORDS_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse cancelZhiyoubaoSpotOrder(String orderCode) {
-        return requireOk(thirdPartyOrderClient.cancelZhiyoubaoSpotOrder(orderCode),
+        return callThirdParty("zhiyoubao.cancelSpotOrder",
+                () -> thirdPartyOrderClient.cancelZhiyoubaoSpotOrder(orderCode),
                 "ORDER_ZHIYOUBAO_SPOT_CANCEL_FAILED");
+    }
+
+    private <T> T callThirdParty(String operation, Supplier<ApiResponse<T>> supplier, String code) {
+        log.info("order.thirdparty.call.start operation={}", operation);
+        try {
+            T data = requireOk(supplier.get(), code);
+            log.info("order.thirdparty.call.success operation={} resultType={}",
+                    operation, data == null ? "null" : data.getClass().getSimpleName());
+            return data;
+        } catch (RuntimeException exception) {
+            log.warn("order.thirdparty.call.failed operation={} error={}",
+                    operation, exception.getMessage(), exception);
+            throw exception;
+        }
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {

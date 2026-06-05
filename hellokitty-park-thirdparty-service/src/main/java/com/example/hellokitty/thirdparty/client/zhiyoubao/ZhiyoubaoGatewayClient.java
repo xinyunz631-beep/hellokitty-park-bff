@@ -9,6 +9,8 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoTicketOrder;
 
 import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
@@ -43,6 +46,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ZhiyoubaoGatewayClient {
+
+    private static final Logger log = LoggerFactory.getLogger(ZhiyoubaoGatewayClient.class);
 
     public static final String SEND_CODE_REQ = "SEND_CODE_REQ";
 
@@ -84,27 +89,48 @@ public class ZhiyoubaoGatewayClient {
     }
 
     public ZhiyoubaoGatewayResponse sendRawXml(String xmlMsg) {
+        return sendRawXml(xmlMsg, "RAW_XML");
+    }
+
+    private ZhiyoubaoGatewayResponse sendRawXml(String xmlMsg, String transactionName) {
         ensureConfigured();
         String xml = requireText(xmlMsg, "智游宝 xmlMsg 不能为空");
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("xmlMsg", xml);
         form.add("sign", signXmlMessage(xml));
 
-        String responseBody = restClient.post()
-                .uri(URI.create(requireText(properties.getGatewayUrl(), "智游宝网关地址未配置")))
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(String.class);
-        return parseResponse(responseBody);
+        Instant start = Instant.now();
+        // 只记录交易名、报文长度、耗时和返回码，
+        // 避免日志泄露身份证、手机号、私钥和 XML 原文。
+        log.info("thirdparty.zhiyoubao.http.start transaction={} xmlSize={}", transactionName, xml.length());
+        try {
+            String responseBody = restClient.post()
+                    .uri(URI.create(requireText(properties.getGatewayUrl(), "智游宝网关地址未配置")))
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(String.class);
+            ZhiyoubaoGatewayResponse response = parseResponse(responseBody);
+            log.info("thirdparty.zhiyoubao.http.success transaction={} code={} elapsedMs={}",
+                    transactionName, response.code(), Duration.between(start, Instant.now()).toMillis());
+            return response;
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.zhiyoubao.http.failed transaction={} elapsedMs={} error={}",
+                    transactionName,
+                    Duration.between(start, Instant.now()).toMillis(),
+                    exception.getMessage(),
+                    exception);
+            throw exception;
+        }
     }
 
     public ZhiyoubaoGatewayResponse send(ZhiyoubaoGatewayRequest request) {
+        String transactionName = requireText(request.transactionName(), "智游宝交易名不能为空");
         String xml = envelope(
-                requireText(request.transactionName(), "智游宝交易名不能为空"),
+                transactionName,
                 request.payloadXml()
         );
-        return sendRawXml(xml);
+        return sendRawXml(xml, transactionName);
     }
 
     public ZhiyoubaoGatewayResponse sendCode(ZhiyoubaoSendCodeRequest request) {
@@ -149,7 +175,8 @@ public class ZhiyoubaoGatewayClient {
         String returnTickets = items.stream()
                 .map(item -> tags("returnTicket",
                         tag("orderCode", requireText(item.orderCode(), "智游宝批量退票缺少子订单号"))
-                                + tag("returnNum", positive(item.returnNum(), "智游宝批量退票数量必须大于 0"))
+                                + tag("returnNum",
+                                        positive(item.returnNum(), "智游宝批量退票数量必须大于 0"))
                 ))
                 .collect(Collectors.joining());
         return send(new ZhiyoubaoGatewayRequest(BATCH_RETURN_TICKET_NUM_NEW_REQ,
@@ -179,7 +206,8 @@ public class ZhiyoubaoGatewayClient {
     public ZhiyoubaoGatewayResponse queryRetreatStatus(String retreatBatchNo) {
         String payload = tags("orderRequest",
                 tags("order",
-                        tag("retreatBatchNo", requireText(retreatBatchNo, "智游宝退票情况查询缺少退票批次号"))
+                        tag("retreatBatchNo",
+                                requireText(retreatBatchNo, "智游宝退票情况查询缺少退票批次号"))
                 )
         );
         return send(new ZhiyoubaoGatewayRequest(QUERY_RETREAT_STATUS_REQ, payload));
@@ -244,7 +272,8 @@ public class ZhiyoubaoGatewayClient {
                         + tag("price", money(ticketOrder.price()))
                         + tag("quantity", positive(ticketOrder.quantity(), "智游宝票数量必须大于 0"))
                         + tag("totalPrice", money(ticketOrder.totalPrice()))
-                        + tag("occDate", ticketOrder.occurrenceDate() == null ? "" : ticketOrder.occurrenceDate().toString())
+                        + tag("occDate",
+                                ticketOrder.occurrenceDate() == null ? "" : ticketOrder.occurrenceDate().toString())
                         + tag("goodsCode", requireText(ticketOrder.goodsCode(), "智游宝子订单缺少商品编码"))
                         + tag("goodsName", requireText(ticketOrder.goodsName(), "智游宝子订单缺少商品名称"))
                         + tag("remark", ticketOrder.remark())

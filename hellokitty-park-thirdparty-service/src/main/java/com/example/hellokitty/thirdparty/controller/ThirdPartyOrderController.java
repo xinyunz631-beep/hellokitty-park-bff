@@ -13,6 +13,8 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * 三方订单链路对内部服务暴露的接口。
@@ -28,6 +31,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/thirdparty/order")
 public class ThirdPartyOrderController implements ThirdPartyOrderApi {
+
+    private static final Logger log = LoggerFactory.getLogger(ThirdPartyOrderController.class);
 
     private final ShendaMobileApiClient shendaMobileApiClient;
 
@@ -50,7 +55,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
             @RequestBody ShendaTryCalcOrderRequest request
     ) {
-        return ApiResponse.ok(shendaMobileApiClient.tryCalcOrder(request));
+        return callVendor("shenda.tryCalcOrder", () -> shendaMobileApiClient.tryCalcOrder(request));
     }
 
     @PostMapping("/shenda/orders/confirm")
@@ -58,7 +63,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
             @RequestBody ShendaConfirmOrderRequest request
     ) {
-        return ApiResponse.ok(shendaMobileApiClient.confirmOrder(request));
+        return callVendor("shenda.confirmOrder", () -> shendaMobileApiClient.confirmOrder(request));
     }
 
     @PostMapping("/shenda/returns/try-calc")
@@ -66,7 +71,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
-        return ApiResponse.ok(shendaMobileApiClient.tryCalcReturnGoods(request));
+        return callVendor("shenda.tryCalcReturn", () -> shendaMobileApiClient.tryCalcReturnGoods(request));
     }
 
     @PostMapping("/shenda/returns/confirm")
@@ -74,7 +79,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
-        return ApiResponse.ok(shendaMobileApiClient.confirmReturnGoods(request));
+        return callVendor("shenda.confirmReturn", () -> shendaMobileApiClient.confirmReturnGoods(request));
     }
 
     @PostMapping("/zhiyoubao/orders/send-code")
@@ -82,7 +87,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoCode(
             @RequestBody ZhiyoubaoSendCodeRequest request
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.sendCode(request));
+        return callVendor("zhiyoubao.sendCode", () -> zhiyoubaoGatewayClient.sendCode(request));
     }
 
     @GetMapping("/zhiyoubao/orders/{orderCode}/check-status")
@@ -90,13 +95,13 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCheckStatus(
             @PathVariable("orderCode") String orderCode
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.queryCheckStatus(orderCode));
+        return callVendor("zhiyoubao.queryCheckStatus", () -> zhiyoubaoGatewayClient.queryCheckStatus(orderCode));
     }
 
     @PostMapping("/zhiyoubao/orders/{orderCode}/cancel")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.cancelOrder(orderCode));
+        return callVendor("zhiyoubao.cancelOrder", () -> zhiyoubaoGatewayClient.cancelOrder(orderCode));
     }
 
     @GetMapping("/zhiyoubao/orders/{orderCode}/code-image")
@@ -104,13 +109,13 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCodeImage(
             @PathVariable("orderCode") String orderCode
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.queryCodeImage(orderCode));
+        return callVendor("zhiyoubao.queryCodeImage", () -> zhiyoubaoGatewayClient.queryCodeImage(orderCode));
     }
 
     @GetMapping("/zhiyoubao/orders/{orderCode}")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.queryOrder(orderCode));
+        return callVendor("zhiyoubao.queryOrder", () -> zhiyoubaoGatewayClient.queryOrder(orderCode));
     }
 
     @PostMapping("/zhiyoubao/tickets/return")
@@ -118,7 +123,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> returnZhiyoubaoTicket(
             @RequestBody ZhiyoubaoReturnTicketRequest request
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.returnTicket(request));
+        return callVendor("zhiyoubao.returnTicket", () -> zhiyoubaoGatewayClient.returnTicket(request));
     }
 
     @PostMapping("/zhiyoubao/tickets/batch-return")
@@ -126,7 +131,7 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> batchReturnZhiyoubaoTickets(
             @RequestBody List<ZhiyoubaoReturnTicketItem> request
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.batchReturnTickets(request));
+        return callVendor("zhiyoubao.batchReturnTickets", () -> zhiyoubaoGatewayClient.batchReturnTickets(request));
     }
 
     @GetMapping("/zhiyoubao/tickets/retreat-status/{retreatBatchNo}")
@@ -134,7 +139,8 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoRetreatStatus(
             @PathVariable("retreatBatchNo") String retreatBatchNo
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.queryRetreatStatus(retreatBatchNo));
+        return callVendor("zhiyoubao.queryRetreatStatus",
+                () -> zhiyoubaoGatewayClient.queryRetreatStatus(retreatBatchNo));
     }
 
     @GetMapping("/zhiyoubao/sub-orders/{subOrderCode}/check-records")
@@ -142,7 +148,8 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoSubOrderCheckRecords(
             @PathVariable("subOrderCode") String subOrderCode
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.querySubOrderCheckRecord(subOrderCode));
+        return callVendor("zhiyoubao.querySubOrderCheckRecords",
+                () -> zhiyoubaoGatewayClient.querySubOrderCheckRecord(subOrderCode));
     }
 
     @PostMapping("/zhiyoubao/spot-orders/{orderCode}/cancel")
@@ -150,6 +157,20 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoSpotOrder(
             @PathVariable("orderCode") String orderCode
     ) {
-        return ApiResponse.ok(zhiyoubaoGatewayClient.cancelSpotOrder(orderCode));
+        return callVendor("zhiyoubao.cancelSpotOrder", () -> zhiyoubaoGatewayClient.cancelSpotOrder(orderCode));
+    }
+
+    private <T> ApiResponse<T> callVendor(String operation, Supplier<T> supplier) {
+        log.info("thirdparty.order.call.start operation={}", operation);
+        try {
+            T data = supplier.get();
+            log.info("thirdparty.order.call.success operation={} resultType={}",
+                    operation, data == null ? "null" : data.getClass().getSimpleName());
+            return ApiResponse.ok(data);
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.order.call.failed operation={} error={}",
+                    operation, exception.getMessage(), exception);
+            throw exception;
+        }
     }
 }

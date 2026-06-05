@@ -10,6 +10,8 @@ import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnLine;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaTryCalcOrderRequest;
 
 import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -38,6 +40,8 @@ import java.util.stream.Collectors;
 @Service
 public class ShendaMobileApiClient {
 
+    private static final Logger log = LoggerFactory.getLogger(ShendaMobileApiClient.class);
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -63,8 +67,10 @@ public class ShendaMobileApiClient {
      * 强制登录并刷新本地 externalLoginKey 缓存。
      */
     public ShendaLoginResponse login() {
+        log.info("thirdparty.shenda.login.start");
         ShendaLoginResponse response = doLogin();
         cacheToken(response);
+        log.info("thirdparty.shenda.login.success tokenTtl={}", properties.getTokenTtl());
         return response;
     }
 
@@ -113,13 +119,26 @@ public class ShendaMobileApiClient {
 
     private Map<String, Object> postForm(String path, MultiValueMap<String, String> form) {
         ensureEnabled();
-        String responseBody = restClient.post()
-                .uri(endpoint(path))
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(String.class);
-        return parseJsonObject(responseBody);
+        URI uri = endpoint(path);
+        Instant start = Instant.now();
+        // 只记录路径、字段名和耗时，避免日志泄露账号、密码、token 和完整表单值。
+        log.info("thirdparty.shenda.http.start path={} formKeys={}", path, form.keySet());
+        try {
+            String responseBody = restClient.post()
+                    .uri(uri)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(String.class);
+            Map<String, Object> fields = parseJsonObject(responseBody);
+            log.info("thirdparty.shenda.http.success path={} elapsedMs={} responseKeys={}",
+                    path, Duration.between(start, Instant.now()).toMillis(), fields.keySet());
+            return fields;
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
+                    path, Duration.between(start, Instant.now()).toMillis(), exception.getMessage(), exception);
+            throw exception;
+        }
     }
 
     private MultiValueMap<String, String> orderForm(String partyId, List<ShendaOrderLine> productLines,
@@ -155,6 +174,7 @@ public class ShendaMobileApiClient {
             if (token != null && token.expiresAt().isAfter(now)) {
                 return token.externalLoginKey();
             }
+            log.info("thirdparty.shenda.token.refresh");
             return login().externalLoginKey();
         }
     }
