@@ -10,7 +10,7 @@
 - Spring Cloud Alibaba: 2025.1.0.0
 - 服务注册/配置中心: Nacos
 - 内部 RPC 调用: Spring Cloud OpenFeign + Nacos + LoadBalancer
-- 外部 HTTP 调用: Spring Cloud OpenFeign
+- 外部 HTTP 调用: Spring RestClient
 - 缓存/分布式能力: Redis + Redisson
 - 消息队列: RabbitMQ
 - 数据库: PostgreSQL
@@ -34,8 +34,8 @@
 | `hellokitty-park-menu-service` | 菜单/导航/权限菜单独立服务，连接数据库、Redis、RabbitMQ |
 | `hellokitty-park-admin-config-service` | 后台配置独立服务，连接数据库和 Redis |
 | `hellokitty-park-xxl-job-service` | XXL-JOB 独立服务，连接数据库、Redis、RabbitMQ |
-| `hellokitty-park-thirdparty-api` | 三方外部系统 API 调用模块，统一放 Feign Client 和外部 DTO |
-| `hellokitty-park-common` | 公共响应、异常、限流、规则引擎基础配置 |
+| `hellokitty-park-thirdparty-service` | 三方外部系统对接服务，放供应商 HTTP Client、Controller 和配置 |
+| `hellokitty-park-common` | 公共响应、异常、限流、规则引擎基础配置，以及跨服务共享 DTO/接口契约 |
 
 ## 本地基础设施
 
@@ -54,6 +54,7 @@
 - Menu: `8085`
 - Admin Config: `8086`
 - XXL-JOB Service: `8087`
+- Thirdparty: `8089`
 - Nacos API: `8848`, 控制台 `18848`
 - PostgreSQL: `5432`
 - Redis: `6379`
@@ -184,6 +185,7 @@ mvn -pl hellokitty-park-pay-service -am spring-boot:run
 mvn -pl hellokitty-park-menu-service -am spring-boot:run
 mvn -pl hellokitty-park-admin-config-service -am spring-boot:run
 mvn -pl hellokitty-park-xxl-job-service -am spring-boot:run
+mvn -pl hellokitty-park-thirdparty-service -am spring-boot:run
 ```
 
 打包示例：
@@ -203,6 +205,7 @@ hellokitty-park-pay-service/target/hellokitty-park-pay-service.jar
 hellokitty-park-menu-service/target/hellokitty-park-menu-service.jar
 hellokitty-park-admin-config-service/target/hellokitty-park-admin-config-service.jar
 hellokitty-park-xxl-job-service/target/hellokitty-park-xxl-job-service.jar
+hellokitty-park-thirdparty-service/target/hellokitty-park-thirdparty-service.jar
 ```
 
 ## BFF 小程序 API 安全
@@ -257,6 +260,7 @@ curl http://localhost:8085/api/menu/status
 curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/admin-config/defaults
 curl http://localhost:8086/api/admin-config/defaults
 curl http://localhost:8087/api/xxl-job/status
+curl http://localhost:8089/api/thirdparty/order/status
 ```
 
 ## Pay 支付集成
@@ -308,6 +312,7 @@ hellokitty-park-pay-service
 hellokitty-park-menu-service
 hellokitty-park-admin-config-service
 hellokitty-park-xxl-job-service
+hellokitty-park-thirdparty-service
 ```
 
 本地启动时先执行 `scripts/start-local-infra.sh` 启动 Nacos，再启动需要被调用的业务服务，最后启动 BFF：
@@ -373,12 +378,47 @@ XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:9997
 curl -X POST 'http://localhost:8087/api/xxl-job/holiday/sync?years=2026,2027'
 ```
 
-## 三方外部系统 API 模块
+## 三方外部系统服务
 
-模块名定义为 `hellokitty-park-thirdparty-api`。当前已放入一个示例：
+三方对接只保留一个可启动模块：
 
-- `InventoryExternalClient`
-- `InventoryCheckRequest`
-- `InventoryCheckResponse`
+- `hellokitty-park-thirdparty-service`：放真实外部供应商调用实现、内部 Controller、供应商配置类。深大、智游宝这类外部接口都在这里实现。
+- `hellokitty-park-common`：放跨服务共享的 `ThirdPartyOrderApi` 契约和深大/智游宝 DTO，避免额外保留一个三方契约模块。
 
-后续接入 ERP、WMS、支付渠道、短信、物流、风控等系统时，都可以在这个模块里按供应商或业务域继续分包。
+包结构规则：
+
+```text
+hellokitty-park-common
+  com.example.hellokitty.thirdparty.api              # 内部共享接口契约
+  com.example.hellokitty.thirdparty.dto.shenda       # 深大 DTO
+  com.example.hellokitty.thirdparty.dto.zhiyoubao    # 智游宝 DTO
+
+hellokitty-park-thirdparty-service
+  com.example.hellokitty.thirdparty.controller       # 暴露给内部服务的 REST 接口
+  com.example.hellokitty.thirdparty.client.shenda    # 深大外部 HTTP Client
+  com.example.hellokitty.thirdparty.client.zhiyoubao # 智游宝外部 HTTP Client
+  com.example.hellokitty.thirdparty.config.shenda    # 深大 Nacos 配置映射
+  com.example.hellokitty.thirdparty.config.zhiyoubao # 智游宝 Nacos 配置映射
+
+hellokitty-park-order-service
+  com.example.hellokitty.order.client.ThirdPartyOrderClient        # 订单侧 Feign Client
+  com.example.hellokitty.order.service.OrderThirdPartyService      # 订单侧实际调用 ThirdPartyOrderClient
+  com.example.hellokitty.order.controller.OrderThirdPartyController # 订单侧暴露 /api/order/thirdparty/*
+```
+
+当前已补充深大/HS 和智游宝/票务宝对接骨架：
+
+- 深大：`ShendaMobileApiClient`，覆盖登录、订单试算、确认下单、退货试算、确认退货。
+- 智游宝：`ZhiyoubaoGatewayClient`，统一提交 `xmlMsg` / `sign`，覆盖下单发码、查询检票、取消订单、发码图片、短信/彩信、部分退票、批量退票、订单查询、检票记录、到付取消、退票状态查询。
+
+`ThirdPartyOrderApi` 的服务端实现类是 `ThirdPartyOrderController`，Controller 显式 `implements ThirdPartyOrderApi`。`hellokitty-park-order-service` 已开启 OpenFeign，订单模块通过 `OrderThirdPartyService` 注入并调用 `ThirdPartyOrderClient`，不要直接引用供应商 Client。
+
+订单侧内部入口统一在 `/api/order/thirdparty/*`，例如：
+
+```bash
+curl http://localhost:8081/api/order/thirdparty/status
+```
+
+外部接口真实参数不要写入源码或 `application.yml`，统一放到 Nacos 的 `hellokitty-park-thirdparty-service.yaml`。配置模板见：
+
+- `docs/nacos/hellokitty-park-thirdparty-service.yaml`
