@@ -383,15 +383,13 @@ curl -X POST 'http://localhost:8087/api/xxl-job/holiday/sync?years=2026,2027'
 三方对接只保留一个可启动模块：
 
 - `hellokitty-park-thirdparty-service`：放真实外部供应商调用实现、内部 Controller、供应商配置类。深大、智游宝这类外部接口都在这里实现。
-- `hellokitty-park-common`：放跨服务共享的 `ThirdPartyOrderApi` 契约和深大/智游宝 DTO，避免额外保留一个三方契约模块。
+- `hellokitty-park-common`：只放平台级共享能力，不放三方接口契约或深大/智游宝 DTO。
 
 包结构规则：
 
 ```text
 hellokitty-park-common
-  com.example.hellokitty.thirdparty.api              # 内部共享接口契约
-  com.example.hellokitty.thirdparty.dto.shenda       # 深大 DTO
-  com.example.hellokitty.thirdparty.dto.zhiyoubao    # 智游宝 DTO
+  common platform types only                         # 不放 thirdparty api/dto 包
 
 hellokitty-park-thirdparty-service
   com.example.hellokitty.thirdparty.controller       # 暴露给内部服务的 REST 接口
@@ -399,9 +397,11 @@ hellokitty-park-thirdparty-service
   com.example.hellokitty.thirdparty.client.zhiyoubao # 智游宝外部 HTTP Client
   com.example.hellokitty.thirdparty.config.shenda    # 深大 Nacos 配置映射
   com.example.hellokitty.thirdparty.config.zhiyoubao # 智游宝 Nacos 配置映射
+  com.example.hellokitty.thirdparty.dto.*            # 三方服务自己的供应商 DTO
 
 hellokitty-park-order-service
   com.example.hellokitty.order.client.ThirdPartyOrderClient        # 订单侧 Feign Client
+  com.example.hellokitty.order.dto.thirdparty.*                    # 订单侧三方调用 DTO
   com.example.hellokitty.order.service.OrderThirdPartyService      # 订单侧实际调用 ThirdPartyOrderClient
   com.example.hellokitty.order.controller.OrderThirdPartyController # 订单侧暴露 /api/order/thirdparty/*
 ```
@@ -411,7 +411,7 @@ hellokitty-park-order-service
 - 深大：`ShendaMobileApiClient`，覆盖登录、订单试算、确认下单、退货试算、确认退货。
 - 智游宝：`ZhiyoubaoGatewayClient`，统一提交 `xmlMsg` / `sign`，覆盖下单发码、查询检票、取消订单、发码图片、短信/彩信、部分退票、批量退票、订单查询、检票记录、到付取消、退票状态查询。
 
-`ThirdPartyOrderApi` 的服务端实现类是 `ThirdPartyOrderController`，Controller 显式 `implements ThirdPartyOrderApi`。`hellokitty-park-order-service` 已开启 OpenFeign，订单模块通过 `OrderThirdPartyService` 注入并调用 `ThirdPartyOrderClient`，不要直接引用供应商 Client。
+`ThirdPartyOrderController` 直接暴露 `/api/thirdparty/order/*`。`hellokitty-park-order-service` 已开启 OpenFeign，订单模块通过 `OrderThirdPartyService` 注入并调用 `ThirdPartyOrderClient`，不要直接引用供应商 Client，也不要把三方接口契约放进 `common`。
 
 订单侧内部入口统一在 `/api/order/thirdparty/*`，例如：
 

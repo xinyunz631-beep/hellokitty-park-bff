@@ -2,7 +2,6 @@ package com.example.hellokitty.thirdparty.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
-import com.example.hellokitty.thirdparty.api.ThirdPartyOrderApi;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaConfirmOrderRequest;
@@ -30,7 +29,7 @@ import java.util.function.Supplier;
  */
 @RestController
 @RequestMapping("/api/thirdparty/order")
-public class ThirdPartyOrderController implements ThirdPartyOrderApi {
+public class ThirdPartyOrderController {
 
     private static final Logger log = LoggerFactory.getLogger(ThirdPartyOrderController.class);
 
@@ -45,19 +44,17 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 查询三方服务健康状态，供订单链路做连通性检查。
      */
     @GetMapping("/status")
-    @Override
     public ApiResponse<ModuleStatus> status() {
         return ApiResponse.ok(new ModuleStatus("thirdparty", "UP"));
     }
 
     /**
-     * {@inheritDoc}
+     * 调用深大移动平台订单试算接口，返回外部平台试算结果。
      */
     @PostMapping("/shenda/orders/try-calc")
-    @Override
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
             @RequestBody ShendaTryCalcOrderRequest request
     ) {
@@ -65,10 +62,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 调用深大移动平台订单确认接口，完成外部订单确认。
      */
     @PostMapping("/shenda/orders/confirm")
-    @Override
     public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
             @RequestBody ShendaConfirmOrderRequest request
     ) {
@@ -76,10 +72,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 调用深大移动平台退货试算接口，返回外部平台退货试算结果。
      */
     @PostMapping("/shenda/returns/try-calc")
-    @Override
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
@@ -87,10 +82,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 调用深大移动平台退货确认接口，完成外部退货确认。
      */
     @PostMapping("/shenda/returns/confirm")
-    @Override
     public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
             @RequestBody ShendaReturnGoodsRequest request
     ) {
@@ -98,10 +92,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 调用智游宝发送电子码接口，为订单下发入园凭证。
      */
     @PostMapping("/zhiyoubao/orders/send-code")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoCode(
             @RequestBody ZhiyoubaoSendCodeRequest request
     ) {
@@ -109,10 +102,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 查询智游宝订单核销状态，用于订单履约状态同步。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/check-status")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCheckStatus(
             @PathVariable("orderCode") String orderCode
     ) {
@@ -120,19 +112,17 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 取消智游宝订单，释放未使用的外部票券。
      */
     @PostMapping("/zhiyoubao/orders/{orderCode}/cancel")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.cancelOrder", () -> zhiyoubaoGatewayClient.cancelOrder(orderCode));
     }
 
     /**
-     * {@inheritDoc}
+     * 查询智游宝订单二维码图片，供订单链路展示电子凭证。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/code-image")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCodeImage(
             @PathVariable("orderCode") String orderCode
     ) {
@@ -140,19 +130,17 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 查询智游宝订单详情，供订单链路补偿或状态确认。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.queryOrder", () -> zhiyoubaoGatewayClient.queryOrder(orderCode));
     }
 
     /**
-     * {@inheritDoc}
+     * 发起智游宝单笔退票，处理订单售后退款链路。
      */
     @PostMapping("/zhiyoubao/tickets/return")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> returnZhiyoubaoTicket(
             @RequestBody ZhiyoubaoReturnTicketRequest request
     ) {
@@ -160,10 +148,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 发起智游宝批量退票，处理同一订单多票券售后。
      */
     @PostMapping("/zhiyoubao/tickets/batch-return")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> batchReturnZhiyoubaoTickets(
             @RequestBody List<ZhiyoubaoReturnTicketItem> request
     ) {
@@ -171,10 +158,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 查询智游宝退票批次状态，用于售后结果回查。
      */
     @GetMapping("/zhiyoubao/tickets/retreat-status/{retreatBatchNo}")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoRetreatStatus(
             @PathVariable("retreatBatchNo") String retreatBatchNo
     ) {
@@ -183,10 +169,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 查询智游宝子订单核销记录，用于核销明细同步。
      */
     @GetMapping("/zhiyoubao/sub-orders/{subOrderCode}/check-records")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoSubOrderCheckRecords(
             @PathVariable("subOrderCode") String subOrderCode
     ) {
@@ -195,10 +180,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
     }
 
     /**
-     * {@inheritDoc}
+     * 取消智游宝景区现付订单，处理到景区支付类订单撤销。
      */
     @PostMapping("/zhiyoubao/spot-orders/{orderCode}/cancel")
-    @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoSpotOrder(
             @PathVariable("orderCode") String orderCode
     ) {
