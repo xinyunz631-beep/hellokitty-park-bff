@@ -100,7 +100,7 @@ public class BffController {
                 "module", "hellokitty-park-bff-service",
                 "packaging", "single-jar",
                 "services", services,
-                "externalApiModule", "hellokitty-park-thirdparty-api"
+                "externalApiModule", "hellokitty-park-thirdparty-service"
         ));
     }
 

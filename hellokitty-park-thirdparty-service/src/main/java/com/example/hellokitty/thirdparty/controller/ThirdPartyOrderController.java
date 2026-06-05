@@ -44,12 +44,18 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         this.zhiyoubaoGatewayClient = zhiyoubaoGatewayClient;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/status")
     @Override
     public ApiResponse<ModuleStatus> status() {
         return ApiResponse.ok(new ModuleStatus("thirdparty", "UP"));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/shenda/orders/try-calc")
     @Override
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
@@ -58,6 +64,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("shenda.tryCalcOrder", () -> shendaMobileApiClient.tryCalcOrder(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/shenda/orders/confirm")
     @Override
     public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
@@ -66,6 +75,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("shenda.confirmOrder", () -> shendaMobileApiClient.confirmOrder(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/shenda/returns/try-calc")
     @Override
     public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
@@ -74,6 +86,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("shenda.tryCalcReturn", () -> shendaMobileApiClient.tryCalcReturnGoods(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/shenda/returns/confirm")
     @Override
     public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
@@ -82,6 +97,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("shenda.confirmReturn", () -> shendaMobileApiClient.confirmReturnGoods(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/zhiyoubao/orders/send-code")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoCode(
@@ -90,6 +108,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("zhiyoubao.sendCode", () -> zhiyoubaoGatewayClient.sendCode(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/zhiyoubao/orders/{orderCode}/check-status")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCheckStatus(
@@ -98,12 +119,18 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("zhiyoubao.queryCheckStatus", () -> zhiyoubaoGatewayClient.queryCheckStatus(orderCode));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/zhiyoubao/orders/{orderCode}/cancel")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.cancelOrder", () -> zhiyoubaoGatewayClient.cancelOrder(orderCode));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/zhiyoubao/orders/{orderCode}/code-image")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCodeImage(
@@ -112,12 +139,18 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("zhiyoubao.queryCodeImage", () -> zhiyoubaoGatewayClient.queryCodeImage(orderCode));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/zhiyoubao/orders/{orderCode}")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoOrder(@PathVariable("orderCode") String orderCode) {
         return callVendor("zhiyoubao.queryOrder", () -> zhiyoubaoGatewayClient.queryOrder(orderCode));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/zhiyoubao/tickets/return")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> returnZhiyoubaoTicket(
@@ -126,6 +159,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("zhiyoubao.returnTicket", () -> zhiyoubaoGatewayClient.returnTicket(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/zhiyoubao/tickets/batch-return")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> batchReturnZhiyoubaoTickets(
@@ -134,6 +170,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
         return callVendor("zhiyoubao.batchReturnTickets", () -> zhiyoubaoGatewayClient.batchReturnTickets(request));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/zhiyoubao/tickets/retreat-status/{retreatBatchNo}")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoRetreatStatus(
@@ -143,6 +182,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
                 () -> zhiyoubaoGatewayClient.queryRetreatStatus(retreatBatchNo));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @GetMapping("/zhiyoubao/sub-orders/{subOrderCode}/check-records")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoSubOrderCheckRecords(
@@ -152,6 +194,9 @@ public class ThirdPartyOrderController implements ThirdPartyOrderApi {
                 () -> zhiyoubaoGatewayClient.querySubOrderCheckRecord(subOrderCode));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @PostMapping("/zhiyoubao/spot-orders/{orderCode}/cancel")
     @Override
     public ApiResponse<ZhiyoubaoGatewayResponse> cancelZhiyoubaoSpotOrder(
