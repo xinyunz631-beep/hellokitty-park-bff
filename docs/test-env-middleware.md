@@ -15,20 +15,23 @@
 | Nacos gRPC | `47.99.149.184:9848` | 客户端 gRPC | - | - |
 | Nacos gRPC | `47.99.149.184:9849` | 服务端 gRPC/Raft | - | - |
 | BFF | `http://47.99.149.184:8080` | 前端测试入口，直连 Java 端口 | - | - |
+| xxl-job-service | `http://47.99.149.184:8087` | 调度执行器服务，支持直连接口触发 | - | - |
+| thirdparty-service | `http://47.99.149.184:8089` | 三方接口服务 | - | - |
+| XXL-JOB Admin | `https://hellokitty-uat.yoursite.xin/xxl-job-admin/` | 调度后台，Nginx 443 -> 本机 18088 | `admin` | `123456` |
 | BFF | `http://47.99.149.184` | Nginx 反代入口，80 -> 8080 | - | - |
 | BFF HTTPS | `https://hellokitty-uat.yoursite.xin` | 当前备案主测试入口，Nginx 443 -> BFF 8080 | - | - |
 | BFF 临时 HTTPS | `https://probiotic-bounce-feisty.ngrok-free.dev` | ngrok 免费域名，临时兜底入口 | - | - |
 | BFF 历史 HTTPS | `https://hellokitty-uat.wrwdb.cn` | 历史域名，不再作为前端主入口 | - | - |
 
-## 本地业务服务地址
+## UAT 业务服务地址
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| menu-service | `http://localhost:8085` | 购票列表、菜单读接口 |
-| admin-config-service | `http://localhost:8086` | CMS 资源位、后台配置和发布接口 |
-| promotion-service | `http://localhost:8082` | 通用促销试算和核销 |
-| pay-service | `http://localhost:8084` | 支付预下单和回调 |
-| xxl-job-service | `http://localhost:8087` | 节假日同步调度 |
+| menu-service | `http://47.99.149.184:8085` | 购票列表、菜单读接口 |
+| admin-config-service | `http://47.99.149.184:8086` | CMS 资源位、后台配置和发布接口 |
+| promotion-service | `http://47.99.149.184:8082` | 通用促销试算和核销 |
+| pay-service | `http://47.99.149.184:8084` | 支付预下单和回调 |
+| xxl-job-service | `http://47.99.149.184:8087` | 节假日同步调度 |
 
 ## 本地连接测试环境
 
@@ -55,12 +58,14 @@ redis-cli -h 47.99.149.184 -p 6379 ping
 curl -I http://47.99.149.184:15672
 curl -I http://47.99.149.184:18848
 curl http://47.99.149.184:8080/actuator/health
+curl http://47.99.149.184:8087/actuator/health
+curl http://47.99.149.184:8089/actuator/health
 curl https://hellokitty-uat.yoursite.xin/bff/actuator/health
 ```
 
 ## 测试服务器业务服务托管
 
-BFF、menu-service、member-service、order-service、pay-service、promotion-service、admin-config-service 已部署到测试服务器，并由 supervisor 托管：
+BFF、menu-service、member-service、order-service、pay-service、promotion-service、admin-config-service、thirdparty-service、xxl-job-service 已部署到测试服务器，并由 supervisor 托管：
 
 ```bash
 supervisorctl status hellokitty-admin-config
@@ -75,6 +80,10 @@ supervisorctl status hellokitty-pay
 supervisorctl restart hellokitty-pay
 supervisorctl status hellokitty-order
 supervisorctl restart hellokitty-order
+supervisorctl status hellokitty-thirdparty
+supervisorctl restart hellokitty-thirdparty
+supervisorctl status hellokitty-xxl-job
+supervisorctl restart hellokitty-xxl-job
 supervisorctl status hellokitty-bff
 supervisorctl restart hellokitty-bff
 supervisorctl stop hellokitty-bff
@@ -89,6 +98,8 @@ tail -f /opt/hellokitty-park/logs/bff/supervisor.log
 ```bash
 tail -f /opt/hellokitty-park/logs/menu/hellokitty-park-menu-service-info.log
 tail -f /opt/hellokitty-park/logs/admin-config/hellokitty-park-admin-config-service-info.log
+tail -f /opt/hellokitty-park/logs/thirdparty/hellokitty-park-thirdparty-service-info.log
+tail -f /opt/hellokitty-park/logs/xxl-job/hellokitty-park-xxl-job-service-info.log
 tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-info.log
 tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-debug.log
 tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-error.log
@@ -104,6 +115,8 @@ hellokitty-park-menu-service -> 8085
 hellokitty-park-order-service -> 8081
 hellokitty-park-pay-service -> 8084
 hellokitty-park-promotion-service -> 8082
+hellokitty-park-thirdparty-service -> 8089
+hellokitty-park-xxl-job-service -> 8087
 ```
 
 部署路径：
@@ -117,9 +130,15 @@ hellokitty-park-promotion-service -> 8082
 /opt/hellokitty-park/apps/admin-config/run-admin-config.sh
 /opt/hellokitty-park/apps/bff/hellokitty-park-bff-service.jar
 /opt/hellokitty-park/apps/bff/bff.env
+/opt/hellokitty-park/apps/thirdparty/hellokitty-park-thirdparty-service.jar
+/opt/hellokitty-park/apps/thirdparty/thirdparty.env
+/opt/hellokitty-park/apps/xxl-job/hellokitty-park-xxl-job-service.jar
+/opt/hellokitty-park/apps/xxl-job/xxl-job.env
 /etc/supervisord.d/hellokitty-menu.ini
 /etc/supervisord.d/hellokitty-admin-config.ini
 /etc/supervisord.d/hellokitty-bff.ini
+/etc/supervisord.d/hellokitty-thirdparty.ini
+/etc/supervisord.d/hellokitty-xxl-job.ini
 /etc/supervisord.d/hellokitty-ngrok.ini
 /etc/nginx/conf.d/hellokitty-bff.conf
 /etc/nginx/ssl/hellokitty-uat.xyz/fullchain.pem

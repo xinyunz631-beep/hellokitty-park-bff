@@ -14,13 +14,13 @@
 
 ## 2. 服务地址
 
-| 服务 | OpenAPI 标题 | 本地地址 | 版本 |
+| 服务 | OpenAPI 标题 | UAT 地址 | 版本 |
 | --- | --- | --- | --- |
-| `hellokitty-park-bff-service` | HelloKitty 乐园 BFF API | `http://localhost:8080` | 0.1.0 |
-| `hellokitty-park-promotion-service` | HelloKitty 乐园 Promotion API | `http://localhost:8082` | 0.1.0 |
-| `hellokitty-park-pay-service` | HelloKitty 乐园 Pay API | `http://localhost:8084` | 0.1.0 |
-| `hellokitty-park-admin-config-service` | HelloKitty 乐园 Admin Config API | `http://localhost:8086` | 0.1.0 |
-| `hellokitty-park-xxl-job-service` | HelloKitty 乐园 XXL-JOB API | `http://localhost:8087` | 0.1.0 |
+| `hellokitty-park-bff-service` | HelloKitty 乐园 BFF API | `https://hellokitty-uat.yoursite.xin` | 0.1.0 |
+| `hellokitty-park-promotion-service` | HelloKitty 乐园 Promotion API | `http://47.99.149.184:8082` | 0.1.0 |
+| `hellokitty-park-pay-service` | HelloKitty 乐园 Pay API | `http://47.99.149.184:8084` | 0.1.0 |
+| `hellokitty-park-admin-config-service` | HelloKitty 乐园 Admin Config API | `http://47.99.149.184:8086` | 0.1.0 |
+| `hellokitty-park-xxl-job-service` | HelloKitty 乐园 XXL-JOB API | `http://47.99.149.184:8087` | 0.1.0 |
 
 公网 HTTPS 入口：
 
@@ -81,7 +81,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 服务名 | `hellokitty-park-bff-service` |
-| Base URL | `http://localhost:8080` |
+| Base URL | `https://hellokitty-uat.yoursite.xin` |
 | OpenAPI 文件 | `docs/swagger/hellokitty-park-bff-service-openapi.json` |
 
 #### POST /api/bff/auth/mini-program/login
@@ -90,7 +90,7 @@
 | --- | --- |
 | 接口名称 | 小程序登录 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/auth/mini-program/login` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/login` |
 | 标签 | 小程序认证接口 |
 | 认证说明 | 无需认证 |
 
@@ -125,7 +125,7 @@
 | --- | --- |
 | 接口名称 | 刷新登录令牌 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/auth/refresh` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/auth/refresh` |
 | 标签 | 小程序认证接口 |
 | 认证说明 | 无需认证 |
 
@@ -158,7 +158,7 @@
 | --- | --- |
 | 接口名称 | 登出 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/auth/logout` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/auth/logout` |
 | 标签 | 小程序认证接口 |
 | 认证说明 | 登录态接口 |
 
@@ -182,7 +182,7 @@
 | --- | --- |
 | 接口名称 | 查询模块状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8080/api/bff/modules` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/modules` |
 | 标签 | BFF 聚合接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -206,7 +206,7 @@
 | --- | --- |
 | 接口名称 | 查询后台默认配置 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8080/api/bff/admin-config/defaults` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/admin-config/defaults` |
 | 标签 | BFF 聚合接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -230,7 +230,7 @@
 | --- | --- |
 | 接口名称 | 创建预支付单 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/pay/prepay` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/pay/prepay` |
 | 标签 | BFF 支付接口 |
 | 认证说明 | JWT；写接口需 HMAC 签名 |
 | 业务说明 | 需要 JWT；高风险写接口需要 X-Timestamp、X-Nonce、X-Body-Sha256、X-Signature。 |
@@ -269,7 +269,7 @@
 | --- | --- |
 | 接口名称 | 查询支付状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8080/api/bff/pay/payments/{payNo}` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/pay/payments/{payNo}` |
 | 标签 | BFF 支付接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -295,7 +295,7 @@
 | --- | --- |
 | 接口名称 | 促销试算 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/promotion/quote` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/quote` |
 | 标签 | BFF 促销接口 |
 | 认证说明 | JWT；写接口需 HMAC 签名 |
 | 业务说明 | 需要 JWT；高风险写接口需要 X-Timestamp、X-Nonce、X-Body-Sha256、X-Signature。 |
@@ -345,7 +345,7 @@
 | --- | --- |
 | 接口名称 | 锁定优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/promotion/lock` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/lock` |
 | 标签 | BFF 促销接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -369,7 +369,7 @@
 | --- | --- |
 | 接口名称 | 核销优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/promotion/confirm` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/confirm` |
 | 标签 | BFF 促销接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -393,7 +393,7 @@
 | --- | --- |
 | 接口名称 | 释放优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/promotion/release` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/release` |
 | 标签 | BFF 促销接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -417,7 +417,7 @@
 | --- | --- |
 | 接口名称 | 查询可用优惠券 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8080/api/bff/promotion/coupons/available` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/promotion/coupons/available` |
 | 标签 | BFF 促销接口 |
 | 认证说明 | BFF 对外接口，通常需登录态 |
 
@@ -445,7 +445,7 @@
 | --- | --- |
 | 接口名称 | 手动同步节假日 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8080/api/bff/xxl-job/holiday/sync` |
+| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/xxl-job/holiday/sync` |
 | 标签 | BFF 调度任务接口 |
 | 认证说明 | JWT；写接口需 HMAC 签名 |
 | 业务说明 | BFF 校验 JWT 和请求签名后，转发到 xxl-job 服务同步节假日并刷新 Redis。 |
@@ -471,7 +471,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 服务名 | `hellokitty-park-promotion-service` |
-| Base URL | `http://localhost:8082` |
+| Base URL | `http://47.99.149.184:8082` |
 | OpenAPI 文件 | `docs/swagger/hellokitty-park-promotion-service-openapi.json` |
 
 #### GET /api/promotion/status
@@ -480,7 +480,7 @@
 | --- | --- |
 | 接口名称 | 查询促销服务状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8082/api/promotion/status` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/status` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -504,7 +504,7 @@
 | --- | --- |
 | 接口名称 | 促销试算 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8082/api/promotion/quote` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/quote` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 | 业务说明 | 根据 sceneType 对门票、商城、餐饮统一计算自动优惠和优惠券最优组合。 |
@@ -636,7 +636,7 @@
 | --- | --- |
 | 接口名称 | 锁定优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8082/api/promotion/lock` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/lock` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -670,7 +670,7 @@
 | --- | --- |
 | 接口名称 | 核销优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8082/api/promotion/confirm` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/confirm` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -705,7 +705,7 @@
 | --- | --- |
 | 接口名称 | 释放优惠 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8082/api/promotion/release` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/release` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -740,7 +740,7 @@
 | --- | --- |
 | 接口名称 | 查询可用优惠券 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8082/api/promotion/coupons/available` |
+| 请求地址 | `http://47.99.149.184:8082/api/promotion/coupons/available` |
 | 标签 | Promotion 促销接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -767,7 +767,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 服务名 | `hellokitty-park-pay-service` |
-| Base URL | `http://localhost:8084` |
+| Base URL | `http://47.99.149.184:8084` |
 | OpenAPI 文件 | `docs/swagger/hellokitty-park-pay-service-openapi.json` |
 
 #### GET /api/pay/status
@@ -776,7 +776,7 @@
 | --- | --- |
 | 接口名称 | 查询支付服务状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8084/api/pay/status` |
+| 请求地址 | `http://47.99.149.184:8084/api/pay/status` |
 | 标签 | 支付服务 |
 | 认证说明 | 内部服务接口 |
 
@@ -800,7 +800,7 @@
 | --- | --- |
 | 接口名称 | 创建微信或支付宝预支付单 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8084/api/pay/prepay` |
+| 请求地址 | `http://47.99.149.184:8084/api/pay/prepay` |
 | 标签 | 支付服务 |
 | 认证说明 | 内部服务接口 |
 
@@ -839,7 +839,7 @@
 | --- | --- |
 | 接口名称 | 主动查询支付状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8084/api/pay/payments/{payNo}` |
+| 请求地址 | `http://47.99.149.184:8084/api/pay/payments/{payNo}` |
 | 标签 | 支付服务 |
 | 认证说明 | 内部服务接口 |
 
@@ -865,7 +865,7 @@
 | --- | --- |
 | 接口名称 | 微信支付成功回调 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8084/api/pay/callback/wechat` |
+| 请求地址 | `http://47.99.149.184:8084/api/pay/callback/wechat` |
 | 标签 | 支付回调 |
 | 认证说明 | 支付渠道回调 |
 
@@ -889,7 +889,7 @@
 | --- | --- |
 | 接口名称 | 支付宝支付成功回调 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8084/api/pay/callback/alipay` |
+| 请求地址 | `http://47.99.149.184:8084/api/pay/callback/alipay` |
 | 标签 | 支付回调 |
 | 认证说明 | 支付渠道回调 |
 
@@ -912,7 +912,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 服务名 | `hellokitty-park-admin-config-service` |
-| Base URL | `http://localhost:8086` |
+| Base URL | `http://47.99.149.184:8086` |
 | OpenAPI 文件 | `docs/swagger/hellokitty-park-admin-config-service-openapi.json` |
 
 #### GET /api/admin-config/status
@@ -921,7 +921,7 @@
 | --- | --- |
 | 接口名称 | 查询后台配置服务状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8086/api/admin-config/status` |
+| 请求地址 | `http://47.99.149.184:8086/api/admin-config/status` |
 | 标签 | Admin Config 后台配置接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -945,7 +945,7 @@
 | --- | --- |
 | 接口名称 | 查询后台默认配置 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8086/api/admin-config/defaults` |
+| 请求地址 | `http://47.99.149.184:8086/api/admin-config/defaults` |
 | 标签 | Admin Config 后台配置接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -969,7 +969,7 @@
 | --- | --- |
 | 接口名称 | 增量发布促销配置 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8086/api/admin-config/promotion/publish/incremental` |
+| 请求地址 | `http://47.99.149.184:8086/api/admin-config/promotion/publish/incremental` |
 | 标签 | 后台促销配置发布 |
 | 认证说明 | 内部服务接口 |
 | 业务说明 | 控制台保存促销活动、优惠券模板或节假日配置后调用，服务写入发布流水并同步 Redis 增量事件。 |
@@ -1031,7 +1031,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 服务名 | `hellokitty-park-xxl-job-service` |
-| Base URL | `http://localhost:8087` |
+| Base URL | `http://47.99.149.184:8087` |
 | OpenAPI 文件 | `docs/swagger/hellokitty-park-xxl-job-service-openapi.json` |
 
 #### GET /api/xxl-job/status
@@ -1040,7 +1040,7 @@
 | --- | --- |
 | 接口名称 | 查询调度服务状态 |
 | 请求方法 | `GET` |
-| 请求地址 | `http://localhost:8087/api/xxl-job/status` |
+| 请求地址 | `http://47.99.149.184:8087/api/xxl-job/status` |
 | 标签 | XXL-JOB 调度接口 |
 | 认证说明 | 内部服务接口 |
 
@@ -1064,7 +1064,7 @@
 | --- | --- |
 | 接口名称 | 手动同步节假日 |
 | 请求方法 | `POST` |
-| 请求地址 | `http://localhost:8087/api/xxl-job/holiday/sync` |
+| 请求地址 | `http://47.99.149.184:8087/api/xxl-job/holiday/sync` |
 | 标签 | XXL-JOB 调度接口 |
 | 认证说明 | 内部服务接口 |
 | 业务说明 | 同步指定年份节假日到 promotion_holiday_calendar，并刷新 Redis 缓存。 |
@@ -1131,13 +1131,18 @@
 
 ![门票优惠时序图](images/promotion-ticket-discount-sequence.png)
 
-## 7. 常用本地入口
+## 7. 常用测试环境入口
 
 | 系统 | 地址 | 账号 | 密码 |
 | --- | --- | --- | --- |
-| Nacos 控制台 | `http://localhost:18848` | `nacos` | `nacos` |
-| RabbitMQ 管理台 | `http://localhost:15672` | `hellokitty` | `hellokitty` |
-| XXL-JOB 后台 | `http://localhost:8088/xxl-job-admin` | `admin` | `123456` |
+| Nacos 控制台 | `http://47.99.149.184:18848` | `nacos` | `nacos` |
+| RabbitMQ 管理台 | `http://47.99.149.184:15672` | `hellokitty` | `hellokitty` |
+| XXL-JOB 执行器 | `http://47.99.149.184:8087` | - | - |
+| Thirdparty 服务 | `http://47.99.149.184:8089` | - | - |
+| XXL-JOB 后台 | `https://hellokitty-uat.yoursite.xin/xxl-job-admin/` | `admin` | `123456` |
+| BFF 主入口 | `https://hellokitty-uat.yoursite.xin` | - | - |
+
+XXL-JOB Admin 由 Nginx 通过 `/xxl-job-admin/` 反代到 UAT 本机 `18088`。
 
 ## 8. 附录：Swagger 原文件
 
