@@ -24,7 +24,6 @@ public class MiniProgramSecurityProperties {
             "/actuator/health",
             "/actuator/health/**",
             "/api/bff/purchase/**",
-            "/api/bff/cms/**",
             "/error"
     ));
 

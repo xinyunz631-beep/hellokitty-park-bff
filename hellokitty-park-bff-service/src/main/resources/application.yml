@@ -59,7 +59,6 @@ hellokitty:
       - /actuator/health
       - /actuator/health/**
       - /api/bff/purchase/**
-      - /api/bff/cms/**
       - /error
     jwt:
       issuer: ${BFF_JWT_ISSUER:hellokitty-park-bff-service}
