@@ -5,6 +5,8 @@
 - 日期：2026-06-06
 - 影响端：后端管理平台
 - 变更类型：鉴权变更 / 新增接口
+- 提交：
+  - `5e4cb92 feat(admin-config): 新增控制台鉴权流程`
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：
   - `src/main/java/com/example/hellokitty/adminconfig/controller/AdminConsoleAuthController.java`
@@ -59,8 +61,14 @@
 
 ## UAT 验证
 
-待发布后补充：
-
-- 匿名访问 `GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
-- 登录 `POST http://47.99.149.184:8086/api/admin-config/auth/login` 返回 `accessToken` 和 `refreshToken`
-- 带 token 访问 `GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `200 OK`
+- 发布时间：2026-06-06 14:55
+- 部署模块：`admin-config`
+- UAT 健康检查：`GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`
+- 匿名访问：`GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+- 超级管理员临时账号登录：`POST http://47.99.149.184:8086/api/admin-config/auth/login` 返回 `200 OK`，响应包含 `accessToken` 和 `refreshToken`
+- 带超级管理员 token 访问：`GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `200 OK`
+- 当前用户：`GET http://47.99.149.184:8086/api/admin-config/auth/me` 返回 `200 OK`，包含 1 个角色和 23 个权限资源
+- 登出：`POST http://47.99.149.184:8086/api/admin-config/auth/logout` 返回 `200 OK`
+- 登出后复用旧 token：`GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `401 ADMIN_AUTH_TOKEN_LOGGED_OUT`
+- 无角色临时账号登录后访问：`GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `403 ADMIN_AUTH_ACCESS_DENIED`
+- 验证用临时账号均已软删除，账号角色关系已清理
