@@ -12,7 +12,7 @@
             <arg column="phone" javaType="java.lang.String"/>
             <arg column="email" javaType="java.lang.String"/>
             <arg column="status" javaType="java.lang.String"/>
-            <arg column="super_admin" javaType="boolean"/>
+            <arg column="super_admin" javaType="_boolean"/>
             <arg column="remark" javaType="java.lang.String"/>
             <arg column="last_login_at" javaType="java.time.OffsetDateTime"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
@@ -27,7 +27,7 @@
             <arg column="display_name" javaType="java.lang.String"/>
             <arg column="password_hash" javaType="java.lang.String"/>
             <arg column="status" javaType="java.lang.String"/>
-            <arg column="super_admin" javaType="boolean"/>
+            <arg column="super_admin" javaType="_boolean"/>
         </constructor>
     </resultMap>
 
@@ -44,7 +44,7 @@
             <arg column="role_name" javaType="java.lang.String"/>
             <arg column="role_type" javaType="java.lang.String"/>
             <arg column="data_scope" javaType="java.lang.String"/>
-            <arg column="sort_order" javaType="int"/>
+            <arg column="sort_order" javaType="_int"/>
             <arg column="status" javaType="java.lang.String"/>
             <arg column="description" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
@@ -63,8 +63,8 @@
             <arg column="api_method" javaType="java.lang.String"/>
             <arg column="api_path" javaType="java.lang.String"/>
             <arg column="icon" javaType="java.lang.String"/>
-            <arg column="sort_order" javaType="int"/>
-            <arg column="visible" javaType="boolean"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="visible" javaType="_boolean"/>
             <arg column="status" javaType="java.lang.String"/>
             <arg column="description" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
