@@ -42,20 +42,25 @@ public class AdminConsoleAuthService {
 
     private final AdminConsoleSecurityProperties properties;
 
+    private final AdminConsoleCaptchaService captchaService;
+
     public AdminConsoleAuthService(
             AdminAccessRepository adminAccessRepository,
             AdminConsoleJwtTokenService jwtTokenService,
             AdminConsoleTokenStore tokenStore,
-            AdminConsoleSecurityProperties properties
+            AdminConsoleSecurityProperties properties,
+            AdminConsoleCaptchaService captchaService
     ) {
         this.adminAccessRepository = adminAccessRepository;
         this.jwtTokenService = jwtTokenService;
         this.tokenStore = tokenStore;
         this.properties = properties;
+        this.captchaService = captchaService;
     }
 
     @Transactional
     public AdminConsoleTokenResponse login(AdminConsoleLoginRequest request) {
+        captchaService.verify(request.captchaKey(), request.captchaCode());
         AdminConsoleLoginAccount account = adminAccessRepository.findLoginAccountByUsername(request.username())
                 .orElseThrow(() -> loginFailed());
         assertAccountEnabled(account);

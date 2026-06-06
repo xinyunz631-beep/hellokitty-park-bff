@@ -14,6 +14,14 @@ public record AdminConsoleLoginRequest(
 
         @Schema(description = "密码")
         @NotBlank(message = "密码不能为空")
-        String password
+        String password,
+
+        @Schema(description = "验证码标识，由 GET /api/admin-config/auth/captcha 返回")
+        @NotBlank(message = "验证码标识不能为空")
+        String captchaKey,
+
+        @Schema(description = "图形验证码")
+        @NotBlank(message = "验证码不能为空")
+        String captchaCode
 ) {
 }

@@ -44,6 +44,7 @@ hellokitty:
   admin:
     security:
       public-paths:
+        - /api/admin-config/auth/captcha
         - /api/admin-config/auth/login
         - /api/admin-config/auth/refresh
         - /swagger-ui.html

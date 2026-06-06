@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.controller;
 
+import com.example.hellokitty.adminconfig.auth.AdminConsoleCaptchaResponse;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLoginRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLogoutRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
@@ -7,6 +8,7 @@ import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.AdminConsoleAuthService;
+import com.example.hellokitty.adminconfig.service.AdminConsoleCaptchaService;
 import com.example.hellokitty.common.api.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -33,12 +35,23 @@ public class AdminConsoleAuthController {
 
     private final AdminConsoleAuthService authService;
 
-    public AdminConsoleAuthController(AdminConsoleAuthService authService) {
+    private final AdminConsoleCaptchaService captchaService;
+
+    public AdminConsoleAuthController(AdminConsoleAuthService authService, AdminConsoleCaptchaService captchaService) {
         this.authService = authService;
+        this.captchaService = captchaService;
+    }
+
+    @GetMapping("/captcha")
+    @Operation(summary = "获取管理后台图形验证码", description = "登录前调用，返回 captchaKey 和 PNG Base64 图片。")
+    @SecurityRequirements
+    public ApiResponse<AdminConsoleCaptchaResponse> captcha() {
+        log.info("admin.auth.captcha");
+        return ApiResponse.ok(captchaService.generate());
     }
 
     @PostMapping("/login")
-    @Operation(summary = "管理后台登录", description = "使用后台账号密码换取控制台 accessToken 和 refreshToken。")
+    @Operation(summary = "管理后台登录", description = "使用后台账号、密码和图形验证码换取控制台 accessToken 和 refreshToken。")
     @SecurityRequirements
     public ApiResponse<AdminConsoleTokenResponse> login(@Valid @RequestBody AdminConsoleLoginRequest request) {
         log.info("admin.auth.login username={}", request.username());

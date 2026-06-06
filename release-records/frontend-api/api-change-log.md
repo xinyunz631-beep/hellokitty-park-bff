@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-06 | [管理后台登录图形验证码新增](changes/2026-06-06-admin-login-captcha.md) | 后端管理平台 | 鉴权/新增 | `/api/admin-config/auth/captcha`、`/api/admin-config/auth/login` | 登录页需先获取图形验证码，登录时提交 `captchaKey` 和 `captchaCode`；UAT 新增简单管理员账号 | 本地编译通过；待 UAT 发布验证 |
 | 2026-06-06 | [管理后台菜单按钮权限资源补齐](changes/2026-06-06-admin-menu-permissions.md) | 后端管理平台 | 权限数据 | `/api/admin-config/access/permissions/tree`、`/api/admin-config/auth/login`、`/api/admin-config/auth/me` | 前端可按返回权限生成工作台、内容配置、CRM 配置、促销配置、账号权限管理的一级/二级菜单和按钮权限 | 已应用 UAT；权限总数 69，一级菜单 5 个，`SUPER_ADMIN` 权限 69 |
 | 2026-06-06 | [管理后台控制台鉴权流程新增](changes/2026-06-06-admin-console-auth.md) | 后端管理平台 | 鉴权/新增 | `/api/admin-config/auth/**`、`/api/admin-config/**` | 前端必须先登录并在管理端接口携带 `Authorization: Bearer <accessToken>`；账号权限接口会校验 API 权限 | 已发 UAT；匿名 401、登录后 200、未授权 403、登出后 401 |
 | 2026-06-06 | [管理后台账号权限管理 API 新增](changes/2026-06-06-admin-access-rbac-api.md) | 后端管理平台 | 新增 | `/api/admin-config/access/**` | 前端可接入账号、角色、权限资源、账号授权、角色授权页面 | 已发 UAT；8086 直连读写验证通过 |

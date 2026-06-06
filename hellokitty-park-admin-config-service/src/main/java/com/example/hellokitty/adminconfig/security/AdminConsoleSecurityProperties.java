@@ -13,6 +13,7 @@ import java.util.List;
 public class AdminConsoleSecurityProperties {
 
     private List<String> publicPaths = new ArrayList<>(List.of(
+            "/api/admin-config/auth/captcha",
             "/api/admin-config/auth/login",
             "/api/admin-config/auth/refresh",
             "/swagger-ui.html",
