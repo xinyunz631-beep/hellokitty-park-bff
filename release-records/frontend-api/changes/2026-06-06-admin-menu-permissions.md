@@ -5,6 +5,7 @@
 - 日期：2026-06-06
 - 影响端：后端管理平台
 - 变更类型：权限数据 / 菜单资源 / 按钮资源
+- 提交：`10e07f0 feat(admin-config): 补齐控制台菜单权限`
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源迁移：`src/main/resources/db/migration/V7__seed_admin_console_menu_permissions.sql`
 
@@ -48,7 +49,13 @@
 
 ## UAT 验证
 
-待发布后补充：
-
-- `GET /api/admin-config/access/permissions/tree` 包含 `DASHBOARD`、`CONTENT`、`CRM`、`PROMOTION`、`ACCESS` 五个一级菜单
-- `SUPER_ADMIN` 权限数量从 23 增加到 69
+- 应用时间：2026-06-06 15:48
+- 应用方式：UAT PostgreSQL 直接执行 `V7__seed_admin_console_menu_permissions.sql`
+- 应用结果：新增 46 个权限资源，新增 46 条 `SUPER_ADMIN` 授权
+- DB 权限数量：`MENU=15`、`BUTTON=27`、`API=27`，总数 `69`
+- `SUPER_ADMIN` 授权数量：`69`
+- 匿名访问：`GET /api/admin-config/access/permissions/tree` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+- 临时超级管理员登录：`POST /api/admin-config/auth/login` 返回 `200 OK`
+- 当前用户：`GET /api/admin-config/auth/me` 返回 `200 OK`，`permissions=69`
+- 权限树：`GET /api/admin-config/access/permissions/tree` 返回 `200 OK`，一级菜单为 `DASHBOARD`、`ACCESS`、`CONTENT`、`CRM`、`PROMOTION`
+- 验证用临时账号已软删除，账号角色关系已清理
