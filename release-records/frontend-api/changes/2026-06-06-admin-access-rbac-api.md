@@ -4,8 +4,8 @@
 
 - 日期：2026-06-06
 - 分支：`uat`
-- 提交：待提交
-- 发布环境：待发布
+- 提交：`b0a0634 feat(admin-config): 新增后台账号权限管理`
+- 发布环境：UAT
 - 影响端：后端管理平台
 - 变更类型：新增 API / 新增数据库表
 
@@ -53,6 +53,11 @@
 - 内置账号权限管理菜单、按钮、API 权限资源。
 - `SUPER_ADMIN` 默认拥有这些权限资源。
 
+UAT 说明：
+
+- UAT 当前 admin-config 没有自动执行 Flyway history，本次已从已发布 Jar 中抽取 V6 SQL 并用 `psql` 手动执行。
+- 执行结果：权限 23 条、角色 1 条、角色权限关系 23 条。
+
 ## 前端改造
 
 - 新增账号管理页面：账号列表、详情、保存、删除、重置密码、角色分配。
@@ -83,6 +88,12 @@
 ## 验证记录
 
 - 本地编译：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`
+- UAT 部署：`admin-config` 单模块部署成功，`/actuator/health` 返回 `UP`
+- UAT 数据库：`admin_access_*` 五张表已创建，默认权限和 `SUPER_ADMIN` 已写入
+- UAT 读接口：`GET http://47.99.149.184:8086/api/admin-config/access/roles` 返回 `200 OK`
+- UAT 权限树：`GET http://47.99.149.184:8086/api/admin-config/access/permissions/tree` 返回 `200 OK`
+- UAT 账号列表：`GET http://47.99.149.184:8086/api/admin-config/access/accounts?page=1&size=10` 返回 `200 OK`
+- UAT 写接口：临时账号创建、权限查询、密码重置、软删除均返回 `OK`
 - 结果：通过
 
 ## 涉及文件

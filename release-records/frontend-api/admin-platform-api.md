@@ -6,6 +6,7 @@
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
 - 代码内 Path：`/api/admin-config/...`
+- UAT 直连基础地址：`http://47.99.149.184:8086`
 
 说明：
 
@@ -13,6 +14,7 @@
 - `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端登录态、菜单权限、按钮权限应由管理平台网关或控制台权限层处理。
 - 不要把 `admin-config` 服务裸露到公网匿名访问。
+- `https://hellokitty-uat.yoursite.xin/api/admin-config/...` 当前进入 BFF 鉴权链路，不是 admin-config 直连入口。
 
 ## 通用响应
 
