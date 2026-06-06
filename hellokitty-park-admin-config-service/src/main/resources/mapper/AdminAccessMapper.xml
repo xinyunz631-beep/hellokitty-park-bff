@@ -1,0 +1,479 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminAccessMapper">
+
+    <resultMap id="AccountRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminAccessMapper$AccountRow">
+        <constructor>
+            <arg column="account_no" javaType="java.lang.String"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="phone" javaType="java.lang.String"/>
+            <arg column="email" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="super_admin" javaType="boolean"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="last_login_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="LoginAccountMap" type="com.example.hellokitty.adminconfig.auth.AdminConsoleLoginAccount">
+        <constructor>
+            <arg column="account_no" javaType="java.lang.String"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="password_hash" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="super_admin" javaType="boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ApiPermissionMap" type="com.example.hellokitty.adminconfig.security.AdminConsoleApiPermission">
+        <constructor>
+            <arg column="permission_code" javaType="java.lang.String"/>
+            <arg column="api_path" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RoleRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminAccessMapper$RoleRow">
+        <constructor>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="role_name" javaType="java.lang.String"/>
+            <arg column="role_type" javaType="java.lang.String"/>
+            <arg column="data_scope" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="int"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PermissionViewMap" type="com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView">
+        <constructor>
+            <arg column="permission_code" javaType="java.lang.String"/>
+            <arg column="parent_code" javaType="java.lang.String"/>
+            <arg column="permission_type" javaType="java.lang.String"/>
+            <arg column="permission_name" javaType="java.lang.String"/>
+            <arg column="route_path" javaType="java.lang.String"/>
+            <arg column="component" javaType="java.lang.String"/>
+            <arg column="api_method" javaType="java.lang.String"/>
+            <arg column="api_path" javaType="java.lang.String"/>
+            <arg column="icon" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="int"/>
+            <arg column="visible" javaType="boolean"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RoleAssignmentRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminAccessMapper$RoleAssignmentRow">
+        <constructor>
+            <arg column="account_no" javaType="java.lang.String"/>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="role_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RolePermissionRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminAccessMapper$RolePermissionRow">
+        <constructor>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="permission_code" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="AccountColumns">
+        a.account_no,
+        a.username,
+        a.display_name,
+        a.phone,
+        a.email,
+        a.status,
+        a.super_admin,
+        a.remark,
+        a.last_login_at,
+        a.created_at,
+        a.updated_at
+    </sql>
+
+    <sql id="AccountWhere">
+        WHERE a.deleted = FALSE
+        <if test="keywordLike != null">
+            AND (
+                LOWER(a.username) LIKE #{keywordLike}
+                OR LOWER(a.display_name) LIKE #{keywordLike}
+                OR a.phone LIKE #{keywordLike}
+                OR LOWER(a.email) LIKE #{keywordLike}
+            )
+        </if>
+        <if test="status != null">
+            AND a.status = #{status}
+        </if>
+        <if test="roleCode != null">
+            AND EXISTS (
+                SELECT 1
+                  FROM admin_access_account_role ar
+                 WHERE ar.account_no = a.account_no
+                   AND ar.role_code = #{roleCode}
+            )
+        </if>
+    </sql>
+
+    <select id="countAccounts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_account a
+        <include refid="AccountWhere"/>
+    </select>
+
+    <select id="findAccountRows" resultMap="AccountRowMap">
+        SELECT <include refid="AccountColumns"/>
+          FROM admin_access_account a
+        <include refid="AccountWhere"/>
+         ORDER BY a.updated_at DESC, a.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAccountRow" resultMap="AccountRowMap">
+        SELECT <include refid="AccountColumns"/>
+          FROM admin_access_account a
+         WHERE a.account_no = #{accountNo}
+           AND a.deleted = FALSE
+    </select>
+
+    <select id="findLoginAccountByUsername" resultMap="LoginAccountMap">
+        SELECT account_no, username, display_name, password_hash, status, super_admin
+          FROM admin_access_account
+         WHERE username = #{username}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findLoginAccountByAccountNo" resultMap="LoginAccountMap">
+        SELECT account_no, username, display_name, password_hash, status, super_admin
+          FROM admin_access_account
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </select>
+
+    <update id="touchLastLogin">
+        UPDATE admin_access_account
+           SET last_login_at = CURRENT_TIMESTAMP,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </update>
+
+    <select id="findEnabledApiPermissions" resultMap="ApiPermissionMap">
+        SELECT permission_code, api_path
+          FROM admin_access_permission
+         WHERE permission_type = 'API'
+           AND api_method = #{method}
+           AND status = 'ENABLED'
+           AND deleted = FALSE
+           AND api_path IS NOT NULL
+         ORDER BY sort_order DESC, id ASC
+    </select>
+
+    <select id="findPermissionCodesByAccount" resultType="java.lang.String">
+        SELECT DISTINCT p.permission_code
+          FROM admin_access_account_role ar
+          JOIN admin_access_role r ON r.role_code = ar.role_code
+          JOIN admin_access_role_permission rp ON rp.role_code = ar.role_code
+          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
+         WHERE ar.account_no = #{accountNo}
+           AND r.deleted = FALSE
+           AND r.status = 'ENABLED'
+           AND p.deleted = FALSE
+           AND p.status = 'ENABLED'
+    </select>
+
+    <insert id="upsertAccount">
+        INSERT INTO admin_access_account (
+            account_no, username, display_name, phone, email, password_hash,
+            status, super_admin, remark, created_by, updated_by, created_at, updated_at, deleted, version
+        )
+        VALUES (
+            #{accountNo}, #{username}, #{displayName}, #{phone}, #{email}, #{passwordHash},
+            #{status}, #{superAdmin}, #{remark}, #{createdBy}, #{updatedBy}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (account_no) DO UPDATE SET
+            username = EXCLUDED.username,
+            display_name = EXCLUDED.display_name,
+            phone = EXCLUDED.phone,
+            email = EXCLUDED.email,
+            password_hash = COALESCE(EXCLUDED.password_hash, admin_access_account.password_hash),
+            status = EXCLUDED.status,
+            super_admin = EXCLUDED.super_admin,
+            remark = EXCLUDED.remark,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_access_account.version + 1
+    </insert>
+
+    <update id="resetPassword">
+        UPDATE admin_access_account
+           SET password_hash = #{passwordHash},
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="deleteAccountByAccountNo">
+        UPDATE admin_access_account
+           SET deleted = TRUE,
+               status = 'DISABLED',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="RoleColumns">
+        role_code,
+        role_name,
+        role_type,
+        data_scope,
+        sort_order,
+        status,
+        description,
+        created_at,
+        updated_at
+    </sql>
+
+    <select id="findRoleRows" resultMap="RoleRowMap">
+        SELECT <include refid="RoleColumns"/>
+          FROM admin_access_role
+         WHERE deleted = FALSE
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+         ORDER BY sort_order DESC, id DESC
+    </select>
+
+    <select id="findRoleRow" resultMap="RoleRowMap">
+        SELECT <include refid="RoleColumns"/>
+          FROM admin_access_role
+         WHERE role_code = #{roleCode}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertRole">
+        INSERT INTO admin_access_role (
+            role_code, role_name, role_type, data_scope, sort_order, status, description,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        )
+        VALUES (
+            #{roleCode}, #{roleName}, #{roleType}, #{dataScope}, #{sortOrder}, #{status}, #{description},
+            #{createdBy}, #{updatedBy}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (role_code) DO UPDATE SET
+            role_name = EXCLUDED.role_name,
+            role_type = EXCLUDED.role_type,
+            data_scope = EXCLUDED.data_scope,
+            sort_order = EXCLUDED.sort_order,
+            status = EXCLUDED.status,
+            description = EXCLUDED.description,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_access_role.version + 1
+    </insert>
+
+    <update id="deleteRoleByRoleCode">
+        UPDATE admin_access_role
+           SET deleted = TRUE,
+               status = 'DISABLED',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE role_code = #{roleCode}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="PermissionColumns">
+        permission_code,
+        parent_code,
+        permission_type,
+        permission_name,
+        route_path,
+        component,
+        api_method,
+        api_path,
+        icon,
+        sort_order,
+        visible,
+        status,
+        description,
+        created_at,
+        updated_at
+    </sql>
+
+    <select id="findPermissions" resultMap="PermissionViewMap">
+        SELECT <include refid="PermissionColumns"/>
+          FROM admin_access_permission
+         WHERE deleted = FALSE
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+        <if test="permissionType != null">
+           AND permission_type = #{permissionType}
+        </if>
+         ORDER BY COALESCE(parent_code, ''), sort_order DESC, id ASC
+    </select>
+
+    <select id="findPermission" resultMap="PermissionViewMap">
+        SELECT <include refid="PermissionColumns"/>
+          FROM admin_access_permission
+         WHERE permission_code = #{permissionCode}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertPermission">
+        INSERT INTO admin_access_permission (
+            permission_code, parent_code, permission_type, permission_name, route_path, component,
+            api_method, api_path, icon, sort_order, visible, status, description,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        )
+        VALUES (
+            #{permissionCode}, #{parentCode}, #{permissionType}, #{permissionName}, #{routePath}, #{component},
+            #{apiMethod}, #{apiPath}, #{icon}, #{sortOrder}, #{visible}, #{status}, #{description},
+            #{createdBy}, #{updatedBy}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (permission_code) DO UPDATE SET
+            parent_code = EXCLUDED.parent_code,
+            permission_type = EXCLUDED.permission_type,
+            permission_name = EXCLUDED.permission_name,
+            route_path = EXCLUDED.route_path,
+            component = EXCLUDED.component,
+            api_method = EXCLUDED.api_method,
+            api_path = EXCLUDED.api_path,
+            icon = EXCLUDED.icon,
+            sort_order = EXCLUDED.sort_order,
+            visible = EXCLUDED.visible,
+            status = EXCLUDED.status,
+            description = EXCLUDED.description,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_access_permission.version + 1
+    </insert>
+
+    <select id="countPermissionChildren" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_permission
+         WHERE parent_code = #{permissionCode}
+           AND deleted = FALSE
+    </select>
+
+    <update id="deletePermissionByPermissionCode">
+        UPDATE admin_access_permission
+           SET deleted = TRUE,
+               status = 'DISABLED',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE permission_code = #{permissionCode}
+           AND deleted = FALSE
+    </update>
+
+    <select id="findRoleAssignmentsByAccountNos" resultMap="RoleAssignmentRowMap">
+        SELECT ar.account_no, r.role_code, r.role_name
+          FROM admin_access_account_role ar
+          JOIN admin_access_role r ON r.role_code = ar.role_code
+         WHERE ar.account_no IN
+        <foreach collection="accountNos" item="accountNo" open="(" separator="," close=")">
+            #{accountNo}
+        </foreach>
+           AND r.deleted = FALSE
+         ORDER BY r.sort_order DESC, r.id DESC
+    </select>
+
+    <select id="findRoleRowsByAccount" resultMap="RoleRowMap">
+        SELECT r.role_code, r.role_name, r.role_type, r.data_scope, r.sort_order, r.status,
+               r.description, r.created_at, r.updated_at
+          FROM admin_access_account_role ar
+          JOIN admin_access_role r ON r.role_code = ar.role_code
+         WHERE ar.account_no = #{accountNo}
+           AND r.deleted = FALSE
+         ORDER BY r.sort_order DESC, r.id DESC
+    </select>
+
+    <select id="findPermissionsByAccount" resultMap="PermissionViewMap">
+        SELECT DISTINCT p.permission_code, p.parent_code, p.permission_type, p.permission_name,
+               p.route_path, p.component, p.api_method, p.api_path, p.icon, p.sort_order,
+               p.visible, p.status, p.description, p.created_at, p.updated_at
+          FROM admin_access_account_role ar
+          JOIN admin_access_role_permission rp ON rp.role_code = ar.role_code
+          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
+         WHERE ar.account_no = #{accountNo}
+           AND p.deleted = FALSE
+         ORDER BY p.parent_code NULLS FIRST, p.sort_order DESC, p.permission_code ASC
+    </select>
+
+    <select id="findRolePermissionsByRoleCodes" resultMap="RolePermissionRowMap">
+        SELECT rp.role_code, rp.permission_code
+          FROM admin_access_role_permission rp
+          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
+         WHERE rp.role_code IN
+        <foreach collection="roleCodes" item="roleCode" open="(" separator="," close=")">
+            #{roleCode}
+        </foreach>
+           AND p.deleted = FALSE
+         ORDER BY p.sort_order DESC, p.id ASC
+    </select>
+
+    <delete id="deleteAccountRolesByAccountNo">
+        DELETE FROM admin_access_account_role WHERE account_no = #{accountNo}
+    </delete>
+
+    <delete id="deleteAccountRolesByRoleCode">
+        DELETE FROM admin_access_account_role WHERE role_code = #{roleCode}
+    </delete>
+
+    <insert id="insertAccountRole">
+        INSERT INTO admin_access_account_role (account_no, role_code, created_at)
+        VALUES (#{accountNo}, #{roleCode}, CURRENT_TIMESTAMP)
+        ON CONFLICT (account_no, role_code) DO NOTHING
+    </insert>
+
+    <delete id="deleteRolePermissionsByRoleCode">
+        DELETE FROM admin_access_role_permission WHERE role_code = #{roleCode}
+    </delete>
+
+    <delete id="deleteRolePermissionsByPermissionCode">
+        DELETE FROM admin_access_role_permission WHERE permission_code = #{permissionCode}
+    </delete>
+
+    <insert id="insertRolePermission">
+        INSERT INTO admin_access_role_permission (role_code, permission_code, created_at)
+        VALUES (#{roleCode}, #{permissionCode}, CURRENT_TIMESTAMP)
+        ON CONFLICT (role_code, permission_code) DO NOTHING
+    </insert>
+
+    <select id="countAccountByAccountNo" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_account
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="countRoleByRoleCode" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_role
+         WHERE role_code = #{roleCode}
+           AND deleted = FALSE
+    </select>
+
+    <select id="countPermissionByPermissionCode" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_permission
+         WHERE permission_code = #{permissionCode}
+           AND deleted = FALSE
+    </select>
+</mapper>

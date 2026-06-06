@@ -7,11 +7,15 @@ import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionNode;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.AccountRow;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleAssignmentRow;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RolePermissionRow;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleRef;
+import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleRow;
 import com.example.hellokitty.adminconfig.security.AdminConsoleApiPermission;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
@@ -19,8 +23,6 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -54,10 +56,10 @@ public class AdminAccessRepository {
 
     private static final Set<String> PERMISSION_TYPES = Set.of("MENU", "BUTTON", "API");
 
-    private final JdbcTemplate jdbcTemplate;
+    private final AdminAccessMapper adminAccessMapper;
 
-    public AdminAccessRepository(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    public AdminAccessRepository(AdminAccessMapper adminAccessMapper) {
+        this.adminAccessMapper = adminAccessMapper;
     }
 
     public AdminAccessPageResponse<AdminAccessAccountView> findAccounts(
@@ -69,33 +71,26 @@ public class AdminAccessRepository {
     ) {
         int normalizedPage = Math.max(page, 1);
         int normalizedSize = Math.max(1, Math.min(size, 200));
-        QueryParts queryParts = accountQueryParts(keyword, status, roleCode);
-        long total = Optional.ofNullable(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM admin_access_account a" + queryParts.whereSql(),
-                Long.class,
-                queryParts.params().toArray()
-        )).orElse(0L);
-        List<Object> queryParams = new ArrayList<>(queryParts.params());
-        queryParams.add(normalizedSize);
-        queryParams.add((normalizedPage - 1) * normalizedSize);
-        List<AccountRow> rows = jdbcTemplate.query(
-                """
-                        SELECT a.account_no, a.username, a.display_name, a.phone, a.email, a.status,
-                               a.super_admin, a.remark, a.last_login_at, a.created_at, a.updated_at
-                          FROM admin_access_account a
-                        """ + queryParts.whereSql() + """
-                         ORDER BY a.updated_at DESC, a.id DESC
-                         LIMIT ? OFFSET ?
-                        """,
-                this::mapAccountRow,
-                queryParams.toArray()
+        String keywordLike = StringUtils.hasText(keyword) ? "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%" : null;
+        String normalizedStatus = StringUtils.hasText(status)
+                ? normalizeValue(status, "ENABLED", ACCOUNT_STATUS, "status")
+                : null;
+        String normalizedRoleCode = StringUtils.hasText(roleCode) ? normalizeCode(roleCode, "roleCode") : null;
+        long total = adminAccessMapper.countAccounts(keywordLike, normalizedStatus, normalizedRoleCode);
+        List<AccountRow> rows = adminAccessMapper.findAccountRows(
+                keywordLike,
+                normalizedStatus,
+                normalizedRoleCode,
+                normalizedSize,
+                (normalizedPage - 1) * normalizedSize
         );
         return new AdminAccessPageResponse<>(toAccountViews(rows), total, normalizedPage, normalizedSize);
     }
 
     public Optional<AdminAccessAccountView> findAccount(String accountNo) {
         String normalizedAccountNo = normalizeCode(accountNo, "accountNo");
-        return loadAccountRow(normalizedAccountNo).map(row -> toAccountViews(List.of(row)).getFirst());
+        return Optional.ofNullable(adminAccessMapper.findAccountRow(normalizedAccountNo))
+                .map(row -> toAccountViews(List.of(row)).getFirst());
     }
 
     public AdminAccessAccountPermissionView findAccountPermissions(String accountNo) {
@@ -107,63 +102,24 @@ public class AdminAccessRepository {
     }
 
     public Optional<AdminConsoleLoginAccount> findLoginAccountByUsername(String username) {
-        return findLoginAccount("username = ?", normalizeUsername(username));
+        return Optional.ofNullable(adminAccessMapper.findLoginAccountByUsername(normalizeUsername(username)));
     }
 
     public Optional<AdminConsoleLoginAccount> findLoginAccountByAccountNo(String accountNo) {
-        return findLoginAccount("account_no = ?", normalizeCode(accountNo, "accountNo"));
+        return Optional.ofNullable(adminAccessMapper.findLoginAccountByAccountNo(normalizeCode(accountNo, "accountNo")));
     }
 
     public void touchLastLogin(String accountNo) {
-        jdbcTemplate.update(
-                """
-                        UPDATE admin_access_account
-                           SET last_login_at = CURRENT_TIMESTAMP,
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE account_no = ?
-                           AND deleted = FALSE
-                        """,
-                normalizeCode(accountNo, "accountNo")
-        );
+        adminAccessMapper.touchLastLogin(normalizeCode(accountNo, "accountNo"));
     }
 
     public List<AdminConsoleApiPermission> findEnabledApiPermissions(String method) {
         String normalizedMethod = StringUtils.hasText(method) ? method.trim().toUpperCase(Locale.ROOT) : "";
-        return jdbcTemplate.query(
-                """
-                        SELECT permission_code, api_path
-                          FROM admin_access_permission
-                         WHERE permission_type = 'API'
-                           AND api_method = ?
-                           AND status = 'ENABLED'
-                           AND deleted = FALSE
-                           AND api_path IS NOT NULL
-                         ORDER BY sort_order DESC, id ASC
-                        """,
-                (rs, rowNum) -> new AdminConsoleApiPermission(rs.getString("permission_code"), rs.getString("api_path")),
-                normalizedMethod
-        );
+        return adminAccessMapper.findEnabledApiPermissions(normalizedMethod);
     }
 
     public Set<String> findPermissionCodesByAccount(String accountNo) {
-        List<String> codes = jdbcTemplate.queryForList(
-                """
-                        SELECT DISTINCT p.permission_code
-                          FROM admin_access_account_role ar
-                          JOIN admin_access_role r ON r.role_code = ar.role_code
-                          JOIN admin_access_role_permission rp ON rp.role_code = ar.role_code
-                          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
-                         WHERE ar.account_no = ?
-                           AND r.deleted = FALSE
-                           AND r.status = 'ENABLED'
-                           AND p.deleted = FALSE
-                           AND p.status = 'ENABLED'
-                        """,
-                String.class,
-                normalizeCode(accountNo, "accountNo")
-        );
-        return Set.copyOf(codes);
+        return Set.copyOf(adminAccessMapper.findPermissionCodesByAccount(normalizeCode(accountNo, "accountNo")));
     }
 
     public AdminAccessAccountView upsertAccount(
@@ -191,27 +147,7 @@ public class AdminAccessRepository {
         }
         OffsetDateTime now = OffsetDateTime.now();
         try {
-            jdbcTemplate.update(
-                    """
-                            INSERT INTO admin_access_account (
-                                account_no, username, display_name, phone, email, password_hash,
-                                status, super_admin, remark, created_by, updated_by, created_at, updated_at, deleted, version
-                            )
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 0)
-                            ON CONFLICT (account_no) DO UPDATE SET
-                                username = EXCLUDED.username,
-                                display_name = EXCLUDED.display_name,
-                                phone = EXCLUDED.phone,
-                                email = EXCLUDED.email,
-                                password_hash = COALESCE(EXCLUDED.password_hash, admin_access_account.password_hash),
-                                status = EXCLUDED.status,
-                                super_admin = EXCLUDED.super_admin,
-                                remark = EXCLUDED.remark,
-                                updated_by = EXCLUDED.updated_by,
-                                updated_at = EXCLUDED.updated_at,
-                                deleted = FALSE,
-                                version = admin_access_account.version + 1
-                            """,
+            adminAccessMapper.upsertAccount(
                     normalizedAccountNo,
                     normalizedUsername,
                     displayName,
@@ -223,7 +159,6 @@ public class AdminAccessRepository {
                     remark,
                     updatedBy,
                     updatedBy,
-                    now,
                     now
             );
         } catch (DuplicateKeyException exception) {
@@ -239,74 +174,29 @@ public class AdminAccessRepository {
         if (!accountExists(normalizedAccountNo)) {
             throw new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在");
         }
-        jdbcTemplate.update(
-                """
-                        UPDATE admin_access_account
-                           SET password_hash = ?,
-                               updated_by = ?,
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE account_no = ?
-                           AND deleted = FALSE
-                        """,
-                hashPassword(newPassword.trim()),
-                updatedBy,
-                normalizedAccountNo
-        );
+        adminAccessMapper.resetPassword(normalizedAccountNo, hashPassword(newPassword.trim()), updatedBy);
     }
 
     public void deleteAccount(String accountNo) {
         String normalizedAccountNo = normalizeCode(accountNo, "accountNo");
-        int affected = jdbcTemplate.update(
-                """
-                        UPDATE admin_access_account
-                           SET deleted = TRUE,
-                               status = 'DISABLED',
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE account_no = ?
-                           AND deleted = FALSE
-                        """,
-                normalizedAccountNo
-        );
+        int affected = adminAccessMapper.deleteAccountByAccountNo(normalizedAccountNo);
         if (affected <= 0) {
             throw new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在");
         }
-        jdbcTemplate.update("DELETE FROM admin_access_account_role WHERE account_no = ?", normalizedAccountNo);
+        adminAccessMapper.deleteAccountRolesByAccountNo(normalizedAccountNo);
     }
 
     public List<AdminAccessRoleView> findRoles(String status) {
-        List<Object> params = new ArrayList<>();
-        String sql = """
-                SELECT role_code, role_name, role_type, data_scope, sort_order, status, description, created_at, updated_at
-                  FROM admin_access_role
-                 WHERE deleted = FALSE
-                """;
-        if (StringUtils.hasText(status)) {
-            sql += " AND status = ?";
-            params.add(normalizeValue(status, "ENABLED", ENABLED_STATUS, "status"));
-        }
-        sql += " ORDER BY sort_order DESC, id DESC";
-        return toRoleViews(jdbcTemplate.query(sql, this::mapRoleRow, params.toArray()));
+        String normalizedStatus = StringUtils.hasText(status)
+                ? normalizeValue(status, "ENABLED", ENABLED_STATUS, "status")
+                : null;
+        return toRoleViews(adminAccessMapper.findRoleRows(normalizedStatus));
     }
 
     public Optional<AdminAccessRoleView> findRole(String roleCode) {
         String normalizedRoleCode = normalizeCode(roleCode, "roleCode");
-        try {
-            RoleRow row = jdbcTemplate.queryForObject(
-                    """
-                            SELECT role_code, role_name, role_type, data_scope, sort_order, status, description, created_at, updated_at
-                              FROM admin_access_role
-                             WHERE role_code = ?
-                               AND deleted = FALSE
-                            """,
-                    this::mapRoleRow,
-                    normalizedRoleCode
-            );
-            return row == null ? Optional.empty() : Optional.of(toRoleViews(List.of(row)).getFirst());
-        } catch (EmptyResultDataAccessException ex) {
-            return Optional.empty();
-        }
+        return Optional.ofNullable(adminAccessMapper.findRoleRow(normalizedRoleCode))
+                .map(row -> toRoleViews(List.of(row)).getFirst());
     }
 
     public AdminAccessRoleView upsertRole(
@@ -322,25 +212,7 @@ public class AdminAccessRepository {
     ) {
         String normalizedRoleCode = normalizeCode(roleCode, "roleCode");
         OffsetDateTime now = OffsetDateTime.now();
-        jdbcTemplate.update(
-                """
-                        INSERT INTO admin_access_role (
-                            role_code, role_name, role_type, data_scope, sort_order, status, description,
-                            created_by, updated_by, created_at, updated_at, deleted, version
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 0)
-                        ON CONFLICT (role_code) DO UPDATE SET
-                            role_name = EXCLUDED.role_name,
-                            role_type = EXCLUDED.role_type,
-                            data_scope = EXCLUDED.data_scope,
-                            sort_order = EXCLUDED.sort_order,
-                            status = EXCLUDED.status,
-                            description = EXCLUDED.description,
-                            updated_by = EXCLUDED.updated_by,
-                            updated_at = EXCLUDED.updated_at,
-                            deleted = FALSE,
-                            version = admin_access_role.version + 1
-                        """,
+        adminAccessMapper.upsertRole(
                 normalizedRoleCode,
                 roleName,
                 normalizeValue(roleType, "CUSTOM", ROLE_TYPES, "roleType"),
@@ -350,7 +222,6 @@ public class AdminAccessRepository {
                 description,
                 updatedBy,
                 updatedBy,
-                now,
                 now
         );
         assignRolePermissions(normalizedRoleCode, permissionCodes);
@@ -360,43 +231,22 @@ public class AdminAccessRepository {
 
     public void deleteRole(String roleCode) {
         String normalizedRoleCode = normalizeCode(roleCode, "roleCode");
-        int affected = jdbcTemplate.update(
-                """
-                        UPDATE admin_access_role
-                           SET deleted = TRUE,
-                               status = 'DISABLED',
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE role_code = ?
-                           AND deleted = FALSE
-                        """,
-                normalizedRoleCode
-        );
+        int affected = adminAccessMapper.deleteRoleByRoleCode(normalizedRoleCode);
         if (affected <= 0) {
             throw new BizException("ADMIN_ACCESS_ROLE_NOT_FOUND", "后台角色不存在");
         }
-        jdbcTemplate.update("DELETE FROM admin_access_account_role WHERE role_code = ?", normalizedRoleCode);
-        jdbcTemplate.update("DELETE FROM admin_access_role_permission WHERE role_code = ?", normalizedRoleCode);
+        adminAccessMapper.deleteAccountRolesByRoleCode(normalizedRoleCode);
+        adminAccessMapper.deleteRolePermissionsByRoleCode(normalizedRoleCode);
     }
 
     public List<AdminAccessPermissionView> findPermissions(String status, String permissionType) {
-        List<Object> params = new ArrayList<>();
-        String sql = """
-                SELECT permission_code, parent_code, permission_type, permission_name, route_path, component,
-                       api_method, api_path, icon, sort_order, visible, status, description, created_at, updated_at
-                  FROM admin_access_permission
-                 WHERE deleted = FALSE
-                """;
-        if (StringUtils.hasText(status)) {
-            sql += " AND status = ?";
-            params.add(normalizeValue(status, "ENABLED", ENABLED_STATUS, "status"));
-        }
-        if (StringUtils.hasText(permissionType)) {
-            sql += " AND permission_type = ?";
-            params.add(normalizeValue(permissionType, "MENU", PERMISSION_TYPES, "permissionType"));
-        }
-        sql += " ORDER BY COALESCE(parent_code, ''), sort_order DESC, id ASC";
-        return jdbcTemplate.query(sql, this::mapPermission, params.toArray());
+        String normalizedStatus = StringUtils.hasText(status)
+                ? normalizeValue(status, "ENABLED", ENABLED_STATUS, "status")
+                : null;
+        String normalizedPermissionType = StringUtils.hasText(permissionType)
+                ? normalizeValue(permissionType, "MENU", PERMISSION_TYPES, "permissionType")
+                : null;
+        return adminAccessMapper.findPermissions(normalizedStatus, normalizedPermissionType);
     }
 
     public List<AdminAccessPermissionNode> findPermissionTree(String status) {
@@ -405,22 +255,7 @@ public class AdminAccessRepository {
 
     public Optional<AdminAccessPermissionView> findPermission(String permissionCode) {
         String normalizedPermissionCode = normalizeCode(permissionCode, "permissionCode");
-        try {
-            AdminAccessPermissionView permission = jdbcTemplate.queryForObject(
-                    """
-                            SELECT permission_code, parent_code, permission_type, permission_name, route_path, component,
-                                   api_method, api_path, icon, sort_order, visible, status, description, created_at, updated_at
-                              FROM admin_access_permission
-                             WHERE permission_code = ?
-                               AND deleted = FALSE
-                            """,
-                    this::mapPermission,
-                    normalizedPermissionCode
-            );
-            return Optional.ofNullable(permission);
-        } catch (EmptyResultDataAccessException ex) {
-            return Optional.empty();
-        }
+        return Optional.ofNullable(adminAccessMapper.findPermission(normalizedPermissionCode));
     }
 
     public AdminAccessPermissionView upsertPermission(
@@ -448,32 +283,7 @@ public class AdminAccessRepository {
             throw new BizException("ADMIN_ACCESS_PERMISSION_PARENT_NOT_FOUND", "父级权限不存在");
         }
         OffsetDateTime now = OffsetDateTime.now();
-        jdbcTemplate.update(
-                """
-                        INSERT INTO admin_access_permission (
-                            permission_code, parent_code, permission_type, permission_name, route_path, component,
-                            api_method, api_path, icon, sort_order, visible, status, description,
-                            created_by, updated_by, created_at, updated_at, deleted, version
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 0)
-                        ON CONFLICT (permission_code) DO UPDATE SET
-                            parent_code = EXCLUDED.parent_code,
-                            permission_type = EXCLUDED.permission_type,
-                            permission_name = EXCLUDED.permission_name,
-                            route_path = EXCLUDED.route_path,
-                            component = EXCLUDED.component,
-                            api_method = EXCLUDED.api_method,
-                            api_path = EXCLUDED.api_path,
-                            icon = EXCLUDED.icon,
-                            sort_order = EXCLUDED.sort_order,
-                            visible = EXCLUDED.visible,
-                            status = EXCLUDED.status,
-                            description = EXCLUDED.description,
-                            updated_by = EXCLUDED.updated_by,
-                            updated_at = EXCLUDED.updated_at,
-                            deleted = FALSE,
-                            version = admin_access_permission.version + 1
-                        """,
+        adminAccessMapper.upsertPermission(
                 normalizedPermissionCode,
                 normalizedParentCode,
                 normalizeValue(permissionType, "MENU", PERMISSION_TYPES, "permissionType"),
@@ -489,7 +299,6 @@ public class AdminAccessRepository {
                 description,
                 updatedBy,
                 updatedBy,
-                now,
                 now
         );
         return findPermission(normalizedPermissionCode)
@@ -498,116 +307,15 @@ public class AdminAccessRepository {
 
     public void deletePermission(String permissionCode) {
         String normalizedPermissionCode = normalizeCode(permissionCode, "permissionCode");
-        long childCount = Optional.ofNullable(jdbcTemplate.queryForObject(
-                """
-                        SELECT COUNT(*)
-                          FROM admin_access_permission
-                         WHERE parent_code = ?
-                           AND deleted = FALSE
-                        """,
-                Long.class,
-                normalizedPermissionCode
-        )).orElse(0L);
+        long childCount = adminAccessMapper.countPermissionChildren(normalizedPermissionCode);
         if (childCount > 0) {
             throw new BizException("ADMIN_ACCESS_PERMISSION_HAS_CHILDREN", "权限资源存在子节点，不能直接删除");
         }
-        int affected = jdbcTemplate.update(
-                """
-                        UPDATE admin_access_permission
-                           SET deleted = TRUE,
-                               status = 'DISABLED',
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE permission_code = ?
-                           AND deleted = FALSE
-                        """,
-                normalizedPermissionCode
-        );
+        int affected = adminAccessMapper.deletePermissionByPermissionCode(normalizedPermissionCode);
         if (affected <= 0) {
             throw new BizException("ADMIN_ACCESS_PERMISSION_NOT_FOUND", "后台权限资源不存在");
         }
-        jdbcTemplate.update("DELETE FROM admin_access_role_permission WHERE permission_code = ?", normalizedPermissionCode);
-    }
-
-    private QueryParts accountQueryParts(String keyword, String status, String roleCode) {
-        StringBuilder where = new StringBuilder(" WHERE a.deleted = FALSE");
-        List<Object> params = new ArrayList<>();
-        if (StringUtils.hasText(keyword)) {
-            String like = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-            where.append("""
-                    AND (
-                        LOWER(a.username) LIKE ?
-                        OR LOWER(a.display_name) LIKE ?
-                        OR a.phone LIKE ?
-                        OR LOWER(a.email) LIKE ?
-                    )
-                    """);
-            params.add(like);
-            params.add(like);
-            params.add(like);
-            params.add(like);
-        }
-        if (StringUtils.hasText(status)) {
-            where.append(" AND a.status = ?");
-            params.add(normalizeValue(status, "ENABLED", ACCOUNT_STATUS, "status"));
-        }
-        if (StringUtils.hasText(roleCode)) {
-            where.append("""
-                    AND EXISTS (
-                        SELECT 1
-                          FROM admin_access_account_role ar
-                         WHERE ar.account_no = a.account_no
-                           AND ar.role_code = ?
-                    )
-                    """);
-            params.add(normalizeCode(roleCode, "roleCode"));
-        }
-        return new QueryParts(where.toString(), params);
-    }
-
-    private Optional<AccountRow> loadAccountRow(String accountNo) {
-        try {
-            AccountRow row = jdbcTemplate.queryForObject(
-                    """
-                            SELECT account_no, username, display_name, phone, email, status,
-                                   super_admin, remark, last_login_at, created_at, updated_at
-                              FROM admin_access_account
-                             WHERE account_no = ?
-                               AND deleted = FALSE
-                            """,
-                    this::mapAccountRow,
-                    accountNo
-            );
-            return Optional.ofNullable(row);
-        } catch (EmptyResultDataAccessException ex) {
-            return Optional.empty();
-        }
-    }
-
-    private Optional<AdminConsoleLoginAccount> findLoginAccount(String conditionSql, String value) {
-        try {
-            AdminConsoleLoginAccount account = jdbcTemplate.queryForObject(
-                    """
-                            SELECT account_no, username, display_name, password_hash, status, super_admin
-                              FROM admin_access_account
-                             WHERE
-                            """ + conditionSql + """
-                               AND deleted = FALSE
-                            """,
-                    (rs, rowNum) -> new AdminConsoleLoginAccount(
-                            rs.getString("account_no"),
-                            rs.getString("username"),
-                            rs.getString("display_name"),
-                            rs.getString("password_hash"),
-                            rs.getString("status"),
-                            rs.getBoolean("super_admin")
-                    ),
-                    value
-            );
-            return Optional.ofNullable(account);
-        } catch (EmptyResultDataAccessException ex) {
-            return Optional.empty();
-        }
+        adminAccessMapper.deleteRolePermissionsByPermissionCode(normalizedPermissionCode);
     }
 
     private List<AdminAccessAccountView> toAccountViews(List<AccountRow> rows) {
@@ -638,21 +346,7 @@ public class AdminAccessRepository {
         if (accountNos.isEmpty()) {
             return Map.of();
         }
-        String placeholders = placeholders(accountNos.size());
-        List<RoleAssignmentRow> rows = jdbcTemplate.query(
-                """
-                        SELECT ar.account_no, r.role_code, r.role_name
-                          FROM admin_access_account_role ar
-                          JOIN admin_access_role r ON r.role_code = ar.role_code
-                         WHERE ar.account_no IN (
-                        """ + placeholders + """
-                        )
-                           AND r.deleted = FALSE
-                         ORDER BY r.sort_order DESC, r.id DESC
-                        """,
-                this::mapRoleAssignmentRow,
-                accountNos.toArray()
-        );
+        List<RoleAssignmentRow> rows = adminAccessMapper.findRoleAssignmentsByAccountNos(accountNos);
         Map<String, List<RoleRef>> result = new LinkedHashMap<>();
         for (RoleAssignmentRow row : rows) {
             result.computeIfAbsent(row.accountNo(), ignored -> new ArrayList<>())
@@ -662,38 +356,11 @@ public class AdminAccessRepository {
     }
 
     private List<AdminAccessRoleView> findRolesByAccount(String accountNo) {
-        List<RoleRow> rows = jdbcTemplate.query(
-                """
-                        SELECT r.role_code, r.role_name, r.role_type, r.data_scope, r.sort_order, r.status,
-                               r.description, r.created_at, r.updated_at
-                          FROM admin_access_account_role ar
-                          JOIN admin_access_role r ON r.role_code = ar.role_code
-                         WHERE ar.account_no = ?
-                           AND r.deleted = FALSE
-                         ORDER BY r.sort_order DESC, r.id DESC
-                        """,
-                this::mapRoleRow,
-                accountNo
-        );
-        return toRoleViews(rows);
+        return toRoleViews(adminAccessMapper.findRoleRowsByAccount(accountNo));
     }
 
     private List<AdminAccessPermissionView> findPermissionsByAccount(String accountNo) {
-        return jdbcTemplate.query(
-                """
-                        SELECT DISTINCT p.permission_code, p.parent_code, p.permission_type, p.permission_name,
-                               p.route_path, p.component, p.api_method, p.api_path, p.icon, p.sort_order,
-                               p.visible, p.status, p.description, p.created_at, p.updated_at
-                          FROM admin_access_account_role ar
-                          JOIN admin_access_role_permission rp ON rp.role_code = ar.role_code
-                          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
-                         WHERE ar.account_no = ?
-                           AND p.deleted = FALSE
-                         ORDER BY p.parent_code NULLS FIRST, p.sort_order DESC, p.permission_code ASC
-                        """,
-                this::mapPermission,
-                accountNo
-        );
+        return adminAccessMapper.findPermissionsByAccount(accountNo);
     }
 
     private List<AdminAccessRoleView> toRoleViews(List<RoleRow> rows) {
@@ -718,20 +385,7 @@ public class AdminAccessRepository {
         if (roleCodes.isEmpty()) {
             return Map.of();
         }
-        List<RolePermissionRow> rows = jdbcTemplate.query(
-                """
-                        SELECT rp.role_code, rp.permission_code
-                          FROM admin_access_role_permission rp
-                          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
-                         WHERE rp.role_code IN (
-                        """ + placeholders(roleCodes.size()) + """
-                        )
-                           AND p.deleted = FALSE
-                         ORDER BY p.sort_order DESC, p.id ASC
-                        """,
-                this::mapRolePermissionRow,
-                roleCodes.toArray()
-        );
+        List<RolePermissionRow> rows = adminAccessMapper.findRolePermissionsByRoleCodes(roleCodes);
         Map<String, List<String>> result = new LinkedHashMap<>();
         for (RolePermissionRow row : rows) {
             result.computeIfAbsent(row.roleCode(), ignored -> new ArrayList<>()).add(row.permissionCode());
@@ -742,34 +396,18 @@ public class AdminAccessRepository {
     private void assignAccountRoles(String accountNo, List<String> roleCodes) {
         List<String> normalizedRoleCodes = normalizeCodes(roleCodes, "roleCode");
         validateRoles(normalizedRoleCodes);
-        jdbcTemplate.update("DELETE FROM admin_access_account_role WHERE account_no = ?", accountNo);
+        adminAccessMapper.deleteAccountRolesByAccountNo(accountNo);
         for (String roleCode : normalizedRoleCodes) {
-            jdbcTemplate.update(
-                    """
-                            INSERT INTO admin_access_account_role (account_no, role_code, created_at)
-                            VALUES (?, ?, CURRENT_TIMESTAMP)
-                            ON CONFLICT (account_no, role_code) DO NOTHING
-                            """,
-                    accountNo,
-                    roleCode
-            );
+            adminAccessMapper.insertAccountRole(accountNo, roleCode);
         }
     }
 
     private void assignRolePermissions(String roleCode, List<String> permissionCodes) {
         List<String> normalizedPermissionCodes = normalizeCodes(permissionCodes, "permissionCode");
         validatePermissions(normalizedPermissionCodes);
-        jdbcTemplate.update("DELETE FROM admin_access_role_permission WHERE role_code = ?", roleCode);
+        adminAccessMapper.deleteRolePermissionsByRoleCode(roleCode);
         for (String permissionCode : normalizedPermissionCodes) {
-            jdbcTemplate.update(
-                    """
-                            INSERT INTO admin_access_role_permission (role_code, permission_code, created_at)
-                            VALUES (?, ?, CURRENT_TIMESTAMP)
-                            ON CONFLICT (role_code, permission_code) DO NOTHING
-                            """,
-                    roleCode,
-                    permissionCode
-            );
+            adminAccessMapper.insertRolePermission(roleCode, permissionCode);
         }
     }
 
@@ -790,24 +428,15 @@ public class AdminAccessRepository {
     }
 
     private boolean accountExists(String accountNo) {
-        return exists("admin_access_account", "account_no", accountNo);
+        return adminAccessMapper.countAccountByAccountNo(accountNo) > 0;
     }
 
     private boolean roleExists(String roleCode) {
-        return exists("admin_access_role", "role_code", roleCode);
+        return adminAccessMapper.countRoleByRoleCode(roleCode) > 0;
     }
 
     private boolean permissionExists(String permissionCode) {
-        return exists("admin_access_permission", "permission_code", permissionCode);
-    }
-
-    private boolean exists(String table, String column, String value) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + table + " WHERE " + column + " = ? AND deleted = FALSE",
-                Long.class,
-                value
-        );
-        return count != null && count > 0;
+        return adminAccessMapper.countPermissionByPermissionCode(permissionCode) > 0;
     }
 
     private List<AdminAccessPermissionNode> buildTree(List<AdminAccessPermissionView> permissions) {
@@ -850,64 +479,6 @@ public class AdminAccessRepository {
         for (AdminAccessPermissionNode node : nodes) {
             sortNodes(node.children());
         }
-    }
-
-    private AccountRow mapAccountRow(ResultSet rs, int rowNum) throws SQLException {
-        return new AccountRow(
-                rs.getString("account_no"),
-                rs.getString("username"),
-                rs.getString("display_name"),
-                rs.getString("phone"),
-                rs.getString("email"),
-                rs.getString("status"),
-                rs.getBoolean("super_admin"),
-                rs.getString("remark"),
-                rs.getObject("last_login_at", OffsetDateTime.class),
-                rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class)
-        );
-    }
-
-    private RoleRow mapRoleRow(ResultSet rs, int rowNum) throws SQLException {
-        return new RoleRow(
-                rs.getString("role_code"),
-                rs.getString("role_name"),
-                rs.getString("role_type"),
-                rs.getString("data_scope"),
-                rs.getInt("sort_order"),
-                rs.getString("status"),
-                rs.getString("description"),
-                rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class)
-        );
-    }
-
-    private AdminAccessPermissionView mapPermission(ResultSet rs, int rowNum) throws SQLException {
-        return new AdminAccessPermissionView(
-                rs.getString("permission_code"),
-                rs.getString("parent_code"),
-                rs.getString("permission_type"),
-                rs.getString("permission_name"),
-                rs.getString("route_path"),
-                rs.getString("component"),
-                rs.getString("api_method"),
-                rs.getString("api_path"),
-                rs.getString("icon"),
-                rs.getInt("sort_order"),
-                rs.getBoolean("visible"),
-                rs.getString("status"),
-                rs.getString("description"),
-                rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("updated_at", OffsetDateTime.class)
-        );
-    }
-
-    private RoleAssignmentRow mapRoleAssignmentRow(ResultSet rs, int rowNum) throws SQLException {
-        return new RoleAssignmentRow(rs.getString("account_no"), rs.getString("role_code"), rs.getString("role_name"));
-    }
-
-    private RolePermissionRow mapRolePermissionRow(ResultSet rs, int rowNum) throws SQLException {
-        return new RolePermissionRow(rs.getString("role_code"), rs.getString("permission_code"));
     }
 
     private String normalizeUsername(String username) {
@@ -955,10 +526,6 @@ public class AdminAccessRepository {
         return "ACC_" + date + "_" + random;
     }
 
-    private String placeholders(int size) {
-        return String.join(", ", java.util.Collections.nCopies(size, "?"));
-    }
-
     private String hashPassword(String rawPassword) {
         byte[] salt = new byte[16];
         SECURE_RANDOM.nextBytes(salt);
@@ -973,45 +540,5 @@ public class AdminAccessRepository {
         } catch (GeneralSecurityException exception) {
             throw new BizException("ADMIN_ACCESS_PASSWORD_HASH_FAILED", "生成账号密码摘要失败");
         }
-    }
-
-    private record QueryParts(String whereSql, List<Object> params) {
-    }
-
-    private record AccountRow(
-            String accountNo,
-            String username,
-            String displayName,
-            String phone,
-            String email,
-            String status,
-            boolean superAdmin,
-            String remark,
-            OffsetDateTime lastLoginAt,
-            OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
-    ) {
-    }
-
-    private record RoleRow(
-            String roleCode,
-            String roleName,
-            String roleType,
-            String dataScope,
-            int sortOrder,
-            String status,
-            String description,
-            OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
-    ) {
-    }
-
-    private record RoleRef(String roleCode, String roleName) {
-    }
-
-    private record RoleAssignmentRow(String accountNo, String roleCode, String roleName) {
-    }
-
-    private record RolePermissionRow(String roleCode, String permissionCode) {
     }
 }
