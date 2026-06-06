@@ -12,8 +12,10 @@
 
 - 本清单面向后端管理平台前端。
 - `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布等配置接口。
-- 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端登录态、菜单权限、按钮权限应由管理平台网关或控制台权限层处理。
-- 不要把 `admin-config` 服务裸露到公网匿名访问。
+- 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
+- 除登录、刷新、健康检查和 Swagger 文档外，`/api/admin-config/**` 均要求 `Authorization: Bearer <accessToken>`。
+- 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
+- 不要把 `admin-config` 服务裸露到公网匿名访问；UAT 直连 8086 也必须按控制台登录态调用。
 - `https://hellokitty-uat.yoursite.xin/api/admin-config/...` 当前进入 BFF 鉴权链路，不是 admin-config 直连入口。
 
 ## 通用响应
@@ -28,6 +30,31 @@
 ```
 
 ## 接口清单
+
+### 控制台认证
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 认证 | POST | `/api/admin-config/auth/login` | 公开 | `AdminConsoleLoginRequest` | `AdminConsoleTokenResponse` | 后台账号密码登录，返回 `accessToken`、`refreshToken` 和当前账号角色权限 |
+| 认证 | POST | `/api/admin-config/auth/refresh` | 公开 | `AdminConsoleRefreshRequest` | `AdminConsoleTokenResponse` | 使用 `refreshToken` 轮换新的 `accessToken` 和 `refreshToken` |
+| 认证 | POST | `/api/admin-config/auth/logout` | 登录 | `AdminConsoleLogoutRequest?` | `null` | 当前 `accessToken` 立即失效，可选同时失效 `refreshToken` |
+| 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessAccountPermissionView` | 查询当前登录账号、角色和权限资源 |
+
+### 鉴权规则
+
+| 场景 | 前端处理 | 服务端错误码 |
+| --- | --- | --- |
+| 未登录访问 `/api/admin-config/**` 保护接口 | 先调用登录接口，后续请求带 `Authorization: Bearer <accessToken>` | `401 ADMIN_AUTH_TOKEN_MISSING` |
+| accessToken 过期或非法 | 用 `refreshToken` 调 `/api/admin-config/auth/refresh` 轮换；刷新失败则重新登录 | `401 ADMIN_AUTH_TOKEN_EXPIRED`、`401 ADMIN_AUTH_TOKEN_INVALID` |
+| accessToken 已登出 | 清理本地登录态，重新登录 | `401 ADMIN_AUTH_TOKEN_LOGGED_OUT` |
+| 账号禁用、锁定或已删除 | 清理本地登录态，提示联系管理员 | `401 ADMIN_AUTH_ACCOUNT_DISABLED`、`401 ADMIN_AUTH_ACCOUNT_NOT_FOUND` |
+| 有匹配 API 权限定义但当前账号角色未授权 | 隐藏对应菜单/按钮或提示无权限 | `403 ADMIN_AUTH_ACCESS_DENIED` |
+
+前端必须保存并发送：
+
+- Header：`Authorization: Bearer <accessToken>`
+- 本地会话字段：`accessToken`、`expiresIn`、`refreshToken`、`refreshExpiresIn`、`user.account`、`user.roles`、`user.permissions`
+- 控制台接口不需要 `X-Timestamp`、`X-Nonce`、`X-Body-Sha256`、`X-Signature`
 
 ### 基础接口
 
@@ -112,6 +139,36 @@
 | 促销发布 | POST | `/api/admin-config/promotion/publish/incremental` | `PromotionPublishRequest` | `PromotionPublishResponse` | 控制台保存促销活动、券模板或节假日配置后，写入发布流水并同步 Redis 增量事件 |
 
 ## 主要保存请求字段
+
+### `AdminConsoleLoginRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `username` | 是 | 后台账号用户名，服务端按小写账号匹配 |
+| `password` | 是 | 后台账号密码 |
+
+### `AdminConsoleRefreshRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `refreshToken` | 是 | 登录或刷新接口返回的刷新令牌 |
+
+### `AdminConsoleLogoutRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `refreshToken` | 否 | 传入时一并失效该刷新令牌 |
+
+### `AdminConsoleTokenResponse`
+
+| 字段 | 说明 |
+| --- | --- |
+| `tokenType` | 固定 `Bearer` |
+| `accessToken` | 控制台访问令牌 |
+| `expiresIn` | accessToken 有效秒数，UAT 默认为 1800 |
+| `refreshToken` | 刷新令牌 |
+| `refreshExpiresIn` | refreshToken 有效秒数，UAT 默认为 43200 |
+| `user` | `AdminAccessAccountPermissionView`，包含当前账号、角色和权限资源 |
 
 ### `AdminAccessAccountUpsertRequest`
 

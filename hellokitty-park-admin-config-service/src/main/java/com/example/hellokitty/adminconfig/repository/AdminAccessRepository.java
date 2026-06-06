@@ -1,11 +1,13 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.auth.AdminConsoleLoginAccount;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionNode;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
+import com.example.hellokitty.adminconfig.security.AdminConsoleApiPermission;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -102,6 +104,66 @@ public class AdminAccessRepository {
         List<AdminAccessRoleView> roles = findRolesByAccount(account.accountNo());
         List<AdminAccessPermissionView> permissions = findPermissionsByAccount(account.accountNo());
         return new AdminAccessAccountPermissionView(account, roles, permissions);
+    }
+
+    public Optional<AdminConsoleLoginAccount> findLoginAccountByUsername(String username) {
+        return findLoginAccount("username = ?", normalizeUsername(username));
+    }
+
+    public Optional<AdminConsoleLoginAccount> findLoginAccountByAccountNo(String accountNo) {
+        return findLoginAccount("account_no = ?", normalizeCode(accountNo, "accountNo"));
+    }
+
+    public void touchLastLogin(String accountNo) {
+        jdbcTemplate.update(
+                """
+                        UPDATE admin_access_account
+                           SET last_login_at = CURRENT_TIMESTAMP,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE account_no = ?
+                           AND deleted = FALSE
+                        """,
+                normalizeCode(accountNo, "accountNo")
+        );
+    }
+
+    public List<AdminConsoleApiPermission> findEnabledApiPermissions(String method) {
+        String normalizedMethod = StringUtils.hasText(method) ? method.trim().toUpperCase(Locale.ROOT) : "";
+        return jdbcTemplate.query(
+                """
+                        SELECT permission_code, api_path
+                          FROM admin_access_permission
+                         WHERE permission_type = 'API'
+                           AND api_method = ?
+                           AND status = 'ENABLED'
+                           AND deleted = FALSE
+                           AND api_path IS NOT NULL
+                         ORDER BY sort_order DESC, id ASC
+                        """,
+                (rs, rowNum) -> new AdminConsoleApiPermission(rs.getString("permission_code"), rs.getString("api_path")),
+                normalizedMethod
+        );
+    }
+
+    public Set<String> findPermissionCodesByAccount(String accountNo) {
+        List<String> codes = jdbcTemplate.queryForList(
+                """
+                        SELECT DISTINCT p.permission_code
+                          FROM admin_access_account_role ar
+                          JOIN admin_access_role r ON r.role_code = ar.role_code
+                          JOIN admin_access_role_permission rp ON rp.role_code = ar.role_code
+                          JOIN admin_access_permission p ON p.permission_code = rp.permission_code
+                         WHERE ar.account_no = ?
+                           AND r.deleted = FALSE
+                           AND r.status = 'ENABLED'
+                           AND p.deleted = FALSE
+                           AND p.status = 'ENABLED'
+                        """,
+                String.class,
+                normalizeCode(accountNo, "accountNo")
+        );
+        return Set.copyOf(codes);
     }
 
     public AdminAccessAccountView upsertAccount(
@@ -517,6 +579,32 @@ public class AdminAccessRepository {
                     accountNo
             );
             return Optional.ofNullable(row);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<AdminConsoleLoginAccount> findLoginAccount(String conditionSql, String value) {
+        try {
+            AdminConsoleLoginAccount account = jdbcTemplate.queryForObject(
+                    """
+                            SELECT account_no, username, display_name, password_hash, status, super_admin
+                              FROM admin_access_account
+                             WHERE
+                            """ + conditionSql + """
+                               AND deleted = FALSE
+                            """,
+                    (rs, rowNum) -> new AdminConsoleLoginAccount(
+                            rs.getString("account_no"),
+                            rs.getString("username"),
+                            rs.getString("display_name"),
+                            rs.getString("password_hash"),
+                            rs.getString("status"),
+                            rs.getBoolean("super_admin")
+                    ),
+                    value
+            );
+            return Optional.ofNullable(account);
         } catch (EmptyResultDataAccessException ex) {
             return Optional.empty();
         }

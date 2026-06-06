@@ -40,6 +40,24 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: method
 
+hellokitty:
+  admin:
+    security:
+      public-paths:
+        - /api/admin-config/auth/login
+        - /api/admin-config/auth/refresh
+        - /swagger-ui.html
+        - /swagger-ui/**
+        - /v3/api-docs/**
+        - /actuator/health
+        - /actuator/health/**
+        - /error
+      jwt:
+        issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
+        secret: ${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}
+        access-token-ttl: ${ADMIN_CONSOLE_ACCESS_TOKEN_TTL:30m}
+        refresh-token-ttl: ${ADMIN_CONSOLE_REFRESH_TOKEN_TTL:12h}
+
 mybatis-plus:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
