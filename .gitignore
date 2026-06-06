@@ -9,3 +9,6 @@ build/
 *.pid
 logs/
 outputs/
+__pycache__/
+*.pyc
+ops/alerting/*.env
