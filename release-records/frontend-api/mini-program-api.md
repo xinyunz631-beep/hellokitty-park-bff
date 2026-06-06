@@ -1,0 +1,228 @@
+# 小程序前端 API 全量清单
+
+## 基线
+
+- 基线日期：2026-06-06
+- 来源模块：`hellokitty-park-bff-service`
+- 来源代码：`src/main/java/com/example/hellokitty/bff/controller`
+- 代码内 Path：`/api/bff/...`
+- UAT 外部基础地址：`https://hellokitty-uat.yoursite.xin/bff`
+
+外部访问 URL = UAT 外部基础地址 + 代码内 Path。
+
+示例：
+
+```text
+https://hellokitty-uat.yoursite.xin/bff/api/bff/cms/resources
+```
+
+## 通用响应
+
+所有业务接口外层统一为：
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "success",
+  "data": {}
+}
+```
+
+## 鉴权和签名
+
+| 标记 | 含义 |
+| --- | --- |
+| 公开 | 不需要 `Authorization`，也不需要签名 |
+| 登录 | 必须带 `Authorization: Bearer <accessToken>` |
+| 登录+签名 | 必须带 `Authorization`，并附加签名 Header |
+
+签名 Header 仅用于非公开的 `POST`、`PUT`、`PATCH`、`DELETE`：
+
+- `X-Timestamp`：毫秒级 Unix 时间戳
+- `X-Nonce`：随机串，服务端防重放
+- `X-Body-Sha256`：请求体 SHA-256 小写十六进制摘要
+- `X-Signature`：用登录返回的 `signSecret` 计算的 HMAC-SHA256
+
+签名原文：
+
+```text
+METHOD
+REQUEST_URI
+QUERY_STRING
+X-Timestamp
+X-Nonce
+X-Body-Sha256
+```
+
+说明：
+
+- `REQUEST_URI` 以 BFF 实际收到的路径为准；当前代码内 Path 是 `/api/bff/...`，外部 `/bff` 是 UAT 网关前缀，如签名失败优先核对网关是否把该前缀转发进 BFF。
+- `GET` 接口即使需要登录，也不需要签名。
+- `POST /api/bff/auth/mini-program/login` 和 `POST /api/bff/auth/refresh` 是公开接口，不需要签名。
+
+## 接口清单
+
+### 登录鉴权
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 登录 | POST | `/api/bff/auth/mini-program/login` | 公开 | `MiniProgramLoginRequest` | `AuthTokenResponse` | 微信 `wx.login` code 或支付宝 `my.getAuthCode` authCode 换 BFF Token |
+| 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
+| 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 退出当前 accessToken，可选同时失效 refreshToken |
+
+### 基础聚合
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 基础 | GET | `/api/bff/modules` | 登录 | 无 | `Map<String,Object>` | 聚合业务模块状态 |
+| 基础 | GET | `/api/bff/admin-config/defaults` | 登录 | 无 | `AdminConfigSnapshot` | 读取后台默认配置快照 |
+
+### 内容和购票
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 购票 | GET | `/api/bff/purchase/menus` | 公开 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表 |
+| 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 公开 | path `menuNo` | `PurchaseMenuItemView` | 购票详情 |
+| 购票 | GET | `/api/bff/purchase/resources` | 公开 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页公开资源位 |
+| CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
+| CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
+
+### 会员 CRM
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `CrmMemberCenterView` | 会员中心顶部资料、等级、权益 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `CrmMemberProfileView` | 会员资料 |
+| CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `CrmMemberProfileView` | 保存会员资料 |
+| CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<CrmMemberAddressView>` | 地址列表 |
+| CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `CrmMemberAddressView` | 新增或编辑地址 |
+| CRM | POST | `/api/bff/crm/addresses/delete` | 登录+签名 | `{ "addressNo": "..." }` | `null` | 逻辑删除地址 |
+| CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `CrmMemberAddressView` | 设置默认地址 |
+| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `CrmMemberCodeView` | 会员码 |
+| CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `CrmLegacyMemberBindView` | 绑定老会员 |
+
+### CRM P1 功能入口
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| CRM P1 | GET | `/api/bff/crm/p1/mall` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 官方商城入口 |
+| CRM P1 | GET | `/api/bff/crm/p1/coupons` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 领券中心 |
+| CRM P1 | GET | `/api/bff/crm/p1/exchanges` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 兑换专区 |
+| CRM P1 | GET | `/api/bff/crm/p1/hotels` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 酒店服务 |
+| CRM P1 | GET | `/api/bff/crm/p1/services` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 服务工具 |
+| CRM P1 | GET | `/api/bff/crm/p1/items/{itemNo}` | 登录 | path `itemNo` | `CrmP1ConfigItemView` | P1 配置详情 |
+
+### 优惠、订单和支付
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状的 JSON | `Map<String,Object>` | 促销试算 |
+| 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠 |
+| 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠 |
+| 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠 |
+| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `userId`, `orderAmountCent=0` | `Map<String,Object>` | 查询可用券 |
+| 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 下单，内部编排试算、锁券、落单、预支付 |
+| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<OrderView>` | 我的订单列表 |
+| 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `OrderView` | 订单详情 |
+| 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，见字段说明 | `Map<String,Object>` | 创建预支付单 |
+| 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态 |
+
+### 调度触发
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 调度 | POST | `/api/bff/xxl-job/holiday/sync` | 登录+签名 | query `years?` | `Map<String,Object>` | 手动同步节假日并刷新 Redis，通常不是小程序普通用户入口 |
+
+## 主要请求字段
+
+### `MiniProgramLoginRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `platform` | 是 | 小程序渠道，`WECHAT` 或 `ALIPAY` |
+| `code` | 是 | 微信 code 或支付宝 authCode |
+| `appId` | 否 | 多小程序场景使用 |
+
+### `AuthTokenResponse`
+
+| 字段 | 说明 |
+| --- | --- |
+| `tokenType` | 固定 `Bearer` |
+| `accessToken` | 短期访问令牌 |
+| `expiresIn` | accessToken 剩余秒数 |
+| `refreshToken` | 刷新令牌 |
+| `refreshExpiresIn` | refreshToken 剩余秒数 |
+| `signSecret` | 当前会话签名密钥，前端只在 HTTPS 环境保存使用 |
+
+### `CrmMemberProfileUpdateRequest`
+
+字段：`nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`。
+
+### `CrmMemberAddressUpdateRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `addressNo` | 否 | 为空时新增，传值时编辑 |
+| `contactName` | 是 | 收货人 |
+| `phone` | 是 | 手机号 |
+| `provinceCode` / `provinceName` | 否 | 省份 |
+| `cityCode` / `cityName` | 否 | 城市 |
+| `districtCode` / `districtName` | 否 | 区县 |
+| `detailAddress` | 是 | 详细地址 |
+| `defaultAddress` | 是 | 是否默认地址 |
+
+### `OrderSubmitRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `sceneType` | 是 | 默认业务场景一般为 `TICKET` |
+| `memberLevel` | 否 | 会员等级 |
+| `channel` | 否 | 不传时后端取当前登录平台 |
+| `paymentChannel` | 否 | 不传时默认 `WECHAT` |
+| `items` | 是 | `OrderSubmitItem[]` |
+| `freightAmountCent` | 是 | 运费，单位分，不能小于 0 |
+| `selectedCouponNos` | 否 | 用户选择的优惠券编号 |
+| `context` | 否 | 业务上下文 |
+| `contactName` | 否 | 联系人 |
+| `contactPhone` | 否 | 联系电话 |
+| `remark` | 否 | 备注 |
+| `createPayment` | 否 | 是否同时创建预支付，不传或非 `false` 时会创建 |
+
+`OrderSubmitItem` 字段：`lineNo`、`itemId`、`itemType`、`itemName`、`categoryId`、`brandId`、`unitPriceCent`、`quantity`、`attributes`。
+
+### 支付预下单 JSON Map
+
+前端如直接调用 `POST /api/bff/pay/prepay`，常用字段：
+
+- `orderNo`
+- `channel`
+- `amountCent`
+- `subject`
+- `description`
+- `userUuid`
+- `channelOpenId`
+- `payerId`
+
+下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。
+
+## 主要响应对象
+
+| 对象 | 关键字段 |
+| --- | --- |
+| `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
+| `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
+| `CrmMemberProfileView` | `memberNo`、`platform`、`appId`、`externalUserId`、`nickName`、`avatarUrl`、`phone`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status` |
+| `CrmMemberAddressView` | `addressNo`、`memberNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status` |
+| `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
+| `OrderView` | `orderNo`、`userId`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt` |
+
+## 当前公开接口
+
+截至 2026-06-06，BFF 小程序前端业务公开接口只有：
+
+- `POST /api/bff/auth/mini-program/login`
+- `POST /api/bff/auth/refresh`
+- `GET /api/bff/purchase/**`
+
+`GET /api/bff/cms/**` 已不在公开白名单中。

@@ -1,0 +1,234 @@
+# 后端管理平台 API 全量清单
+
+## 基线
+
+- 基线日期：2026-06-06
+- 来源模块：`hellokitty-park-admin-config-service`
+- 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
+- 代码内 Path：`/api/admin-config/...`
+
+说明：
+
+- 本清单面向后端管理平台前端。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布等配置接口。
+- 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端登录态、菜单权限、按钮权限应由管理平台网关或控制台权限层处理。
+- 不要把 `admin-config` 服务裸露到公网匿名访问。
+
+## 通用响应
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "success",
+  "data": {}
+}
+```
+
+## 接口清单
+
+### 基础接口
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 基础 | GET | `/api/admin-config/status` | 无 | `ModuleStatus` | 后台配置服务状态 |
+| 基础 | GET | `/api/admin-config/defaults` | 无 | `AdminConfigSnapshot` | 后台默认配置快照 |
+
+### 账号权限管理
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 账号 | GET | `/api/admin-config/access/accounts` | query `keyword?`, `status?`, `roleCode?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminAccessAccountView>` | 分页查询后台账号 |
+| 账号 | GET | `/api/admin-config/access/accounts/{accountNo}` | path `accountNo` | `AdminAccessAccountView` | 查询账号详情和已分配角色 |
+| 账号 | POST | `/api/admin-config/access/accounts` | `AdminAccessAccountUpsertRequest` | `AdminAccessAccountView` | 新增或更新账号，并同步角色关系 |
+| 账号 | POST | `/api/admin-config/access/accounts/{accountNo}/password/reset` | `AdminAccessPasswordResetRequest` | `null` | 重置账号密码 |
+| 账号 | DELETE | `/api/admin-config/access/accounts/{accountNo}` | path `accountNo` | `null` | 软删除账号，并清理账号角色关系 |
+| 账号 | GET | `/api/admin-config/access/accounts/{accountNo}/permissions` | path `accountNo` | `AdminAccessAccountPermissionView` | 查询账号、角色和权限资源聚合 |
+| 角色 | GET | `/api/admin-config/access/roles` | query `status?` | `List<AdminAccessRoleView>` | 查询角色列表 |
+| 角色 | GET | `/api/admin-config/access/roles/{roleCode}` | path `roleCode` | `AdminAccessRoleView` | 查询角色详情和已分配权限编码 |
+| 角色 | POST | `/api/admin-config/access/roles` | `AdminAccessRoleUpsertRequest` | `AdminAccessRoleView` | 新增或更新角色，并同步权限关系 |
+| 角色 | DELETE | `/api/admin-config/access/roles/{roleCode}` | path `roleCode` | `null` | 软删除角色，并清理账号角色、角色权限关系 |
+| 权限 | GET | `/api/admin-config/access/permissions` | query `status?`, `permissionType?` | `List<AdminAccessPermissionView>` | 查询菜单、按钮、API 权限资源列表 |
+| 权限 | GET | `/api/admin-config/access/permissions/tree` | query `status?` | `List<AdminAccessPermissionNode>` | 查询权限资源树 |
+| 权限 | GET | `/api/admin-config/access/permissions/{permissionCode}` | path `permissionCode` | `AdminAccessPermissionView` | 查询权限资源详情 |
+| 权限 | POST | `/api/admin-config/access/permissions` | `AdminAccessPermissionUpsertRequest` | `AdminAccessPermissionView` | 新增或更新权限资源 |
+| 权限 | DELETE | `/api/admin-config/access/permissions/{permissionCode}` | path `permissionCode` | `null` | 软删除权限资源，存在子节点时不允许删除 |
+
+### CMS 资源位配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| CMS | GET | `/api/admin-config/cms/resources` | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 查询全量资源位，包含后台管理用数据 |
+| CMS | GET | `/api/admin-config/cms/resources/active` | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 查询启用且可见资源位，前台展示使用 |
+| CMS | GET | `/api/admin-config/cms/resources/{slotCode}` | path `slotCode` | `CmsResourceSlotView` | 查询单个资源位 |
+| CMS | POST | `/api/admin-config/cms/resources` | `CmsResourceSlotUpsertRequest` | `CmsResourceSlotView` | 新增或更新资源位，保存后刷新 Redis |
+| CMS | DELETE | `/api/admin-config/cms/resources/{slotCode}` | path `slotCode` | `null` | 软删除资源位并刷新 Redis |
+
+### 购票列表配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 购票 | GET | `/api/admin-config/purchase/menus` | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 查询购票列表配置 |
+| 购票 | GET | `/api/admin-config/purchase/menus/{menuNo}` | path `menuNo` | `PurchaseMenuItemView` | 查询购票配置详情 |
+| 购票 | POST | `/api/admin-config/purchase/menus` | `PurchaseMenuUpsertRequest` | `PurchaseMenuItemView` | 新增或更新购票列表项，保存后刷新 Redis |
+| 购票 | DELETE | `/api/admin-config/purchase/menus/{menuNo}` | path `menuNo` | `null` | 软删除购票列表项并刷新 Redis |
+
+### CRM 会员等级配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| CRM 等级 | GET | `/api/admin-config/crm/levels` | 无 | `List<CrmMemberLevelRuleView>` | 查询全量会员等级 |
+| CRM 等级 | GET | `/api/admin-config/crm/levels/active` | 无 | `List<CrmMemberLevelRuleView>` | 查询启用会员等级，前台展示使用 |
+| CRM 等级 | GET | `/api/admin-config/crm/levels/{levelCode}` | path `levelCode` | `CrmMemberLevelRuleView` | 查询会员等级详情 |
+| CRM 等级 | POST | `/api/admin-config/crm/levels` | `CrmLevelRuleUpsertRequest` | `CrmMemberLevelRuleView` | 新增或更新会员等级 |
+| CRM 等级 | DELETE | `/api/admin-config/crm/levels/{levelCode}` | path `levelCode` | `null` | 软删除会员等级 |
+
+### CRM 会员权益配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| CRM 权益 | GET | `/api/admin-config/crm/benefits` | query `levelCode=L1` | `List<CrmMemberBenefitView>` | 查询某等级全量权益 |
+| CRM 权益 | GET | `/api/admin-config/crm/benefits/active` | query `levelCode=L1` | `List<CrmMemberBenefitView>` | 查询某等级启用权益，前台展示使用 |
+| CRM 权益 | GET | `/api/admin-config/crm/benefits/{benefitNo}` | path `benefitNo` | `CrmMemberBenefitView` | 查询权益详情 |
+| CRM 权益 | POST | `/api/admin-config/crm/benefits` | `CrmBenefitUpsertRequest` | `CrmMemberBenefitView` | 新增或更新会员权益 |
+| CRM 权益 | DELETE | `/api/admin-config/crm/benefits/{benefitNo}` | path `benefitNo` | `null` | 软删除会员权益 |
+
+### CRM P1 功能配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| CRM P1 | GET | `/api/admin-config/crm/p1/items` | query `itemType=SERVICE` | `List<CrmP1ConfigItemView>` | 查询 P1 功能全量配置 |
+| CRM P1 | GET | `/api/admin-config/crm/p1/items/active` | query `itemType=SERVICE` | `List<CrmP1ConfigItemView>` | 查询 P1 启用配置，前台展示使用 |
+| CRM P1 | GET | `/api/admin-config/crm/p1/items/{itemNo}` | path `itemNo` | `CrmP1ConfigItemView` | 查询 P1 配置详情 |
+| CRM P1 | POST | `/api/admin-config/crm/p1/items` | `CrmP1ConfigItemUpsertRequest` | `CrmP1ConfigItemView` | 新增或更新商城、领券、兑换、酒店、服务入口配置 |
+| CRM P1 | DELETE | `/api/admin-config/crm/p1/items/{itemNo}` | path `itemNo` | `null` | 软删除 P1 配置 |
+
+### 促销发布
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 促销发布 | POST | `/api/admin-config/promotion/publish/incremental` | `PromotionPublishRequest` | `PromotionPublishResponse` | 控制台保存促销活动、券模板或节假日配置后，写入发布流水并同步 Redis 增量事件 |
+
+## 主要保存请求字段
+
+### `AdminAccessAccountUpsertRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `accountNo` | 否 | 账号编号，新增时可为空，更新时传入 |
+| `username` | 是 | 登录用户名，服务端小写存储 |
+| `displayName` | 是 | 展示名称 |
+| `phone` | 否 | 手机号 |
+| `email` | 否 | 邮箱 |
+| `status` | 否 | `ENABLED`、`DISABLED`、`LOCKED`，默认 `ENABLED` |
+| `superAdmin` | 否 | 是否超级管理员 |
+| `roleCodes` | 否 | 分配的角色编码列表 |
+| `remark` | 否 | 备注 |
+| `initialPassword` | 新增必填 | 初始密码，8 到 128 位；更新账号时可为空 |
+| `updatedBy` | 否 | 更新人 |
+
+### `AdminAccessPasswordResetRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `newPassword` | 是 | 新密码，8 到 128 位 |
+| `updatedBy` | 否 | 更新人 |
+
+### `AdminAccessRoleUpsertRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `roleCode` | 是 | 角色编码 |
+| `roleName` | 是 | 角色名称 |
+| `roleType` | 否 | `SYSTEM`、`CUSTOM`，默认 `CUSTOM` |
+| `dataScope` | 否 | `ALL`、`SELF`、`DEPT`、`CUSTOM`，默认 `ALL` |
+| `sortOrder` | 否 | 排序值 |
+| `status` | 否 | `ENABLED`、`DISABLED`，默认 `ENABLED` |
+| `description` | 否 | 角色说明 |
+| `permissionCodes` | 否 | 分配的权限编码列表 |
+| `updatedBy` | 否 | 更新人 |
+
+### `AdminAccessPermissionUpsertRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `permissionCode` | 是 | 权限编码 |
+| `parentCode` | 否 | 父级权限编码，根节点为空 |
+| `permissionType` | 否 | `MENU`、`BUTTON`、`API`，默认 `MENU` |
+| `permissionName` | 是 | 权限名称 |
+| `routePath` | 否 | 前端路由路径 |
+| `component` | 否 | 前端组件路径 |
+| `apiMethod` | 否 | 接口方法，例如 `GET`、`POST`、`DELETE` |
+| `apiPath` | 否 | 接口路径 |
+| `icon` | 否 | 菜单图标 |
+| `sortOrder` | 否 | 排序值 |
+| `visible` | 否 | 菜单是否可见，默认 `true` |
+| `status` | 否 | `ENABLED`、`DISABLED`，默认 `ENABLED` |
+| `description` | 否 | 说明 |
+| `updatedBy` | 否 | 更新人 |
+
+### `CmsResourceSlotUpsertRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `sceneType` | 是 | 场景类型，例如 `TICKET` |
+| `pageCode` | 是 | 页面编码，例如 `PURCHASE_HOME` |
+| `slotCode` | 是 | 资源位编码 |
+| `slotName` | 是 | 资源位名称 |
+| `imageUrl` | 是 | 图片地址 |
+| `mobileImageUrl` | 否 | 移动端图片地址 |
+| `linkType` | 是 | 跳转类型 |
+| `linkTarget` | 是 | 跳转目标 |
+| `sortOrder` | 否 | 排序值 |
+| `status` | 否 | 状态，例如 `ENABLED` |
+| `holidayAvailable` | 否 | 节假日是否可用 |
+| `startAt` / `endAt` | 否 | 上下线时间 |
+| `description` | 否 | 说明 |
+| `updatedBy` | 否 | 更新人 |
+
+### `PurchaseMenuUpsertRequest`
+
+字段：`menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description`、`updatedBy`。
+
+必填：`menuNo`、`sceneType`、`menuName`、`linkType`、`linkTarget`。
+
+### `CrmLevelRuleUpsertRequest`
+
+字段：`levelCode`、`levelName`、`levelNo`、`growthThreshold`、`badgeColor`、`iconUrl`、`sortOrder`、`status`、`description`、`updatedBy`。
+
+必填：`levelCode`、`levelName`、`levelNo`、`growthThreshold`。
+
+### `CrmBenefitUpsertRequest`
+
+字段：`benefitNo`、`levelCode`、`benefitType`、`benefitTitle`、`benefitSummary`、`iconUrl`、`highlightText`、`sortOrder`、`status`、`startAt`、`endAt`、`description`、`updatedBy`。
+
+必填：`benefitNo`、`levelCode`、`benefitType`、`benefitTitle`、`benefitSummary`。
+
+### `CrmP1ConfigItemUpsertRequest`
+
+字段：`itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`pointsCost`、`stockTotal`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status`、`startAt`、`endAt`、`extraPayload`、`description`、`updatedBy`。
+
+必填：`itemNo`、`itemType`、`itemName`。
+
+### `PromotionPublishRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `publishType` | 是 | `ACTIVITY`、`COUPON_TEMPLATE`、`HOLIDAY` |
+| `changeType` | 是 | `UPSERT`、`DISABLE`、`DELETE` |
+| `sceneType` | 是 | `ALL`、`TICKET`、`MALL`、`DINING` |
+| `targetNo` | 是 | 发布目标编号 |
+| `syncVersion` | 否 | 增量发布版本号，空时服务端生成 |
+| `payload` | 是 | 增量配置内容 |
+| `publishedBy` | 否 | 发布人 |
+
+## 前台展示相关读取接口
+
+这些接口虽然在 `admin-config` 服务中，但会被 BFF 聚合给小程序使用：
+
+- `GET /api/admin-config/cms/resources/active`
+- `GET /api/admin-config/crm/levels/active`
+- `GET /api/admin-config/crm/benefits/active`
+- `GET /api/admin-config/crm/p1/items/active`
+
+小程序前端不要直连这些接口，应通过 `mini-program-api.md` 中的 BFF 接口调用。
