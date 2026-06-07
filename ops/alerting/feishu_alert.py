@@ -107,6 +107,34 @@ class FeishuClient:
                 return chats
             page_token = data.get("page_token", "")
 
+    def list_chat_members(
+        self,
+        chat_id: str,
+        *,
+        member_id_type: str = "open_id",
+    ) -> list[dict]:
+        if not chat_id:
+            raise FeishuError("chat_id is required")
+        token = self.tenant_access_token()
+        members: list[dict] = []
+        page_token = ""
+        chat_id_path = urllib.parse.quote(chat_id, safe="")
+        while True:
+            query = {"member_id_type": member_id_type, "page_size": "100"}
+            if page_token:
+                query["page_token"] = page_token
+            result = request_json(
+                "GET",
+                f"{FEISHU_BASE_URL}/im/v1/chats/{chat_id_path}/members?{urllib.parse.urlencode(query)}",
+                token=token,
+                timeout=self.timeout,
+            )
+            data = result.get("data") or {}
+            members.extend(data.get("items") or [])
+            if not data.get("has_more"):
+                return members
+            page_token = data.get("page_token", "")
+
     def send_card(self, receive_id: str, card: dict) -> dict:
         if not receive_id:
             raise FeishuError("FEISHU_CHAT_ID or --receive-id is required")
@@ -120,6 +148,33 @@ class FeishuClient:
                 "msg_type": "interactive",
                 "content": json.dumps(card, ensure_ascii=False),
             },
+            timeout=self.timeout,
+        )
+
+    def urgent_message(
+        self,
+        message_id: str,
+        user_id_list: list[str],
+        *,
+        urgent_type: str = "phone",
+        user_id_type: str = "open_id",
+    ) -> dict:
+        if urgent_type not in {"app", "sms", "phone"}:
+            raise FeishuError(f"Unsupported urgent type: {urgent_type}")
+        if not message_id:
+            raise FeishuError("message_id is required for urgent notification")
+        users = [value.strip() for value in user_id_list if value.strip()]
+        if not users:
+            raise FeishuError("urgent user_id_list is required")
+
+        token = self.tenant_access_token()
+        message_id_path = urllib.parse.quote(message_id, safe="")
+        query = urllib.parse.urlencode({"user_id_type": user_id_type})
+        return request_json(
+            "PATCH",
+            f"{FEISHU_BASE_URL}/im/v1/messages/{message_id_path}/urgent_{urgent_type}?{query}",
+            token=token,
+            payload={"user_id_list": users},
             timeout=self.timeout,
         )
 
@@ -207,6 +262,17 @@ def client_from_env(config: str | None = DEFAULT_CONFIG) -> FeishuClient:
     )
 
 
+def parse_list(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def message_id_from_result(result: dict) -> str:
+    data = result.get("data") or {}
+    return str(data.get("message_id") or "")
+
+
 def parse_fields(values: list[str]) -> list[tuple[str, str]]:
     fields: list[tuple[str, str]] = []
     for value in values:
@@ -223,6 +289,17 @@ def main() -> int:
 
     subparsers.add_parser("list-chats", help="List groups that contain the app bot")
 
+    members_parser = subparsers.add_parser(
+        "list-chat-members",
+        help="List members in a target group and print their Feishu IDs",
+    )
+    members_parser.add_argument("--chat-id", default="")
+    members_parser.add_argument(
+        "--member-id-type",
+        default="open_id",
+        choices=["open_id", "union_id", "user_id"],
+    )
+
     send_parser = subparsers.add_parser("send", help="Send an interactive alert card")
     send_parser.add_argument("--receive-id", default="")
     send_parser.add_argument("--title", required=True)
@@ -231,6 +308,22 @@ def main() -> int:
     send_parser.add_argument("--body", default="")
     send_parser.add_argument("--url", default="")
     send_parser.add_argument("--action-text", default="查看详情")
+    send_parser.add_argument(
+        "--urgent-phone",
+        action="store_true",
+        help="Send phone urgent notification after the card is sent",
+    )
+    send_parser.add_argument(
+        "--urgent-user-id",
+        action="append",
+        default=[],
+        help="Target Feishu user ID for urgent notification; repeatable",
+    )
+    send_parser.add_argument(
+        "--urgent-user-id-type",
+        default="open_id",
+        choices=["open_id", "union_id", "user_id"],
+    )
 
     args = parser.parse_args()
     try:
@@ -240,6 +333,25 @@ def main() -> int:
             print(
                 json.dumps(
                     [{"chat_id": item.get("chat_id"), "name": item.get("name")} for item in chats],
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "list-chat-members":
+            chat_id = args.chat_id or os.getenv("FEISHU_CHAT_ID", "")
+            members = client.list_chat_members(chat_id, member_id_type=args.member_id_type)
+            print(
+                json.dumps(
+                    [
+                        {
+                            "member_id_type": item.get("member_id_type"),
+                            "member_id": item.get("member_id"),
+                            "name": item.get("name"),
+                        }
+                        for item in members
+                    ],
                     ensure_ascii=False,
                     indent=2,
                 )
@@ -256,7 +368,20 @@ def main() -> int:
             action_text=args.action_text,
         )
         result = client.send_card(receive_id, card)
-        print(json.dumps({"code": result.get("code", 0), "msg": result.get("msg", "success")}))
+        output = {"code": result.get("code", 0), "msg": result.get("msg", "success")}
+        if args.urgent_phone:
+            users = args.urgent_user_id or parse_list(os.getenv("FEISHU_URGENT_OPEN_IDS", ""))
+            urgent_result = client.urgent_message(
+                message_id_from_result(result),
+                users,
+                urgent_type="phone",
+                user_id_type=args.urgent_user_id_type,
+            )
+            output["urgent_phone"] = {
+                "code": urgent_result.get("code", 0),
+                "msg": urgent_result.get("msg", "success"),
+            }
+        print(json.dumps(output, ensure_ascii=False))
         return 0
     except FeishuError as error:
         print(str(error), file=sys.stderr)

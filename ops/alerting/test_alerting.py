@@ -6,10 +6,12 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
-from feishu_alert import build_card
+from external_probe import parse_targets
+from feishu_alert import FeishuClient, build_card, message_id_from_result
 from monitor import Monitor
-from patch_jenkins_config import MARKER, patch
+from patch_jenkins_config import MARKER, patch as patch_jenkins_config
 
 
 class AlertingTest(unittest.TestCase):
@@ -50,8 +52,8 @@ class AlertingTest(unittest.TestCase):
             command.text = "set -euo pipefail\necho deploy\n"
             ET.ElementTree(root).write(config, encoding="UTF-8", xml_declaration=True)
 
-            backup = patch(config)
-            second_backup = patch(config)
+            backup = patch_jenkins_config(config)
+            second_backup = patch_jenkins_config(config)
             patched_command = (
                 ET.parse(config)
                 .getroot()
@@ -63,6 +65,72 @@ class AlertingTest(unittest.TestCase):
             self.assertTrue(backup.exists())
             self.assertIsNone(second_backup)
             self.assertEqual(1, patched_command.count(MARKER))
+
+    def test_message_id_from_result(self) -> None:
+        result = {"data": {"message_id": "om_test"}}
+
+        self.assertEqual("om_test", message_id_from_result(result))
+
+    def test_urgent_phone_uses_message_id_and_user_list(self) -> None:
+        calls = []
+
+        def fake_request(method: str, url: str, **kwargs) -> dict:
+            calls.append((method, url, kwargs))
+            if "/auth/v3/tenant_access_token/internal" in url:
+                return {"code": 0, "tenant_access_token": "tenant-token"}
+            return {"code": 0, "data": {"invalid_user_id_list": []}}
+
+        with patch("feishu_alert.request_json", side_effect=fake_request):
+            client = FeishuClient("cli_test", "secret")
+            client.urgent_message(
+                "om_message",
+                ["ou_user_1", " "],
+                urgent_type="phone",
+                user_id_type="open_id",
+            )
+
+        self.assertEqual("PATCH", calls[1][0])
+        self.assertIn("/im/v1/messages/om_message/urgent_phone", calls[1][1])
+        self.assertIn("user_id_type=open_id", calls[1][1])
+        self.assertEqual({"user_id_list": ["ou_user_1"]}, calls[1][2]["payload"])
+
+    def test_list_chat_members_reads_open_ids(self) -> None:
+        calls = []
+
+        def fake_request(method: str, url: str, **kwargs) -> dict:
+            calls.append((method, url, kwargs))
+            if "/auth/v3/tenant_access_token/internal" in url:
+                return {"code": 0, "tenant_access_token": "tenant-token"}
+            return {
+                "code": 0,
+                "data": {
+                    "items": [
+                        {
+                            "member_id_type": "open_id",
+                            "member_id": "ou_user_1",
+                            "name": "张三",
+                        }
+                    ],
+                    "has_more": False,
+                },
+            }
+
+        with patch("feishu_alert.request_json", side_effect=fake_request):
+            client = FeishuClient("cli_test", "secret")
+            members = client.list_chat_members("oc_chat")
+
+        self.assertEqual("ou_user_1", members[0]["member_id"])
+        self.assertEqual("GET", calls[1][0])
+        self.assertIn("/im/v1/chats/oc_chat/members", calls[1][1])
+
+    def test_parse_external_probe_targets(self) -> None:
+        targets = parse_targets(
+            "BFF=https://hellokitty-uat.yoursite.xin/bff/actuator/health,"
+            "SSH=tcp://47.99.149.184:22"
+        )
+
+        self.assertEqual("BFF", targets[0].name)
+        self.assertEqual("tcp://47.99.149.184:22", targets[1].endpoint)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run HelloKitty external availability probe every minute
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=10
+Unit=hellokitty-external-probe.service
+
+[Install]
+WantedBy=timers.target

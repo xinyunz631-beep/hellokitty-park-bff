@@ -18,7 +18,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from feishu_alert import FeishuError, build_card, client_from_env, load_env_file
+from feishu_alert import (
+    FeishuError,
+    build_card,
+    client_from_env,
+    load_env_file,
+    message_id_from_result,
+    parse_list,
+)
 
 
 SERVICES = {
@@ -47,6 +54,12 @@ TCP_DEPENDENCIES = {
     "Nacos": 8848,
 }
 LOG_HEADER = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+DEFAULT_URGENT_CATEGORIES = "服务进程异常,服务健康检查异常"
+DEFAULT_URGENT_KEYS = "resource:cpu"
+
+
+def parse_bool(value: str) -> bool:
+    return value.strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 @dataclass
@@ -77,6 +90,15 @@ class Monitor:
         self.disk_threshold = float(os.getenv("ALERT_DISK_THRESHOLD_PERCENT", "85"))
         self.memory_threshold = float(os.getenv("ALERT_MEMORY_THRESHOLD_PERCENT", "90"))
         self.cpu_threshold = float(os.getenv("ALERT_CPU_THRESHOLD_PERCENT", "90"))
+        self.urgent_phone_enabled = parse_bool(
+            os.getenv("ALERT_URGENT_PHONE_ENABLED", "false")
+        )
+        self.urgent_phone_users = parse_list(os.getenv("FEISHU_URGENT_OPEN_IDS", ""))
+        self.urgent_phone_user_id_type = os.getenv("FEISHU_URGENT_USER_ID_TYPE", "open_id")
+        self.urgent_categories = set(
+            parse_list(os.getenv("ALERT_URGENT_CATEGORIES", DEFAULT_URGENT_CATEGORIES))
+        )
+        self.urgent_keys = set(parse_list(os.getenv("ALERT_URGENT_KEYS", DEFAULT_URGENT_KEYS)))
         self.state = self._load_state()
         self.client = client_from_env(self.feishu_config)
         self.receive_id = os.getenv("FEISHU_CHAT_ID", "")
@@ -269,7 +291,31 @@ class Monitor:
             body=result.detail,
             footer="HelloKitty 服务与服务器监控",
         )
-        self.client.send_card(self.receive_id, card)
+        send_result = self.client.send_card(self.receive_id, card)
+        if not recovered and self.should_phone_urgent(result):
+            self.send_phone_urgent(send_result, f"{result.category} | {result.name}")
+
+    def should_phone_urgent(self, result: CheckResult) -> bool:
+        if not self.urgent_phone_enabled:
+            return False
+        if not self.urgent_phone_users:
+            return False
+        return result.key in self.urgent_keys or result.category in self.urgent_categories
+
+    def send_phone_urgent(self, send_result: dict, context: str) -> None:
+        message_id = message_id_from_result(send_result)
+        if not message_id:
+            print(f"Phone urgent skipped, missing message_id: {context}")
+            return
+        try:
+            self.client.urgent_message(
+                message_id,
+                self.urgent_phone_users,
+                urgent_type="phone",
+                user_id_type=self.urgent_phone_user_id_type,
+            )
+        except FeishuError as error:
+            print(f"Phone urgent failed for {context}: {error}")
 
     def process_check(self, result: CheckResult) -> None:
         check_state = self.state.setdefault("checks", {}).setdefault(
