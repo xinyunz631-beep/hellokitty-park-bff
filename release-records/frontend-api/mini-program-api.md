@@ -60,6 +60,7 @@ X-Body-Sha256
 - `REQUEST_URI` 以 BFF 实际收到的路径为准；当前代码内 Path 是 `/api/bff/...`，外部 `/bff` 是 UAT 网关前缀，如签名失败优先核对网关是否把该前缀转发进 BFF。
 - `GET` 接口即使需要登录，也不需要签名。
 - `POST /api/bff/auth/mini-program/login` 和 `POST /api/bff/auth/refresh` 是公开接口，不需要签名。
+- 截至 2026-06-07，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
 
 ## 接口清单
 
@@ -82,11 +83,11 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 购票 | GET | `/api/bff/purchase/menus` | 公开 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表 |
-| 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 公开 | path `menuNo` | `PurchaseMenuItemView` | 购票详情 |
-| 购票 | GET | `/api/bff/purchase/resources` | 公开 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页公开资源位 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 公开 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 公开 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
+| 购票 | GET | `/api/bff/purchase/menus` | 登录 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表，2026-06-07 起恢复登录校验 |
+| 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验 |
+| 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -229,13 +230,10 @@ X-Body-Sha256
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
-- `GET /api/bff/purchase/**`
-- `GET /api/bff/content/mini-program/ads`
-- `GET /api/bff/content/mini-program/ads/{id}`
 
-`GET /api/bff/cms/**` 已不在公开白名单中。
+除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 同时需要签名。
 
-小程序广告公开读取规则：
+小程序广告登录后读取规则：
 
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告。
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。

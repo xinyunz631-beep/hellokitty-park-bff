@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-07 | [BFF 小程序接口恢复统一鉴权](changes/2026-06-07-bff-mini-program-auth-restore.md) | 小程序 | 鉴权 | `/api/bff/purchase/**`、`/api/bff/content/mini-program/ads/**`、其他 `/api/bff/**` 业务接口 | 除登录/刷新外，小程序 BFF 业务接口全部需要 `Authorization: Bearer <accessToken>`；GET 不需要签名，写接口仍需签名 | 本地 clean package 和过滤器级鉴权边界测试通过；本机 Redis 未运行，未完成本地 HTTP 启动 |
 | 2026-06-07 | [商米核销 App 接入智游宝](changes/2026-06-07-verifier-zhiyoubao-integration.md) | 商米核销 App | 新增/鉴权/权限数据 | `/api/admin-config/verifier/auth/login`、`/api/admin-config/coupon-verifications/**` | APK 改为真实账号密码登录，服务端代理智游宝核销并返回本人核销记录 | Jenkins #20 已发布 admin-config、thirdparty；服务健康和鉴权边界验证通过，待智游宝参数和真实券联调 |
 | 2026-06-07 | [CMS 小程序广告接口新增](changes/2026-06-07-mini-program-ads.md) | 小程序、后端管理平台 | 新增/权限数据/鉴权白名单/字段补齐 | `/api/content/mini-program/**`、`/api/bff/content/mini-program/ads/**` | 管理平台可配置小程序广告；补齐前端 PRD 所需 `id/pageId/slotId/operator/fieldConfig/adName/backgroundImage` 等字段；小程序可匿名读取启用且在有效期内的页面广告 | 首版 UAT 已发布并验证；前端 PRD 字段补齐待重新发布验证 |
 | 2026-06-07 | [管理后台图片上传接口新增](changes/2026-06-07-admin-image-upload.md) | 后端管理平台 | 新增/权限数据 | `POST /api/admin-config/files/images` | CMS、购票和 CRM 配置页可上传图片并回填响应 URL | Jenkins #19 已发 UAT；登录上传、匿名 401、非法类型 400、静态 URL 回读验证通过 |

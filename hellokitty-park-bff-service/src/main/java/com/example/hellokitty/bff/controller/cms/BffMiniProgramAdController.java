@@ -32,7 +32,7 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/ads")
-    @Operation(summary = "查询小程序广告", description = "公开接口，只返回启用页面、启用资源位、启用且在有效期内的广告。")
+    @Operation(summary = "查询小程序广告", description = "小程序登录后读取，只返回启用页面、启用资源位、启用且在有效期内的广告。")
     @RateLimited(resource = "bff-mini-program-ads")
     public ApiResponse<MiniProgramAdPageAdsResponse> ads(@RequestParam String pagecode) {
         log.info("bff.content.mini-program.ads pagecode={}", pagecode);
@@ -40,7 +40,7 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/ads/{id}")
-    @Operation(summary = "查询单个小程序广告", description = "公开接口，不可见广告返回业务错误。")
+    @Operation(summary = "查询单个小程序广告", description = "小程序登录后读取，不可见广告返回业务错误。")
     @RateLimited(resource = "bff-mini-program-ad-detail")
     public ApiResponse<MiniProgramAdView> ad(@PathVariable String id) {
         log.info("bff.content.mini-program.ad-detail adNo={}", id);
