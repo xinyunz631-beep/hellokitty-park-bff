@@ -123,6 +123,63 @@ class AlertingTest(unittest.TestCase):
         self.assertEqual("GET", calls[1][0])
         self.assertIn("/im/v1/chats/oc_chat/members", calls[1][1])
 
+    def test_direct_phone_urgent_sends_private_card_per_user(self) -> None:
+        calls = []
+        message_counter = {"value": 0}
+
+        def fake_request(method: str, url: str, **kwargs) -> dict:
+            calls.append((method, url, kwargs))
+            if "/auth/v3/tenant_access_token/internal" in url:
+                return {"code": 0, "tenant_access_token": "tenant-token"}
+            if "/im/v1/messages?" in url:
+                message_counter["value"] += 1
+                return {"code": 0, "data": {"message_id": f"om_{message_counter['value']}"}}
+            return {"code": 0, "msg": "success"}
+
+        with patch("feishu_alert.request_json", side_effect=fake_request):
+            client = FeishuClient("cli_test", "secret")
+            results = client.send_direct_phone_urgent_cards(
+                ["ou_user_1", "ou_user_2"],
+                build_card(title="测试", template="red", fields=[]),
+            )
+
+        post_urls = [call[1] for call in calls if call[0] == "POST" and "/im/v1/messages?" in call[1]]
+        patch_urls = [call[1] for call in calls if call[0] == "PATCH"]
+        self.assertEqual(2, len(results))
+        self.assertEqual(2, len(post_urls))
+        self.assertEqual(2, len(patch_urls))
+        self.assertIn("receive_id_type=open_id", post_urls[0])
+        self.assertEqual("ou_user_1", calls[1][2]["payload"]["receive_id"])
+        self.assertEqual({"user_id_list": ["ou_user_1"]}, calls[3][2]["payload"])
+
+    def test_direct_phone_urgent_keeps_partial_failures(self) -> None:
+        def fake_request(method: str, url: str, **kwargs) -> dict:
+            if "/auth/v3/tenant_access_token/internal" in url:
+                return {"code": 0, "tenant_access_token": "tenant-token"}
+            if kwargs.get("payload", {}).get("receive_id") == "ou_blocked":
+                raise Exception("blocked")
+            if "/im/v1/messages?" in url:
+                return {"code": 0, "data": {"message_id": "om_ok"}}
+            return {"code": 0, "msg": "success"}
+
+        def wrapped_request(method: str, url: str, **kwargs) -> dict:
+            from feishu_alert import FeishuError
+
+            try:
+                return fake_request(method, url, **kwargs)
+            except Exception as error:
+                raise FeishuError(str(error)) from error
+
+        with patch("feishu_alert.request_json", side_effect=wrapped_request):
+            client = FeishuClient("cli_test", "secret")
+            results = client.send_direct_phone_urgent_cards(
+                ["ou_ok", "ou_blocked"],
+                build_card(title="测试", template="red", fields=[]),
+            )
+
+        self.assertEqual("", results[0]["error"])
+        self.assertIn("blocked", results[1]["error"])
+
     def test_parse_external_probe_targets(self) -> None:
         targets = parse_targets(
             "BFF=https://hellokitty-uat.yoursite.xin/bff/actuator/health,"

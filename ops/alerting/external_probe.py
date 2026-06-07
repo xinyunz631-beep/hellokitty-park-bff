@@ -19,7 +19,7 @@ from feishu_alert import (
     build_card,
     client_from_env,
     load_env_file,
-    message_id_from_result,
+    mask_user_id,
     parse_list,
 )
 from monitor import parse_bool
@@ -148,24 +148,25 @@ class ExternalProbe:
             body=result.detail,
             footer="HelloKitty 外部存活探测",
         )
-        send_result = self.client.send_card(self.receive_id, card)
+        self.client.send_card(self.receive_id, card)
         if not recovered:
-            self.send_phone_urgent(send_result, title)
+            self.send_phone_urgent(card, title)
 
-    def send_phone_urgent(self, send_result: dict, context: str) -> None:
+    def send_phone_urgent(self, card: dict, context: str) -> None:
         if not self.urgent_phone_enabled or not self.urgent_phone_users:
             return
-        message_id = message_id_from_result(send_result)
-        if not message_id:
-            print(f"Phone urgent skipped, missing message_id: {context}")
-            return
         try:
-            self.client.urgent_message(
-                message_id,
+            results = self.client.send_direct_phone_urgent_cards(
                 self.urgent_phone_users,
-                urgent_type="phone",
+                card,
                 user_id_type=self.urgent_phone_user_id_type,
             )
+            for item in results:
+                if item.get("error"):
+                    print(
+                        "Phone urgent direct failed "
+                        f"for {mask_user_id(item.get('user_id', ''))}: {item['error']}"
+                    )
         except FeishuError as error:
             print(f"Phone urgent failed for {context}: {error}")
 

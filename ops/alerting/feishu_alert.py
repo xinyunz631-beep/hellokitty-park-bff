@@ -135,13 +135,14 @@ class FeishuClient:
                 return members
             page_token = data.get("page_token", "")
 
-    def send_card(self, receive_id: str, card: dict) -> dict:
+    def send_card(self, receive_id: str, card: dict, *, receive_id_type: str = "chat_id") -> dict:
         if not receive_id:
             raise FeishuError("FEISHU_CHAT_ID or --receive-id is required")
         token = self.tenant_access_token()
+        query = urllib.parse.urlencode({"receive_id_type": receive_id_type})
         return request_json(
             "POST",
-            f"{FEISHU_BASE_URL}/im/v1/messages?receive_id_type=chat_id",
+            f"{FEISHU_BASE_URL}/im/v1/messages?{query}",
             token=token,
             payload={
                 "receive_id": receive_id,
@@ -150,6 +151,46 @@ class FeishuClient:
             },
             timeout=self.timeout,
         )
+
+    def send_direct_phone_urgent_cards(
+        self,
+        user_id_list: list[str],
+        card: dict,
+        *,
+        user_id_type: str = "open_id",
+    ) -> list[dict]:
+        results: list[dict] = []
+        for user_id in [value.strip() for value in user_id_list if value.strip()]:
+            try:
+                send_result = self.send_card(user_id, card, receive_id_type=user_id_type)
+                urgent_result = self.urgent_message(
+                    message_id_from_result(send_result),
+                    [user_id],
+                    urgent_type="phone",
+                    user_id_type=user_id_type,
+                )
+                results.append(
+                    {
+                        "user_id": user_id,
+                        "message_id": message_id_from_result(send_result),
+                        "send_code": send_result.get("code", 0),
+                        "urgent_code": urgent_result.get("code", 0),
+                        "urgent_msg": urgent_result.get("msg", "success"),
+                        "error": "",
+                    }
+                )
+            except FeishuError as error:
+                results.append(
+                    {
+                        "user_id": user_id,
+                        "message_id": "",
+                        "send_code": None,
+                        "urgent_code": None,
+                        "urgent_msg": "",
+                        "error": str(error),
+                    }
+                )
+        return results
 
     def urgent_message(
         self,
@@ -282,6 +323,12 @@ def parse_fields(values: list[str]) -> list[tuple[str, str]]:
     return fields
 
 
+def mask_user_id(value: str) -> str:
+    if len(value) <= 12:
+        return value
+    return f"{value[:8]}...{value[-6:]}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=DEFAULT_CONFIG)
@@ -371,16 +418,22 @@ def main() -> int:
         output = {"code": result.get("code", 0), "msg": result.get("msg", "success")}
         if args.urgent_phone:
             users = args.urgent_user_id or parse_list(os.getenv("FEISHU_URGENT_OPEN_IDS", ""))
-            urgent_result = client.urgent_message(
-                message_id_from_result(result),
+            direct_results = client.send_direct_phone_urgent_cards(
                 users,
-                urgent_type="phone",
+                card,
                 user_id_type=args.urgent_user_id_type,
             )
-            output["urgent_phone"] = {
-                "code": urgent_result.get("code", 0),
-                "msg": urgent_result.get("msg", "success"),
-            }
+            output["urgent_phone_direct"] = [
+                {
+                    "user_id": mask_user_id(item["user_id"]),
+                    "message_id": item["message_id"],
+                    "send_code": item["send_code"],
+                    "urgent_code": item["urgent_code"],
+                    "urgent_msg": item["urgent_msg"],
+                    "error": item["error"],
+                }
+                for item in direct_results
+            ]
         print(json.dumps(output, ensure_ascii=False))
         return 0
     except FeishuError as error:
