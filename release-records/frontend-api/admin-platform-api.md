@@ -37,6 +37,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 认证 | GET | `/api/admin-config/auth/captcha` | 公开 | 无 | `AdminConsoleCaptchaResponse` | 登录页获取图形验证码，返回 `captchaKey` 和 PNG Base64 图片 |
 | 认证 | POST | `/api/admin-config/auth/login` | 公开 | `AdminConsoleLoginRequest` | `AdminConsoleTokenResponse` | 后台账号、密码和图形验证码登录，返回 `accessToken`、`refreshToken` 和当前账号角色权限 |
+| 核销认证 | POST | `/api/admin-config/verifier/auth/login` | 公开 | `VerifierLoginRequest` | `AdminConsoleTokenResponse` | 商米核销 App 使用账号密码登录，不要求图形验证码，但账号必须拥有启用的 `VERIFIER_OPERATOR` 角色 |
 | 认证 | POST | `/api/admin-config/auth/refresh` | 公开 | `AdminConsoleRefreshRequest` | `AdminConsoleTokenResponse` | 使用 `refreshToken` 轮换新的 `accessToken` 和 `refreshToken` |
 | 认证 | POST | `/api/admin-config/auth/logout` | 登录 | `AdminConsoleLogoutRequest?` | `null` | 当前 `accessToken` 立即失效，可选同时失效 `refreshToken` |
 | 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessAccountPermissionView` | 查询当前登录账号、角色和权限资源 |
@@ -50,12 +51,14 @@
 | accessToken 过期或非法 | 用 `refreshToken` 调 `/api/admin-config/auth/refresh` 轮换；刷新失败则重新登录 | `401 ADMIN_AUTH_TOKEN_EXPIRED`、`401 ADMIN_AUTH_TOKEN_INVALID` |
 | accessToken 已登出 | 清理本地登录态，重新登录 | `401 ADMIN_AUTH_TOKEN_LOGGED_OUT` |
 | 账号禁用、锁定或已删除 | 清理本地登录态，提示联系管理员 | `401 ADMIN_AUTH_ACCOUNT_DISABLED`、`401 ADMIN_AUTH_ACCOUNT_NOT_FOUND` |
+| 核销 App 账号未分配核销操作员角色 | 在账号管理中分配 `VERIFIER_OPERATOR` 角色后重新登录 | `400 ADMIN_AUTH_VERIFIER_ROLE_REQUIRED` |
 | 有匹配 API 权限定义但当前账号角色未授权 | 隐藏对应菜单/按钮或提示无权限 | `403 ADMIN_AUTH_ACCESS_DENIED` |
 
 前端必须保存并发送：
 
 - 登录前先调用 `/api/admin-config/auth/captcha`，把返回的 `imageBase64` 渲染为图片，把 `captchaKey` 暂存在登录表单状态。
 - 调用 `/api/admin-config/auth/login` 时提交 `username`、`password`、`captchaKey`、`captchaCode`；验证码一次性消费，登录失败后应刷新验证码。
+- 商米核销 App 调用 `/api/admin-config/verifier/auth/login`，只提交 `username`、`password`，不得使用后台控制台登录接口绕过角色限制。
 - Header：`Authorization: Bearer <accessToken>`
 - 本地会话字段：`accessToken`、`expiresIn`、`refreshToken`、`refreshExpiresIn`、`user.account`、`user.roles`、`user.permissions`
 - 控制台接口不需要 `X-Timestamp`、`X-Nonce`、`X-Body-Sha256`、`X-Signature`
@@ -106,6 +109,21 @@
 - 文件按 `yyyy/MM/dd/随机文件名` 保存，不覆盖同名文件。
 - UAT 文件写入 `/opt/hellokitty-park/static/ng`，由 Nginx 的 `/ng/` 路径公开读取。
 - 前端上传成功后使用响应中的 `url` 回填 `imageUrl`、`mobileImageUrl` 等业务字段。
+
+### 商米券码核销
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 核销 | POST | `/api/admin-config/coupon-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 抢占券码处理权后，通过 `thirdparty-service` 调用智游宝核销并持久化结果 |
+| 核销记录 | GET | `/api/admin-config/coupon-verifications` | query `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询当前登录核销操作员本人的核销记录，单页最大 100 条 |
+
+核销规则：
+
+- 必须携带核销登录返回的 `Authorization: Bearer <accessToken>`。
+- 账号需拥有 `VERIFIER_OPERATOR` 角色及 `API_ADMIN_COUPON_VERIFY`、`API_ADMIN_COUPON_RECORD_READ` 权限。
+- 同一券码仅允许一条成功记录；成功后再次提交返回 `ADMIN_COUPON_ALREADY_VERIFIED`。
+- 正在处理的券码返回 `ADMIN_COUPON_VERIFICATION_BUSY`；失败记录允许再次提交重试。
+- APK 只提交券码和设备编号，智游宝网关地址、账号、私钥、交易名及 XML 模板只保存在服务端配置。
 
 ### 账号权限管理
 
@@ -229,6 +247,32 @@
 | `password` | 是 | 后台账号密码 |
 | `captchaKey` | 是 | 调用 `/api/admin-config/auth/captcha` 返回的验证码标识 |
 | `captchaCode` | 是 | 用户输入的图形验证码，服务端不区分大小写 |
+
+### `VerifierLoginRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `username` | 是 | 已分配 `VERIFIER_OPERATOR` 角色的后台账号 |
+| `password` | 是 | 后台账号密码 |
+
+### `VerifyCouponRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `couponCode` | 是 | 商米设备扫描或手工录入的智游宝电子券码，最长 256 字符 |
+| `deviceNo` | 是 | 商米设备唯一标识，APK 使用厂商、型号和 Android ID 哈希生成，最长 128 字符 |
+
+### `CouponVerificationResponse`
+
+| 字段 | 说明 |
+| --- | --- |
+| `verificationNo` | 我方核销流水号 |
+| `couponCode` | 原始券码 |
+| `couponName` | 智游宝返回的票券或商品名称 |
+| `status` | `SUCCESS`、`FAILED` 或 `PROCESSING` |
+| `operatorName` | 核销操作员展示名称 |
+| `verifiedAt` | 核销记录时间，Unix 毫秒 |
+| `message` | 核销结果说明 |
 
 ### `AdminConsoleRefreshRequest`
 

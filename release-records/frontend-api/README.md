@@ -33,7 +33,7 @@
 
 ## 当前基线
 
-- 基线日期：2026-06-06
+- 基线日期：2026-06-07
 - 代码分支：`uat`
 - 小程序接口来源：`hellokitty-park-bff-service` Controller
 - 管理端接口来源：`hellokitty-park-admin-config-service` Controller
