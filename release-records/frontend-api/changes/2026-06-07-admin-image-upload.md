@@ -4,7 +4,7 @@
 
 - 日期：2026-06-07
 - 分支：`uat`
-- 提交：本次功能提交
+- 提交：`d3e171f feat(admin-config): 新增管理平台图片上传接口`
 - 发布环境：UAT
 - 影响端：后端管理平台
 - 变更类型：新增接口、权限数据
@@ -33,7 +33,7 @@
 curl -X POST \
   -H 'Authorization: Bearer <accessToken>' \
   -F 'file=@banner.png' \
-  'http://47.99.149.184:8086/api/admin-config/files/images'
+  'https://hellokitty-uat.yoursite.xin/api/admin-config/files/images'
 ```
 
 ## 响应变化
@@ -74,7 +74,11 @@ curl -X POST \
 
 ## 验证记录
 
-- 环境：本地 Java 23
-- 请求：`mvn -pl hellokitty-park-admin-config-service -am test`
-- 结果：4 个测试通过，其中上传服务测试 3 个
-- 备注：待 UAT 发布后补充登录上传、非法类型、匿名访问和公开 URL 验证
+- 本地：Java 21 清洁工作树打包通过；模块共 4 个测试通过，其中上传服务测试 3 个
+- Jenkins：`hellokitty-park-deploy #19`，分支 `uat`，模块 `admin-config`，结果 `SUCCESS`
+- Nginx：已配置 `/api/admin-config/` 同源代理到 `127.0.0.1:8086`，配置检查通过并 reload
+- 匿名上传：HTTP 401，业务码 `ADMIN_AUTH_TOKEN_MISSING`
+- 登录上传：HTTP 200，返回 `storageType=LOCAL`、日期对象键、完整 HTTPS URL 和 64 位 SHA-256
+- 静态回读：公开 URL 返回 HTTP 200、`image/png`，下载内容 SHA-256 与源文件一致
+- 非法类型：文本文件返回 HTTP 400，业务码 `ADMIN_FILE_TYPE_NOT_ALLOWED`
+- 清理：UAT 验证图片已从静态目录删除

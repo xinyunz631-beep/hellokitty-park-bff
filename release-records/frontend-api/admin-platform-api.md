@@ -6,7 +6,7 @@
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
 - 代码内 Path：`/api/admin-config/...`
-- UAT 直连基础地址：`http://47.99.149.184:8086`
+- UAT 基础地址：`https://hellokitty-uat.yoursite.xin`
 
 说明：
 
@@ -15,8 +15,8 @@
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
 - 除图形验证码、登录、刷新、健康检查和 Swagger 文档外，`/api/admin-config/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
-- 不要把 `admin-config` 服务裸露到公网匿名访问；UAT 直连 8086 也必须按控制台登录态调用。
-- `https://hellokitty-uat.yoursite.xin/api/admin-config/...` 当前进入 BFF 鉴权链路，不是 admin-config 直连入口。
+- UAT 已通过 Nginx 将 `/api/admin-config/` 同源代理到 `admin-config` 服务，管理平台前端直接使用相对路径调用。
+- 8086 直连地址仅用于服务器运维排查，不作为前端配置或公网调用地址。
 
 ## 通用响应
 
