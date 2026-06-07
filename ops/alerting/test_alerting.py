@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from external_probe import parse_targets
 from feishu_alert import FeishuClient, build_card, message_id_from_result
-from monitor import Monitor
+from monitor import CheckResult, Monitor
 from patch_jenkins_config import MARKER, patch as patch_jenkins_config
 
 
@@ -93,6 +93,54 @@ class AlertingTest(unittest.TestCase):
         self.assertIn("/im/v1/messages/om_message/urgent_phone", calls[1][1])
         self.assertIn("user_id_type=open_id", calls[1][1])
         self.assertEqual({"user_id_list": ["ou_user_1"]}, calls[1][2]["payload"])
+
+    def test_monitor_phone_urgent_uses_group_message(self) -> None:
+        calls = []
+
+        class FakeClient:
+            def send_card(self, receive_id: str, card: dict) -> dict:
+                calls.append(("send_card", receive_id, card))
+                return {"code": 0, "data": {"message_id": "om_group"}}
+
+            def urgent_message(
+                self,
+                message_id: str,
+                user_id_list: list[str],
+                *,
+                urgent_type: str = "phone",
+                user_id_type: str = "open_id",
+            ) -> dict:
+                calls.append(
+                    ("urgent_message", message_id, user_id_list, urgent_type, user_id_type)
+                )
+                return {"code": 0, "data": {"invalid_user_id_list": []}}
+
+        monitor = object.__new__(Monitor)
+        monitor.environment = "UAT"
+        monitor.host = "uat-host"
+        monitor.receive_id = "oc_chat"
+        monitor.client = FakeClient()
+        monitor.urgent_phone_enabled = True
+        monitor.urgent_phone_users = ["ou_user_1", "ou_user_2"]
+        monitor.urgent_phone_user_id_type = "open_id"
+        monitor.urgent_categories = {"服务进程异常"}
+        monitor.urgent_keys = set()
+
+        monitor.send_check_alert(
+            CheckResult(
+                key="service:order",
+                name="order",
+                ok=False,
+                detail="down",
+                category="服务进程异常",
+            )
+        )
+
+        self.assertEqual("oc_chat", calls[0][1])
+        self.assertEqual(
+            ("urgent_message", "om_group", ["ou_user_1", "ou_user_2"], "phone", "open_id"),
+            calls[1],
+        )
 
     def test_list_chat_members_reads_open_ids(self) -> None:
         calls = []

@@ -36,8 +36,8 @@
 ERROR 日志文件当前位置，不发送历史日志。
 
 本机监控默认只发飞书卡片。设置 `ALERT_URGENT_PHONE_ENABLED=true` 且配置
-`FEISHU_URGENT_OPEN_IDS` 后，下列严重异常会先在告警群发卡片，再逐个给
-`open_id` 发送单聊卡片，并对每条单聊卡片追加飞书电话加急：
+`FEISHU_URGENT_OPEN_IDS` 后，下列严重异常会先在告警群发卡片，再对这条
+群消息向指定 `open_id` 追加飞书电话加急：
 
 - `ALERT_URGENT_CATEGORIES` 中的类别，默认是服务进程异常、服务健康检查异常
 - `ALERT_URGENT_KEYS` 中的检查项，默认是 `resource:cpu`
@@ -60,7 +60,7 @@ ERROR 日志文件当前位置，不发送历史日志。
 ```
 
 外部探活发现连续失败达到 `EXTERNAL_PROBE_FAILURE_THRESHOLD` 后发送飞书卡片；
-如果 `ALERT_URGENT_PHONE_ENABLED=true`，会同时逐个单聊电话加急指定用户。
+如果 `ALERT_URGENT_PHONE_ENABLED=true`，会同时对群消息电话加急指定用户。
 
 ## Jenkins 接入
 

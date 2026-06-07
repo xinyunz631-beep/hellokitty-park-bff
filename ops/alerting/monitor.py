@@ -24,6 +24,7 @@ from feishu_alert import (
     client_from_env,
     load_env_file,
     mask_user_id,
+    message_id_from_result,
     parse_list,
 )
 
@@ -291,9 +292,12 @@ class Monitor:
             body=result.detail,
             footer="HelloKitty 服务与服务器监控",
         )
-        self.client.send_card(self.receive_id, card)
+        send_result = self.client.send_card(self.receive_id, card)
         if not recovered and self.should_phone_urgent(result):
-            self.send_phone_urgent(card, f"{result.category} | {result.name}")
+            self.send_phone_urgent(
+                message_id_from_result(send_result),
+                f"{result.category} | {result.name}",
+            )
 
     def should_phone_urgent(self, result: CheckResult) -> bool:
         if not self.urgent_phone_enabled:
@@ -302,19 +306,18 @@ class Monitor:
             return False
         return result.key in self.urgent_keys or result.category in self.urgent_categories
 
-    def send_phone_urgent(self, card: dict, context: str) -> None:
+    def send_phone_urgent(self, message_id: str, context: str) -> None:
         try:
-            results = self.client.send_direct_phone_urgent_cards(
+            result = self.client.urgent_message(
+                message_id,
                 self.urgent_phone_users,
-                card,
+                urgent_type="phone",
                 user_id_type=self.urgent_phone_user_id_type,
             )
-            for item in results:
-                if item.get("error"):
-                    print(
-                        "Phone urgent direct failed "
-                        f"for {mask_user_id(item.get('user_id', ''))}: {item['error']}"
-                    )
+            invalid_users = (result.get("data") or {}).get("invalid_user_id_list") or []
+            if invalid_users:
+                masked = ",".join(mask_user_id(user) for user in invalid_users)
+                print(f"Phone urgent invalid users for {context}: {masked}")
         except FeishuError as error:
             print(f"Phone urgent failed for {context}: {error}")
 

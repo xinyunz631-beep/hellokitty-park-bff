@@ -415,25 +415,31 @@ def main() -> int:
             action_text=args.action_text,
         )
         result = client.send_card(receive_id, card)
-        output = {"code": result.get("code", 0), "msg": result.get("msg", "success")}
+        message_id = message_id_from_result(result)
+        output = {
+            "code": result.get("code", 0),
+            "msg": result.get("msg", "success"),
+            "message_id": message_id,
+        }
         if args.urgent_phone:
             users = args.urgent_user_id or parse_list(os.getenv("FEISHU_URGENT_OPEN_IDS", ""))
-            direct_results = client.send_direct_phone_urgent_cards(
+            urgent_result = client.urgent_message(
+                message_id,
                 users,
-                card,
+                urgent_type="phone",
                 user_id_type=args.urgent_user_id_type,
             )
-            output["urgent_phone_direct"] = [
-                {
-                    "user_id": mask_user_id(item["user_id"]),
-                    "message_id": item["message_id"],
-                    "send_code": item["send_code"],
-                    "urgent_code": item["urgent_code"],
-                    "urgent_msg": item["urgent_msg"],
-                    "error": item["error"],
-                }
-                for item in direct_results
-            ]
+            output["urgent_phone"] = {
+                "code": urgent_result.get("code", 0),
+                "msg": urgent_result.get("msg", "success"),
+                "target_users": [mask_user_id(user) for user in users],
+                "invalid_user_id_list": [
+                    mask_user_id(user)
+                    for user in (urgent_result.get("data") or {}).get(
+                        "invalid_user_id_list", []
+                    )
+                ],
+            }
         print(json.dumps(output, ensure_ascii=False))
         return 0
     except FeishuError as error:
