@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-06
+- 基线日期：2026-06-07
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
 - 代码内 Path：`/api/admin-config/...`
@@ -73,6 +73,7 @@
 | 工作台 | 服务概览 | `DASHBOARD_OVERVIEW` | `DASHBOARD_OVERVIEW_REFRESH` | `API_ADMIN_STATUS_READ`、`API_ADMIN_DEFAULTS_READ` |
 | 内容配置 | CMS 资源位 | `CONTENT_CMS_RESOURCE` | `CONTENT_CMS_RESOURCE_CREATE`、`CONTENT_CMS_RESOURCE_EDIT`、`CONTENT_CMS_RESOURCE_DELETE` | `API_ADMIN_CMS_RESOURCE_READ`、`API_ADMIN_CMS_RESOURCE_WRITE`、`API_ADMIN_CMS_RESOURCE_DELETE` |
 | 内容配置 | 购票列表 | `CONTENT_PURCHASE_MENU` | `CONTENT_PURCHASE_MENU_CREATE`、`CONTENT_PURCHASE_MENU_EDIT`、`CONTENT_PURCHASE_MENU_DELETE` | `API_ADMIN_PURCHASE_MENU_READ`、`API_ADMIN_PURCHASE_MENU_WRITE`、`API_ADMIN_PURCHASE_MENU_DELETE` |
+| 内容配置 | 共用图片上传 | 无独立页面 | 复用对应配置页新增、编辑按钮权限 | `API_ADMIN_FILE_IMAGE_UPLOAD` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
 | CRM 配置 | P1 功能入口 | `CRM_P1_ITEM` | `CRM_P1_ITEM_CREATE`、`CRM_P1_ITEM_EDIT`、`CRM_P1_ITEM_DELETE` | `API_ADMIN_CRM_P1_ITEM_READ`、`API_ADMIN_CRM_P1_ITEM_WRITE`、`API_ADMIN_CRM_P1_ITEM_DELETE` |
@@ -89,6 +90,21 @@
 | --- | --- | --- | --- | --- | --- |
 | 基础 | GET | `/api/admin-config/status` | 无 | `ModuleStatus` | 后台配置服务状态 |
 | 基础 | GET | `/api/admin-config/defaults` | 无 | `AdminConfigSnapshot` | 后台默认配置快照 |
+
+### 文件上传
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 文件 | POST | `/api/admin-config/files/images` | `multipart/form-data`，文件字段 `file` | `AdminFileUploadResponse` | 上传 JPEG、PNG、GIF、WebP 图片，最大 10MB，返回可直接保存到 CMS、购票或 CRM 配置的 `/ng/` 完整 URL |
+
+上传规则：
+
+- 必须携带 `Authorization: Bearer <accessToken>`。
+- 请求 `Content-Type` 必须为 `multipart/form-data`，文件字段名固定为 `file`。
+- 服务端根据文件内容魔数识别类型，不信任客户端扩展名和 `Content-Type`。
+- 文件按 `yyyy/MM/dd/随机文件名` 保存，不覆盖同名文件。
+- UAT 文件写入 `/opt/hellokitty-park/static/ng`，由 Nginx 的 `/ng/` 路径公开读取。
+- 前端上传成功后使用响应中的 `url` 回填 `imageUrl`、`mobileImageUrl` 等业务字段。
 
 ### 账号权限管理
 
@@ -206,6 +222,28 @@
 | `refreshToken` | 刷新令牌 |
 | `refreshExpiresIn` | refreshToken 有效秒数，UAT 默认为 43200 |
 | `user` | `AdminAccessAccountPermissionView`，包含当前账号、角色和权限资源 |
+
+### `AdminFileUploadResponse`
+
+| 字段 | 说明 |
+| --- | --- |
+| `storageType` | 当前返回 `LOCAL`，为后续切换 S3/MinIO 预留 |
+| `objectKey` | 相对对象键，例如 `2026/06/07/xxx.jpg` |
+| `fileName` | 服务端生成的随机文件名 |
+| `originalName` | 上传时的原始文件名，仅用于展示和审计 |
+| `url` | 可公开访问的完整图片地址，前端保存此字段 |
+| `contentType` | 服务端按文件内容识别出的 MIME 类型 |
+| `size` | 文件字节数 |
+| `sha256` | 文件 SHA-256 摘要 |
+
+文件上传错误码：
+
+| HTTP | 错误码 | 说明 |
+| --- | --- | --- |
+| 400 | `ADMIN_FILE_EMPTY` | 未提交 `file` 字段或文件为空 |
+| 400 | `ADMIN_FILE_TOO_LARGE` | 文件超过 10MB |
+| 400 | `ADMIN_FILE_TYPE_NOT_ALLOWED` | 文件内容不是允许的图片类型 |
+| 400 | `ADMIN_FILE_STORAGE_ERROR` | 文件写入存储目录失败 |
 
 ### `AdminAccessAccountUpsertRequest`
 

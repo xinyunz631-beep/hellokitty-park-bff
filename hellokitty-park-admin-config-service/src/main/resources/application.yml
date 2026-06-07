@@ -32,6 +32,10 @@ spring:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DB:0}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 springdoc:
   api-docs:
@@ -42,6 +46,10 @@ springdoc:
 
 hellokitty:
   admin:
+    file-storage:
+      root-directory: ${ADMIN_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
+      public-base-url: ${ADMIN_FILE_PUBLIC_BASE_URL:https://hellokitty-uat.yoursite.xin/ng}
+      max-file-size: ${ADMIN_FILE_MAX_SIZE:10485760}
     security:
       public-paths:
         - /api/admin-config/auth/captcha
