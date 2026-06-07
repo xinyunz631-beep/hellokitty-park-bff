@@ -86,7 +86,7 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 公开 | path `menuNo` | `PurchaseMenuItemView` | 购票详情 |
 | 购票 | GET | `/api/bff/purchase/resources` | 公开 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页公开资源位 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 公开 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 公开 | path `id=adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 公开 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -215,9 +215,9 @@ X-Body-Sha256
 | `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `MiniProgramAdPageAdsResponse` | `page`、`slots`；`slots[].ads` 为资源位下广告列表 |
-| `MiniProgramAdPageView` | `pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`createdBy`、`updatedBy`、`description`、`createdAt`、`updatedAt` |
-| `MiniProgramPageSlotAdsView` | `slotNo`、`pageCode`、`slotCode`、`slotName`、`status`、`sortOrder`、`description`、`ads` |
-| `MiniProgramAdView` | `adNo`、`pageCode`、`slotCode`、`title`、`subtitle`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpType`、`jumpTarget`、`jumpMiniProgramAppId`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`description` |
+| `MiniProgramAdPageView` | `id`、`pageCode`、`pageName`、`status`、`sortOrder`、`operator`、`fieldConfig`、`createdAt`、`updatedAt` |
+| `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
+| `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
 | `CrmMemberProfileView` | `memberNo`、`platform`、`appId`、`externalUserId`、`nickName`、`avatarUrl`、`phone`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status` |
 | `CrmMemberAddressView` | `addressNo`、`memberNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status` |
 | `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |

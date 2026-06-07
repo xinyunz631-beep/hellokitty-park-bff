@@ -12,11 +12,23 @@ import java.util.List;
 @Mapper
 public interface MiniProgramAdMapper {
 
-    long countPages();
+    long countPages(
+            @Param("keyword") String keyword,
+            @Param("pageCode") String pageCode,
+            @Param("status") String status
+    );
 
-    List<PageRow> findPageRows(@Param("limit") int limit, @Param("offset") int offset);
+    List<PageRow> findPageRows(
+            @Param("keyword") String keyword,
+            @Param("pageCode") String pageCode,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     PageRow findPageRow(@Param("pageCode") String pageCode);
+
+    PageRow findPageRowByIdentity(@Param("identity") String identity);
 
     PageRow findVisiblePageRow(@Param("pageCode") String pageCode);
 
@@ -39,10 +51,18 @@ public interface MiniProgramAdMapper {
             @Param("updatedBy") String updatedBy
     );
 
-    long countSlots(@Param("pageCode") String pageCode);
+    long countSlots(
+            @Param("keyword") String keyword,
+            @Param("pageId") String pageId,
+            @Param("pageCode") String pageCode,
+            @Param("status") String status
+    );
 
     List<SlotRow> findSlotRows(
+            @Param("keyword") String keyword,
+            @Param("pageId") String pageId,
             @Param("pageCode") String pageCode,
+            @Param("status") String status,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -53,11 +73,14 @@ public interface MiniProgramAdMapper {
 
     SlotRow findSlotRow(@Param("slotCode") String slotCode);
 
+    SlotRow findSlotRowByIdentity(@Param("identity") String identity);
+
     int upsertSlot(
             @Param("slotNo") String slotNo,
             @Param("pageCode") String pageCode,
             @Param("slotCode") String slotCode,
             @Param("slotName") String slotName,
+            @Param("fieldConfig") String fieldConfig,
             @Param("sortOrder") int sortOrder,
             @Param("status") String status,
             @Param("description") String description,
@@ -72,9 +95,23 @@ public interface MiniProgramAdMapper {
             @Param("updatedBy") String updatedBy
     );
 
-    long countAds();
+    long countAds(
+            @Param("keyword") String keyword,
+            @Param("pageId") String pageId,
+            @Param("pageCode") String pageCode,
+            @Param("slotId") String slotId,
+            @Param("status") String status
+    );
 
-    List<AdRow> findAdRows(@Param("limit") int limit, @Param("offset") int offset);
+    List<AdRow> findAdRows(
+            @Param("keyword") String keyword,
+            @Param("pageId") String pageId,
+            @Param("pageCode") String pageCode,
+            @Param("slotId") String slotId,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     List<AdRow> findAdRowsByPageCode(@Param("pageCode") String pageCode);
 
@@ -84,7 +121,9 @@ public interface MiniProgramAdMapper {
 
     AdRow findAdRow(@Param("adNo") String adNo);
 
-    AdRow findVisibleAdRow(@Param("adNo") String adNo);
+    AdRow findAdRowByIdentity(@Param("identity") String identity);
+
+    AdRow findVisibleAdRowByIdentity(@Param("identity") String identity);
 
     int upsertAd(
             @Param("adNo") String adNo,
@@ -126,6 +165,7 @@ public interface MiniProgramAdMapper {
     long countSlot(@Param("pageCode") String pageCode, @Param("slotCode") String slotCode);
 
     record PageRow(
+            String id,
             String pageNo,
             String pageCode,
             String pageName,
@@ -141,22 +181,30 @@ public interface MiniProgramAdMapper {
     }
 
     record SlotRow(
+            String id,
             String slotNo,
             String pageCode,
+            String pageName,
             String slotCode,
             String slotName,
+            String fieldConfig,
             int sortOrder,
             String status,
             String description,
+            String createdBy,
+            String updatedBy,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
     }
 
     record AdRow(
+            String id,
             String adNo,
             String pageCode,
+            String pageName,
             String slotCode,
+            String slotName,
             String title,
             String subtitle,
             String content,
@@ -171,6 +219,8 @@ public interface MiniProgramAdMapper {
             OffsetDateTime effectiveAt,
             OffsetDateTime expiredAt,
             String description,
+            String createdBy,
+            String updatedBy,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {

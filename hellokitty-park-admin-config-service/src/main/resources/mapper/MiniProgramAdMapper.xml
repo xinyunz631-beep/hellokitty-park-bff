@@ -6,6 +6,7 @@
 
     <resultMap id="PageRowMap" type="com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper$PageRow">
         <constructor>
+            <arg column="id" javaType="java.lang.String"/>
             <arg column="page_no" javaType="java.lang.String"/>
             <arg column="page_code" javaType="java.lang.String"/>
             <arg column="page_name" javaType="java.lang.String"/>
@@ -22,13 +23,18 @@
 
     <resultMap id="SlotRowMap" type="com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper$SlotRow">
         <constructor>
+            <arg column="id" javaType="java.lang.String"/>
             <arg column="slot_no" javaType="java.lang.String"/>
             <arg column="page_code" javaType="java.lang.String"/>
+            <arg column="page_name" javaType="java.lang.String"/>
             <arg column="slot_code" javaType="java.lang.String"/>
             <arg column="slot_name" javaType="java.lang.String"/>
+            <arg column="field_config" javaType="java.lang.String"/>
             <arg column="sort_order" javaType="_int"/>
             <arg column="status" javaType="java.lang.String"/>
             <arg column="description" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="updated_by" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
@@ -36,9 +42,12 @@
 
     <resultMap id="AdRowMap" type="com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper$AdRow">
         <constructor>
+            <arg column="id" javaType="java.lang.String"/>
             <arg column="ad_no" javaType="java.lang.String"/>
             <arg column="page_code" javaType="java.lang.String"/>
+            <arg column="page_name" javaType="java.lang.String"/>
             <arg column="slot_code" javaType="java.lang.String"/>
+            <arg column="slot_name" javaType="java.lang.String"/>
             <arg column="title" javaType="java.lang.String"/>
             <arg column="subtitle" javaType="java.lang.String"/>
             <arg column="content" javaType="java.lang.String"/>
@@ -53,12 +62,15 @@
             <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
             <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="description" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="updated_by" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
     <sql id="PageColumns">
+        id::text AS id,
         page_no,
         page_code,
         page_name,
@@ -73,21 +85,29 @@
     </sql>
 
     <sql id="SlotColumns">
+        id::text AS id,
         slot_no,
         page_code,
+        (SELECT p.page_name FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad_slot.page_code AND p.deleted = FALSE LIMIT 1) AS page_name,
         slot_code,
         slot_name,
+        field_config::text AS field_config,
         sort_order,
         status,
         description,
+        created_by,
+        updated_by,
         created_at,
         updated_at
     </sql>
 
     <sql id="AdColumns">
+        id::text AS id,
         ad_no,
         page_code,
+        (SELECT p.page_name FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad.page_code AND p.deleted = FALSE LIMIT 1) AS page_name,
         slot_code,
+        (SELECT s.slot_name FROM admin_mini_program_ad_slot s WHERE s.page_code = admin_mini_program_ad.page_code AND s.slot_code = admin_mini_program_ad.slot_code AND s.deleted = FALSE LIMIT 1) AS slot_name,
         title,
         subtitle,
         content,
@@ -102,20 +122,38 @@
         effective_at,
         expired_at,
         description,
+        created_by,
+        updated_by,
         created_at,
         updated_at
+    </sql>
+
+    <sql id="PageFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (page_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR page_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR id::text = #{keyword}
+                OR page_no = #{keyword})
+        </if>
+        <if test="pageCode != null">
+           AND page_code = #{pageCode}
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
     </sql>
 
     <select id="countPages" resultType="long">
         SELECT COUNT(*)
           FROM admin_mini_program_ad_page
-         WHERE deleted = FALSE
+        <include refid="PageFilters"/>
     </select>
 
     <select id="findPageRows" resultMap="PageRowMap">
         SELECT <include refid="PageColumns"/>
           FROM admin_mini_program_ad_page
-         WHERE deleted = FALSE
+        <include refid="PageFilters"/>
          ORDER BY sort_order DESC, id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
@@ -124,6 +162,13 @@
         SELECT <include refid="PageColumns"/>
           FROM admin_mini_program_ad_page
          WHERE page_code = #{pageCode}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findPageRowByIdentity" resultMap="PageRowMap">
+        SELECT <include refid="PageColumns"/>
+          FROM admin_mini_program_ad_page
+         WHERE (page_code = #{identity} OR page_no = #{identity} OR id::text = #{identity})
            AND deleted = FALSE
     </select>
 
@@ -183,26 +228,44 @@
                updated_by = #{updatedBy},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
-         WHERE page_code = #{pageCode}
+         WHERE (page_code = #{pageCode} OR page_no = #{pageCode} OR id::text = #{pageCode})
            AND deleted = FALSE
     </update>
+
+    <sql id="SlotFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (slot_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR slot_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR id::text = #{keyword}
+                OR slot_no = #{keyword})
+        </if>
+        <if test="pageId != null">
+           AND page_code IN (
+                SELECT p.page_code
+                  FROM admin_mini_program_ad_page p
+                 WHERE (p.id::text = #{pageId} OR p.page_no = #{pageId} OR p.page_code = #{pageId})
+                   AND p.deleted = FALSE
+           )
+        </if>
+        <if test="pageCode != null">
+           AND page_code = #{pageCode}
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
 
     <select id="countSlots" resultType="long">
         SELECT COUNT(*)
           FROM admin_mini_program_ad_slot
-         WHERE deleted = FALSE
-        <if test="pageCode != null">
-           AND page_code = #{pageCode}
-        </if>
+        <include refid="SlotFilters"/>
     </select>
 
     <select id="findSlotRows" resultMap="SlotRowMap">
         SELECT <include refid="SlotColumns"/>
           FROM admin_mini_program_ad_slot
-         WHERE deleted = FALSE
-        <if test="pageCode != null">
-           AND page_code = #{pageCode}
-        </if>
+        <include refid="SlotFilters"/>
          ORDER BY sort_order DESC, id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
@@ -231,12 +294,20 @@
            AND deleted = FALSE
     </select>
 
+    <select id="findSlotRowByIdentity" resultMap="SlotRowMap">
+        SELECT <include refid="SlotColumns"/>
+          FROM admin_mini_program_ad_slot
+         WHERE (slot_code = #{identity} OR slot_no = #{identity} OR id::text = #{identity})
+           AND deleted = FALSE
+    </select>
+
     <insert id="upsertSlot">
         INSERT INTO admin_mini_program_ad_slot (
             slot_no,
             page_code,
             slot_code,
             slot_name,
+            field_config,
             sort_order,
             status,
             description,
@@ -251,6 +322,7 @@
             #{pageCode},
             #{slotCode},
             #{slotName},
+            CAST(#{fieldConfig} AS jsonb),
             #{sortOrder},
             #{status},
             #{description},
@@ -263,6 +335,7 @@
         )
         ON CONFLICT (page_code, slot_code) DO UPDATE SET
             slot_name = EXCLUDED.slot_name,
+            field_config = EXCLUDED.field_config,
             sort_order = EXCLUDED.sort_order,
             status = EXCLUDED.status,
             description = EXCLUDED.description,
@@ -278,20 +351,51 @@
                updated_by = #{updatedBy},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
-         WHERE slot_code = #{slotCode}
+         WHERE (slot_code = #{slotCode} OR slot_no = #{slotCode} OR id::text = #{slotCode})
            AND deleted = FALSE
     </update>
+
+    <sql id="AdFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (title ILIKE CONCAT('%', #{keyword}, '%')
+                OR ad_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR id::text = #{keyword})
+        </if>
+        <if test="pageId != null">
+           AND page_code IN (
+                SELECT p.page_code
+                  FROM admin_mini_program_ad_page p
+                 WHERE (p.id::text = #{pageId} OR p.page_no = #{pageId} OR p.page_code = #{pageId})
+                   AND p.deleted = FALSE
+           )
+        </if>
+        <if test="pageCode != null">
+           AND page_code = #{pageCode}
+        </if>
+        <if test="slotId != null">
+           AND slot_code IN (
+                SELECT s.slot_code
+                  FROM admin_mini_program_ad_slot s
+                 WHERE (s.id::text = #{slotId} OR s.slot_no = #{slotId} OR s.slot_code = #{slotId})
+                   AND s.deleted = FALSE
+           )
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
 
     <select id="countAds" resultType="long">
         SELECT COUNT(*)
           FROM admin_mini_program_ad
-         WHERE deleted = FALSE
+        <include refid="AdFilters"/>
     </select>
 
     <select id="findAdRows" resultMap="AdRowMap">
         SELECT <include refid="AdColumns"/>
           FROM admin_mini_program_ad
-         WHERE deleted = FALSE
+        <include refid="AdFilters"/>
          ORDER BY sort_order DESC, id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
@@ -305,9 +409,12 @@
     </select>
 
     <select id="findVisibleAdRowsByPageCode" resultMap="AdRowMap">
-        SELECT a.ad_no,
+        SELECT a.id::text AS id,
+               a.ad_no,
                a.page_code,
+               p.page_name,
                a.slot_code,
+               s.slot_name,
                a.title,
                a.subtitle,
                a.content,
@@ -322,6 +429,8 @@
                a.effective_at,
                a.expired_at,
                a.description,
+               a.created_by,
+               a.updated_by,
                a.created_at,
                a.updated_at
           FROM admin_mini_program_ad a
@@ -342,10 +451,14 @@
     <select id="findAdRowsByAdNos" resultMap="AdRowMap">
         SELECT <include refid="AdColumns"/>
           FROM admin_mini_program_ad
-         WHERE ad_no IN
+         WHERE (ad_no IN
         <foreach collection="adNos" item="adNo" open="(" separator="," close=")">
             #{adNo}
         </foreach>
+            OR id::text IN
+        <foreach collection="adNos" item="adNo" open="(" separator="," close=")">
+            #{adNo}
+        </foreach>)
            AND deleted = FALSE
          ORDER BY sort_order DESC, id DESC
     </select>
@@ -357,10 +470,20 @@
            AND deleted = FALSE
     </select>
 
-    <select id="findVisibleAdRow" resultMap="AdRowMap">
-        SELECT a.ad_no,
+    <select id="findAdRowByIdentity" resultMap="AdRowMap">
+        SELECT <include refid="AdColumns"/>
+          FROM admin_mini_program_ad
+         WHERE (ad_no = #{identity} OR id::text = #{identity})
+           AND deleted = FALSE
+    </select>
+
+    <select id="findVisibleAdRowByIdentity" resultMap="AdRowMap">
+        SELECT a.id::text AS id,
+               a.ad_no,
                a.page_code,
+               p.page_name,
                a.slot_code,
+               s.slot_name,
                a.title,
                a.subtitle,
                a.content,
@@ -375,12 +498,14 @@
                a.effective_at,
                a.expired_at,
                a.description,
+               a.created_by,
+               a.updated_by,
                a.created_at,
                a.updated_at
           FROM admin_mini_program_ad a
           JOIN admin_mini_program_ad_page p ON p.page_code = a.page_code
           JOIN admin_mini_program_ad_slot s ON s.page_code = a.page_code AND s.slot_code = a.slot_code
-         WHERE a.ad_no = #{adNo}
+         WHERE (a.ad_no = #{identity} OR a.id::text = #{identity})
            AND p.status = 'ENABLED'
            AND p.deleted = FALSE
            AND s.status = 'ENABLED'
@@ -470,7 +595,7 @@
                updated_by = #{updatedBy},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
-         WHERE ad_no = #{adNo}
+         WHERE (ad_no = #{adNo} OR id::text = #{adNo})
            AND deleted = FALSE
     </update>
 
@@ -480,7 +605,7 @@
                updated_by = #{updatedBy},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
-         WHERE ad_no = #{adNo}
+         WHERE (ad_no = #{adNo} OR id::text = #{adNo})
            AND deleted = FALSE
     </update>
 

@@ -51,8 +51,12 @@ public class MiniProgramAdRepository {
     private static final Set<String> JUMP_TYPES = Set.of("currentMiniProgram", "otherMiniProgram", "h5", "custom");
 
     private static final MiniProgramAdFieldConfigView DEFAULT_FIELD_CONFIG = new MiniProgramAdFieldConfigView(
-            List.of(),
-            ""
+            List.of("title", "backgroundImage", "jumpConfig"),
+            Map.of(
+                    "backgroundImage", Map.of("showName", "背景图", "width", 750, "height", 320, "maxSizeKb", 600, "required", false),
+                    "materialImage", Map.of("showName", "内容图", "width", 520, "height", 360, "maxSizeKb", 600, "required", false),
+                    "iconImage", Map.of("showName", "图标", "width", 160, "height", 160, "maxSizeKb", 300, "required", false)
+            )
     );
 
     private final MiniProgramAdMapper miniProgramAdMapper;
@@ -64,18 +68,24 @@ public class MiniProgramAdRepository {
         this.objectMapper = objectMapper;
     }
 
-    public PageResult<MiniProgramAdPageView> findPages(int page, int size) {
+    public PageResult<MiniProgramAdPageView> findPages(String keyword, String pageCode, String status, int page, int size) {
         PageWindow window = pageWindow(page, size);
-        long total = miniProgramAdMapper.countPages();
-        List<MiniProgramAdPageView> list = miniProgramAdMapper.findPageRows(window.limit(), window.offset())
+        long total = miniProgramAdMapper.countPages(trimToNull(keyword), trimToNull(pageCode), normalizeOptionalStatus(status));
+        List<MiniProgramAdPageView> list = miniProgramAdMapper.findPageRows(
+                        trimToNull(keyword),
+                        trimToNull(pageCode),
+                        normalizeOptionalStatus(status),
+                        window.limit(),
+                        window.offset()
+                )
                 .stream()
                 .map(this::toPageView)
                 .toList();
         return new PageResult<>(total, list);
     }
 
-    public Optional<MiniProgramAdPageView> findPage(String pageCode) {
-        return Optional.ofNullable(miniProgramAdMapper.findPageRow(normalizeCode(pageCode, "pageCode")))
+    public Optional<MiniProgramAdPageView> findPage(String identity) {
+        return Optional.ofNullable(miniProgramAdMapper.findPageRowByIdentity(normalizeCode(identity, "pageId")))
                 .map(this::toPageView);
     }
 
@@ -89,6 +99,7 @@ public class MiniProgramAdRepository {
             String updatedBy
     ) {
         String normalizedPageCode = normalizeCode(pageCode, "pageCode");
+        String operator = normalizeOperator(updatedBy);
         OffsetDateTime now = OffsetDateTime.now();
         miniProgramAdMapper.upsertPage(
                 "MP_PAGE_" + normalizedPageCode,
@@ -98,31 +109,46 @@ public class MiniProgramAdRepository {
                 sortValue(sortOrder),
                 normalizeStatus(status),
                 trimToNull(description),
-                trimToNull(updatedBy),
-                trimToNull(updatedBy),
+                operator,
+                operator,
                 now
         );
         return findPage(normalizedPageCode)
                 .orElseThrow(() -> new IllegalStateException("保存小程序广告页面后无法读取"));
     }
 
-    public void updatePageStatus(String pageCode, String status, String updatedBy) {
+    public void updatePageStatus(String identity, String status, String updatedBy) {
+        PageRow page = resolvePage(identity, null);
         int affected = miniProgramAdMapper.updatePageStatus(
-                normalizeCode(pageCode, "pageCode"),
+                page.pageCode(),
                 normalizeStatus(status),
-                trimToNull(updatedBy)
+                normalizeOperator(updatedBy)
         );
         if (affected <= 0) {
             throw new BizException("ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND", "小程序广告页面不存在");
         }
     }
 
-    public PageResult<MiniProgramAdSlotView> findSlots(String pageCode, int page, int size) {
-        String normalizedPageCode = StringUtils.hasText(pageCode) ? normalizeCode(pageCode, "pageCode") : null;
+    public PageResult<MiniProgramAdSlotView> findSlots(
+            String keyword,
+            String pageId,
+            String pageCode,
+            String status,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
-        long total = miniProgramAdMapper.countSlots(normalizedPageCode);
+        long total = miniProgramAdMapper.countSlots(
+                trimToNull(keyword),
+                trimToNull(pageId),
+                trimToNull(pageCode),
+                normalizeOptionalStatus(status)
+        );
         List<MiniProgramAdSlotView> list = miniProgramAdMapper.findSlotRows(
-                        normalizedPageCode,
+                        trimToNull(keyword),
+                        trimToNull(pageId),
+                        trimToNull(pageCode),
+                        normalizeOptionalStatus(status),
                         window.limit(),
                         window.offset()
                 )
@@ -132,55 +158,81 @@ public class MiniProgramAdRepository {
         return new PageResult<>(total, list);
     }
 
-    public Optional<MiniProgramAdSlotView> findSlot(String slotCode) {
-        return Optional.ofNullable(miniProgramAdMapper.findSlotRow(normalizeCode(slotCode, "slotCode")))
+    public Optional<MiniProgramAdSlotView> findSlot(String identity) {
+        return Optional.ofNullable(miniProgramAdMapper.findSlotRowByIdentity(normalizeCode(identity, "slotId")))
                 .map(this::toSlotView);
     }
 
     public MiniProgramAdSlotView upsertSlot(
+            String pageId,
             String pageCode,
             String slotCode,
             String slotName,
+            MiniProgramAdFieldConfigView fieldConfig,
             Integer sortOrder,
             String status,
             String description,
             String updatedBy
     ) {
-        String normalizedPageCode = normalizeCode(pageCode, "pageCode");
-        assertPageExists(normalizedPageCode);
+        PageRow page = resolvePage(pageId, pageCode);
         String normalizedSlotCode = normalizeCode(slotCode, "slotCode");
+        String operator = normalizeOperator(updatedBy);
         OffsetDateTime now = OffsetDateTime.now();
         miniProgramAdMapper.upsertSlot(
                 "MP_SLOT_" + normalizedSlotCode,
-                normalizedPageCode,
+                page.pageCode(),
                 normalizedSlotCode,
                 requireText(slotName, "slotName"),
+                serializeFieldConfig(fieldConfig),
                 sortValue(sortOrder),
                 normalizeStatus(status),
                 trimToNull(description),
-                trimToNull(updatedBy),
-                trimToNull(updatedBy),
+                operator,
+                operator,
                 now
         );
         return findSlot(normalizedSlotCode)
                 .orElseThrow(() -> new IllegalStateException("保存小程序广告资源位后无法读取"));
     }
 
-    public void updateSlotStatus(String slotCode, String status, String updatedBy) {
+    public void updateSlotStatus(String identity, String status, String updatedBy) {
+        SlotRow slot = resolveSlot(identity, null, null);
         int affected = miniProgramAdMapper.updateSlotStatus(
-                normalizeCode(slotCode, "slotCode"),
+                slot.slotCode(),
                 normalizeStatus(status),
-                trimToNull(updatedBy)
+                normalizeOperator(updatedBy)
         );
         if (affected <= 0) {
             throw new BizException("ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND", "小程序广告资源位不存在");
         }
     }
 
-    public PageResult<MiniProgramAdView> findAds(int page, int size) {
+    public PageResult<MiniProgramAdView> findAds(
+            String keyword,
+            String pageId,
+            String pageCode,
+            String slotId,
+            String status,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
-        long total = miniProgramAdMapper.countAds();
-        List<MiniProgramAdView> list = miniProgramAdMapper.findAdRows(window.limit(), window.offset())
+        long total = miniProgramAdMapper.countAds(
+                trimToNull(keyword),
+                trimToNull(pageId),
+                trimToNull(pageCode),
+                trimToNull(slotId),
+                normalizeOptionalStatus(status)
+        );
+        List<MiniProgramAdView> list = miniProgramAdMapper.findAdRows(
+                        trimToNull(keyword),
+                        trimToNull(pageId),
+                        trimToNull(pageCode),
+                        trimToNull(slotId),
+                        normalizeOptionalStatus(status),
+                        window.limit(),
+                        window.offset()
+                )
                 .stream()
                 .map(this::toAdView)
                 .toList();
@@ -208,12 +260,17 @@ public class MiniProgramAdRepository {
         }
         List<MiniProgramPageSlotAdsView> slotViews = slots.stream()
                 .map(slot -> new MiniProgramPageSlotAdsView(
+                        slot.id(),
                         slot.slotNo(),
-                        slot.pageCode(),
                         slot.slotCode(),
                         slot.slotName(),
+                        page.id(),
+                        slot.pageCode(),
+                        slot.pageName(),
                         responseStatus(slot.status()),
                         slot.sortOrder(),
+                        parseFieldConfig(slot.fieldConfig()),
+                        responseOperator(slot.updatedBy(), slot.createdBy()),
                         slot.description(),
                         adsBySlot.getOrDefault(slot.slotCode(), List.of())
                 ))
@@ -221,29 +278,42 @@ public class MiniProgramAdRepository {
         return new MiniProgramAdPageAdsResponse(toPageView(page), slotViews);
     }
 
-    public Optional<MiniProgramAdView> findAd(String adNo) {
-        return Optional.ofNullable(miniProgramAdMapper.findAdRow(normalizeCode(adNo, "adNo")))
-                .map(this::toAdView);
+    public Optional<MiniProgramAdView> findAd(String identity) {
+        return Optional.ofNullable(miniProgramAdMapper.findAdRowByIdentity(normalizeCode(identity, "adId")))
+                .map(this::toAdDetailView);
     }
 
-    public Optional<MiniProgramAdView> findVisibleAd(String adNo) {
-        return Optional.ofNullable(miniProgramAdMapper.findVisibleAdRow(normalizeCode(adNo, "adNo")))
-                .map(this::toAdView);
+    public Optional<MiniProgramAdView> findVisibleAd(String identity) {
+        return Optional.ofNullable(miniProgramAdMapper.findVisibleAdRowByIdentity(normalizeCode(identity, "adId")))
+                .map(this::toAdDetailView);
     }
 
     public MiniProgramAdView upsertAd(
-            String adNo,
+            String identity,
+            String requestAdNo,
+            String adCode,
+            String adName,
             String pageCode,
+            String slotId,
             String slotCode,
             String title,
             String subtitle,
             String content,
+            String badgeText,
             String richText,
+            String richTextHtml,
             String imageUrl,
             String mobileImageUrl,
+            String backgroundImage,
+            String materialImage,
+            String iconImage,
             String jumpType,
             String jumpTarget,
+            String jumpPath,
             String jumpMiniProgramAppId,
+            String jumpAppId,
+            String jumpUrl,
+            String jumpCustomValue,
             Integer sortOrder,
             String status,
             String effectiveAt,
@@ -251,45 +321,42 @@ public class MiniProgramAdRepository {
             String description,
             String updatedBy
     ) {
-        String normalizedPageCode = normalizeCode(pageCode, "pageCode");
-        String normalizedSlotCode = normalizeCode(slotCode, "slotCode");
-        assertPageExists(normalizedPageCode);
-        assertSlotExists(normalizedPageCode, normalizedSlotCode);
-        String normalizedAdNo = StringUtils.hasText(adNo)
-                ? normalizeCode(adNo, "adNo")
-                : generateAdNo(normalizedPageCode, normalizedSlotCode);
+        SlotRow slot = resolveSlot(slotId, pageCode, slotCode);
+        String resolvedAdNo = resolveAdNo(identity, requestAdNo, adCode, slot.pageCode(), slot.slotCode());
+        String operator = normalizeOperator(updatedBy);
         OffsetDateTime now = OffsetDateTime.now();
         miniProgramAdMapper.upsertAd(
-                normalizedAdNo,
-                normalizedPageCode,
-                normalizedSlotCode,
-                requireText(title, "title"),
+                resolvedAdNo,
+                slot.pageCode(),
+                slot.slotCode(),
+                requireText(firstText(title, adName), "adName"),
                 trimToNull(subtitle),
-                trimToNull(content),
-                trimToNull(richText),
-                trimToNull(imageUrl),
-                trimToNull(mobileImageUrl),
+                trimToNull(firstText(content, badgeText)),
+                trimToNull(firstText(richText, richTextHtml)),
+                trimToNull(firstText(imageUrl, backgroundImage, iconImage)),
+                trimToNull(firstText(mobileImageUrl, materialImage)),
                 normalizeJumpType(jumpType),
-                trimToNull(jumpTarget),
-                trimToNull(jumpMiniProgramAppId),
+                trimToNull(resolveJumpTarget(jumpType, jumpTarget, jumpPath, jumpUrl, jumpCustomValue)),
+                trimToNull(firstText(jumpMiniProgramAppId, jumpAppId)),
                 sortValue(sortOrder),
                 normalizeStatus(status),
                 parseApiTime(effectiveAt, "effectiveAt"),
                 parseApiTime(expiredAt, "expiredAt"),
                 trimToNull(description),
-                trimToNull(updatedBy),
-                trimToNull(updatedBy),
+                operator,
+                operator,
                 now
         );
-        return findAd(normalizedAdNo)
+        return findAd(resolvedAdNo)
                 .orElseThrow(() -> new IllegalStateException("保存小程序广告后无法读取"));
     }
 
-    public void updateAdStatus(String adNo, String status, String updatedBy) {
+    public void updateAdStatus(String identity, String status, String updatedBy) {
+        AdRow ad = resolveAd(identity);
         int affected = miniProgramAdMapper.updateAdStatus(
-                normalizeCode(adNo, "adNo"),
+                ad.adNo(),
                 normalizeStatus(status),
-                trimToNull(updatedBy)
+                normalizeOperator(updatedBy)
         );
         if (affected <= 0) {
             throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "小程序广告不存在");
@@ -297,32 +364,45 @@ public class MiniProgramAdRepository {
     }
 
     @Transactional
-    public void sortAds(String pageCode, String slotCode, List<String> adNos, String updatedBy) {
-        String normalizedPageCode = normalizeCode(pageCode, "pageCode");
-        String normalizedSlotCode = normalizeCode(slotCode, "slotCode");
-        List<String> normalizedAdNos = normalizeAdNos(adNos);
-        List<AdRow> rows = miniProgramAdMapper.findAdRowsByAdNos(normalizedAdNos);
-        if (rows.size() != normalizedAdNos.size()) {
+    public List<MiniProgramAdView> sortAds(String pageId, String pageCode, String slotId, String slotCode, List<String> orderedIds, String updatedBy) {
+        List<String> identities = normalizeAdNos(orderedIds);
+        SlotRow expectedSlot = StringUtils.hasText(slotId) || StringUtils.hasText(slotCode)
+                ? resolveSlot(slotId, pageCode, slotCode)
+                : null;
+        PageRow expectedPage = expectedSlot == null && (StringUtils.hasText(pageId) || StringUtils.hasText(pageCode))
+                ? resolvePage(pageId, pageCode)
+                : null;
+        List<AdRow> rows = miniProgramAdMapper.findAdRowsByAdNos(identities);
+        if (rows.size() != identities.size()) {
             throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "存在未找到或已删除的广告");
         }
         for (AdRow row : rows) {
-            if (!normalizedPageCode.equals(row.pageCode()) || !normalizedSlotCode.equals(row.slotCode())) {
-                throw new BizException("ADMIN_MINI_PROGRAM_AD_PAGE_SLOT_MISMATCH", "广告不属于指定页面和资源位");
+            if (expectedSlot != null && (!expectedSlot.pageCode().equals(row.pageCode()) || !expectedSlot.slotCode().equals(row.slotCode()))) {
+                throw new BizException("ADMIN_MINI_PROGRAM_AD_PAGE_SLOT_MISMATCH", "广告不属于指定资源位");
+            }
+            if (expectedPage != null && !expectedPage.pageCode().equals(row.pageCode())) {
+                throw new BizException("ADMIN_MINI_PROGRAM_AD_PAGE_SLOT_MISMATCH", "广告不属于指定页面");
             }
         }
-        int sortOrder = normalizedAdNos.size();
-        for (String adNo : normalizedAdNos) {
-            miniProgramAdMapper.updateAdSort(adNo, sortOrder, trimToNull(updatedBy));
-            sortOrder--;
+        int sortOrder = 1;
+        String operator = normalizeOperator(updatedBy);
+        for (String identity : identities) {
+            miniProgramAdMapper.updateAdSort(identity, sortOrder, operator);
+            sortOrder++;
         }
+        return identities.stream()
+                .map(identity -> findAd(identity).orElseThrow(() -> new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "广告不存在")))
+                .toList();
     }
 
     private MiniProgramAdPageView toPageView(PageRow row) {
         return new MiniProgramAdPageView(
+                row.id(),
                 row.pageCode(),
                 row.pageName(),
                 responseStatus(row.status()),
                 row.sortOrder(),
+                responseOperator(row.updatedBy(), row.createdBy()),
                 parseFieldConfig(row.fieldConfig()),
                 row.createdBy(),
                 row.updatedBy(),
@@ -334,12 +414,17 @@ public class MiniProgramAdRepository {
 
     private MiniProgramAdSlotView toSlotView(SlotRow row) {
         return new MiniProgramAdSlotView(
+                row.id(),
                 row.slotNo(),
-                row.pageCode(),
                 row.slotCode(),
                 row.slotName(),
+                row.pageCode(),
+                row.pageCode(),
+                row.pageName(),
                 responseStatus(row.status()),
                 row.sortOrder(),
+                parseFieldConfig(row.fieldConfig()),
+                responseOperator(row.updatedBy(), row.createdBy()),
                 row.description(),
                 formatApiTime(row.createdAt()),
                 formatApiTime(row.updatedAt())
@@ -347,26 +432,61 @@ public class MiniProgramAdRepository {
     }
 
     private MiniProgramAdView toAdView(AdRow row) {
+        return toAdView(row, null, null);
+    }
+
+    private MiniProgramAdView toAdDetailView(AdRow row) {
+        MiniProgramAdPageView page = findPage(row.pageCode()).orElse(null);
+        MiniProgramAdSlotView slot = findSlot(row.slotCode()).orElse(null);
+        return toAdView(row, page, slot);
+    }
+
+    private MiniProgramAdView toAdView(AdRow row, MiniProgramAdPageView page, MiniProgramAdSlotView slot) {
+        String jumpPath = switch (row.jumpType() == null ? "" : row.jumpType()) {
+            case "currentMiniProgram", "otherMiniProgram" -> row.jumpTarget();
+            default -> null;
+        };
+        String jumpUrl = "h5".equals(row.jumpType()) ? row.jumpTarget() : null;
+        String jumpCustomValue = "custom".equals(row.jumpType()) ? row.jumpTarget() : null;
         return new MiniProgramAdView(
+                row.id(),
                 row.adNo(),
+                row.adNo(),
+                row.title(),
                 row.pageCode(),
+                row.pageCode(),
+                row.pageName(),
                 row.slotCode(),
+                row.slotCode(),
+                row.slotName(),
                 row.title(),
                 row.subtitle(),
                 row.content(),
+                row.content(),
+                row.richText(),
                 row.richText(),
                 row.imageUrl(),
                 row.mobileImageUrl(),
+                row.imageUrl(),
+                row.mobileImageUrl(),
+                row.imageUrl(),
                 row.jumpType(),
                 row.jumpTarget(),
+                jumpPath,
                 row.jumpMiniProgramAppId(),
+                row.jumpMiniProgramAppId(),
+                jumpUrl,
+                jumpCustomValue,
                 responseStatus(row.status()),
                 row.sortOrder(),
                 formatApiTime(row.effectiveAt()),
                 formatApiTime(row.expiredAt()),
+                responseOperator(row.updatedBy(), row.createdBy()),
                 row.description(),
                 formatApiTime(row.createdAt()),
-                formatApiTime(row.updatedAt())
+                formatApiTime(row.updatedAt()),
+                page,
+                slot
         );
     }
 
@@ -391,6 +511,55 @@ public class MiniProgramAdRepository {
         }
     }
 
+    private PageRow resolvePage(String pageId, String pageCode) {
+        String identity = firstText(pageId, pageCode);
+        PageRow page = miniProgramAdMapper.findPageRowByIdentity(normalizeCode(identity, "pageId"));
+        if (page == null) {
+            throw new BizException("ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND", "小程序广告页面不存在");
+        }
+        return page;
+    }
+
+    private SlotRow resolveSlot(String slotId, String pageCode, String slotCode) {
+        String identity = firstText(slotId, slotCode);
+        SlotRow slot = miniProgramAdMapper.findSlotRowByIdentity(normalizeCode(identity, "slotId"));
+        if (slot == null) {
+            throw new BizException("ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND", "小程序广告资源位不存在");
+        }
+        if (StringUtils.hasText(pageCode) && !slot.pageCode().equals(pageCode.trim())) {
+            throw new BizException("ADMIN_MINI_PROGRAM_AD_PAGE_SLOT_MISMATCH", "资源位不属于指定页面");
+        }
+        return slot;
+    }
+
+    private AdRow resolveAd(String identity) {
+        AdRow ad = miniProgramAdMapper.findAdRowByIdentity(normalizeCode(identity, "adId"));
+        if (ad == null) {
+            throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "小程序广告不存在");
+        }
+        return ad;
+    }
+
+    private String resolveAdNo(String identity, String requestAdNo, String adCode, String pageCode, String slotCode) {
+        String requested = firstText(identity, requestAdNo, adCode);
+        if (StringUtils.hasText(requested)) {
+            AdRow existing = miniProgramAdMapper.findAdRowByIdentity(requested.trim());
+            return existing == null ? requested.trim() : existing.adNo();
+        }
+        return generateAdNo(pageCode, slotCode);
+    }
+
+    private String resolveJumpTarget(String jumpType, String jumpTarget, String jumpPath, String jumpUrl, String jumpCustomValue) {
+        if (StringUtils.hasText(jumpTarget)) {
+            return jumpTarget;
+        }
+        return switch (StringUtils.hasText(jumpType) ? jumpType.trim() : "") {
+            case "h5" -> jumpUrl;
+            case "custom" -> jumpCustomValue;
+            default -> jumpPath;
+        };
+    }
+
     private String responseStatus(String status) {
         return switch (status == null ? "" : status) {
             case "ENABLED" -> "enabled";
@@ -407,11 +576,19 @@ public class MiniProgramAdRepository {
         return normalized;
     }
 
+    private String normalizeOptionalStatus(String status) {
+        if (!StringUtils.hasText(status) || "all".equalsIgnoreCase(status.trim())) {
+            return null;
+        }
+        return normalizeStatus(status);
+    }
+
     private String normalizeJumpType(String jumpType) {
-        if (!StringUtils.hasText(jumpType) || !JUMP_TYPES.contains(jumpType.trim())) {
+        String normalized = StringUtils.hasText(jumpType) ? jumpType.trim() : "currentMiniProgram";
+        if (!JUMP_TYPES.contains(normalized)) {
             throw new BizException("ADMIN_MINI_PROGRAM_JUMP_TYPE_INVALID", "jumpType 不合法");
         }
-        return jumpType.trim();
+        return normalized;
     }
 
     private String normalizeCode(String value, String field) {
@@ -426,6 +603,23 @@ public class MiniProgramAdRepository {
             throw new BizException("ADMIN_MINI_PROGRAM_PARAM_INVALID", field + " 不能为空");
         }
         return value.trim();
+    }
+
+    private String normalizeOperator(String value) {
+        return StringUtils.hasText(value) ? value.trim() : "system";
+    }
+
+    private String responseOperator(String updatedBy, String createdBy) {
+        return firstText(updatedBy, createdBy, "system");
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 
     private String trimToNull(String value) {
@@ -465,28 +659,16 @@ public class MiniProgramAdRepository {
         return value.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(API_TIME_FORMATTER);
     }
 
-    private void assertPageExists(String pageCode) {
-        if (miniProgramAdMapper.countPage(pageCode) <= 0) {
-            throw new BizException("ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND", "小程序广告页面不存在");
-        }
-    }
-
-    private void assertSlotExists(String pageCode, String slotCode) {
-        if (miniProgramAdMapper.countSlot(pageCode, slotCode) <= 0) {
-            throw new BizException("ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND", "小程序广告资源位不存在");
-        }
-    }
-
     private List<String> normalizeAdNos(List<String> adNos) {
         if (adNos == null || adNos.isEmpty()) {
-            throw new BizException("ADMIN_MINI_PROGRAM_AD_PARAM_INVALID", "adNos 不能为空");
+            throw new BizException("ADMIN_MINI_PROGRAM_AD_PARAM_INVALID", "orderedIds 不能为空");
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String adNo : adNos) {
-            normalized.add(normalizeCode(adNo, "adNo"));
+            normalized.add(normalizeCode(adNo, "adId"));
         }
         if (normalized.size() != adNos.size()) {
-            throw new BizException("ADMIN_MINI_PROGRAM_AD_PARAM_INVALID", "adNos 存在重复元素");
+            throw new BizException("ADMIN_MINI_PROGRAM_AD_PARAM_INVALID", "orderedIds 存在重复元素");
         }
         return List.copyOf(normalized);
     }

@@ -1,52 +1,83 @@
 package com.example.hellokitty.adminconfig.dto.mini;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
 
 /**
  * 小程序广告新增/更新请求。
  */
 @Schema(description = "小程序广告新增/更新请求")
 public record MiniProgramAdUpsertRequest(
-        @Schema(description = "广告编号，新增时可为空", example = "MP_AD_index_index_banner_001")
+        @Schema(description = "广告编号，兼容旧调用", example = "MP_AD_index_index_banner_001")
         String adNo,
 
-        @Schema(description = "页面编码", example = "index")
-        @NotBlank(message = "页面编码不能为空")
+        @Schema(description = "广告编码，前端兼容字段", example = "AD-INDEX-BANNER-SUMMER")
+        String adCode,
+
+        @Schema(description = "广告名称，前端必填，后端映射为 title 兜底")
+        String adName,
+
+        @Schema(description = "页面编码，兼容旧调用", example = "index")
         String pageCode,
 
-        @Schema(description = "资源位编码", example = "index_banner")
-        @NotBlank(message = "资源位编码不能为空")
+        @Schema(description = "资源位 ID，前端使用 slot.id")
+        String slotId,
+
+        @Schema(description = "资源位编码，兼容旧调用", example = "index_top_banner")
         String slotCode,
 
         @Schema(description = "标题", example = "周末活动")
-        @NotBlank(message = "标题不能为空")
         String title,
 
         @Schema(description = "副标题", example = "新品上新")
         String subtitle,
 
-        @Schema(description = "文案", example = "点击查看活动")
+        @Schema(description = "文案，兼容旧调用", example = "点击查看活动")
         String content,
 
-        @Schema(description = "富文本", example = "<p>欢迎参观</p>")
+        @Schema(description = "角标，前端字段，后端映射到 content 兜底")
+        String badgeText,
+
+        @Schema(description = "富文本，兼容旧调用", example = "<p>欢迎参观</p>")
         String richText,
 
-        @Schema(description = "主图", example = "https://example.com/banner.jpg")
+        @Schema(description = "富文本，前端字段", example = "<p>欢迎参观</p>")
+        String richTextHtml,
+
+        @Schema(description = "主图，兼容旧调用", example = "https://example.com/banner.jpg")
         String imageUrl,
 
-        @Schema(description = "移动端图", example = "https://example.com/banner-m.jpg")
+        @Schema(description = "移动端图，兼容旧调用", example = "https://example.com/banner-m.jpg")
         String mobileImageUrl,
 
+        @Schema(description = "背景图，前端字段")
+        String backgroundImage,
+
+        @Schema(description = "内容图，前端字段")
+        String materialImage,
+
+        @Schema(description = "图标，前端字段")
+        String iconImage,
+
         @Schema(description = "跳转类型", example = "currentMiniProgram")
-        @NotBlank(message = "跳转类型不能为空")
         String jumpType,
 
-        @Schema(description = "跳转目标", example = "/pages/promo/index")
+        @Schema(description = "跳转目标，兼容旧调用", example = "/pages/promo/index")
         String jumpTarget,
 
-        @Schema(description = "跳转小程序 AppId", example = "wx8888888888888888")
+        @Schema(description = "小程序路径，前端字段", example = "/pages/promo/index")
+        String jumpPath,
+
+        @Schema(description = "跳转小程序 AppId，兼容旧调用", example = "wx8888888888888888")
         String jumpMiniProgramAppId,
+
+        @Schema(description = "跳转小程序 AppId，前端字段", example = "wx8888888888888888")
+        String jumpAppId,
+
+        @Schema(description = "H5 链接，前端字段")
+        String jumpUrl,
+
+        @Schema(description = "自定义跳转参数，前端字段")
+        String jumpCustomValue,
 
         @Schema(description = "排序值", example = "100")
         Integer sortOrder,

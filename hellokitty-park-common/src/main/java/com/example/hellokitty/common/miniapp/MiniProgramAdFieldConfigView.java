@@ -7,6 +7,6 @@ import java.util.List;
  */
 public record MiniProgramAdFieldConfigView(
         List<String> enabledFields,
-        String imageRules
+        Object imageRules
 ) {
 }

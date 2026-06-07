@@ -50,11 +50,19 @@ public class MiniProgramAdController {
     @Operation(summary = "分页查询小程序广告页面", description = "管理平台页面配置列表。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-page-list")
     public ApiResponse<PageResult<MiniProgramAdPageView>> pages(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String pageCode,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
     ) {
-        log.info("查询小程序广告页面 page={} size={}", page, size);
-        return ApiResponse.ok(miniProgramAdService.pages(page, size));
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询小程序广告页面 keyword={} pageCode={} status={} page={} size={}",
+                keyword, pageCode, status, resolvedPage, resolvedSize);
+        return ApiResponse.ok(miniProgramAdService.pages(keyword, pageCode, status, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/ad-pages")
@@ -100,19 +108,27 @@ public class MiniProgramAdController {
     @Operation(summary = "分页查询小程序广告资源位", description = "可按 pageCode 过滤。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-slot-list")
     public ApiResponse<PageResult<MiniProgramAdSlotView>> slots(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String pageId,
             @RequestParam(required = false) String pageCode,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
     ) {
-        log.info("查询小程序广告资源位 pageCode={} page={} size={}", pageCode, page, size);
-        return ApiResponse.ok(miniProgramAdService.slots(pageCode, page, size));
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询小程序广告资源位 keyword={} pageId={} pageCode={} status={} page={} size={}",
+                keyword, pageId, pageCode, status, resolvedPage, resolvedSize);
+        return ApiResponse.ok(miniProgramAdService.slots(keyword, pageId, pageCode, status, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/ad-slots")
     @Operation(summary = "新增小程序广告资源位", description = "新增页面下资源位。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-slot-create")
     public ApiResponse<MiniProgramAdSlotView> createSlot(@Valid @RequestBody MiniProgramAdSlotUpsertRequest request) {
-        log.info("新增小程序广告资源位 pageCode={} slotCode={}", request.pageCode(), request.slotCode());
+        log.info("新增小程序广告资源位 pageId={} pageCode={} slotCode={}", request.pageId(), request.pageCode(), request.slotCode());
         return ApiResponse.ok(miniProgramAdService.upsertSlot(request));
     }
 
@@ -131,7 +147,7 @@ public class MiniProgramAdController {
             @PathVariable String id,
             @Valid @RequestBody MiniProgramAdSlotUpsertRequest request
     ) {
-        log.info("编辑小程序广告资源位 pathSlotCode={} requestSlotCode={}", id, request.slotCode());
+        log.info("编辑小程序广告资源位 pathSlotId={} requestSlotCode={}", id, request.slotCode());
         return ApiResponse.ok(miniProgramAdService.upsertSlot(request));
     }
 
@@ -152,23 +168,33 @@ public class MiniProgramAdController {
     @RateLimited(resource = "admin-config-http-mini-program-ad-list")
     public ApiResponse<Object> ads(
             @RequestParam(required = false) String pagecode,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String pageId,
             @RequestParam(required = false) String pageCode,
+            @RequestParam(required = false) String slotId,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
     ) {
         String resolvedPageCode = StringUtils.hasText(pagecode) ? pagecode : pageCode;
-        log.info("查询小程序广告 pageCode={} page={} size={}", resolvedPageCode, page, size);
-        if (StringUtils.hasText(resolvedPageCode)) {
-            return ApiResponse.ok(miniProgramAdService.pageAds(resolvedPageCode));
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询小程序广告 pageCode={} keyword={} slotId={} status={} page={} size={}",
+                resolvedPageCode, keyword, slotId, status, resolvedPage, resolvedSize);
+        if (StringUtils.hasText(pagecode)) {
+            return ApiResponse.ok(miniProgramAdService.pageAds(pagecode));
         }
-        return ApiResponse.ok(miniProgramAdService.ads(page, size));
+        return ApiResponse.ok(miniProgramAdService.ads(keyword, pageId, resolvedPageCode, slotId, status, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/ads")
     @Operation(summary = "新增小程序广告", description = "新增广告内容。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-create")
     public ApiResponse<MiniProgramAdView> createAd(@Valid @RequestBody MiniProgramAdUpsertRequest request) {
-        log.info("新增小程序广告 pageCode={} slotCode={} adNo={}", request.pageCode(), request.slotCode(), request.adNo());
+        log.info("新增小程序广告 pageCode={} slotId={} slotCode={} adNo={} adCode={}",
+                request.pageCode(), request.slotId(), request.slotCode(), request.adNo(), request.adCode());
         return ApiResponse.ok(miniProgramAdService.upsertAd(null, request));
     }
 
@@ -187,7 +213,7 @@ public class MiniProgramAdController {
             @PathVariable String id,
             @Valid @RequestBody MiniProgramAdUpsertRequest request
     ) {
-        log.info("编辑小程序广告 adNo={} pageCode={} slotCode={}", id, request.pageCode(), request.slotCode());
+        log.info("编辑小程序广告 adId={} pageCode={} slotId={} slotCode={}", id, request.pageCode(), request.slotId(), request.slotCode());
         return ApiResponse.ok(miniProgramAdService.upsertAd(id, request));
     }
 
@@ -206,10 +232,10 @@ public class MiniProgramAdController {
     @PostMapping("/ads/sort")
     @Operation(summary = "调整小程序广告排序", description = "按同一页面和资源位内的广告编号顺序更新排序值。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-sort")
-    public ApiResponse<Void> sortAds(@Valid @RequestBody MiniProgramAdSortRequest request) {
-        log.info("调整小程序广告排序 pageCode={} slotCode={} count={}",
-                request.pageCode(), request.slotCode(), request.adNos().size());
-        miniProgramAdService.sortAds(request);
-        return ApiResponse.ok(null);
+    public ApiResponse<java.util.List<MiniProgramAdView>> sortAds(@Valid @RequestBody MiniProgramAdSortRequest request) {
+        int count = request.orderedIds() == null ? (request.adNos() == null ? 0 : request.adNos().size()) : request.orderedIds().size();
+        log.info("调整小程序广告排序 pageId={} pageCode={} slotId={} slotCode={} count={}",
+                request.pageId(), request.pageCode(), request.slotId(), request.slotCode(), count);
+        return ApiResponse.ok(miniProgramAdService.sortAds(request));
     }
 }

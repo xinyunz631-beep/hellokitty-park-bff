@@ -29,14 +29,15 @@
 
 ## 请求变化
 
-- 新增字段：`pageCode`、`slotCode`、`adNo`、`fieldConfig`、`title`、`subtitle`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpType`、`jumpTarget`、`jumpMiniProgramAppId`、`effectiveAt`、`expiredAt`、`adNos`
+- 新增字段：`id`、`pageId`、`slotId`、`pageName`、`slotName`、`operator`、`pageCode`、`slotCode`、`adNo`、`adCode`、`adName`、`fieldConfig`、`title`、`subtitle`、`content`、`badgeText`、`richText`、`richTextHtml`、`imageUrl`、`mobileImageUrl`、`backgroundImage`、`materialImage`、`iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`jumpMiniProgramAppId`、`effectiveAt`、`expiredAt`、`adNos`、`orderedIds`
 - 删除字段：无
 - 必填变化：新增页面必填 `pageCode`、`pageName`；新增资源位必填 `pageCode`、`slotCode`、`slotName`；新增广告必填 `pageCode`、`slotCode`、`title`、`jumpType`
 - Header/鉴权变化：管理端 `/api/content/mini-program/**` 必须携带控制台 `Authorization: Bearer <accessToken>`；BFF `/api/bff/content/mini-program/ads/**` 为公开 GET，不需要 Authorization 和签名；BFF 内部依赖的 admin-config 只读路径 `/api/admin-config/cms/resources/**`、`/api/admin-config/crm/p1/items/**`、`/api/admin-config/defaults`、`/api/admin-config/status` 允许匿名读取以保持 BFF 转发链路
 
 ## 响应变化
 
-- 新增字段：`MiniProgramAdPageView`、`MiniProgramAdSlotView`、`MiniProgramAdView`、`MiniProgramAdPageAdsResponse`
+- 新增字段：`MiniProgramAdPageView`、`MiniProgramAdSlotView`、`MiniProgramAdView`、`MiniProgramAdPageAdsResponse`；补齐前端 PRD 所需 `id/pageId/slotId/operator/pageName/slotName` 和广告素材、跳转兼容字段
+- 字段映射：前端 `adName` 映射 `title` 兜底，`badgeText` 映射旧 `content`，`backgroundImage/iconImage` 映射旧 `imageUrl`，`materialImage` 映射旧 `mobileImageUrl`，`richTextHtml` 映射旧 `richText`，`jumpPath/jumpUrl/jumpCustomValue` 按 `jumpType` 映射旧 `jumpTarget`
 - 删除字段：无
 - 业务码/错误码：新增 `ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND`、`ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND`、`ADMIN_MINI_PROGRAM_AD_NOT_FOUND`、`ADMIN_MINI_PROGRAM_PARAM_INVALID`、`ADMIN_MINI_PROGRAM_STATUS_INVALID`、`ADMIN_MINI_PROGRAM_JUMP_TYPE_INVALID`、`ADMIN_MINI_PROGRAM_TIME_INVALID`、`MINI_PROGRAM_AD_NOT_VISIBLE`
 - 数据行为：BFF 只返回启用页面、启用资源位、启用广告，并过滤未到生效时间或已过期广告

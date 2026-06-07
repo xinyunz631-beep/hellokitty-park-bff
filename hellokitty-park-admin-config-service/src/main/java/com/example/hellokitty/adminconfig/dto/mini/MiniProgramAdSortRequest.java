@@ -1,8 +1,6 @@
 package com.example.hellokitty.adminconfig.dto.mini;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 
 import java.util.List;
 
@@ -11,16 +9,22 @@ import java.util.List;
  */
 @Schema(description = "小程序广告排序请求")
 public record MiniProgramAdSortRequest(
-        @Schema(description = "页面编码", example = "index")
-        @NotBlank(message = "页面编码不能为空")
+        @Schema(description = "页面 ID，前端字段")
+        String pageId,
+
+        @Schema(description = "页面编码，兼容旧调用", example = "index")
         String pageCode,
 
-        @Schema(description = "资源位编码", example = "index_banner")
-        @NotBlank(message = "资源位编码不能为空")
+        @Schema(description = "资源位 ID，前端字段")
+        String slotId,
+
+        @Schema(description = "资源位编码，兼容旧调用", example = "index_top_banner")
         String slotCode,
 
-        @Schema(description = "广告编号列表，按前端拖拽后的展示顺序传入")
-        @NotEmpty(message = "广告编号列表不能为空")
+        @Schema(description = "广告 ID 列表，前端字段，按拖拽后的展示顺序传入")
+        List<String> orderedIds,
+
+        @Schema(description = "广告编号列表，兼容旧调用")
         List<String> adNos,
 
         @Schema(description = "更新人")
