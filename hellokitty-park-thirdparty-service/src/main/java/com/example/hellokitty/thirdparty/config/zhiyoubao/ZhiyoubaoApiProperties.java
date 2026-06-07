@@ -28,6 +28,8 @@ public class ZhiyoubaoApiProperties {
 
     private Duration readTimeout = Duration.ofSeconds(10);
 
+    private Verification verification = new Verification();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -90,5 +92,36 @@ public class ZhiyoubaoApiProperties {
 
     public void setReadTimeout(Duration readTimeout) {
         this.readTimeout = readTimeout;
+    }
+
+    public Verification getVerification() {
+        return verification;
+    }
+
+    public void setVerification(Verification verification) {
+        this.verification = verification;
+    }
+
+    public static class Verification {
+
+        private String transactionName = "";
+
+        private String payloadTemplate = "";
+
+        public String getTransactionName() {
+            return transactionName;
+        }
+
+        public void setTransactionName(String transactionName) {
+            this.transactionName = transactionName;
+        }
+
+        public String getPayloadTemplate() {
+            return payloadTemplate;
+        }
+
+        public void setPayloadTemplate(String payloadTemplate) {
+            this.payloadTemplate = payloadTemplate;
+        }
     }
 }

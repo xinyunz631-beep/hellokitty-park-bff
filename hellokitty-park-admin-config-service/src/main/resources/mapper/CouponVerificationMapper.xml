@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.CouponVerificationMapper">
+
+    <resultMap id="couponVerificationRecordMap"
+               type="com.example.hellokitty.adminconfig.repository.model.CouponVerificationRecord">
+        <constructor>
+            <arg column="verification_no" javaType="java.lang.String"/>
+            <arg column="coupon_code" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="operator_account_no" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="device_no" javaType="java.lang.String"/>
+            <arg column="vendor_code" javaType="java.lang.String"/>
+            <arg column="vendor_message" javaType="java.lang.String"/>
+            <arg column="vendor_transaction" javaType="java.lang.String"/>
+            <arg column="vendor_reference" javaType="java.lang.String"/>
+            <arg column="message" javaType="java.lang.String"/>
+            <arg column="recorded_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="recordColumns">
+        verification_no,
+        coupon_code,
+        coupon_name,
+        status,
+        operator_account_no,
+        operator_name,
+        device_no,
+        vendor_code,
+        vendor_message,
+        vendor_transaction,
+        vendor_reference,
+        message,
+        COALESCE(verified_at, updated_at) AS recorded_at
+    </sql>
+
+    <insert id="insertProcessing">
+        INSERT INTO admin_coupon_verification (
+            verification_no,
+            coupon_code,
+            coupon_name,
+            status,
+            operator_account_no,
+            operator_name,
+            device_no,
+            message,
+            attempt_count,
+            created_at,
+            updated_at
+        ) VALUES (
+            #{verificationNo},
+            #{couponCode},
+            '',
+            'PROCESSING',
+            #{operatorAccountNo},
+            #{operatorName},
+            #{deviceNo},
+            '正在调用智游宝核销',
+            1,
+            #{recordedAt},
+            #{recordedAt}
+        )
+        ON CONFLICT (coupon_code) DO NOTHING
+    </insert>
+
+    <select id="findByCouponCode" resultMap="couponVerificationRecordMap">
+        SELECT
+            <include refid="recordColumns"/>
+        FROM admin_coupon_verification
+        WHERE coupon_code = #{couponCode}
+    </select>
+
+    <update id="retryFailed">
+        UPDATE admin_coupon_verification
+        SET verification_no = #{verificationNo},
+            status = 'PROCESSING',
+            operator_account_no = #{operatorAccountNo},
+            operator_name = #{operatorName},
+            device_no = #{deviceNo},
+            vendor_code = '',
+            vendor_message = '',
+            vendor_transaction = '',
+            vendor_reference = '',
+            message = '正在重试智游宝核销',
+            verified_at = NULL,
+            attempt_count = attempt_count + 1,
+            updated_at = #{recordedAt}
+        WHERE coupon_code = #{couponCode}
+          AND status = 'FAILED'
+    </update>
+
+    <update id="markSuccess">
+        UPDATE admin_coupon_verification
+        SET coupon_name = #{couponName},
+            status = 'SUCCESS',
+            vendor_code = #{vendorCode},
+            vendor_message = #{vendorMessage},
+            vendor_transaction = #{vendorTransaction},
+            vendor_reference = #{vendorReference},
+            message = #{message},
+            verified_at = #{verifiedAt},
+            updated_at = #{verifiedAt}
+        WHERE verification_no = #{verificationNo}
+          AND status = 'PROCESSING'
+    </update>
+
+    <update id="markFailed">
+        UPDATE admin_coupon_verification
+        SET status = 'FAILED',
+            vendor_code = #{vendorCode},
+            vendor_message = #{vendorMessage},
+            vendor_transaction = #{vendorTransaction},
+            message = #{message},
+            updated_at = #{recordedAt}
+        WHERE verification_no = #{verificationNo}
+          AND status = 'PROCESSING'
+    </update>
+
+    <select id="findByVerificationNo" resultMap="couponVerificationRecordMap">
+        SELECT
+            <include refid="recordColumns"/>
+        FROM admin_coupon_verification
+        WHERE verification_no = #{verificationNo}
+    </select>
+
+    <select id="findByOperator" resultMap="couponVerificationRecordMap">
+        SELECT
+            <include refid="recordColumns"/>
+        FROM admin_coupon_verification
+        WHERE operator_account_no = #{operatorAccountNo}
+        ORDER BY COALESCE(verified_at, updated_at) DESC, id DESC
+        OFFSET #{offset}
+        LIMIT #{limit}
+    </select>
+</mapper>

@@ -5,6 +5,7 @@ import com.example.hellokitty.adminconfig.auth.AdminConsoleLoginRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLogoutRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
+import com.example.hellokitty.adminconfig.auth.VerifierLoginRequest;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.security.AdminConsoleIssuedAccessToken;
@@ -34,6 +35,8 @@ public class AdminConsoleAuthService {
 
     private static final String TOKEN_TYPE = "Bearer";
 
+    private static final String VERIFIER_ROLE_CODE = "VERIFIER_OPERATOR";
+
     private final AdminAccessRepository adminAccessRepository;
 
     private final AdminConsoleJwtTokenService jwtTokenService;
@@ -61,14 +64,38 @@ public class AdminConsoleAuthService {
     @Transactional
     public AdminConsoleTokenResponse login(AdminConsoleLoginRequest request) {
         captchaService.verify(request.captchaKey(), request.captchaCode());
-        AdminConsoleLoginAccount account = adminAccessRepository.findLoginAccountByUsername(request.username())
-                .orElseThrow(() -> loginFailed());
-        assertAccountEnabled(account);
-        if (!matchesPassword(request.password(), account.passwordHash())) {
-            throw loginFailed();
+        return authenticate(request.username(), request.password());
+    }
+
+    @Transactional
+    public AdminConsoleTokenResponse loginVerifier(VerifierLoginRequest request) {
+        AdminConsoleLoginAccount account = authenticateAccount(request.username(), request.password());
+        boolean verifierOperator = adminAccessRepository.findAccountPermissions(account.accountNo())
+                .roles()
+                .stream()
+                .anyMatch(role -> VERIFIER_ROLE_CODE.equals(role.roleCode())
+                        && "ENABLED".equals(role.status()));
+        if (!verifierOperator) {
+            throw new BizException("ADMIN_AUTH_VERIFIER_ROLE_REQUIRED", "当前账号未分配核销操作员角色");
         }
         adminAccessRepository.touchLastLogin(account.accountNo());
         return issueTokenPair(account);
+    }
+
+    private AdminConsoleTokenResponse authenticate(String username, String password) {
+        AdminConsoleLoginAccount account = authenticateAccount(username, password);
+        adminAccessRepository.touchLastLogin(account.accountNo());
+        return issueTokenPair(account);
+    }
+
+    private AdminConsoleLoginAccount authenticateAccount(String username, String password) {
+        AdminConsoleLoginAccount account = adminAccessRepository.findLoginAccountByUsername(username)
+                .orElseThrow(() -> loginFailed());
+        assertAccountEnabled(account);
+        if (!matchesPassword(password, account.passwordHash())) {
+            throw loginFailed();
+        }
+        return account;
     }
 
     public AdminConsoleTokenResponse refresh(AdminConsoleRefreshRequest request) {

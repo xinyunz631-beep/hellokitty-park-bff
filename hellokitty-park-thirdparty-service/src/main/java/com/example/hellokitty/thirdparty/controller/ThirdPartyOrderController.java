@@ -12,8 +12,10 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
+import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoVerifyCouponRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -206,6 +208,17 @@ public class ThirdPartyOrderController {
             @PathVariable("orderCode") String orderCode
     ) {
         return callVendor("zhiyoubao.cancelSpotOrder", () -> zhiyoubaoGatewayClient.cancelSpotOrder(orderCode));
+    }
+
+    /**
+     * 调用智游宝供应商核销交易，核销商米设备扫描到的电子券码。
+     */
+    @PostMapping("/zhiyoubao/coupons/verify")
+    @Operation(summary = "智游宝券码核销", description = "按供应商配置的智游宝交易名和 XML 模板核销电子券。")
+    public ApiResponse<ZhiyoubaoGatewayResponse> verifyZhiyoubaoCoupon(
+            @Valid @RequestBody ZhiyoubaoVerifyCouponRequest request
+    ) {
+        return callVendor("zhiyoubao.verifyCoupon", () -> zhiyoubaoGatewayClient.verifyCoupon(request));
     }
 
     private <T> ApiResponse<T> callVendor(String operation, Supplier<T> supplier) {

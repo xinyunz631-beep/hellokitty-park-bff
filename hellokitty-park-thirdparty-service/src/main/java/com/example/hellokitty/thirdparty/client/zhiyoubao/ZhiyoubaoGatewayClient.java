@@ -7,6 +7,7 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoSendCodeRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoTicketOrder;
+import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoVerifyCouponRequest;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 
@@ -198,7 +199,10 @@ public class ZhiyoubaoGatewayClient {
         if (!StringUtils.hasText(xml)) {
             return xml;
         }
-        return xml.replaceAll("(?s)<(certificateNo|linkName|linkMobile|tel|userName)>.*?</\\1>", "<$1>***</$1>");
+        return xml.replaceAll(
+                "(?s)<(certificateNo|linkName|linkMobile|tel|userName|couponCode|ticketCode|checkCode)>.*?</\\1>",
+                "<$1>***</$1>"
+        );
     }
 
     private static boolean sensitiveField(String fieldName) {
@@ -208,6 +212,9 @@ public class ZhiyoubaoGatewayClient {
                 || normalized.contains("mobile")
                 || normalized.contains("tel")
                 || normalized.contains("username")
+                || normalized.contains("couponcode")
+                || normalized.contains("ticketcode")
+                || normalized.contains("checkcode")
                 || normalized.contains("sign");
     }
 
@@ -298,6 +305,30 @@ public class ZhiyoubaoGatewayClient {
                 )
         );
         return send(new ZhiyoubaoGatewayRequest(QUERY_RETREAT_STATUS_REQ, payload));
+    }
+
+    /**
+     * 使用供应商分配的智游宝核销交易和 XML 模板核销电子券。
+     */
+    public ZhiyoubaoGatewayResponse verifyCoupon(ZhiyoubaoVerifyCouponRequest request) {
+        String transactionName = requireText(
+                properties.getVerification().getTransactionName(),
+                "智游宝核销交易名未配置"
+        );
+        String template = requireText(
+                properties.getVerification().getPayloadTemplate(),
+                "智游宝核销 XML 模板未配置"
+        );
+        if (!template.contains("${couponCode}") || !template.contains("${deviceNo}")) {
+            throw new BizException(
+                    "ZHIYOUBAO_VERIFY_TEMPLATE_INVALID",
+                    "智游宝核销 XML 模板必须包含 ${couponCode} 和 ${deviceNo}"
+            );
+        }
+        String payload = template
+                .replace("${couponCode}", escape(requireText(request.couponCode(), "智游宝核销券码不能为空")))
+                .replace("${deviceNo}", escape(requireText(request.deviceNo(), "智游宝核销设备编号不能为空")));
+        return send(new ZhiyoubaoGatewayRequest(transactionName, payload));
     }
 
     public String signXmlMessage(String xmlMsg) {

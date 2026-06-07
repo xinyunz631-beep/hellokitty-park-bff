@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig;
 
+import com.example.hellokitty.adminconfig.config.VerifierThirdPartyProperties;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -14,7 +15,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  */
 @SpringBootApplication(scanBasePackages = "com.example.hellokitty")
 @MapperScan("com.example.hellokitty.adminconfig.mapper")
-@EnableConfigurationProperties(AdminFileStorageProperties.class)
+@EnableConfigurationProperties({
+        AdminFileStorageProperties.class,
+        VerifierThirdPartyProperties.class
+})
 public class AdminConfigApplication {
 
     public static void main(String[] args) {

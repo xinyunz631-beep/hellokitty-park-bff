@@ -29,3 +29,8 @@ hellokitty:
       application: ${ZHIYOUBAO_APPLICATION:SendCode}
       connect-timeout: ${ZHIYOUBAO_CONNECT_TIMEOUT:3s}
       read-timeout: ${ZHIYOUBAO_READ_TIMEOUT:10s}
+      verification:
+        # 由智游宝提供，禁止用核销状态查询交易替代主动核销交易。
+        transaction-name: ${ZHIYOUBAO_VERIFY_TRANSACTION_NAME:}
+        # 必须包含 ${couponCode} 和 ${deviceNo} 两个占位符。
+        payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}

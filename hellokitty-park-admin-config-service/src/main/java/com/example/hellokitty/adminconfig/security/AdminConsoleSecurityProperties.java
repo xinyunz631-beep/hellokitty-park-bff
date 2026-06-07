@@ -16,6 +16,7 @@ public class AdminConsoleSecurityProperties {
             "/api/admin-config/auth/captcha",
             "/api/admin-config/auth/login",
             "/api/admin-config/auth/refresh",
+            "/api/admin-config/verifier/auth/login",
             "/api/admin-config/status",
             "/api/admin-config/defaults",
             "/api/admin-config/cms/resources/active",

@@ -46,6 +46,11 @@ springdoc:
 
 hellokitty:
   admin:
+    verifier:
+      thirdparty:
+        base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+        connect-timeout: ${THIRDPARTY_SERVICE_CONNECT_TIMEOUT:3s}
+        read-timeout: ${THIRDPARTY_SERVICE_READ_TIMEOUT:15s}
     file-storage:
       root-directory: ${ADMIN_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
       public-base-url: ${ADMIN_FILE_PUBLIC_BASE_URL:https://hellokitty-uat.yoursite.xin/ng}
@@ -55,6 +60,7 @@ hellokitty:
         - /api/admin-config/auth/captcha
         - /api/admin-config/auth/login
         - /api/admin-config/auth/refresh
+        - /api/admin-config/verifier/auth/login
         - /api/admin-config/status
         - /api/admin-config/defaults
         - /api/admin-config/cms/resources/active
