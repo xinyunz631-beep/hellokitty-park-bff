@@ -52,4 +52,9 @@
 
 - 后端：Java 23 执行 admin-config、thirdparty 及依赖模块测试通过，新增测试 6 个
 - APK：执行 `./gradlew testDebugUnitTest assembleDebug` 通过
-- UAT：待 Jenkins 发布和智游宝参数配置后进行真实券码联调
+- Jenkins：`hellokitty-park-deploy #20`，分支 `uat`，模块 `admin-config`、`thirdparty`，结果 `SUCCESS`
+- 服务状态：`admin-config` 和 `thirdparty` 均由 Supervisor 管理并恢复 `RUNNING`；8086、8089 健康检查均为 `UP`
+- 公网状态：`GET /api/admin-config/status` 返回 HTTP 200
+- 登录边界：无效账号调用 `POST /api/admin-config/verifier/auth/login` 返回 HTTP 400、`ADMIN_AUTH_LOGIN_FAILED`
+- 鉴权边界：匿名调用核销记录接口返回 HTTP 401、`ADMIN_AUTH_TOKEN_MISSING`
+- 待联调：UAT 仍需配置智游宝网关凭据、主动核销交易名、XML 模板，并使用供应商测试券完成真实核销
