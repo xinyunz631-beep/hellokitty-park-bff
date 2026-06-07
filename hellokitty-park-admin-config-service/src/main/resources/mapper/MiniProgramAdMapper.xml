@@ -45,8 +45,10 @@
             <arg column="id" javaType="java.lang.String"/>
             <arg column="ad_no" javaType="java.lang.String"/>
             <arg column="page_code" javaType="java.lang.String"/>
+            <arg column="page_id" javaType="java.lang.String"/>
             <arg column="page_name" javaType="java.lang.String"/>
             <arg column="slot_code" javaType="java.lang.String"/>
+            <arg column="slot_id" javaType="java.lang.String"/>
             <arg column="slot_name" javaType="java.lang.String"/>
             <arg column="title" javaType="java.lang.String"/>
             <arg column="subtitle" javaType="java.lang.String"/>
@@ -105,8 +107,10 @@
         id::text AS id,
         ad_no,
         page_code,
+        (SELECT p.id::text FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad.page_code AND p.deleted = FALSE LIMIT 1) AS page_id,
         (SELECT p.page_name FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad.page_code AND p.deleted = FALSE LIMIT 1) AS page_name,
         slot_code,
+        (SELECT s.id::text FROM admin_mini_program_ad_slot s WHERE s.page_code = admin_mini_program_ad.page_code AND s.slot_code = admin_mini_program_ad.slot_code AND s.deleted = FALSE LIMIT 1) AS slot_id,
         (SELECT s.slot_name FROM admin_mini_program_ad_slot s WHERE s.page_code = admin_mini_program_ad.page_code AND s.slot_code = admin_mini_program_ad.slot_code AND s.deleted = FALSE LIMIT 1) AS slot_name,
         title,
         subtitle,
@@ -412,8 +416,10 @@
         SELECT a.id::text AS id,
                a.ad_no,
                a.page_code,
+               p.id::text AS page_id,
                p.page_name,
                a.slot_code,
+               s.id::text AS slot_id,
                s.slot_name,
                a.title,
                a.subtitle,
@@ -481,8 +487,10 @@
         SELECT a.id::text AS id,
                a.ad_no,
                a.page_code,
+               p.id::text AS page_id,
                p.page_name,
                a.slot_code,
+               s.id::text AS slot_id,
                s.slot_name,
                a.title,
                a.subtitle,
