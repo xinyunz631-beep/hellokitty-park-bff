@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-06
+- 基线日期：2026-06-07
 - 来源模块：`hellokitty-park-bff-service`
 - 来源代码：`src/main/java/com/example/hellokitty/bff/controller`
 - 代码内 Path：`/api/bff/...`
@@ -85,6 +85,8 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus` | 公开 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表 |
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 公开 | path `menuNo` | `PurchaseMenuItemView` | 购票详情 |
 | 购票 | GET | `/api/bff/purchase/resources` | 公开 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页公开资源位 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 公开 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 公开 | path `id=adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -212,6 +214,10 @@ X-Body-Sha256
 | --- | --- |
 | `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
+| `MiniProgramAdPageAdsResponse` | `page`、`slots`；`slots[].ads` 为资源位下广告列表 |
+| `MiniProgramAdPageView` | `pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`createdBy`、`updatedBy`、`description`、`createdAt`、`updatedAt` |
+| `MiniProgramPageSlotAdsView` | `slotNo`、`pageCode`、`slotCode`、`slotName`、`status`、`sortOrder`、`description`、`ads` |
+| `MiniProgramAdView` | `adNo`、`pageCode`、`slotCode`、`title`、`subtitle`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpType`、`jumpTarget`、`jumpMiniProgramAppId`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`description` |
 | `CrmMemberProfileView` | `memberNo`、`platform`、`appId`、`externalUserId`、`nickName`、`avatarUrl`、`phone`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status` |
 | `CrmMemberAddressView` | `addressNo`、`memberNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status` |
 | `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
@@ -219,10 +225,19 @@ X-Body-Sha256
 
 ## 当前公开接口
 
-截至 2026-06-06，BFF 小程序前端业务公开接口只有：
+截至 2026-06-07，BFF 小程序前端业务公开接口有：
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
 - `GET /api/bff/purchase/**`
+- `GET /api/bff/content/mini-program/ads`
+- `GET /api/bff/content/mini-program/ads/{id}`
 
 `GET /api/bff/cms/**` 已不在公开白名单中。
+
+小程序广告公开读取规则：
+
+- `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告。
+- 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
+- `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
+- 时间字段返回 `YYYY-MM-DD HH:mm:ss`。

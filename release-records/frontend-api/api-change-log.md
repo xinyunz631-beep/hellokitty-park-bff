@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-07 | [CMS 小程序广告接口新增](changes/2026-06-07-mini-program-ads.md) | 小程序、后端管理平台 | 新增/权限数据/鉴权白名单 | `/api/content/mini-program/**`、`/api/bff/content/mini-program/ads/**` | 管理平台可配置小程序广告；小程序可匿名读取启用且在有效期内的页面广告 | 本地 `admin-config`、`bff` 及依赖模块编译通过 |
 | 2026-06-07 | [管理后台图片上传接口新增](changes/2026-06-07-admin-image-upload.md) | 后端管理平台 | 新增/权限数据 | `POST /api/admin-config/files/images` | CMS、购票和 CRM 配置页可上传图片并回填响应 URL | Jenkins #19 已发 UAT；登录上传、匿名 401、非法类型 400、静态 URL 回读验证通过 |
 | 2026-06-06 | [管理后台登录图形验证码新增](changes/2026-06-06-admin-login-captcha.md) | 后端管理平台 | 鉴权/新增 | `/api/admin-config/auth/captcha`、`/api/admin-config/auth/login` | 登录页需先获取图形验证码，登录时提交 `captchaKey` 和 `captchaCode`；UAT 新增简单管理员账号 | 本地编译通过；待 UAT 发布验证 |
 | 2026-06-06 | [管理后台菜单按钮权限资源补齐](changes/2026-06-06-admin-menu-permissions.md) | 后端管理平台 | 权限数据 | `/api/admin-config/access/permissions/tree`、`/api/admin-config/auth/login`、`/api/admin-config/auth/me` | 前端可按返回权限生成工作台、内容配置、CRM 配置、促销配置、账号权限管理的一级/二级菜单和按钮权限 | 已应用 UAT；权限总数 69，一级菜单 5 个，`SUPER_ADMIN` 权限 69 |

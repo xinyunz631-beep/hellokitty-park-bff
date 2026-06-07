@@ -5,15 +5,15 @@
 - 基线日期：2026-06-07
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
-- 代码内 Path：`/api/admin-config/...`
+- 代码内 Path：`/api/admin-config/...`、`/api/content/mini-program/...`
 - UAT 基础地址：`https://hellokitty-uat.yoursite.xin`
 
 说明：
 
 - 本清单面向后端管理平台前端。
-- `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布等配置接口。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
-- 除图形验证码、登录、刷新、健康检查和 Swagger 文档外，`/api/admin-config/**` 均要求 `Authorization: Bearer <accessToken>`。
+- 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
 - UAT 已通过 Nginx 将 `/api/admin-config/` 同源代理到 `admin-config` 服务，管理平台前端直接使用相对路径调用。
 - 8086 直连地址仅用于服务器运维排查，不作为前端配置或公网调用地址。
@@ -72,6 +72,7 @@
 | --- | --- | --- | --- | --- |
 | 工作台 | 服务概览 | `DASHBOARD_OVERVIEW` | `DASHBOARD_OVERVIEW_REFRESH` | `API_ADMIN_STATUS_READ`、`API_ADMIN_DEFAULTS_READ` |
 | 内容配置 | CMS 资源位 | `CONTENT_CMS_RESOURCE` | `CONTENT_CMS_RESOURCE_CREATE`、`CONTENT_CMS_RESOURCE_EDIT`、`CONTENT_CMS_RESOURCE_DELETE` | `API_ADMIN_CMS_RESOURCE_READ`、`API_ADMIN_CMS_RESOURCE_WRITE`、`API_ADMIN_CMS_RESOURCE_DELETE` |
+| 内容配置 | 小程序广告 | `CONTENT_MINI_PROGRAM_AD` | `CONTENT_MINI_PROGRAM_AD_CREATE`、`CONTENT_MINI_PROGRAM_AD_EDIT`、`CONTENT_MINI_PROGRAM_AD_STATUS`、`CONTENT_MINI_PROGRAM_AD_SORT` | `API_ADMIN_MINI_PROGRAM_AD_READ`、`API_ADMIN_MINI_PROGRAM_AD_CREATE`、`API_ADMIN_MINI_PROGRAM_AD_UPDATE`、`API_ADMIN_MINI_PROGRAM_AD_STATUS` |
 | 内容配置 | 购票列表 | `CONTENT_PURCHASE_MENU` | `CONTENT_PURCHASE_MENU_CREATE`、`CONTENT_PURCHASE_MENU_EDIT`、`CONTENT_PURCHASE_MENU_DELETE` | `API_ADMIN_PURCHASE_MENU_READ`、`API_ADMIN_PURCHASE_MENU_WRITE`、`API_ADMIN_PURCHASE_MENU_DELETE` |
 | 内容配置 | 共用图片上传 | 无独立页面 | 复用对应配置页新增、编辑按钮权限 | `API_ADMIN_FILE_IMAGE_UPLOAD` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
@@ -135,6 +136,35 @@
 | CMS | GET | `/api/admin-config/cms/resources/{slotCode}` | path `slotCode` | `CmsResourceSlotView` | 查询单个资源位 |
 | CMS | POST | `/api/admin-config/cms/resources` | `CmsResourceSlotUpsertRequest` | `CmsResourceSlotView` | 新增或更新资源位，保存后刷新 Redis |
 | CMS | DELETE | `/api/admin-config/cms/resources/{slotCode}` | path `slotCode` | `null` | 软删除资源位并刷新 Redis |
+
+### 小程序广告配置
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 小程序广告页 | GET | `/api/content/mini-program/ad-pages` | query `page=1`, `size=20` | `PageResult<MiniProgramAdPageView>` | 分页查询广告页面 |
+| 小程序广告页 | POST | `/api/content/mini-program/ad-pages` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 新增广告页面 |
+| 小程序广告页 | GET | `/api/content/mini-program/ad-pages/{id}` | path `id=pageCode` | `MiniProgramAdPageView` | 查询广告页面详情 |
+| 小程序广告页 | PUT | `/api/content/mini-program/ad-pages/{id}` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 编辑广告页面 |
+| 小程序广告页 | PATCH | `/api/content/mini-program/ad-pages/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告页面 |
+| 小程序广告位 | GET | `/api/content/mini-program/ad-slots` | query `pageCode?`, `page=1`, `size=20` | `PageResult<MiniProgramAdSlotView>` | 分页查询广告资源位 |
+| 小程序广告位 | POST | `/api/content/mini-program/ad-slots` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 新增广告资源位 |
+| 小程序广告位 | GET | `/api/content/mini-program/ad-slots/{id}` | path `id=slotCode` | `MiniProgramAdSlotView` | 查询广告资源位详情 |
+| 小程序广告位 | PUT | `/api/content/mini-program/ad-slots/{id}` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 编辑广告资源位 |
+| 小程序广告位 | PATCH | `/api/content/mini-program/ad-slots/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告资源位 |
+| 小程序广告 | GET | `/api/content/mini-program/ads` | query `page=1`, `size=20`; 或 `pagecode=index` | 不带 `pagecode` 返回 `PageResult<MiniProgramAdView>`；带 `pagecode` 返回 `MiniProgramAdPageAdsResponse` | 广告分页或页面广告聚合 |
+| 小程序广告 | POST | `/api/content/mini-program/ads` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 新增广告 |
+| 小程序广告 | GET | `/api/content/mini-program/ads/{id}` | path `id=adNo` | `MiniProgramAdView` | 查询广告详情 |
+| 小程序广告 | PUT | `/api/content/mini-program/ads/{id}` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 编辑广告 |
+| 小程序广告 | PATCH | `/api/content/mini-program/ads/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告 |
+| 小程序广告 | POST | `/api/content/mini-program/ads/sort` | `MiniProgramAdSortRequest` | `null` | 调整同一页面和资源位内广告排序 |
+
+字段和枚举：
+
+- `status` 对前端统一为 `enabled`、`disabled`。
+- `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
+- 时间字段 `effectiveAt`、`expiredAt`、`createdAt`、`updatedAt` 使用 `YYYY-MM-DD HH:mm:ss`。
+- `fieldConfig` 包含 `enabledFields` 和 `imageRules`。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；BFF 内部只读别名 `/api/admin-config/content/mini-program/ads/**` 只供 BFF 转发使用。
 
 ### 购票列表配置
 

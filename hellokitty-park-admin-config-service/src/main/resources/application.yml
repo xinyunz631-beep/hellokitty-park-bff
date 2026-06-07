@@ -60,6 +60,8 @@ hellokitty:
         - /v3/api-docs/**
         - /actuator/health
         - /actuator/health/**
+        - /api/admin-config/content/mini-program/ads
+        - /api/admin-config/content/mini-program/ads/**
         - /error
       jwt:
         issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}

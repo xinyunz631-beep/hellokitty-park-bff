@@ -1,0 +1,178 @@
+package com.example.hellokitty.adminconfig.mapper;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+/**
+ * 小程序广告配置 MyBatis Mapper。
+ */
+@Mapper
+public interface MiniProgramAdMapper {
+
+    long countPages();
+
+    List<PageRow> findPageRows(@Param("limit") int limit, @Param("offset") int offset);
+
+    PageRow findPageRow(@Param("pageCode") String pageCode);
+
+    PageRow findVisiblePageRow(@Param("pageCode") String pageCode);
+
+    int upsertPage(
+            @Param("pageNo") String pageNo,
+            @Param("pageCode") String pageCode,
+            @Param("pageName") String pageName,
+            @Param("fieldConfig") String fieldConfig,
+            @Param("sortOrder") int sortOrder,
+            @Param("status") String status,
+            @Param("description") String description,
+            @Param("createdBy") String createdBy,
+            @Param("updatedBy") String updatedBy,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updatePageStatus(
+            @Param("pageCode") String pageCode,
+            @Param("status") String status,
+            @Param("updatedBy") String updatedBy
+    );
+
+    long countSlots(@Param("pageCode") String pageCode);
+
+    List<SlotRow> findSlotRows(
+            @Param("pageCode") String pageCode,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    List<SlotRow> findSlotsByPageCode(@Param("pageCode") String pageCode);
+
+    List<SlotRow> findVisibleSlotsByPageCode(@Param("pageCode") String pageCode);
+
+    SlotRow findSlotRow(@Param("slotCode") String slotCode);
+
+    int upsertSlot(
+            @Param("slotNo") String slotNo,
+            @Param("pageCode") String pageCode,
+            @Param("slotCode") String slotCode,
+            @Param("slotName") String slotName,
+            @Param("sortOrder") int sortOrder,
+            @Param("status") String status,
+            @Param("description") String description,
+            @Param("createdBy") String createdBy,
+            @Param("updatedBy") String updatedBy,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateSlotStatus(
+            @Param("slotCode") String slotCode,
+            @Param("status") String status,
+            @Param("updatedBy") String updatedBy
+    );
+
+    long countAds();
+
+    List<AdRow> findAdRows(@Param("limit") int limit, @Param("offset") int offset);
+
+    List<AdRow> findAdRowsByPageCode(@Param("pageCode") String pageCode);
+
+    List<AdRow> findVisibleAdRowsByPageCode(@Param("pageCode") String pageCode);
+
+    List<AdRow> findAdRowsByAdNos(@Param("adNos") List<String> adNos);
+
+    AdRow findAdRow(@Param("adNo") String adNo);
+
+    AdRow findVisibleAdRow(@Param("adNo") String adNo);
+
+    int upsertAd(
+            @Param("adNo") String adNo,
+            @Param("pageCode") String pageCode,
+            @Param("slotCode") String slotCode,
+            @Param("title") String title,
+            @Param("subtitle") String subtitle,
+            @Param("content") String content,
+            @Param("richText") String richText,
+            @Param("imageUrl") String imageUrl,
+            @Param("mobileImageUrl") String mobileImageUrl,
+            @Param("jumpType") String jumpType,
+            @Param("jumpTarget") String jumpTarget,
+            @Param("jumpMiniProgramAppId") String jumpMiniProgramAppId,
+            @Param("sortOrder") int sortOrder,
+            @Param("status") String status,
+            @Param("effectiveAt") OffsetDateTime effectiveAt,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("description") String description,
+            @Param("createdBy") String createdBy,
+            @Param("updatedBy") String updatedBy,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateAdStatus(
+            @Param("adNo") String adNo,
+            @Param("status") String status,
+            @Param("updatedBy") String updatedBy
+    );
+
+    int updateAdSort(
+            @Param("adNo") String adNo,
+            @Param("sortOrder") int sortOrder,
+            @Param("updatedBy") String updatedBy
+    );
+
+    long countPage(@Param("pageCode") String pageCode);
+
+    long countSlot(@Param("pageCode") String pageCode, @Param("slotCode") String slotCode);
+
+    record PageRow(
+            String pageNo,
+            String pageCode,
+            String pageName,
+            String fieldConfig,
+            int sortOrder,
+            String status,
+            String description,
+            String createdBy,
+            String updatedBy,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record SlotRow(
+            String slotNo,
+            String pageCode,
+            String slotCode,
+            String slotName,
+            int sortOrder,
+            String status,
+            String description,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record AdRow(
+            String adNo,
+            String pageCode,
+            String slotCode,
+            String title,
+            String subtitle,
+            String content,
+            String richText,
+            String imageUrl,
+            String mobileImageUrl,
+            String jumpType,
+            String jumpTarget,
+            String jumpMiniProgramAppId,
+            int sortOrder,
+            String status,
+            OffsetDateTime effectiveAt,
+            OffsetDateTime expiredAt,
+            String description,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+}

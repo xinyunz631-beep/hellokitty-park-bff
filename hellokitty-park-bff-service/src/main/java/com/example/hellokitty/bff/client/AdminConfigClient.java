@@ -3,6 +3,8 @@ package com.example.hellokitty.bff.client;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
+import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdView;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,6 +45,18 @@ public interface AdminConfigClient extends ModuleStatusClient {
      */
     @GetMapping("/cms/resources/{slotCode}")
     ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
+
+    /**
+     * 查询小程序广告公开聚合数据。
+     */
+    @GetMapping("/content/mini-program/ads")
+    ApiResponse<MiniProgramAdPageAdsResponse> miniProgramAds(@RequestParam("pagecode") String pagecode);
+
+    /**
+     * 查询单个小程序可见广告。
+     */
+    @GetMapping("/content/mini-program/ads/{adNo}")
+    ApiResponse<MiniProgramAdView> miniProgramAd(@PathVariable("adNo") String adNo);
 
     /**
      * 查询 CRM P1 启用配置。

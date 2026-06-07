@@ -21,6 +21,8 @@ public class AdminConsoleSecurityProperties {
             "/v3/api-docs/**",
             "/actuator/health",
             "/actuator/health/**",
+            "/api/admin-config/content/mini-program/ads",
+            "/api/admin-config/content/mini-program/ads/**",
             "/error"
     ));
 
