@@ -4,8 +4,8 @@
 
 - 日期：2026-06-08
 - 分支：`uat`
-- 提交：未提交
-- 发布环境：未发布，待 UAT
+- 提交：`b77d398 feat(multi): 补齐后台治理和广告直查`
+- 发布环境：UAT
 - 影响端：后端管理平台
 - 变更类型：新增接口 / 权限数据 / 错误码变更 / 行为变更
 
@@ -85,4 +85,14 @@
 - 环境：本地
 - 请求：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am test`
 - 结果：通过
-- 备注：待提交和 UAT 发布后补充线上接口验证。
+- 环境：UAT
+- 发布：Jenkins job shell fallback，`hellokitty-park-deploy`，`codex-admin-config-bff-b77d398`，分支 `uat`，模块 `admin-config,bff`
+- 数据库：UAT 已手动执行 `V12__create_admin_governance_logs.sql`，创建 `admin_access_login_log`、`admin_access_operation_audit_log` 并写入 4 条后台治理权限资源。
+- 请求：`supervisorctl status hellokitty-admin-config`
+- 结果：`RUNNING`
+- 请求：`curl http://127.0.0.1:8086/actuator/health`
+- 结果：`200 UP`
+- 请求：错误验证码登录 `POST https://hellokitty-uat.yoursite.xin/api/admin-config/auth/login`
+- 结果：返回 `400 ADMIN_AUTH_CAPTCHA_INVALID`，并写入 1 条登录失败日志，不再出现缺表导致的 500。
+- 请求：`GET https://hellokitty-uat.yoursite.xin/api/admin-config/access/governance/login-logs`
+- 结果：匿名访问返回 `401 ADMIN_AUTH_TOKEN_MISSING`，证明治理接口已挂载并受管理端登录态保护。

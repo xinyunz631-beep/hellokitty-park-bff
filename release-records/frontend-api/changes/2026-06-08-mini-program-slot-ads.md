@@ -4,7 +4,7 @@
 
 - 日期：2026-06-08
 - 分支：`uat`
-- 提交：`b77d398` 接口实现
+- 提交：`b77d398 feat(multi): 补齐后台治理和广告直查`
 - 发布环境：UAT
 - 影响端：小程序
 - 变更类型：新增接口、行为补齐
@@ -47,11 +47,11 @@
 - 请求：`xmllint --noout hellokitty-park-admin-config-service/src/main/resources/mapper/MiniProgramAdMapper.xml`
 - 结果：Mapper XML 解析通过
 - 环境：UAT
-- 发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config`、`bff`
+- 发布：Jenkins job shell fallback，`hellokitty-park-deploy`，`codex-admin-config-bff-b77d398`，分支 `uat`，模块 `admin-config,bff`
 - 结果：admin-config 和 BFF 均重启成功，`supervisorctl status` 显示 `hellokitty-admin-config`、`hellokitty-bff` 为 `RUNNING`
 - 请求：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
 - 结果：`200 OK`，`status=UP`
-- 请求：`GET https://hellokitty-uat.yoursite.xin/bff/api/bff/content/mini-program/slots/index_hot_project/ads`，不带 Token
+- 请求：`GET https://hellokitty-uat.yoursite.xin/api/bff/content/mini-program/slots/index_hot_project/ads`，不带 Token
 - 结果：`401 AUTH_TOKEN_MISSING`，新接口保持登录校验
 - 请求：`GET https://hellokitty-uat.yoursite.xin/bff/v3/api-docs`
 - 结果：OpenAPI 已包含 `/api/bff/content/mini-program/slots/{slotCode}/ads`，响应模型为 `ApiResponseListMiniProgramAdView`
