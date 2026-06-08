@@ -80,9 +80,14 @@ hellokitty:
         app-id: ${WECHAT_MINI_APP_ID:}
         app-secret: ${WECHAT_MINI_APP_SECRET:}
         code2-session-url: ${WECHAT_CODE2_SESSION_URL:https://api.weixin.qq.com/sns/jscode2session}
+        stable-access-token-url: ${WECHAT_STABLE_ACCESS_TOKEN_URL:https://api.weixin.qq.com/cgi-bin/stable_token}
+        phone-number-url: ${WECHAT_PHONE_NUMBER_URL:https://api.weixin.qq.com/wxa/business/getuserphonenumber}
       alipay:
         app-id: ${ALIPAY_MINI_APP_ID:}
         private-key: ${ALIPAY_PRIVATE_KEY:}
+        encrypt-key: ${ALIPAY_ENCRYPT_KEY:}
+        alipay-public-key: ${ALIPAY_PUBLIC_KEY:}
+        sign-type: ${ALIPAY_SIGN_TYPE:RSA2}
         gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
 
 external:

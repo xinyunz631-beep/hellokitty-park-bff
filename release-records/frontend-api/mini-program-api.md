@@ -60,7 +60,7 @@ X-Body-Sha256
 - `REQUEST_URI` 以 BFF 实际收到的路径为准；当前代码内 Path 是 `/api/bff/...`，外部 `/bff` 是 UAT 网关前缀，如签名失败优先核对网关是否把该前缀转发进 BFF。
 - `GET` 接口即使需要登录，也不需要签名。
 - `POST /api/bff/auth/mini-program/login` 和 `POST /api/bff/auth/refresh` 是公开接口，不需要签名。
-- 截至 2026-06-07，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
+- 截至 2026-06-08，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
 
 ## 接口清单
 
@@ -70,6 +70,7 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 登录 | POST | `/api/bff/auth/mini-program/login` | 公开 | `MiniProgramLoginRequest` | `AuthTokenResponse` | 微信 `wx.login` code 或支付宝 `my.getAuthCode` authCode 换 BFF Token |
 | 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
+| 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone` |
 | 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 退出当前 accessToken，可选同时失效 refreshToken |
 
 ### 基础聚合
@@ -159,6 +160,34 @@ X-Body-Sha256
 | `refreshExpiresIn` | refreshToken 剩余秒数 |
 | `signSecret` | 当前会话签名密钥，前端只在 HTTPS 环境保存使用 |
 
+### `MiniProgramPhoneAuthorizeRequest`
+
+调用前必须先完成 `POST /api/bff/auth/mini-program/login`，本接口使用当前登录态里的 `platform/appId/externalUserId` 绑定会员资料，不接受前端明文手机号。
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `code` | 微信必填 | 微信 `getPhoneNumber` 返回的手机号动态 code；code 一次性且有效期短，前端拿到后立即调用后端 |
+| `response` | 支付宝必填 | 支付宝 `my.getPhoneNumber` 返回的 `res.response`；可以是完整报文 JSON，也可以是拆出的 `response` 密文 |
+| `encryptedData` | 否 | 支付宝密文兼容字段；与 `response` 二选一，优先使用 `response` |
+| `sign` | 否 | 支付宝返回签名；如 `res.response` 是完整报文 JSON 可不单独传，UAT/生产配置 `ALIPAY_PUBLIC_KEY` 后后端会验签 |
+| `signType` | 否 | 支付宝签名类型，不传默认 `RSA2` |
+
+前端调用方式：
+
+- 微信：用户点击授权手机号按钮后，将事件里的 `code` 提交到本接口。
+- 支付宝：调用 `my.getPhoneNumber` 后，将 `res.response` 原样提交到本接口；如果前端已拆出 `response/sign/signType`，也可以分别透传。
+- 本接口是 `POST` 写接口，需要 `Authorization: Bearer <accessToken>` 和 BFF 签名头。
+
+### `MiniProgramPhoneAuthorizeResponse`
+
+| 字段 | 说明 |
+| --- | --- |
+| `platform` | 当前登录渠道，`WECHAT` 或 `ALIPAY` |
+| `phoneNumber` | 官方返回手机号，境外手机号可能带区号 |
+| `purePhoneNumber` | 不带区号手机号；会员资料 `phone` 优先写该字段 |
+| `countryCode` | 国家或地区码，默认 `86` |
+| `profile` | 绑定手机号后的 `CrmMemberProfileView` |
+
 ### `CrmMemberProfileUpdateRequest`
 
 字段：`nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`。
@@ -220,6 +249,7 @@ X-Body-Sha256
 | `MiniProgramAdPageView` | `id`、`pageCode`、`pageName`、`status`、`sortOrder`、`operator`、`fieldConfig`、`createdAt`、`updatedAt` |
 | `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
 | `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
+| `MiniProgramPhoneAuthorizeResponse` | `platform`、`phoneNumber`、`purePhoneNumber`、`countryCode`、`profile` |
 | `CrmMemberProfileView` | `memberNo`、`platform`、`appId`、`externalUserId`、`nickName`、`avatarUrl`、`phone`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status` |
 | `CrmMemberAddressView` | `addressNo`、`memberNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status` |
 | `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
@@ -227,7 +257,7 @@ X-Body-Sha256
 
 ## 当前公开接口
 
-截至 2026-06-07，BFF 小程序前端业务公开接口有：
+截至 2026-06-08，BFF 小程序前端业务公开接口有：
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`

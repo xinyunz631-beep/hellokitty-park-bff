@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-08 | [小程序授权手机号 API](changes/2026-06-08-mini-program-phone-authorize.md) | 小程序 | 新增/鉴权/会员资料写入 | `/api/bff/auth/mini-program/phone/authorize` | 微信和支付宝授权手机号共用一个 BFF 接口；前端提交官方授权凭证，后端换取/解密手机号并写入会员资料 `phone` | 本地 BFF 测试通过；UAT 待发布验证 |
 | 2026-06-08 | [小程序广告按资源位直查](changes/2026-06-08-mini-program-slot-ads.md) | 小程序 | 新增/行为补齐 | `/api/bff/content/mini-program/slots/{slotCode}/ads` | “热玩项目查看更多”等列表页可直接按 `slotCode` 拉取广告列表，不再先拉首页全量资源位后过滤 | UAT 已通过 Jenkins job shell fallback 发布 admin-config、BFF；BFF health 200，匿名新路由 401，admin-config 内部直查 200 |
 | 2026-06-08 | [管理后台治理能力补齐](changes/2026-06-08-admin-governance.md) | 后端管理平台 | 新增/权限数据/错误码/行为变更 | `/api/admin-config/auth/password/change`、`/api/admin-config/auth/me/profile`、`/api/admin-config/access/governance/**`、`/api/admin-config/access/accounts/**`、`/api/admin-config/access/permissions` | 个人中心可本人改密和编辑资料；新增操作审计、登录日志；账号和治理日志查询按 dataScope 过滤；权限父级不能形成循环 | UAT 已通过 Jenkins job shell fallback 发布 admin-config、BFF；已执行 V12，错误验证码登录返回 `400 ADMIN_AUTH_CAPTCHA_INVALID`，治理接口匿名 401 |
 | 2026-06-07 | [BFF 小程序接口恢复统一鉴权](changes/2026-06-07-bff-mini-program-auth-restore.md) | 小程序 | 鉴权 | `/api/bff/purchase/**`、`/api/bff/content/mini-program/ads/**`、其他 `/api/bff/**` 业务接口 | 除登录/刷新外，小程序 BFF 业务接口全部需要 `Authorization: Bearer <accessToken>`；GET 不需要签名，写接口仍需签名 | UAT 已通过服务器侧 Jenkins job shell fallback 发布 BFF；health 200 UP，匿名购票和广告接口均返回 `401 AUTH_TOKEN_MISSING` |

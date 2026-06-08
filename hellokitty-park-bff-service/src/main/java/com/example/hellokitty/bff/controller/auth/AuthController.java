@@ -3,11 +3,14 @@ package com.example.hellokitty.bff.controller.auth;
 import com.example.hellokitty.bff.auth.AuthTokenResponse;
 import com.example.hellokitty.bff.auth.LogoutRequest;
 import com.example.hellokitty.bff.auth.MiniProgramLoginRequest;
+import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
+import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
 import com.example.hellokitty.bff.auth.TokenRefreshRequest;
 import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -51,11 +54,32 @@ public class AuthController {
      * 刷新 accessToken，同时轮换 refreshToken 和接口签名密钥。
      */
     @PostMapping("/refresh")
-    @Operation(summary = "刷新登录令牌", description = "使用 refreshToken 换取新的 accessToken、refreshToken 和 signSecret。")
+    @Operation(
+            summary = "刷新登录令牌",
+            description = "使用 refreshToken 换取新的 accessToken、refreshToken 和 signSecret。"
+    )
     @SecurityRequirements
     public ApiResponse<AuthTokenResponse> refresh(@Valid @RequestBody TokenRefreshRequest request) {
         log.info("bff.auth.refresh");
         return ApiResponse.ok(authService.refresh(request));
+    }
+
+    /**
+     * 小程序授权手机号，并绑定到当前会员资料。
+     */
+    @PostMapping("/mini-program/phone/authorize")
+    @RateLimited(resource = "bff-auth-phone-authorize")
+    @Operation(
+            summary = "小程序授权手机号",
+            description = "微信使用 getPhoneNumber 的 code，支付宝使用 my.getPhoneNumber 的 response/encryptedData；"
+                    + "授权成功后写入会员资料 phone。"
+    )
+    public ApiResponse<MiniProgramPhoneAuthorizeResponse> authorizePhone(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody MiniProgramPhoneAuthorizeRequest request
+    ) {
+        log.info("bff.auth.phone.authorize platform={} appId={}", user.platform(), user.appId());
+        return ApiResponse.ok(authService.authorizePhone(user, request));
     }
 
     /**
