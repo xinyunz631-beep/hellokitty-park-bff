@@ -26,4 +26,7 @@
 
 ## 验证
 
-- 待本次提交后执行 Maven 编译和 UAT 发布验证。
+- 本地执行 `mvn -q -pl hellokitty-park-bff-service,hellokitty-park-admin-config-service -am test` 通过。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 admin-config、BFF；admin-config 和 BFF health 均为 `UP`。
+- UAT 库已按 V13 迁移把 `crm_p1_config_item` 切换为 `crm_entry_config_item`，旧 P1 权限为 0，新 `CRM_ENTRY_ITEM` 权限为 7。
+- UAT `GET /api/admin-config/crm/entries/items/active?itemType=COUPON` 返回 200；匿名 `POST /api/admin-config/crm/entries/items` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`；匿名 `GET /api/bff/crm/entries/coupons` 返回 `401 AUTH_TOKEN_MISSING`。
