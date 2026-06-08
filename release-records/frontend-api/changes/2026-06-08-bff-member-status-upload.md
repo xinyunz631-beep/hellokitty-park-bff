@@ -30,4 +30,8 @@
 ## 验证
 
 - 本地执行 `mvn -q -pl hellokitty-park-bff-service,hellokitty-park-member-service -am test` 通过。
-- UAT 发布后需验证：BFF/member health；匿名会员状态 401；匿名上传 401；登录后会员状态返回脱敏字段；上传成功返回 `imageUrl`。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 member、BFF；member `8083/actuator/health` 和 BFF `/bff/actuator/health` 均返回 200 `UP`。
+- UAT 匿名 `GET /api/bff/auth/member/status` 返回 `401 AUTH_TOKEN_MISSING`。
+- UAT 匿名 `POST /api/bff/files/images` 返回 `401 AUTH_TOKEN_MISSING`。
+- UAT 使用短期测试 token 验证：`GET /api/bff/auth/member/status` 返回 200，`memberInfo` 含手机号且不含会员 ID/openId；`POST /api/bff/files/images` 不带签名 Header 也返回 200 和 `imageUrl`。
+- UAT 验证用测试会员档案和 Redis token/cache 已清理。
