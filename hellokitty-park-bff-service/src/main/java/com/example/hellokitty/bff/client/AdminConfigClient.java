@@ -2,7 +2,7 @@ package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
-import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
@@ -65,14 +65,14 @@ public interface AdminConfigClient extends ModuleStatusClient {
     ApiResponse<MiniProgramAdView> miniProgramAd(@PathVariable("adNo") String adNo);
 
     /**
-     * 查询 CRM P1 启用配置。
+     * 查询 CRM 会员功能入口启用配置。
      */
-    @GetMapping("/crm/p1/items/active")
-    ApiResponse<List<CrmP1ConfigItemView>> activeCrmP1Items(@RequestParam("itemType") String itemType);
+    @GetMapping("/crm/entries/items/active")
+    ApiResponse<List<CrmEntryConfigItemView>> activeCrmEntryItems(@RequestParam("itemType") String itemType);
 
     /**
-     * 查询单个 CRM P1 配置。
+     * 查询单个 CRM 会员功能入口配置。
      */
-    @GetMapping("/crm/p1/items/{itemNo}")
-    ApiResponse<CrmP1ConfigItemView> crmP1Item(@PathVariable("itemNo") String itemNo);
+    @GetMapping("/crm/entries/items/{itemNo}")
+    ApiResponse<CrmEntryConfigItemView> crmEntryItem(@PathVariable("itemNo") String itemNo);
 }

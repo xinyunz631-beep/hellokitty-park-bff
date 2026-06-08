@@ -3,9 +3,9 @@ package com.example.hellokitty.common.crm;
 import java.time.OffsetDateTime;
 
 /**
- * CRM P1 功能配置展示模型。
+ * CRM 会员功能入口配置展示模型。
  */
-public record CrmP1ConfigItemView(
+public record CrmEntryConfigItemView(
         String itemNo,
         String itemType,
         String itemName,

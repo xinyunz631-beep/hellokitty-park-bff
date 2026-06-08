@@ -31,6 +31,11 @@ public class AdminConsoleSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
+                    authorize.requestMatchers(
+                            HttpMethod.GET,
+                            "/api/admin-config/crm/entries/items/active",
+                            "/api/admin-config/crm/entries/items/**"
+                    ).permitAll();
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
                     authorize.anyRequest().authenticated();
                 })

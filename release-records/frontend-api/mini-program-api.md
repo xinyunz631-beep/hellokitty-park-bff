@@ -110,16 +110,16 @@ X-Body-Sha256
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
 
-### CRM P1 功能入口
+### CRM 会员功能入口
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM P1 | GET | `/api/bff/crm/p1/mall` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 官方商城入口 |
-| CRM P1 | GET | `/api/bff/crm/p1/coupons` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 领券中心 |
-| CRM P1 | GET | `/api/bff/crm/p1/exchanges` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 兑换专区 |
-| CRM P1 | GET | `/api/bff/crm/p1/hotels` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 酒店服务 |
-| CRM P1 | GET | `/api/bff/crm/p1/services` | 登录 | 无 | `List<CrmP1ConfigItemView>` | 服务工具 |
-| CRM P1 | GET | `/api/bff/crm/p1/items/{itemNo}` | 登录 | path `itemNo` | `CrmP1ConfigItemView` | P1 配置详情 |
+| CRM 入口 | GET | `/api/bff/crm/entries/mall` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 官方商城入口 |
+| CRM 入口 | GET | `/api/bff/crm/entries/coupons` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 领券中心 |
+| CRM 入口 | GET | `/api/bff/crm/entries/exchanges` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 兑换专区 |
+| CRM 入口 | GET | `/api/bff/crm/entries/hotels` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 酒店服务 |
+| CRM 入口 | GET | `/api/bff/crm/entries/services` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 服务工具 |
+| CRM 入口 | GET | `/api/bff/crm/entries/items/{itemNo}` | 登录 | path `itemNo` | `CrmEntryConfigItemView` | 会员功能入口配置详情 |
 
 ### 优惠、订单和支付
 
@@ -262,7 +262,7 @@ X-Body-Sha256
 | `BffCrmMemberAddressView` | `addressNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status`；不包含 `memberNo` |
 | `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
-| `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
+| `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
 | `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt`；不包含 `userId` |
 
 ## 当前公开接口

@@ -1,12 +1,12 @@
 package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.CrmBenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.CrmEntryConfigItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.CrmLevelRuleUpsertRequest;
-import com.example.hellokitty.adminconfig.dto.CrmP1ConfigItemUpsertRequest;
 import com.example.hellokitty.adminconfig.repository.CrmConfigRepository;
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
-import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.stereotype.Service;
 
@@ -83,17 +83,17 @@ public class CrmConfigService {
         crmConfigRepository.deleteBenefit(benefitNo);
     }
 
-    public List<CrmP1ConfigItemView> listP1ConfigItems(String itemType, boolean activeOnly) {
-        return crmConfigRepository.findP1ConfigItems(itemType, activeOnly);
+    public List<CrmEntryConfigItemView> listEntryConfigItems(String itemType, boolean activeOnly) {
+        return crmConfigRepository.findEntryConfigItems(itemType, activeOnly);
     }
 
-    public CrmP1ConfigItemView p1ConfigItem(String itemNo) {
-        return crmConfigRepository.findP1ConfigItem(itemNo)
-                .orElseThrow(() -> new BizException("ADMIN_CRM_P1_ITEM_NOT_FOUND", "CRM P1 配置不存在"));
+    public CrmEntryConfigItemView entryConfigItem(String itemNo) {
+        return crmConfigRepository.findEntryConfigItem(itemNo)
+                .orElseThrow(() -> new BizException("ADMIN_CRM_ENTRY_ITEM_NOT_FOUND", "CRM 会员功能入口配置不存在"));
     }
 
-    public CrmP1ConfigItemView upsertP1ConfigItem(CrmP1ConfigItemUpsertRequest request) {
-        return crmConfigRepository.upsertP1ConfigItem(
+    public CrmEntryConfigItemView upsertEntryConfigItem(CrmEntryConfigItemUpsertRequest request) {
+        return crmConfigRepository.upsertEntryConfigItem(
                 request.itemNo(),
                 request.itemType(),
                 request.itemName(),
@@ -118,7 +118,7 @@ public class CrmConfigService {
         );
     }
 
-    public void deleteP1ConfigItem(String itemNo) {
-        crmConfigRepository.deleteP1ConfigItem(itemNo);
+    public void deleteEntryConfigItem(String itemNo) {
+        crmConfigRepository.deleteEntryConfigItem(itemNo);
     }
 }

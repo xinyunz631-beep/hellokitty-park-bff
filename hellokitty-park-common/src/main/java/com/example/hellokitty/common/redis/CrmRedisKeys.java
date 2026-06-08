@@ -50,15 +50,15 @@ public final class CrmRedisKeys {
         return PREFIX + ":benefit:item:" + benefitNo;
     }
 
-    public static String p1ConfigActiveList(String itemType) {
-        return PREFIX + ":p1:config:list:ACTIVE:" + itemType;
+    public static String entryConfigActiveList(String itemType) {
+        return PREFIX + ":entry:config:list:ACTIVE:" + itemType;
     }
 
-    public static String p1ConfigAllList(String itemType) {
-        return PREFIX + ":p1:config:list:ALL:" + itemType;
+    public static String entryConfigAllList(String itemType) {
+        return PREFIX + ":entry:config:list:ALL:" + itemType;
     }
 
-    public static String p1ConfigItem(String itemNo) {
-        return PREFIX + ":p1:config:item:" + itemNo;
+    public static String entryConfigItem(String itemNo) {
+        return PREFIX + ":entry:config:item:" + itemNo;
     }
 }

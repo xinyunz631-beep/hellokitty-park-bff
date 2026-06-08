@@ -84,7 +84,7 @@
 | 内容配置 | 共用图片上传 | 无独立页面 | 复用对应配置页新增、编辑按钮权限 | `API_ADMIN_FILE_IMAGE_UPLOAD` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
-| CRM 配置 | P1 功能入口 | `CRM_P1_ITEM` | `CRM_P1_ITEM_CREATE`、`CRM_P1_ITEM_EDIT`、`CRM_P1_ITEM_DELETE` | `API_ADMIN_CRM_P1_ITEM_READ`、`API_ADMIN_CRM_P1_ITEM_WRITE`、`API_ADMIN_CRM_P1_ITEM_DELETE` |
+| CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CRM_ENTRY_ITEM_CREATE`、`CRM_ENTRY_ITEM_EDIT`、`CRM_ENTRY_ITEM_DELETE` | `API_ADMIN_CRM_ENTRY_ITEM_READ`、`API_ADMIN_CRM_ENTRY_ITEM_WRITE`、`API_ADMIN_CRM_ENTRY_ITEM_DELETE` |
 | 促销配置 | 促销发布 | `PROMOTION_PUBLISH` | `PROMOTION_PUBLISH_EXECUTE` | `API_ADMIN_PROMOTION_PUBLISH_WRITE` |
 | 账号权限管理 | 账号管理 | `ACCESS_ACCOUNT` | `ACCESS_ACCOUNT_CREATE`、`ACCESS_ACCOUNT_EDIT`、`ACCESS_ACCOUNT_DELETE`、`ACCESS_ACCOUNT_RESET_PASSWORD` | `API_ADMIN_ACCESS_ACCOUNT_READ`、`API_ADMIN_ACCESS_ACCOUNT_WRITE`、`API_ADMIN_ACCESS_ACCOUNT_DELETE` |
 | 账号权限管理 | 角色管理 | `ACCESS_ROLE` | `ACCESS_ROLE_CREATE`、`ACCESS_ROLE_EDIT`、`ACCESS_ROLE_DELETE` | `API_ADMIN_ACCESS_ROLE_READ`、`API_ADMIN_ACCESS_ROLE_WRITE`、`API_ADMIN_ACCESS_ROLE_DELETE` |
@@ -247,15 +247,15 @@
 | CRM 权益 | POST | `/api/admin-config/crm/benefits` | `CrmBenefitUpsertRequest` | `CrmMemberBenefitView` | 新增或更新会员权益 |
 | CRM 权益 | DELETE | `/api/admin-config/crm/benefits/{benefitNo}` | path `benefitNo` | `null` | 软删除会员权益 |
 
-### CRM P1 功能配置
+### CRM 会员功能入口配置
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| CRM P1 | GET | `/api/admin-config/crm/p1/items` | query `itemType=SERVICE` | `List<CrmP1ConfigItemView>` | 查询 P1 功能全量配置 |
-| CRM P1 | GET | `/api/admin-config/crm/p1/items/active` | query `itemType=SERVICE` | `List<CrmP1ConfigItemView>` | 查询 P1 启用配置，前台展示使用 |
-| CRM P1 | GET | `/api/admin-config/crm/p1/items/{itemNo}` | path `itemNo` | `CrmP1ConfigItemView` | 查询 P1 配置详情 |
-| CRM P1 | POST | `/api/admin-config/crm/p1/items` | `CrmP1ConfigItemUpsertRequest` | `CrmP1ConfigItemView` | 新增或更新商城、领券、兑换、酒店、服务入口配置 |
-| CRM P1 | DELETE | `/api/admin-config/crm/p1/items/{itemNo}` | path `itemNo` | `null` | 软删除 P1 配置 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询会员功能入口全量配置 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items/active` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询启用会员功能入口配置，前台展示使用 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items/{itemNo}` | path `itemNo` | `CrmEntryConfigItemView` | 查询会员功能入口配置详情 |
+| CRM 入口 | POST | `/api/admin-config/crm/entries/items` | `CrmEntryConfigItemUpsertRequest` | `CrmEntryConfigItemView` | 新增或更新商城、领券、兑换、酒店、服务入口配置 |
+| CRM 入口 | DELETE | `/api/admin-config/crm/entries/items/{itemNo}` | path `itemNo` | `null` | 软删除会员功能入口配置 |
 
 ### 促销发布
 
@@ -489,7 +489,7 @@
 
 必填：`benefitNo`、`levelCode`、`benefitType`、`benefitTitle`、`benefitSummary`。
 
-### `CrmP1ConfigItemUpsertRequest`
+### `CrmEntryConfigItemUpsertRequest`
 
 字段：`itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`pointsCost`、`stockTotal`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status`、`startAt`、`endAt`、`extraPayload`、`description`、`updatedBy`。
 
@@ -514,6 +514,6 @@
 - `GET /api/admin-config/cms/resources/active`
 - `GET /api/admin-config/crm/levels/active`
 - `GET /api/admin-config/crm/benefits/active`
-- `GET /api/admin-config/crm/p1/items/active`
+- `GET /api/admin-config/crm/entries/items/active`
 
 小程序前端不要直连这些接口，应通过 `mini-program-api.md` 中的 BFF 接口调用。

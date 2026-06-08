@@ -22,7 +22,7 @@
 | 内容配置 | 购票列表 | `CONTENT_PURCHASE_MENU` | `CREATE`、`EDIT`、`DELETE` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CREATE`、`EDIT`、`DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CREATE`、`EDIT`、`DELETE` |
-| CRM 配置 | P1 功能入口 | `CRM_P1_ITEM` | `CREATE`、`EDIT`、`DELETE` |
+| CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CREATE`、`EDIT`、`DELETE` |
 | 促销配置 | 促销发布 | `PROMOTION_PUBLISH` | `PROMOTION_PUBLISH_EXECUTE` |
 
 账号权限管理原有 `ACCESS_ACCOUNT`、`ACCESS_ROLE`、`ACCESS_PERMISSION` 保持不变。
@@ -37,7 +37,7 @@
 - `GET/POST/DELETE /api/admin-config/purchase/menus/**`
 - `GET/POST/DELETE /api/admin-config/crm/levels/**`
 - `GET/POST/DELETE /api/admin-config/crm/benefits/**`
-- `GET/POST/DELETE /api/admin-config/crm/p1/items/**`
+- `GET/POST/DELETE /api/admin-config/crm/entries/items/**`
 - `POST /api/admin-config/promotion/publish/incremental`
 
 ## 前端动作

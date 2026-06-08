@@ -94,7 +94,7 @@ sequenceDiagram
 - `GET /api/bff/admin-config/defaults`
 - `GET /api/bff/purchase/menus`、`GET /api/bff/purchase/menus/{menuNo}`、`GET /api/bff/purchase/resources`
 - `GET /api/bff/cms/resources`、`GET /api/bff/cms/resources/{slotCode}`
-- `GET /api/bff/crm/p1/mall|coupons|exchanges|hotels|services`、`GET /api/bff/crm/p1/items/{itemNo}`
+- `GET /api/bff/crm/entries/mall|coupons|exchanges|hotels|services`、`GET /api/bff/crm/entries/items/{itemNo}`
 
 ```mermaid
 sequenceDiagram
@@ -123,7 +123,7 @@ sequenceDiagram
     end
     BFF-->>MP: services[]
 
-    MP->>BFF: GET purchase/cms/crm-p1/admin defaults
+    MP->>BFF: GET purchase/cms/crm-entry/admin defaults
     alt 购票菜单
         BFF->>Menu: GET /api/menu/purchase/list 或 /{menuNo}
         Menu->>Redis: 读菜单缓存
@@ -131,7 +131,7 @@ sequenceDiagram
             Menu->>DB: 查 purchase menu
             Menu->>Redis: 写缓存
         end
-    else CMS/CRM P1/默认配置
+    else CMS/CRM 入口/默认配置
         BFF->>Admin: GET /api/admin-config/**
         Admin->>Redis: 读配置缓存
         alt 未命中
@@ -376,7 +376,7 @@ sequenceDiagram
 - `GET /api/admin-config/status|defaults`
 - CMS：`GET/POST/DELETE /api/admin-config/cms/resources/**`
 - 购票配置：`GET/POST/DELETE /api/admin-config/purchase/menus/**`
-- CRM 配置：`GET/POST/DELETE /api/admin-config/crm/levels/**|benefits/**|p1/items/**`
+- CRM 配置：`GET/POST/DELETE /api/admin-config/crm/levels/**|benefits/**|entries/items/**`
 - 促销发布：`POST /api/admin-config/promotion/publish/incremental`
 
 ```mermaid

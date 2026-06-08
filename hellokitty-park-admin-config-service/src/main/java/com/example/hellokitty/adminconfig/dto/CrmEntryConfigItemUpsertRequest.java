@@ -6,10 +6,10 @@ import jakarta.validation.constraints.NotBlank;
 import java.time.OffsetDateTime;
 
 /**
- * CRM P1 功能配置保存请求。
+ * CRM 会员功能入口配置保存请求。
  */
-@Schema(description = "CRM P1 功能配置保存请求")
-public record CrmP1ConfigItemUpsertRequest(
+@Schema(description = "CRM 会员功能入口配置保存请求")
+public record CrmEntryConfigItemUpsertRequest(
         @Schema(description = "配置编号", example = "MALL_OFFICIAL")
         @NotBlank(message = "配置编号不能为空")
         String itemNo,

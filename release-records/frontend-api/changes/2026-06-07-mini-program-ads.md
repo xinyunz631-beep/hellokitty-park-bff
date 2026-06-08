@@ -32,7 +32,7 @@
 - 新增字段：`id`、`pageId`、`slotId`、`pageName`、`slotName`、`operator`、`pageCode`、`slotCode`、`adNo`、`adCode`、`adName`、`fieldConfig`、`title`、`subtitle`、`content`、`badgeText`、`richText`、`richTextHtml`、`imageUrl`、`mobileImageUrl`、`backgroundImage`、`materialImage`、`iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`jumpMiniProgramAppId`、`effectiveAt`、`expiredAt`、`adNos`、`orderedIds`
 - 删除字段：无
 - 必填变化：新增页面必填 `pageCode`、`pageName`；新增资源位必填 `pageCode`、`slotCode`、`slotName`；新增广告必填 `pageCode`、`slotCode`、`title`、`jumpType`
-- Header/鉴权变化：管理端 `/api/content/mini-program/**` 必须携带控制台 `Authorization: Bearer <accessToken>`；BFF `/api/bff/content/mini-program/ads/**` 为公开 GET，不需要 Authorization 和签名；BFF 内部依赖的 admin-config 只读路径 `/api/admin-config/cms/resources/**`、`/api/admin-config/crm/p1/items/**`、`/api/admin-config/defaults`、`/api/admin-config/status` 允许匿名读取以保持 BFF 转发链路
+- Header/鉴权变化：管理端 `/api/content/mini-program/**` 必须携带控制台 `Authorization: Bearer <accessToken>`；BFF `/api/bff/content/mini-program/ads/**` 为公开 GET，不需要 Authorization 和签名；BFF 内部依赖的 admin-config 只读路径 `/api/admin-config/cms/resources/**`、`GET /api/admin-config/crm/entries/items/**`、`/api/admin-config/defaults`、`/api/admin-config/status` 允许匿名读取以保持 BFF 转发链路
 
 ## 响应变化
 

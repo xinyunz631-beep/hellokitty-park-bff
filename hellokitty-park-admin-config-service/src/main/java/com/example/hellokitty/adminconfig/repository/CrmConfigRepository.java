@@ -1,8 +1,8 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
-import com.example.hellokitty.common.crm.CrmP1ConfigItemView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.slf4j.Logger;
@@ -38,7 +38,7 @@ public class CrmConfigRepository {
     private static final TypeReference<List<CrmMemberBenefitView>> BENEFIT_LIST_TYPE = new TypeReference<>() {
     };
 
-    private static final TypeReference<List<CrmP1ConfigItemView>> P1_CONFIG_LIST_TYPE = new TypeReference<>() {
+    private static final TypeReference<List<CrmEntryConfigItemView>> ENTRY_CONFIG_LIST_TYPE = new TypeReference<>() {
     };
 
     private final JdbcTemplate jdbcTemplate;
@@ -296,12 +296,12 @@ public class CrmConfigRepository {
         evictBenefits(current.levelCode(), normalizedBenefitNo);
     }
 
-    public List<CrmP1ConfigItemView> findP1ConfigItems(String itemType, boolean activeOnly) {
+    public List<CrmEntryConfigItemView> findEntryConfigItems(String itemType, boolean activeOnly) {
         String normalizedItemType = normalizeCode(itemType, "itemType");
         String redisKey = activeOnly
-                ? CrmRedisKeys.p1ConfigActiveList(normalizedItemType)
-                : CrmRedisKeys.p1ConfigAllList(normalizedItemType);
-        Optional<List<CrmP1ConfigItemView>> cached = readList(redisKey, P1_CONFIG_LIST_TYPE);
+                ? CrmRedisKeys.entryConfigActiveList(normalizedItemType)
+                : CrmRedisKeys.entryConfigAllList(normalizedItemType);
+        Optional<List<CrmEntryConfigItemView>> cached = readList(redisKey, ENTRY_CONFIG_LIST_TYPE);
         if (cached.isPresent()) {
             return cached.get();
         }
@@ -310,7 +310,7 @@ public class CrmConfigRepository {
                        price_cent, original_price_cent, points_cost, stock_total, stock_available,
                        badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
                        description, created_at, updated_at
-                  FROM crm_p1_config_item
+                  FROM crm_entry_config_item
                  WHERE item_type = ?
                    AND deleted = FALSE
                 """;
@@ -322,24 +322,24 @@ public class CrmConfigRepository {
                 """;
         }
         sql += " ORDER BY sort_order DESC, id DESC";
-        List<CrmP1ConfigItemView> items = jdbcTemplate.query(sql, this::mapP1ConfigItem, normalizedItemType);
+        List<CrmEntryConfigItemView> items = jdbcTemplate.query(sql, this::mapEntryConfigItem, normalizedItemType);
         writeList(redisKey, items);
         return items;
     }
 
-    public Optional<CrmP1ConfigItemView> findP1ConfigItem(String itemNo) {
+    public Optional<CrmEntryConfigItemView> findEntryConfigItem(String itemNo) {
         String normalizedItemNo = normalizeCode(itemNo, "itemNo");
-        String redisKey = CrmRedisKeys.p1ConfigItem(normalizedItemNo);
-        Optional<CrmP1ConfigItemView> cached = readOne(redisKey, CrmP1ConfigItemView.class);
+        String redisKey = CrmRedisKeys.entryConfigItem(normalizedItemNo);
+        Optional<CrmEntryConfigItemView> cached = readOne(redisKey, CrmEntryConfigItemView.class);
         if (cached.isPresent()) {
             return cached;
         }
-        Optional<CrmP1ConfigItemView> loaded = loadP1ConfigItem(normalizedItemNo);
+        Optional<CrmEntryConfigItemView> loaded = loadEntryConfigItem(normalizedItemNo);
         loaded.ifPresent(item -> writeOne(redisKey, item));
         return loaded;
     }
 
-    public CrmP1ConfigItemView upsertP1ConfigItem(
+    public CrmEntryConfigItemView upsertEntryConfigItem(
             String itemNo,
             String itemType,
             String itemName,
@@ -369,10 +369,10 @@ public class CrmConfigRepository {
         String finalStatus = normalizeStatus(status);
         Integer finalStockAvailable = stockAvailable == null ? stockTotal : stockAvailable;
         OffsetDateTime now = OffsetDateTime.now();
-        Optional<CrmP1ConfigItemView> existing = loadP1ConfigItem(normalizedItemNo);
+        Optional<CrmEntryConfigItemView> existing = loadEntryConfigItem(normalizedItemNo);
         jdbcTemplate.update(
                 """
-                        INSERT INTO crm_p1_config_item (
+                        INSERT INTO crm_entry_config_item (
                             item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
                             price_cent, original_price_cent, points_cost, stock_total, stock_available,
                             badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
@@ -402,7 +402,7 @@ public class CrmConfigRepository {
                             updated_by = EXCLUDED.updated_by,
                             updated_at = EXCLUDED.updated_at,
                             deleted = FALSE,
-                            version = crm_p1_config_item.version + 1
+                            version = crm_entry_config_item.version + 1
                         """,
                 normalizedItemNo,
                 normalizedItemType,
@@ -429,21 +429,21 @@ public class CrmConfigRepository {
                 now,
                 now
         );
-        evictP1Config(normalizedItemType, normalizedItemNo);
+        evictEntryConfig(normalizedItemType, normalizedItemNo);
         existing
                 .filter(item -> !item.itemType().equals(normalizedItemType))
-                .ifPresent(item -> evictP1Config(item.itemType(), normalizedItemNo));
-        return loadP1ConfigItem(normalizedItemNo)
-                .orElseThrow(() -> new IllegalStateException("保存 CRM P1 配置后无法读取"));
+                .ifPresent(item -> evictEntryConfig(item.itemType(), normalizedItemNo));
+        return loadEntryConfigItem(normalizedItemNo)
+                .orElseThrow(() -> new IllegalStateException("保存 CRM 会员功能入口配置后无法读取"));
     }
 
-    public void deleteP1ConfigItem(String itemNo) {
+    public void deleteEntryConfigItem(String itemNo) {
         String normalizedItemNo = normalizeCode(itemNo, "itemNo");
-        CrmP1ConfigItemView current = loadP1ConfigItem(normalizedItemNo)
-                .orElseThrow(() -> new BizException("ADMIN_CRM_P1_ITEM_NOT_FOUND", "CRM P1 配置不存在"));
+        CrmEntryConfigItemView current = loadEntryConfigItem(normalizedItemNo)
+                .orElseThrow(() -> new BizException("ADMIN_CRM_ENTRY_ITEM_NOT_FOUND", "CRM 会员功能入口配置不存在"));
         int affected = jdbcTemplate.update(
                 """
-                        UPDATE crm_p1_config_item
+                        UPDATE crm_entry_config_item
                            SET deleted = TRUE,
                                status = 'DISABLED',
                                updated_at = CURRENT_TIMESTAMP,
@@ -454,9 +454,9 @@ public class CrmConfigRepository {
                 normalizedItemNo
         );
         if (affected <= 0) {
-            throw new BizException("ADMIN_CRM_P1_ITEM_NOT_FOUND", "CRM P1 配置不存在");
+            throw new BizException("ADMIN_CRM_ENTRY_ITEM_NOT_FOUND", "CRM 会员功能入口配置不存在");
         }
-        evictP1Config(current.itemType(), normalizedItemNo);
+        evictEntryConfig(current.itemType(), normalizedItemNo);
     }
 
     private Optional<CrmMemberLevelRuleView> loadLevel(String levelCode) {
@@ -478,19 +478,19 @@ public class CrmConfigRepository {
         }
     }
 
-    private Optional<CrmP1ConfigItemView> loadP1ConfigItem(String itemNo) {
+    private Optional<CrmEntryConfigItemView> loadEntryConfigItem(String itemNo) {
         try {
-            CrmP1ConfigItemView item = jdbcTemplate.queryForObject(
+            CrmEntryConfigItemView item = jdbcTemplate.queryForObject(
                     """
                             SELECT item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
                                    price_cent, original_price_cent, points_cost, stock_total, stock_available,
                                    badge_text, tag_text, sort_order, status, start_at, end_at, extra_payload,
                                    description, created_at, updated_at
-                              FROM crm_p1_config_item
+                              FROM crm_entry_config_item
                              WHERE item_no = ?
                                AND deleted = FALSE
                             """,
-                    this::mapP1ConfigItem,
+                    this::mapEntryConfigItem,
                     itemNo
             );
             return Optional.ofNullable(item);
@@ -553,8 +553,8 @@ public class CrmConfigRepository {
         );
     }
 
-    private CrmP1ConfigItemView mapP1ConfigItem(ResultSet rs, int rowNum) throws SQLException {
-        return new CrmP1ConfigItemView(
+    private CrmEntryConfigItemView mapEntryConfigItem(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmEntryConfigItemView(
                 rs.getString("item_no"),
                 rs.getString("item_type"),
                 rs.getString("item_name"),
@@ -640,10 +640,10 @@ public class CrmConfigRepository {
         redisTemplate.delete(CrmRedisKeys.benefitAllList(levelCode));
     }
 
-    private void evictP1Config(String itemType, String itemNo) {
-        redisTemplate.delete(CrmRedisKeys.p1ConfigItem(itemNo));
-        redisTemplate.delete(CrmRedisKeys.p1ConfigActiveList(itemType));
-        redisTemplate.delete(CrmRedisKeys.p1ConfigAllList(itemType));
+    private void evictEntryConfig(String itemType, String itemNo) {
+        redisTemplate.delete(CrmRedisKeys.entryConfigItem(itemNo));
+        redisTemplate.delete(CrmRedisKeys.entryConfigActiveList(itemType));
+        redisTemplate.delete(CrmRedisKeys.entryConfigAllList(itemType));
     }
 
     private String normalizeCode(String value, String field) {

@@ -21,8 +21,6 @@ public class AdminConsoleSecurityProperties {
             "/api/admin-config/defaults",
             "/api/admin-config/cms/resources/active",
             "/api/admin-config/cms/resources/**",
-            "/api/admin-config/crm/p1/items/active",
-            "/api/admin-config/crm/p1/items/**",
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
