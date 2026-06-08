@@ -29,4 +29,8 @@
 - 本地执行 `~/.local/bin/mvn -q -pl hellokitty-park-bff-service,hellokitty-park-promotion-service,hellokitty-park-pay-service -am test` 通过。
 - 新增 JWT 回归测试确认 accessToken payload 不包含 `ext/plat/appId/externalUserId/openId/memberNo`。
 - 新增 promotion 快照归属测试确认不同用户不能锁定他人的试算快照。
-- UAT 待发布后验证：匿名 `/api/member/status` 返回 `404 BFF_ROUTE_NOT_FOUND`；新 accessToken payload 无身份字段；匿名 BFF 业务接口仍返回 `401 AUTH_TOKEN_MISSING`。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `promotion`、`pay`、`bff`，随后补发 BFF 过滤器顺序热修；该 fallback 使用 Jenkins job 维护的 shell 脚本，但没有正常 Jenkins Web build 号。
+- UAT 健康检查：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`X-Trace-Id=60f2d5c0aa814da5a446d82dd360738a`。
+- UAT 内部路径阻断：匿名 `GET /api/member/status` 返回 `404 BFF_ROUTE_NOT_FOUND`，`X-Trace-Id=6e14772a4c7643a592d68ee9931304ee`。
+- UAT 匿名鉴权：`GET /api/bff/crm/profile` 返回 `401 AUTH_TOKEN_MISSING`，`GET /api/bff/promotion/coupons/available?sceneType=TICKET&userId=attacker&orderAmountCent=0` 返回 `401 AUTH_TOKEN_MISSING`。
+- UAT 微信 mock 登录未开启，伪造 appId/code 返回 `400 MINI_PROGRAM_WECHAT_LOGIN_FAILED`；未用真实一次性 code 做登录态 200 验证。
