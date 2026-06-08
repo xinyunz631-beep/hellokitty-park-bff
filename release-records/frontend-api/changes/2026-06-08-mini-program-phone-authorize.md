@@ -4,8 +4,8 @@
 
 - 日期：2026-06-08
 - 分支：`uat`
-- 提交：待提交
-- 发布环境：UAT 待发布
+- 运行提交：`30d37b1 feat(bff): 新增小程序授权手机号`
+- 发布环境：UAT
 - 影响端：小程序
 - 变更类型：新增接口 / 鉴权 / 会员资料写入
 
@@ -73,4 +73,10 @@
 - 请求：`mvn -q -pl hellokitty-park-bff-service -am test`
 - 结果：通过
 - 环境：UAT
-- 结果：待 Jenkins 发布后验证
+- 发布：Jenkins job shell fallback，`hellokitty-park-deploy`，分支 `uat`，模块 `bff`，运行提交 `30d37b1`。本地 Jenkins Web/API 凭据缺失，fallback 执行 Jenkins job 配置内维护的 shell 脚本；该方式没有正常 Jenkins Web build number/build URL。
+- 请求：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+- 结果：`200 UP`，`X-Trace-Id=046efe698a8e46149e28f143af7e43dc`
+- 请求：匿名 `POST https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/phone/authorize`
+- 结果：`401 AUTH_TOKEN_MISSING`，证明新路由已挂载并受登录态保护，`X-Trace-Id=6ec2212f431c45a1aab6050ee98d78f5`
+- 请求：`POST https://hellokitty-uat.yoursite.xin/api/bff/auth/refresh`，body `{"refreshToken":"definitely-invalid-refresh-token"}`
+- 结果：`400 AUTH_REFRESH_TOKEN_INVALID`，证明 BFF 和 Redis 登录态读取路径正常，`X-Trace-Id=a310e7b9d87e44dea189d60f48c00519`
