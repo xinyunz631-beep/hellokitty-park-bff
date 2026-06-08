@@ -1,0 +1,93 @@
+sequenceDiagram
+    autonumber
+    participant MP as "小程序"
+    participant BFF as "bff-service"
+    participant Admin as "admin-config-service"
+    participant Menu as "menu-service"
+    participant Redis as "Redis"
+    participant ConfigDB as "配置库"
+    participant H5 as "深大/智游宝外部 H5 页面"
+    participant OrderProxy as "order-service 三方代理"
+    participant Third as "thirdparty-service"
+    participant Shenda as "深大 mobileapi"
+    participant ZYB as "智游宝 XML 网关"
+    participant LogDB as "thirdparty_api_call_log"
+    participant Gap as "当前缺口"
+
+    Note over MP,H5: 当前后端只提供配置和三方代理能力，不负责渲染外部页面；小程序拿到 URL 后由前端打开 WebView/H5。
+    MP->>BFF: GET /api/bff/purchase/resources 或 /api/bff/cms/resources
+    BFF->>Admin: GET /api/admin-config/cms/resources/active
+    Admin->>Redis: 查 CMS 资源位缓存
+    alt 缓存未命中
+        Admin->>ConfigDB: 查询 admin_cms_resource_slot
+        Admin->>Redis: 回填启用资源位缓存
+    end
+    Admin-->>BFF: CmsResourceSlotView(linkType,linkTarget)
+
+    MP->>BFF: GET /api/bff/purchase/menus
+    BFF->>Menu: GET /api/menu/purchase/list
+    Menu->>Redis: 查购票菜单缓存
+    alt 缓存未命中
+        Menu->>ConfigDB: 查询 menu_purchase_item
+        Menu->>Redis: 回填菜单缓存
+    end
+    Menu-->>BFF: PurchaseMenuItemView(linkType,linkTarget)
+
+    MP->>BFF: GET /api/bff/content/mini-program/ads?pagecode=index
+    BFF->>Admin: GET /api/admin-config/content/mini-program/ads
+    Admin->>ConfigDB: 查询启用且在有效期内的广告
+    Admin-->>BFF: MiniProgramAdView(jumpType,jumpUrl)
+    BFF-->>MP: 外链配置
+    MP->>H5: 按 linkType=URL 或 jumpType=h5 打开外部页面
+
+    opt 外部页面或内部服务发起深大订单能力
+        H5->>OrderProxy: POST /api/order/thirdparty/shenda/orders/try-calc
+        OrderProxy->>Third: POST /api/thirdparty/order/shenda/orders/try-calc
+        Third->>Third: 检查深大 externalLoginKey 缓存
+        alt token 缺失或过期
+            Third->>Shenda: login(USERNAME,PASSWORD)
+            Shenda-->>Third: externalLoginKey
+            Third->>Third: 缓存 token，默认 TTL 25 分钟
+        end
+        Third->>Shenda: tryCalcOrder 表单 POST(productInfo,store,externalLoginKey)
+        Shenda-->>Third: JSON 试算结果
+        Third->>LogDB: 保存脱敏请求、响应、耗时
+        Third-->>OrderProxy: ShendaMobileApiResponse
+        OrderProxy-->>H5: 试算结果
+
+        H5->>OrderProxy: POST /api/order/thirdparty/shenda/orders/confirm(billNum)
+        OrderProxy->>Third: POST /api/thirdparty/order/shenda/orders/confirm
+        Third->>Shenda: confirmOrder 表单 POST
+        Shenda-->>Third: JSON 确认结果
+        Third->>LogDB: 保存脱敏请求、响应、耗时
+        Third-->>OrderProxy: ShendaMobileApiResponse
+        OrderProxy-->>H5: 深大外部订单结果
+    end
+
+    opt 外部页面或内部服务发起智游宝发码和凭证查询
+        H5->>OrderProxy: POST /api/order/thirdparty/zhiyoubao/orders/send-code
+        OrderProxy->>Third: POST /api/thirdparty/order/zhiyoubao/orders/send-code
+        Third->>ZYB: SEND_CODE_REQ XML + sign
+        ZYB-->>Third: XML(code,description,orderCode 等)
+        Third->>LogDB: 保存脱敏 XML 摘要、返回码、耗时
+        Third-->>OrderProxy: ZhiyoubaoGatewayResponse
+        OrderProxy-->>H5: 发码结果
+
+        H5->>OrderProxy: GET /api/order/thirdparty/zhiyoubao/orders/{orderCode}/code-image
+        OrderProxy->>Third: GET /api/thirdparty/order/zhiyoubao/orders/{orderCode}/code-image
+        Third->>ZYB: SEND_CODE_IMG_REQ XML + sign
+        ZYB-->>Third: 二维码/凭证字段 XML
+        Third->>LogDB: 保存三方调用日志
+        Third-->>OrderProxy: 电子凭证
+        OrderProxy-->>H5: 展示二维码/电子码
+
+        H5->>OrderProxy: GET /api/order/thirdparty/zhiyoubao/orders/{orderCode}/check-status
+        OrderProxy->>Third: GET /api/thirdparty/order/zhiyoubao/orders/{orderCode}/check-status
+        Third->>ZYB: CHECK_STATUS_QUERY_REQ XML + sign
+        ZYB-->>Third: 核销状态 XML
+        Third->>LogDB: 保存三方调用日志
+        Third-->>OrderProxy: 核销状态
+        OrderProxy-->>H5: 核销状态
+    end
+
+    Note over Gap,OrderProxy: 当前仓库未发现小程序订单支付成功后自动调用深大确认或智游宝发码的编排；这些三方接口目前是可调用代理能力。
