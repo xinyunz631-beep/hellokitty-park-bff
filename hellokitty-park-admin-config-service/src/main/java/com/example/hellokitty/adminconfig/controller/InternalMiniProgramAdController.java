@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * BFF 调用的 admin-config 小程序广告只读接口。
  */
@@ -42,6 +44,14 @@ public class InternalMiniProgramAdController {
         String resolvedPageCode = StringUtils.hasText(pagecode) ? pagecode : pageCode;
         log.info("内部查询小程序可见广告 pageCode={}", resolvedPageCode);
         return ApiResponse.ok(miniProgramAdService.visiblePageAds(resolvedPageCode));
+    }
+
+    @GetMapping("/slots/{slotCode}/ads")
+    @Operation(summary = "按资源位查询小程序可见广告", description = "BFF 使用，只返回启用页面、启用资源位、启用且在有效期内的广告。")
+    @RateLimited(resource = "admin-config-http-mini-program-visible-slot-ad-list")
+    public ApiResponse<List<MiniProgramAdView>> visibleSlotAds(@PathVariable String slotCode) {
+        log.info("内部按资源位查询小程序可见广告 slotCode={}", slotCode);
+        return ApiResponse.ok(miniProgramAdService.visibleSlotAds(slotCode));
     }
 
     @GetMapping("/ads/{id}")

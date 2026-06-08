@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-07
+- 基线日期：2026-06-08
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
 - 代码内 Path：`/api/admin-config/...`、`/api/content/mini-program/...`
@@ -41,6 +41,8 @@
 | 认证 | POST | `/api/admin-config/auth/refresh` | 公开 | `AdminConsoleRefreshRequest` | `AdminConsoleTokenResponse` | 使用 `refreshToken` 轮换新的 `accessToken` 和 `refreshToken` |
 | 认证 | POST | `/api/admin-config/auth/logout` | 登录 | `AdminConsoleLogoutRequest?` | `null` | 当前 `accessToken` 立即失效，可选同时失效 `refreshToken` |
 | 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessAccountPermissionView` | 查询当前登录账号、角色和权限资源 |
+| 认证 | POST | `/api/admin-config/auth/password/change` | 登录 | `AdminConsolePasswordChangeRequest` | `null` | 当前账号校验原密码后修改本人密码 |
+| 认证 | PUT | `/api/admin-config/auth/me/profile` | 登录 | `AdminConsoleProfileUpdateRequest` | `AdminAccessAccountView` | 当前账号更新展示名称、手机号和邮箱 |
 
 ### 鉴权规则
 
@@ -53,6 +55,8 @@
 | 账号禁用、锁定或已删除 | 清理本地登录态，提示联系管理员 | `401 ADMIN_AUTH_ACCOUNT_DISABLED`、`401 ADMIN_AUTH_ACCOUNT_NOT_FOUND` |
 | 核销 App 账号未分配核销操作员角色 | 在账号管理中分配 `VERIFIER_OPERATOR` 角色后重新登录 | `400 ADMIN_AUTH_VERIFIER_ROLE_REQUIRED` |
 | 有匹配 API 权限定义但当前账号角色未授权 | 隐藏对应菜单/按钮或提示无权限 | `403 ADMIN_AUTH_ACCESS_DENIED` |
+| 本人修改密码时原密码错误或两次新密码不一致 | 停留在当前表单并提示用户修正 | `400 ADMIN_AUTH_CURRENT_PASSWORD_INVALID`、`400 ADMIN_AUTH_PASSWORD_CONFIRM_MISMATCH` |
+| 非 `ALL` 数据权限账号访问其他账号或其他人的治理日志 | 隐藏跨账号查询入口，默认只查询本人数据 | `400 ADMIN_ACCESS_DATA_SCOPE_DENIED` |
 
 前端必须保存并发送：
 
@@ -85,6 +89,7 @@
 | 账号权限管理 | 账号管理 | `ACCESS_ACCOUNT` | `ACCESS_ACCOUNT_CREATE`、`ACCESS_ACCOUNT_EDIT`、`ACCESS_ACCOUNT_DELETE`、`ACCESS_ACCOUNT_RESET_PASSWORD` | `API_ADMIN_ACCESS_ACCOUNT_READ`、`API_ADMIN_ACCESS_ACCOUNT_WRITE`、`API_ADMIN_ACCESS_ACCOUNT_DELETE` |
 | 账号权限管理 | 角色管理 | `ACCESS_ROLE` | `ACCESS_ROLE_CREATE`、`ACCESS_ROLE_EDIT`、`ACCESS_ROLE_DELETE` | `API_ADMIN_ACCESS_ROLE_READ`、`API_ADMIN_ACCESS_ROLE_WRITE`、`API_ADMIN_ACCESS_ROLE_DELETE` |
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
+| 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
 一级菜单编码：`DASHBOARD`、`CONTENT`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
@@ -144,6 +149,32 @@
 | 权限 | GET | `/api/admin-config/access/permissions/{permissionCode}` | path `permissionCode` | `AdminAccessPermissionView` | 查询权限资源详情 |
 | 权限 | POST | `/api/admin-config/access/permissions` | `AdminAccessPermissionUpsertRequest` | `AdminAccessPermissionView` | 新增或更新权限资源 |
 | 权限 | DELETE | `/api/admin-config/access/permissions/{permissionCode}` | path `permissionCode` | `null` | 软删除权限资源，存在子节点时不允许删除 |
+
+账号权限管理规则：
+
+- 角色 `dataScope=ALL` 或超级管理员可查看全部账号和治理日志；`SELF`、`DEPT`、`CUSTOM` 当前按本人账号过滤，后续接入组织或自定义范围后再扩展。
+- 同一账号拥有多个角色时，只要存在一个启用角色是 `ALL`，就按全量数据权限处理。
+- 账号列表、账号详情、账号权限聚合、登录日志和操作审计都会应用 dataScope；非 `ALL` 账号访问其他账号详情返回 `ADMIN_ACCESS_DATA_SCOPE_DENIED`。
+- 保存权限资源时会校验父子关系，形成循环引用返回 `ADMIN_ACCESS_PERMISSION_PARENT_CYCLE`。
+
+### 后台治理
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 操作审计 | GET | `/api/admin-config/access/governance/operation-audits` | query `operatorAccountNo?`, `objectType?`, `objectId?`, `action?`, `success?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceAuditLogView>` | 分页查询后台操作审计 |
+| 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/by-object` | query `objectType`, `objectId`, `success?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceAuditLogView>` | 按操作对象查询审计历史 |
+| 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/by-operator` | query `operatorAccountNo`, `success?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceAuditLogView>` | 按操作人查询审计历史 |
+| 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/{auditId}` | path `auditId` | `AdminGovernanceAuditLogView` | 查询操作审计详情 |
+| 登录日志 | GET | `/api/admin-config/access/governance/login-logs` | query `keyword?`, `success?`, `accountNo?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceLoginLogView>` | 查询后台登录成功和失败记录 |
+| 登录日志 | GET | `/api/admin-config/access/governance/login-logs/{loginId}` | path `loginId` | `AdminGovernanceLoginLogView` | 查询登录日志详情 |
+
+治理规则：
+
+- 登录日志记录 `/api/admin-config/auth/login` 的成功和失败，包含登录账号、成功状态、错误码、IP、设备标识和时间。
+- 操作审计自动记录已登录账号发起的管理端写请求，包括新增、编辑、删除、修改密码、更新个人资料、登出等；`GET`、`HEAD`、`OPTIONS` 以及登录、刷新、验证码接口不写操作审计。
+- 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
+- dataScope 会过滤列表和详情：非 `ALL` 账号只能看到本人登录日志和本人操作审计。
+- 日志不存在时分别返回 `ADMIN_GOVERNANCE_LOGIN_LOG_NOT_FOUND`、`ADMIN_GOVERNANCE_AUDIT_LOG_NOT_FOUND`。
 
 ### CMS 资源位配置
 
@@ -289,6 +320,22 @@
 | --- | --- | --- |
 | `refreshToken` | 否 | 传入时一并失效该刷新令牌 |
 
+### `AdminConsolePasswordChangeRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `currentPassword` | 是 | 当前账号原密码 |
+| `newPassword` | 是 | 新密码，8 到 64 位 |
+| `confirmPassword` | 是 | 确认新密码，必须与 `newPassword` 一致 |
+
+### `AdminConsoleProfileUpdateRequest`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `displayName` | 是 | 展示名称，最多 128 字符 |
+| `phone` | 否 | 手机号，最多 32 字符 |
+| `email` | 否 | 邮箱，需符合邮箱格式，最多 128 字符 |
+
 ### `AdminConsoleTokenResponse`
 
 | 字段 | 说明 |
@@ -377,6 +424,33 @@
 | `status` | 否 | `ENABLED`、`DISABLED`，默认 `ENABLED` |
 | `description` | 否 | 说明 |
 | `updatedBy` | 否 | 更新人 |
+
+### `AdminGovernanceAuditLogView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `auditId` | 操作审计日志编号 |
+| `operatorAccountNo` / `operatorUsername` / `operatorDisplayName` | 操作人账号编号、登录名和展示名 |
+| `action` | 操作动作，通常为 HTTP 方法 |
+| `objectType` / `objectId` | 按请求路径解析出的操作对象类型和对象编号 |
+| `requestMethod` / `requestPath` / `requestQuery` | 请求方法、路径和查询参数 |
+| `httpStatus` / `success` | HTTP 状态码和是否成功 |
+| `errorCode` / `errorMessage` | 失败时的业务错误码和错误描述 |
+| `clientIp` / `userAgent` | 客户端 IP 和设备浏览器标识 |
+| `traceId` | 请求链路追踪 ID |
+| `occurredAt` / `durationMs` | 操作发生时间和耗时毫秒数 |
+
+### `AdminGovernanceLoginLogView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `loginId` | 登录日志编号 |
+| `username` | 登录时提交的用户名 |
+| `accountNo` / `displayName` | 登录成功后关联的账号编号和展示名，失败时可能为空 |
+| `success` | 是否登录成功 |
+| `errorCode` / `errorMessage` | 登录失败时的业务错误码和错误描述 |
+| `clientIp` / `userAgent` | 客户端 IP 和设备浏览器标识 |
+| `loginAt` | 登录发生时间 |
 
 ### `CmsResourceSlotUpsertRequest`
 

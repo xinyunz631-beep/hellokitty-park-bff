@@ -283,6 +283,18 @@ public class MiniProgramAdRepository {
                 .map(this::toAdDetailView);
     }
 
+    public List<MiniProgramAdView> findVisibleSlotAds(String slotCode) {
+        String normalizedSlotCode = normalizeCode(slotCode, "slotCode");
+        SlotRow slot = miniProgramAdMapper.findVisibleSlotRow(normalizedSlotCode);
+        if (slot == null) {
+            throw new BizException("MINI_PROGRAM_AD_SLOT_NOT_VISIBLE", "小程序广告资源位不存在或不可见");
+        }
+        return miniProgramAdMapper.findVisibleAdRowsBySlotCode(normalizedSlotCode)
+                .stream()
+                .map(this::toAdView)
+                .toList();
+    }
+
     public Optional<MiniProgramAdView> findVisibleAd(String identity) {
         return Optional.ofNullable(miniProgramAdMapper.findVisibleAdRowByIdentity(normalizeCode(identity, "adId")))
                 .map(this::toAdDetailView);

@@ -30,6 +30,7 @@ public class AdminConsoleSecurityProperties {
             "/actuator/health/**",
             "/api/admin-config/content/mini-program/ads",
             "/api/admin-config/content/mini-program/ads/**",
+            "/api/admin-config/content/mini-program/slots/**",
             "/error"
     ));
 

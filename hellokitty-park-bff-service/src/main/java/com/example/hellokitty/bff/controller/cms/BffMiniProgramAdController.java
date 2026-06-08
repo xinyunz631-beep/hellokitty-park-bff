@@ -15,10 +15,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
- * 小程序广告公开读取接口。
+ * 小程序广告登录后读取接口。
  */
-@Tag(name = "BFF 小程序广告接口", description = "小程序页面广告公开读取入口")
+@Tag(name = "BFF 小程序广告接口", description = "小程序页面广告登录后读取入口")
 @RestController
 @RequestMapping("/api/bff/content/mini-program")
 public class BffMiniProgramAdController {
@@ -37,6 +39,14 @@ public class BffMiniProgramAdController {
     public ApiResponse<MiniProgramAdPageAdsResponse> ads(@RequestParam String pagecode) {
         log.info("bff.content.mini-program.ads pagecode={}", pagecode);
         return adminConfigClient.miniProgramAds(pagecode);
+    }
+
+    @GetMapping("/slots/{slotCode}/ads")
+    @Operation(summary = "按资源位查询小程序广告", description = "小程序登录后按资源位读取可见广告，适用于查看更多列表页。")
+    @RateLimited(resource = "bff-mini-program-slot-ads")
+    public ApiResponse<List<MiniProgramAdView>> slotAds(@PathVariable String slotCode) {
+        log.info("bff.content.mini-program.slot-ads slotCode={}", slotCode);
+        return adminConfigClient.miniProgramSlotAds(slotCode);
     }
 
     @GetMapping("/ads/{id}")

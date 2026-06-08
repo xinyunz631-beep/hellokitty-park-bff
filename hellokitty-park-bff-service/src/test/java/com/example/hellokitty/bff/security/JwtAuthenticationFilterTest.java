@@ -30,6 +30,7 @@ class JwtAuthenticationFilterTest {
         assertProtected("GET", "/api/bff/purchase/resources");
         assertProtected("GET", "/api/bff/content/mini-program/ads");
         assertProtected("GET", "/api/bff/content/mini-program/ads/1001");
+        assertProtected("GET", "/api/bff/content/mini-program/slots/index_hot_project/ads");
     }
 
     private void assertPublic(String method, String path) throws Exception {

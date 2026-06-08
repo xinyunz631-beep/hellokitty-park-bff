@@ -3,10 +3,13 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLoginAccount;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLoginRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleLogoutRequest;
+import com.example.hellokitty.adminconfig.auth.AdminConsolePasswordChangeRequest;
+import com.example.hellokitty.adminconfig.auth.AdminConsoleProfileUpdateRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
 import com.example.hellokitty.adminconfig.auth.VerifierLoginRequest;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.security.AdminConsoleIssuedAccessToken;
 import com.example.hellokitty.adminconfig.security.AdminConsoleJwtTokenService;
@@ -15,6 +18,7 @@ import com.example.hellokitty.adminconfig.security.AdminConsoleSecurityPropertie
 import com.example.hellokitty.adminconfig.security.AdminConsoleTokenStore;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.error.BizException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -47,24 +51,53 @@ public class AdminConsoleAuthService {
 
     private final AdminConsoleCaptchaService captchaService;
 
+    private final AdminGovernanceService adminGovernanceService;
+
     public AdminConsoleAuthService(
             AdminAccessRepository adminAccessRepository,
             AdminConsoleJwtTokenService jwtTokenService,
             AdminConsoleTokenStore tokenStore,
             AdminConsoleSecurityProperties properties,
-            AdminConsoleCaptchaService captchaService
+            AdminConsoleCaptchaService captchaService,
+            AdminGovernanceService adminGovernanceService
     ) {
         this.adminAccessRepository = adminAccessRepository;
         this.jwtTokenService = jwtTokenService;
         this.tokenStore = tokenStore;
         this.properties = properties;
         this.captchaService = captchaService;
+        this.adminGovernanceService = adminGovernanceService;
     }
 
     @Transactional
-    public AdminConsoleTokenResponse login(AdminConsoleLoginRequest request) {
-        captchaService.verify(request.captchaKey(), request.captchaCode());
-        return authenticate(request.username(), request.password());
+    public AdminConsoleTokenResponse login(AdminConsoleLoginRequest request, HttpServletRequest servletRequest) {
+        try {
+            captchaService.verify(request.captchaKey(), request.captchaCode());
+            AdminConsoleLoginAccount account = authenticateAccount(request.username(), request.password());
+            adminAccessRepository.touchLastLogin(account.accountNo());
+            AdminConsoleTokenResponse response = issueTokenPair(account);
+            adminGovernanceService.recordLogin(
+                    request.username(),
+                    account.accountNo(),
+                    account.displayName(),
+                    true,
+                    null,
+                    null,
+                    servletRequest
+            );
+            return response;
+        } catch (BizException exception) {
+            adminGovernanceService.recordLogin(
+                    request.username(),
+                    null,
+                    null,
+                    false,
+                    exception.code(),
+                    exception.getMessage(),
+                    servletRequest
+            );
+            throw exception;
+        }
     }
 
     @Transactional
@@ -123,6 +156,31 @@ public class AdminConsoleAuthService {
 
     public AdminAccessAccountPermissionView me(AdminConsoleUser user) {
         return adminAccessRepository.findAccountPermissions(user.accountNo());
+    }
+
+    @Transactional
+    public void changePassword(AdminConsoleUser user, AdminConsolePasswordChangeRequest request) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BizException("ADMIN_AUTH_PASSWORD_CONFIRM_MISMATCH", "两次输入的新密码不一致");
+        }
+        AdminConsoleLoginAccount account = adminAccessRepository.findLoginAccountByAccountNo(user.accountNo())
+                .orElseThrow(() -> new BizException("ADMIN_AUTH_ACCOUNT_NOT_FOUND", "控制台账号不存在"));
+        assertAccountEnabled(account);
+        if (!matchesPassword(request.currentPassword(), account.passwordHash())) {
+            throw new BizException("ADMIN_AUTH_CURRENT_PASSWORD_INVALID", "当前密码不正确");
+        }
+        adminAccessRepository.resetPassword(account.accountNo(), request.newPassword(), user.username());
+    }
+
+    @Transactional
+    public AdminAccessAccountView updateProfile(AdminConsoleUser user, AdminConsoleProfileUpdateRequest request) {
+        return adminAccessRepository.updateProfile(
+                user.accountNo(),
+                request.displayName(),
+                request.phone(),
+                request.email(),
+                user.username()
+        );
     }
 
     private AdminConsoleTokenResponse issueTokenPair(AdminConsoleLoginAccount account) {

@@ -53,6 +53,12 @@ public interface AdminConfigClient extends ModuleStatusClient {
     ApiResponse<MiniProgramAdPageAdsResponse> miniProgramAds(@RequestParam("pagecode") String pagecode);
 
     /**
+     * 按资源位查询小程序可见广告。
+     */
+    @GetMapping("/content/mini-program/slots/{slotCode}/ads")
+    ApiResponse<List<MiniProgramAdView>> miniProgramSlotAds(@PathVariable("slotCode") String slotCode);
+
+    /**
      * 查询单个小程序可见广告。
      */
     @GetMapping("/content/mini-program/ads/{adNo}")

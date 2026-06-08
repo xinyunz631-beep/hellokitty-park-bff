@@ -127,6 +127,11 @@ public class MiniProgramAdService {
         return miniProgramAdRepository.findPageAds(pageCode, true);
     }
 
+    @RateLimited(resource = "admin-config-mini-program-ad-visible-slot-list")
+    public List<MiniProgramAdView> visibleSlotAds(String slotCode) {
+        return miniProgramAdRepository.findVisibleSlotAds(slotCode);
+    }
+
     @RateLimited(resource = "admin-config-mini-program-ad-detail")
     public MiniProgramAdView ad(String adId) {
         return miniProgramAdRepository.findAd(adId)

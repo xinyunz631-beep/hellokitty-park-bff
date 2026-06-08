@@ -122,6 +122,9 @@
                    AND ar.role_code = #{roleCode}
             )
         </if>
+        <if test="visibleAccountNo != null">
+            AND a.account_no = #{visibleAccountNo}
+        </if>
     </sql>
 
     <select id="countAccounts" resultType="long">
@@ -219,6 +222,18 @@
     <update id="resetPassword">
         UPDATE admin_access_account
            SET password_hash = #{passwordHash},
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE account_no = #{accountNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProfile">
+        UPDATE admin_access_account
+           SET display_name = #{displayName},
+               phone = #{phone},
+               email = #{email},
                updated_by = #{updatedBy},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
@@ -475,5 +490,15 @@
           FROM admin_access_permission
          WHERE permission_code = #{permissionCode}
            AND deleted = FALSE
+    </select>
+
+    <select id="countAllDataScopeRolesByAccountNo" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_account_role ar
+          JOIN admin_access_role r ON r.role_code = ar.role_code
+         WHERE ar.account_no = #{accountNo}
+           AND r.deleted = FALSE
+           AND r.status = 'ENABLED'
+           AND r.data_scope = 'ALL'
     </select>
 </mapper>

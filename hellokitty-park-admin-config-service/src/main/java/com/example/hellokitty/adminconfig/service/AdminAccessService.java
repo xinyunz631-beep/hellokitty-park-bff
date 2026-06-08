@@ -11,6 +11,7 @@ import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
@@ -32,17 +33,26 @@ public class AdminAccessService {
 
     @RateLimited(resource = "admin-config-access-account-list")
     public AdminAccessPageResponse<AdminAccessAccountView> accounts(
+            AdminConsoleUser user,
             String keyword,
             String status,
             String roleCode,
             int page,
             int size
     ) {
-        return adminAccessRepository.findAccounts(keyword, status, roleCode, page, size);
+        return adminAccessRepository.findAccounts(
+                keyword,
+                status,
+                roleCode,
+                adminAccessRepository.visibleAccountNoForDataScope(user),
+                page,
+                size
+        );
     }
 
     @RateLimited(resource = "admin-config-access-account-detail")
-    public AdminAccessAccountView account(String accountNo) {
+    public AdminAccessAccountView account(AdminConsoleUser user, String accountNo) {
+        assertAccountVisible(user, accountNo);
         return adminAccessRepository.findAccount(accountNo)
                 .orElseThrow(() -> new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在"));
     }
@@ -78,7 +88,8 @@ public class AdminAccessService {
     }
 
     @RateLimited(resource = "admin-config-access-account-permissions")
-    public AdminAccessAccountPermissionView accountPermissions(String accountNo) {
+    public AdminAccessAccountPermissionView accountPermissions(AdminConsoleUser user, String accountNo) {
+        assertAccountVisible(user, accountNo);
         return adminAccessRepository.findAccountPermissions(accountNo);
     }
 
@@ -156,5 +167,12 @@ public class AdminAccessService {
     @RateLimited(resource = "admin-config-access-permission-delete")
     public void deletePermission(String permissionCode) {
         adminAccessRepository.deletePermission(permissionCode);
+    }
+
+    private void assertAccountVisible(AdminConsoleUser user, String accountNo) {
+        String visibleAccountNo = adminAccessRepository.visibleAccountNoForDataScope(user);
+        if (visibleAccountNo != null && !visibleAccountNo.equalsIgnoreCase(accountNo)) {
+            throw new BizException("ADMIN_ACCESS_DATA_SCOPE_DENIED", "数据权限不允许访问该后台账号");
+        }
     }
 }

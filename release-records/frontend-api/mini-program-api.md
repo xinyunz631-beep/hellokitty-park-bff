@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-07
+- 基线日期：2026-06-08
 - 来源模块：`hellokitty-park-bff-service`
 - 来源代码：`src/main/java/com/example/hellokitty/bff/controller`
 - 代码内 Path：`/api/bff/...`
@@ -87,6 +87,7 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验 |
 | 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `List<MiniProgramAdView>` | 按资源位直接查询可见广告，适用于“热玩项目查看更多”等列表页 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
@@ -236,6 +237,7 @@ X-Body-Sha256
 小程序广告登录后读取规则：
 
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告。
+- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 只返回指定启用资源位下的可见广告；资源位存在但无可见广告时返回空数组，资源位不存在、停用或所属页面停用时返回 `MINI_PROGRAM_AD_SLOT_NOT_VISIBLE`。
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
 - `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
 - 时间字段返回 `YYYY-MM-DD HH:mm:ss`。

@@ -14,6 +14,7 @@ import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RolePermissio
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleRef;
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleRow;
 import com.example.hellokitty.adminconfig.security.AdminConsoleApiPermission;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
@@ -66,6 +67,7 @@ public class AdminAccessRepository {
             String keyword,
             String status,
             String roleCode,
+            String visibleAccountNo,
             int page,
             int size
     ) {
@@ -76,11 +78,20 @@ public class AdminAccessRepository {
                 ? normalizeValue(status, "ENABLED", ACCOUNT_STATUS, "status")
                 : null;
         String normalizedRoleCode = StringUtils.hasText(roleCode) ? normalizeCode(roleCode, "roleCode") : null;
-        long total = adminAccessMapper.countAccounts(keywordLike, normalizedStatus, normalizedRoleCode);
+        String normalizedVisibleAccountNo = StringUtils.hasText(visibleAccountNo)
+                ? normalizeCode(visibleAccountNo, "visibleAccountNo")
+                : null;
+        long total = adminAccessMapper.countAccounts(
+                keywordLike,
+                normalizedStatus,
+                normalizedRoleCode,
+                normalizedVisibleAccountNo
+        );
         List<AccountRow> rows = adminAccessMapper.findAccountRows(
                 keywordLike,
                 normalizedStatus,
                 normalizedRoleCode,
+                normalizedVisibleAccountNo,
                 normalizedSize,
                 (normalizedPage - 1) * normalizedSize
         );
@@ -175,6 +186,28 @@ public class AdminAccessRepository {
             throw new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在");
         }
         adminAccessMapper.resetPassword(normalizedAccountNo, hashPassword(newPassword.trim()), updatedBy);
+    }
+
+    public AdminAccessAccountView updateProfile(
+            String accountNo,
+            String displayName,
+            String phone,
+            String email,
+            String updatedBy
+    ) {
+        String normalizedAccountNo = normalizeCode(accountNo, "accountNo");
+        int affected = adminAccessMapper.updateProfile(
+                normalizedAccountNo,
+                displayName,
+                trimToNull(phone),
+                trimToNull(email),
+                updatedBy
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在");
+        }
+        return findAccount(normalizedAccountNo)
+                .orElseThrow(() -> new IllegalStateException("更新后台账号资料后无法读取"));
     }
 
     public void deleteAccount(String accountNo) {
@@ -282,6 +315,7 @@ public class AdminAccessRepository {
         if (normalizedParentCode != null && !permissionExists(normalizedParentCode)) {
             throw new BizException("ADMIN_ACCESS_PERMISSION_PARENT_NOT_FOUND", "父级权限不存在");
         }
+        assertPermissionParentAcyclic(normalizedPermissionCode, normalizedParentCode);
         OffsetDateTime now = OffsetDateTime.now();
         adminAccessMapper.upsertPermission(
                 normalizedPermissionCode,
@@ -437,6 +471,44 @@ public class AdminAccessRepository {
 
     private boolean permissionExists(String permissionCode) {
         return adminAccessMapper.countPermissionByPermissionCode(permissionCode) > 0;
+    }
+
+    public boolean canViewAllData(AdminConsoleUser user) {
+        if (user == null) {
+            return false;
+        }
+        return user.superAdmin() || adminAccessMapper.countAllDataScopeRolesByAccountNo(user.accountNo()) > 0;
+    }
+
+    public String visibleAccountNoForDataScope(AdminConsoleUser user) {
+        if (user == null) {
+            return "__NO_AUTH_ACCOUNT__";
+        }
+        if (canViewAllData(user)) {
+            return null;
+        }
+        return user.accountNo();
+    }
+
+    private void assertPermissionParentAcyclic(String permissionCode, String parentCode) {
+        if (!StringUtils.hasText(parentCode)) {
+            return;
+        }
+        Map<String, String> parentByCode = new LinkedHashMap<>();
+        for (AdminAccessPermissionView permission : findPermissions(null, null)) {
+            parentByCode.put(permission.permissionCode(), permission.parentCode());
+        }
+        String current = parentCode;
+        Set<String> visited = new LinkedHashSet<>();
+        while (StringUtils.hasText(current)) {
+            if (permissionCode.equals(current)) {
+                throw new BizException("ADMIN_ACCESS_PERMISSION_PARENT_CYCLE", "父级权限不能形成循环引用");
+            }
+            if (!visited.add(current)) {
+                throw new BizException("ADMIN_ACCESS_PERMISSION_PARENT_CYCLE", "权限资源父子关系已存在循环");
+            }
+            current = parentByCode.get(current);
+        }
     }
 
     private List<AdminAccessPermissionNode> buildTree(List<AdminAccessPermissionView> permissions) {

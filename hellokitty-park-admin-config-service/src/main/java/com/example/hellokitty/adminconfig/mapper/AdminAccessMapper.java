@@ -18,13 +18,15 @@ public interface AdminAccessMapper {
     long countAccounts(
             @Param("keywordLike") String keywordLike,
             @Param("status") String status,
-            @Param("roleCode") String roleCode
+            @Param("roleCode") String roleCode,
+            @Param("visibleAccountNo") String visibleAccountNo
     );
 
     List<AccountRow> findAccountRows(
             @Param("keywordLike") String keywordLike,
             @Param("status") String status,
             @Param("roleCode") String roleCode,
+            @Param("visibleAccountNo") String visibleAccountNo,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -59,6 +61,14 @@ public interface AdminAccessMapper {
     int resetPassword(
             @Param("accountNo") String accountNo,
             @Param("passwordHash") String passwordHash,
+            @Param("updatedBy") String updatedBy
+    );
+
+    int updateProfile(
+            @Param("accountNo") String accountNo,
+            @Param("displayName") String displayName,
+            @Param("phone") String phone,
+            @Param("email") String email,
             @Param("updatedBy") String updatedBy
     );
 
@@ -138,6 +148,8 @@ public interface AdminAccessMapper {
     long countRoleByRoleCode(@Param("roleCode") String roleCode);
 
     long countPermissionByPermissionCode(@Param("permissionCode") String permissionCode);
+
+    long countAllDataScopeRolesByAccountNo(@Param("accountNo") String accountNo);
 
     record AccountRow(
             String accountNo,

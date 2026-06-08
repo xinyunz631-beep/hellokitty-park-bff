@@ -10,6 +10,7 @@ import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionUpsert
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.AdminAccessService;
 import com.example.hellokitty.common.api.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,6 +49,7 @@ public class AdminAccessController {
     @GetMapping("/accounts")
     @Operation(summary = "分页查询后台账号", description = "管理后台账号列表，可按关键字、状态、角色过滤。")
     public ApiResponse<AdminAccessPageResponse<AdminAccessAccountView>> accounts(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String roleCode,
@@ -55,14 +58,17 @@ public class AdminAccessController {
     ) {
         log.info("查询后台账号列表 keyword={} status={} roleCode={} page={} size={}",
                 keyword, status, roleCode, page, size);
-        return ApiResponse.ok(adminAccessService.accounts(keyword, status, roleCode, page, size));
+        return ApiResponse.ok(adminAccessService.accounts(user, keyword, status, roleCode, page, size));
     }
 
     @GetMapping("/accounts/{accountNo}")
     @Operation(summary = "查询后台账号详情", description = "查询后台账号基础信息和已分配角色。")
-    public ApiResponse<AdminAccessAccountView> account(@PathVariable String accountNo) {
+    public ApiResponse<AdminAccessAccountView> account(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String accountNo
+    ) {
         log.info("查询后台账号详情 accountNo={}", accountNo);
-        return ApiResponse.ok(adminAccessService.account(accountNo));
+        return ApiResponse.ok(adminAccessService.account(user, accountNo));
     }
 
     @PostMapping("/accounts")
@@ -96,9 +102,12 @@ public class AdminAccessController {
 
     @GetMapping("/accounts/{accountNo}/permissions")
     @Operation(summary = "查询后台账号权限", description = "聚合返回账号、角色和权限资源，用于管理后台权限预览。")
-    public ApiResponse<AdminAccessAccountPermissionView> accountPermissions(@PathVariable String accountNo) {
+    public ApiResponse<AdminAccessAccountPermissionView> accountPermissions(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String accountNo
+    ) {
         log.info("查询后台账号权限 accountNo={}", accountNo);
-        return ApiResponse.ok(adminAccessService.accountPermissions(accountNo));
+        return ApiResponse.ok(adminAccessService.accountPermissions(user, accountNo));
     }
 
     @GetMapping("/roles")

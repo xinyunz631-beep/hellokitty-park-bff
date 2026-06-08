@@ -31,7 +31,8 @@ class AdminConsoleAuthServiceVerifierTest {
             mock(AdminConsoleJwtTokenService.class),
             mock(AdminConsoleTokenStore.class),
             new AdminConsoleSecurityProperties(),
-            mock(AdminConsoleCaptchaService.class)
+            mock(AdminConsoleCaptchaService.class),
+            mock(AdminGovernanceService.class)
     );
 
     @Test

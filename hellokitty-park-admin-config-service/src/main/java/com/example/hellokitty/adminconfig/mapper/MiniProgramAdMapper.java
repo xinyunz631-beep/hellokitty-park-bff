@@ -75,6 +75,8 @@ public interface MiniProgramAdMapper {
 
     SlotRow findSlotRowByIdentity(@Param("identity") String identity);
 
+    SlotRow findVisibleSlotRow(@Param("slotCode") String slotCode);
+
     int upsertSlot(
             @Param("slotNo") String slotNo,
             @Param("pageCode") String pageCode,
@@ -116,6 +118,8 @@ public interface MiniProgramAdMapper {
     List<AdRow> findAdRowsByPageCode(@Param("pageCode") String pageCode);
 
     List<AdRow> findVisibleAdRowsByPageCode(@Param("pageCode") String pageCode);
+
+    List<AdRow> findVisibleAdRowsBySlotCode(@Param("slotCode") String slotCode);
 
     List<AdRow> findAdRowsByAdNos(@Param("adNos") List<String> adNos);
 
