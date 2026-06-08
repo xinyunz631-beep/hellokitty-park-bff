@@ -1,7 +1,7 @@
 package com.example.hellokitty.bff.auth;
 
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
-import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.bff.crm.BffCrmMemberProfileView;
 
 /**
  * 小程序授权手机号响应。
@@ -21,6 +21,6 @@ public record MiniProgramPhoneAuthorizeResponse(
 
         String countryCode,
 
-        CrmMemberProfileView profile
+        BffCrmMemberProfileView profile
 ) {
 }

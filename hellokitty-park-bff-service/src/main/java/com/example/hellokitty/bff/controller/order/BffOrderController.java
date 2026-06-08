@@ -3,6 +3,8 @@ package com.example.hellokitty.bff.controller.order;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
+import com.example.hellokitty.bff.order.BffOrderView;
+import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
@@ -73,7 +75,7 @@ public class BffOrderController {
         Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, request);
         String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
 
-        Map<String, Object> lock = callPromotionLock(quoteSnapshotNo, orderNo);
+        Map<String, Object> lock = callPromotionLock(userId, quoteSnapshotNo, orderNo);
         String promotionSnapshotNo = text(lock, "promotionSnapshotNo");
 
         OrderCreateRequest createRequest = new OrderCreateRequest(
@@ -106,6 +108,7 @@ public class BffOrderController {
             order = requireOk(orderClient.create(createRequest), "ORDER_CREATE_FAILED");
         } catch (RuntimeException ex) {
             promotionClient.release(Map.of(
+                    "userId", userId,
                     "promotionSnapshotNo", promotionSnapshotNo,
                     "orderNo", orderNo,
                     "reason", "ORDER_CREATE_FAILED"
@@ -117,29 +120,29 @@ public class BffOrderController {
         if (!Boolean.FALSE.equals(request.createPayment()) && order.payableAmountCent() > 0) {
             prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
         }
-        return ApiResponse.ok(new BffOrderSubmitResponse(order, quote, lock, prepay));
+        return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
     }
 
     @GetMapping("/{orderNo}")
     @Operation(summary = "查询订单详情", description = "小程序订单详情页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-order-detail")
-    public ApiResponse<OrderView> detail(
+    public ApiResponse<BffOrderView> detail(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String orderNo
     ) {
         log.info("bff.order.detail orderNo={}", orderNo);
-        return orderClient.detail(orderNo, user.externalUserId());
+        return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()));
     }
 
     @GetMapping
     @Operation(summary = "查询订单列表", description = "小程序我的订单页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-order-list")
-    public ApiResponse<List<OrderView>> list(
+    public ApiResponse<List<BffOrderView>> list(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(defaultValue = "TICKET") String sceneType
     ) {
         log.info("bff.order.list sceneType={}", sceneType);
-        return orderClient.list(user.externalUserId(), sceneType);
+        return mapOrdersResponse(orderClient.list(user.externalUserId(), sceneType));
     }
 
     private Map<String, Object> callPromotionQuote(
@@ -160,8 +163,9 @@ public class BffOrderController {
         return requireOk(promotionClient.quote(payload), "PROMOTION_QUOTE_FAILED");
     }
 
-    private Map<String, Object> callPromotionLock(String quoteSnapshotNo, String orderNo) {
+    private Map<String, Object> callPromotionLock(String userId, String quoteSnapshotNo, String orderNo) {
         return requireOk(promotionClient.lock(Map.of(
+                "userId", userId,
                 "quoteSnapshotNo", quoteSnapshotNo,
                 "orderNo", orderNo
         )), "PROMOTION_LOCK_FAILED");
@@ -201,6 +205,30 @@ public class BffOrderController {
         return response.data();
     }
 
+    private ApiResponse<BffOrderView> mapOrderResponse(ApiResponse<OrderView> response) {
+        if (response == null) {
+            return ApiResponse.failure("ORDER_DETAIL_UNAVAILABLE", "订单服务暂不可用");
+        }
+        return new ApiResponse<>(
+                response.success(),
+                response.code(),
+                response.message(),
+                BffOrderViews.order(response.data())
+        );
+    }
+
+    private ApiResponse<List<BffOrderView>> mapOrdersResponse(ApiResponse<List<OrderView>> response) {
+        if (response == null) {
+            return ApiResponse.failure("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
+        }
+        return new ApiResponse<>(
+                response.success(),
+                response.code(),
+                response.message(),
+                BffOrderViews.orders(response.data())
+        );
+    }
+
     private long number(Map<String, Object> data, String key) {
         Object value = data.get(key);
         if (value instanceof Number number) {
@@ -228,7 +256,7 @@ public class BffOrderController {
     }
 
     public record BffOrderSubmitResponse(
-            OrderView order,
+            BffOrderView order,
             Map<String, Object> promotionQuote,
             Map<String, Object> promotionLock,
             Map<String, Object> prepay

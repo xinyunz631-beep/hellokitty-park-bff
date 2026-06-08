@@ -21,6 +21,8 @@ public class AuthTokenStore {
 
     private static final String REFRESH_PREFIX = "hellokitty:bff:auth:refresh:";
 
+    private static final String ACCESS_PREFIX = "hellokitty:bff:auth:access:";
+
     private static final String SIGN_SECRET_PREFIX = "hellokitty:bff:auth:sign-secret:";
 
     private static final String NONCE_PREFIX = "hellokitty:bff:auth:nonce:";
@@ -75,6 +77,50 @@ public class AuthTokenStore {
     public void deleteRefreshToken(String refreshToken) {
         try {
             redisTemplate.delete(refreshKey(refreshToken));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
+    }
+
+    /**
+     * 保存 accessToken 对应的服务端登录态。JWT 中只保留 jti，不直接携带 openId/userId。
+     */
+    public void saveAccessTokenSession(String tokenId, RefreshTokenSession session, Duration ttl) {
+        try {
+            redisTemplate.opsForValue().set(accessKey(tokenId), objectMapper.writeValueAsString(session), ttl);
+        } catch (JacksonException exception) {
+            throw new BizException("AUTH_ACCESS_TOKEN_STORE_FAILED", "保存访问令牌会话失败");
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
+    }
+
+    /**
+     * 查询 accessToken 对应的服务端登录态。
+     */
+    public Optional<RefreshTokenSession> findAccessTokenSession(String tokenId) {
+        String value;
+        try {
+            value = redisTemplate.opsForValue().get(accessKey(tokenId));
+        } catch (RuntimeException exception) {
+            throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
+        }
+        if (value == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(objectMapper.readValue(value, RefreshTokenSession.class));
+        } catch (JacksonException exception) {
+            throw new BizException("AUTH_ACCESS_TOKEN_READ_FAILED", "读取访问令牌会话失败");
+        }
+    }
+
+    /**
+     * 删除 accessToken 服务端登录态。
+     */
+    public void deleteAccessTokenSession(String tokenId) {
+        try {
+            redisTemplate.delete(accessKey(tokenId));
         } catch (RuntimeException exception) {
             throw new BizException("AUTH_TOKEN_STORE_UNAVAILABLE", "登录态存储不可用");
         }
@@ -151,6 +197,10 @@ public class AuthTokenStore {
 
     private String refreshKey(String refreshToken) {
         return REFRESH_PREFIX + sha256(refreshToken);
+    }
+
+    private String accessKey(String tokenId) {
+        return ACCESS_PREFIX + tokenId;
     }
 
     private String signSecretKey(String tokenId) {

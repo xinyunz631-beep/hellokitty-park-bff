@@ -61,6 +61,9 @@ X-Body-Sha256
 - `GET` 接口即使需要登录，也不需要签名。
 - `POST /api/bff/auth/mini-program/login` 和 `POST /api/bff/auth/refresh` 是公开接口，不需要签名。
 - 截至 2026-06-08，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
+- 当前会员身份只由 BFF 根据 `Authorization` 解析，前端不得传 `userId`、`openId`、`externalUserId`、`memberNo`、`channelOpenId`、`payerId` 作为当前用户查询条件。
+- accessToken 仅作为访问凭证，JWT payload 不包含微信 openId、支付宝 userId、会员号或手机号；前端不要解析 token 获取业务身份。
+- `/api/member/**`、`/api/order/**`、`/api/promotion/**`、`/api/pay/**` 等内部服务路径不是小程序前端入口，外部访问由 BFF 返回 `404 BFF_ROUTE_NOT_FOUND`。
 
 ## 接口清单
 
@@ -97,15 +100,15 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `CrmMemberCenterView` | 会员中心顶部资料、等级、权益 |
-| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `CrmMemberProfileView` | 会员资料 |
-| CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `CrmMemberProfileView` | 保存会员资料 |
-| CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<CrmMemberAddressView>` | 地址列表 |
-| CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `CrmMemberAddressView` | 新增或编辑地址 |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo |
+| CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `BffCrmMemberProfileView` | 保存会员资料；当前会员由 token 决定 |
+| CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<BffCrmMemberAddressView>` | 地址列表；不返回 memberNo |
+| CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `BffCrmMemberAddressView` | 新增或编辑地址 |
 | CRM | POST | `/api/bff/crm/addresses/delete` | 登录+签名 | `{ "addressNo": "..." }` | `null` | 逻辑删除地址 |
-| CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `CrmMemberAddressView` | 设置默认地址 |
-| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `CrmMemberCodeView` | 会员码 |
-| CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `CrmLegacyMemberBindView` | 绑定老会员 |
+| CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
+| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
+| CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
 
 ### CRM P1 功能入口
 
@@ -122,16 +125,16 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状的 JSON | `Map<String,Object>` | 促销试算 |
-| 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠 |
-| 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠 |
-| 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠 |
-| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `userId`, `orderAmountCent=0` | `Map<String,Object>` | 查询可用券 |
+| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状 JSON，不传 `userId` | `Map<String,Object>` | 促销试算；BFF 内部注入当前 token 用户 |
+| 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠；promotion-service 校验快照属于当前 token 用户 |
+| 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
+| 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
+| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0` | `Map<String,Object>` | 查询当前 token 用户可用券；响应不返回 `userId` |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 下单，内部编排试算、锁券、落单、预支付 |
-| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<OrderView>` | 我的订单列表 |
-| 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `OrderView` | 订单详情 |
-| 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，见字段说明 | `Map<String,Object>` | 创建预支付单 |
-| 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态 |
+| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
+| 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；响应不返回 `userId` |
+| 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
+| 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 
 ### 调度触发
 
@@ -162,7 +165,7 @@ X-Body-Sha256
 
 ### `MiniProgramPhoneAuthorizeRequest`
 
-调用前必须先完成 `POST /api/bff/auth/mini-program/login`，本接口使用当前登录态里的 `platform/appId/externalUserId` 绑定会员资料，不接受前端明文手机号。
+调用前必须先完成 `POST /api/bff/auth/mini-program/login`，本接口使用当前 token 对应的服务端登录态绑定会员资料，不接受前端明文手机号，也不接受前端传 openId/userId/memberNo。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
@@ -224,6 +227,14 @@ X-Body-Sha256
 
 `OrderSubmitItem` 字段：`lineNo`、`itemId`、`itemType`、`itemName`、`categoryId`、`brandId`、`unitPriceCent`、`quantity`、`attributes`。
 
+### 促销和支付身份规则
+
+- `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
+- `GET /api/bff/promotion/coupons/available`：前端只传 `sceneType` 和可选 `orderAmountCent`，当前用户由 BFF 从 token 派生。
+- `POST /api/bff/promotion/lock|confirm|release`：前端只传快照号、订单号、支付号或原因；promotion-service 会校验快照归属当前 token 用户。
+- `POST /api/bff/pay/prepay`：前端不传 `userUuid`、`channelOpenId`、`payerId`；BFF 内部根据 token 写入微信 openId 或支付宝 userId。
+- `GET /api/bff/pay/payments/{payNo}`：pay-service 会校验支付流水归属当前 token 用户。
+
 ### 支付预下单 JSON Map
 
 前端如直接调用 `POST /api/bff/pay/prepay`，常用字段：
@@ -233,9 +244,6 @@ X-Body-Sha256
 - `amountCent`
 - `subject`
 - `description`
-- `userUuid`
-- `channelOpenId`
-- `payerId`
 
 下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。
 
@@ -250,10 +258,12 @@ X-Body-Sha256
 | `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
 | `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
 | `MiniProgramPhoneAuthorizeResponse` | `platform`、`phoneNumber`、`purePhoneNumber`、`countryCode`、`profile` |
-| `CrmMemberProfileView` | `memberNo`、`platform`、`appId`、`externalUserId`、`nickName`、`avatarUrl`、`phone`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status` |
-| `CrmMemberAddressView` | `addressNo`、`memberNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status` |
+| `BffCrmMemberProfileView` | `nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status`；不包含 `memberNo/platform/appId/externalUserId` |
+| `BffCrmMemberAddressView` | `addressNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status`；不包含 `memberNo` |
+| `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
+| `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmP1ConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
-| `OrderView` | `orderNo`、`userId`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt` |
+| `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt`；不包含 `userId` |
 
 ## 当前公开接口
 

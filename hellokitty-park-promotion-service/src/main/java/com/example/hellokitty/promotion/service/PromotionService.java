@@ -151,6 +151,7 @@ public class PromotionService {
         if (quoteSnapshot == null || quoteSnapshot.getStatus() != PromotionSnapshotStatus.QUOTED) {
             throw new BizException("PROMOTION_QUOTE_NOT_FOUND", "促销试算快照不存在或已失效");
         }
+        assertSnapshotUser(quoteSnapshot, request.userId());
 
         String promotionSnapshotNo = nextNo("PROMO");
         quoteSnapshot.setPromotionSnapshotNo(promotionSnapshotNo);
@@ -179,7 +180,7 @@ public class PromotionService {
      * 支付成功后核销优惠券和促销快照。
      */
     public PromotionSnapshotResponse confirm(PromotionConfirmRequest request) {
-        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo());
+        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(couponNo -> dataRepository.useCoupon(couponNo, request.orderNo()));
         snapshot.setStatus(PromotionSnapshotStatus.USED);
         OffsetDateTime operatedAt = OffsetDateTime.now();
@@ -197,7 +198,7 @@ public class PromotionService {
      * 订单取消或支付超时释放锁定优惠。
      */
     public PromotionSnapshotResponse release(PromotionReleaseRequest request) {
-        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo());
+        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(dataRepository::releaseCoupon);
         snapshot.setStatus(PromotionSnapshotStatus.RELEASED);
         OffsetDateTime operatedAt = OffsetDateTime.now();
@@ -211,7 +212,7 @@ public class PromotionService {
         );
     }
 
-    private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo) {
+    private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo, String userId) {
         StoredPromotionSnapshot snapshot = snapshots.get(promotionSnapshotNo);
         if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.LOCKED) {
             throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
@@ -219,7 +220,14 @@ public class PromotionService {
         if (!snapshot.getOrderNo().equals(orderNo)) {
             throw new BizException("PROMOTION_ORDER_NOT_MATCH", "促销快照订单号不匹配");
         }
+        assertSnapshotUser(snapshot, userId);
         return snapshot;
+    }
+
+    private void assertSnapshotUser(StoredPromotionSnapshot snapshot, String userId) {
+        if (!snapshot.getRequest().userId().equals(userId)) {
+            throw new BizException("PROMOTION_SNAPSHOT_USER_NOT_MATCH", "促销快照不属于当前用户");
+        }
     }
 
     private List<MemberCoupon> availableCoupons(

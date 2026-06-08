@@ -161,9 +161,10 @@ public class PayService {
      * 主动向支付渠道查询支付状态，并在查到已支付时同步本地流水和订单 MQ。
      */
     @Transactional
-    public PaymentStatusResponse queryStatus(String payNo) {
+    public PaymentStatusResponse queryStatus(String payNo, String userUuid) {
         long startedAtNanos = System.nanoTime();
         PaymentRecord record = findByPayNo(payNo);
+        assertPaymentUser(record, userUuid);
         String requestPayload = toJson(queryRequestPayload(record));
         log.info("主动查询支付状态 payNo={} orderNo={} channel={} localStatus={}",
                 payNo, record.getOrderNo(), record.getChannel(), record.getStatus());
@@ -484,6 +485,12 @@ public class PayService {
             return request.payerId();
         }
         throw new BizException("PAY_PAYER_ID_MISSING", "支付渠道用户标识不能为空");
+    }
+
+    private void assertPaymentUser(PaymentRecord record, String userUuid) {
+        if (!StringUtils.hasText(userUuid) || !userUuid.equals(record.getUserUuid())) {
+            throw new BizException("PAY_PAYMENT_USER_NOT_MATCH", "支付流水不属于当前用户");
+        }
     }
 
     private Map<String, Object> prepayRequestPayload(String payNo, PrepayRequest request) {

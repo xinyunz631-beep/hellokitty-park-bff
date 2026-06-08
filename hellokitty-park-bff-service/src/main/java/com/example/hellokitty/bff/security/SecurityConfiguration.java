@@ -25,6 +25,7 @@ public class SecurityConfiguration {
             HttpSecurity http,
             MiniProgramSecurityProperties properties,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalApiBlockFilter internalApiBlockFilter,
             ApiSignatureFilter apiSignatureFilter,
             SecurityResponseWriter responseWriter
     ) throws Exception {
@@ -38,7 +39,8 @@ public class SecurityConfiguration {
                         .authenticationEntryPoint((request, response, authException) ->
                                 responseWriter.write(response, HttpStatus.UNAUTHORIZED, "AUTH_TOKEN_MISSING", "缺少登录令牌"))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
-                                responseWriter.write(response, HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "没有接口访问权限")))
+                        responseWriter.write(response, HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "没有接口访问权限")))
+                .addFilterBefore(internalApiBlockFilter, JwtAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(apiSignatureFilter, JwtAuthenticationFilter.class);
 

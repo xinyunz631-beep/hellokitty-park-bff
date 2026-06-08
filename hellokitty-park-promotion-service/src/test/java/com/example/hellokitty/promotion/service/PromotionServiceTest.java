@@ -119,6 +119,7 @@ class PromotionServiceTest {
     void lockAndConfirmShouldMoveSnapshotToUsed() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
                 quote.quoteSnapshotNo(),
                 "ORDER_PROMO_001"
         ));
@@ -127,6 +128,7 @@ class PromotionServiceTest {
         assertThat(lock.promotionSnapshotNo()).startsWith("PROMO");
 
         PromotionSnapshotResponse confirm = promotionService.confirm(new PromotionConfirmRequest(
+                "USER10001",
                 lock.promotionSnapshotNo(),
                 "ORDER_PROMO_001",
                 "PAY_PROMO_001"
@@ -139,17 +141,33 @@ class PromotionServiceTest {
     void releaseShouldMoveSnapshotToReleased() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
                 quote.quoteSnapshotNo(),
                 "ORDER_PROMO_002"
         ));
 
         PromotionSnapshotResponse release = promotionService.release(new PromotionReleaseRequest(
+                "USER10001",
                 lock.promotionSnapshotNo(),
                 "ORDER_PROMO_002",
                 "支付超时"
         ));
 
         assertThat(release.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.RELEASED);
+    }
+
+    @Test
+    void snapshotOperationShouldRejectDifferentUser() {
+        PromotionQuoteResponse quote = promotionService.quote(mallRequest());
+
+        assertThatThrownBy(() -> promotionService.lock(new PromotionLockRequest(
+                "USER20002",
+                quote.quoteSnapshotNo(),
+                "ORDER_PROMO_003"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("PROMOTION_SNAPSHOT_USER_NOT_MATCH");
     }
 
     @Test

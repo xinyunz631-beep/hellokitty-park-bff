@@ -72,9 +72,12 @@ public class PayController {
      */
     @GetMapping("/payments/{payNo}")
     @Operation(summary = "查询支付状态", description = "主动查询渠道支付状态，必要时同步本地支付流水并发布支付成功消息。")
-    public ApiResponse<PaymentStatusResponse> queryStatus(@PathVariable String payNo) {
+    public ApiResponse<PaymentStatusResponse> queryStatus(
+            @PathVariable String payNo,
+            @RequestParam String userUuid
+    ) {
         log.info("pay.query payNo={}", payNo);
-        return ApiResponse.ok(payService.queryStatus(payNo));
+        return ApiResponse.ok(payService.queryStatus(payNo, userUuid));
     }
 
     /**

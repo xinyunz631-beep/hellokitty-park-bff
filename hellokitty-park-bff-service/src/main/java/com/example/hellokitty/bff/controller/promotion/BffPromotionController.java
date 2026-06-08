@@ -1,11 +1,13 @@
 package com.example.hellokitty.bff.controller.promotion;
 
 import com.example.hellokitty.bff.client.PromotionClient;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -36,10 +39,14 @@ public class BffPromotionController {
      */
     @PostMapping("/quote")
     @Operation(summary = "促销试算", description = "BFF 校验 JWT 和请求签名后，转发到 promotion 服务计算最优优惠。")
-    public ApiResponse<Map<String, Object>> quote(@RequestBody Map<String, Object> request) {
+    public ApiResponse<Map<String, Object>> quote(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.quote sceneType={} itemCount={}",
-                request.get("sceneType"), collectionSize(request.get("items")));
-        return promotionClient.quote(request);
+                payload.get("sceneType"), collectionSize(payload.get("items")));
+        return promotionClient.quote(payload);
     }
 
     /**
@@ -47,10 +54,14 @@ public class BffPromotionController {
      */
     @PostMapping("/lock")
     @Operation(summary = "锁定优惠", description = "BFF 转发到 promotion 服务锁定试算快照和优惠券。")
-    public ApiResponse<Map<String, Object>> lock(@RequestBody Map<String, Object> request) {
+    public ApiResponse<Map<String, Object>> lock(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.lock quoteSnapshotNo={} orderNo={}",
-                request.get("quoteSnapshotNo"), request.get("orderNo"));
-        return promotionClient.lock(request);
+                payload.get("quoteSnapshotNo"), payload.get("orderNo"));
+        return promotionClient.lock(payload);
     }
 
     /**
@@ -58,10 +69,14 @@ public class BffPromotionController {
      */
     @PostMapping("/confirm")
     @Operation(summary = "核销优惠", description = "BFF 转发到 promotion 服务核销已锁定优惠。")
-    public ApiResponse<Map<String, Object>> confirm(@RequestBody Map<String, Object> request) {
+    public ApiResponse<Map<String, Object>> confirm(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.confirm promotionSnapshotNo={} orderNo={} payNo={}",
-                request.get("promotionSnapshotNo"), request.get("orderNo"), request.get("payNo"));
-        return promotionClient.confirm(request);
+                payload.get("promotionSnapshotNo"), payload.get("orderNo"), payload.get("payNo"));
+        return promotionClient.confirm(payload);
     }
 
     /**
@@ -69,10 +84,14 @@ public class BffPromotionController {
      */
     @PostMapping("/release")
     @Operation(summary = "释放优惠", description = "BFF 转发到 promotion 服务释放已锁定优惠。")
-    public ApiResponse<Map<String, Object>> release(@RequestBody Map<String, Object> request) {
+    public ApiResponse<Map<String, Object>> release(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.release promotionSnapshotNo={} orderNo={} reason={}",
-                request.get("promotionSnapshotNo"), request.get("orderNo"), request.get("reason"));
-        return promotionClient.release(request);
+                payload.get("promotionSnapshotNo"), payload.get("orderNo"), payload.get("reason"));
+        return promotionClient.release(payload);
     }
 
     /**
@@ -81,13 +100,31 @@ public class BffPromotionController {
     @GetMapping("/coupons/available")
     @Operation(summary = "查询可用优惠券", description = "BFF 转发到 promotion 服务查询用户可用券。")
     public ApiResponse<Map<String, Object>> availableCoupons(
+            @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam String sceneType,
-            @RequestParam String userId,
             @RequestParam(defaultValue = "0") long orderAmountCent
     ) {
         log.info("bff.promotion.coupons.available sceneType={} orderAmountCent={}",
                 sceneType, orderAmountCent);
-        return promotionClient.availableCoupons(sceneType, userId, orderAmountCent);
+        return hideCurrentUser(promotionClient.availableCoupons(sceneType, user.externalUserId(), orderAmountCent));
+    }
+
+    private Map<String, Object> withCurrentUser(Map<String, Object> request, AuthenticatedUser user) {
+        Map<String, Object> payload = request == null ? new LinkedHashMap<>() : new LinkedHashMap<>(request);
+        payload.put("userId", user.externalUserId());
+        return payload;
+    }
+
+    private ApiResponse<Map<String, Object>> hideCurrentUser(ApiResponse<Map<String, Object>> response) {
+        if (response == null) {
+            return ApiResponse.failure("PROMOTION_COUPON_UNAVAILABLE", "优惠券服务暂不可用");
+        }
+        Map<String, Object> data = response.data();
+        Map<String, Object> sanitized = data == null ? null : new LinkedHashMap<>(data);
+        if (sanitized != null) {
+            sanitized.remove("userId");
+        }
+        return new ApiResponse<>(response.success(), response.code(), response.message(), sanitized);
     }
 
     private int collectionSize(Object value) {

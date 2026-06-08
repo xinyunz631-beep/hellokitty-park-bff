@@ -7,6 +7,7 @@ import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
 import com.example.hellokitty.bff.auth.TokenRefreshRequest;
 import com.example.hellokitty.bff.client.MemberClient;
+import com.example.hellokitty.bff.crm.BffCrmViews;
 import com.example.hellokitty.bff.miniprogram.MiniProgramIdentity;
 import com.example.hellokitty.bff.miniprogram.MiniProgramIdentityClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPhoneCredential;
@@ -66,7 +67,7 @@ public class MiniProgramAuthService {
      */
     public AuthTokenResponse login(MiniProgramLoginRequest request) {
         MiniProgramIdentity identity = identityClient.exchangeCode(request.platform(), request.appId(), request.code());
-        String subject = identity.platform().name().toLowerCase() + ":" + identity.externalUserId();
+        String subject = identity.platform().name().toLowerCase() + ":session:" + jwtTokenService.randomBase64Url(18);
         RefreshTokenSession session = new RefreshTokenSession(
                 subject,
                 identity.platform(),
@@ -106,6 +107,7 @@ public class MiniProgramAuthService {
         if (request != null && StringUtils.hasText(request.refreshToken())) {
             tokenStore.deleteRefreshToken(request.refreshToken());
         }
+        tokenStore.deleteAccessTokenSession(user.tokenId());
         tokenStore.deleteSignSecret(user.tokenId());
         tokenStore.blacklist(user.tokenId(), Duration.between(Instant.now(), user.expiresAt()));
     }
@@ -163,20 +165,26 @@ public class MiniProgramAuthService {
                 phoneNumber.phoneNumber(),
                 phoneNumber.purePhoneNumber(),
                 phoneNumber.countryCode(),
-                response.data()
+                BffCrmViews.profile(response.data())
         );
     }
 
     private AuthTokenResponse issueTokenPair(RefreshTokenSession session) {
-        IssuedAccessToken accessToken = jwtTokenService.issue(
-                session.subject(),
-                session.platform(),
-                session.externalUserId(),
-                session.appId()
-        );
+        IssuedAccessToken accessToken = jwtTokenService.issue(session.subject());
 
         String refreshToken = jwtTokenService.randomBase64Url(48);
         String signSecret = jwtTokenService.randomBase64Url(32);
+        tokenStore.saveAccessTokenSession(
+                accessToken.tokenId(),
+                new RefreshTokenSession(
+                        session.subject(),
+                        session.platform(),
+                        session.externalUserId(),
+                        session.appId(),
+                        accessToken.expiresAt()
+                ),
+                properties.getJwt().getAccessTokenTtl()
+        );
         tokenStore.saveRefreshToken(refreshToken, session, properties.getJwt().getRefreshTokenTtl());
         tokenStore.saveSignSecret(
                 accessToken.tokenId(),
