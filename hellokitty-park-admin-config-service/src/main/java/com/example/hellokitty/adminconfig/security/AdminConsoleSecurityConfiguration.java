@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,11 +32,7 @@ public class AdminConsoleSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
-                    authorize.requestMatchers(
-                            HttpMethod.GET,
-                            "/api/admin-config/crm/entries/items/active",
-                            "/api/admin-config/crm/entries/items/**"
-                    ).permitAll();
+                    authorize.requestMatchers(AdminConsoleSecurityConfiguration::isPublicCrmEntryRead).permitAll();
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
                     authorize.anyRequest().authenticated();
                 })
@@ -49,5 +46,21 @@ public class AdminConsoleSecurityConfiguration {
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    static boolean isPublicCrmEntryRead(HttpServletRequest request) {
+        if (!HttpMethod.GET.matches(request.getMethod())) {
+            return false;
+        }
+        String path = request.getServletPath();
+        if (path == null || path.isBlank()) {
+            path = request.getRequestURI();
+            String contextPath = request.getContextPath();
+            if (contextPath != null && !contextPath.isBlank() && path.startsWith(contextPath)) {
+                path = path.substring(contextPath.length());
+            }
+        }
+        return path.equals("/api/admin-config/crm/entries/items/active")
+                || path.startsWith("/api/admin-config/crm/entries/items/");
     }
 }
