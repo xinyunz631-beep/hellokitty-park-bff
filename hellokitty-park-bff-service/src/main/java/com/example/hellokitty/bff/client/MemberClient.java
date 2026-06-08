@@ -26,6 +26,9 @@ public interface MemberClient extends ModuleStatusClient {
     @PostMapping("/crm/profile")
     ApiResponse<CrmMemberProfileView> profile(@RequestBody CrmMemberIdentity identity);
 
+    @PostMapping("/crm/profile/query")
+    ApiResponse<CrmMemberProfileView> findProfile(@RequestBody CrmMemberIdentity identity);
+
     @PostMapping("/crm/profile/save")
     ApiResponse<CrmMemberProfileView> updateProfile(@RequestBody CrmMemberProfileSaveRequest request);
 

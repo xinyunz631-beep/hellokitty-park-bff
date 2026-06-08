@@ -60,6 +60,16 @@ public class MemberController {
     }
 
     /**
+     * 只查询当前小程序用户的会员档案，不存在时不初始化。
+     */
+    @PostMapping("/crm/profile/query")
+    @Operation(summary = "查询会员档案", description = "按小程序身份查询会员档案，不存在时返回空数据，不初始化会员档案。")
+    public ApiResponse<CrmMemberProfileView> findProfile(@Valid @RequestBody CrmMemberIdentity identity) {
+        log.info("member.crm.profile.query platform={} appId={}", identity.platform(), identity.appId());
+        return ApiResponse.ok(memberService.findProfile(identity).orElse(null));
+    }
+
+    /**
      * 保存当前会员的资料信息。
      */
     @PostMapping("/crm/profile/save")

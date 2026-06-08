@@ -2,6 +2,8 @@ package com.example.hellokitty.bff.service.auth;
 
 import com.example.hellokitty.bff.auth.AuthTokenResponse;
 import com.example.hellokitty.bff.auth.LogoutRequest;
+import com.example.hellokitty.bff.auth.MiniProgramMemberInfoView;
+import com.example.hellokitty.bff.auth.MiniProgramMemberStatusResponse;
 import com.example.hellokitty.bff.auth.MiniProgramLoginRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
@@ -113,6 +115,28 @@ public class MiniProgramAuthService {
     }
 
     /**
+     * 查询当前 token 是否已经关联到带手机号的会员资料。
+     */
+    public MiniProgramMemberStatusResponse memberStatus(AuthenticatedUser user) {
+        ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+        if (response == null) {
+            throw new BizException("CRM_MEMBER_PROFILE_UNAVAILABLE", "会员资料服务暂不可用");
+        }
+        if (!response.success()) {
+            throw new BizException(
+                    firstText(response.code(), "CRM_MEMBER_PROFILE_QUERY_FAILED"),
+                    firstText(response.message(), "查询会员资料失败")
+            );
+        }
+
+        CrmMemberProfileView profile = response.data();
+        if (profile == null || !StringUtils.hasText(profile.phone())) {
+            return new MiniProgramMemberStatusResponse(false, null);
+        }
+        return new MiniProgramMemberStatusResponse(true, toMemberInfo(profile));
+    }
+
+    /**
      * 使用小程序手机号授权凭证换取手机号，并写入当前会员资料。
      */
     public MiniProgramPhoneAuthorizeResponse authorizePhone(
@@ -207,6 +231,23 @@ public class MiniProgramAuthService {
                 user.platform().name(),
                 user.appId(),
                 user.externalUserId()
+        );
+    }
+
+    private MiniProgramMemberInfoView toMemberInfo(CrmMemberProfileView profile) {
+        return new MiniProgramMemberInfoView(
+                profile.nickName(),
+                profile.avatarUrl(),
+                profile.phone(),
+                profile.birthday(),
+                profile.gender(),
+                profile.levelCode(),
+                profile.levelName(),
+                profile.levelNo(),
+                profile.badgeColor(),
+                profile.iconUrl(),
+                profile.growthValue(),
+                profile.status()
         );
     }
 

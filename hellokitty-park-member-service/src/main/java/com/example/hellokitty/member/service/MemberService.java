@@ -18,6 +18,7 @@ import com.example.hellokitty.member.repository.CrmMemberRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 会员业务入口。
@@ -34,6 +35,11 @@ public class MemberService {
     @RateLimited(resource = "member-service-crm-profile")
     public CrmMemberProfileView profile(CrmMemberIdentity identity) {
         return crmMemberRepository.findOrCreateProfile(identity);
+    }
+
+    @RateLimited(resource = "member-service-crm-profile-query")
+    public Optional<CrmMemberProfileView> findProfile(CrmMemberIdentity identity) {
+        return crmMemberRepository.findProfile(identity);
     }
 
     @RateLimited(resource = "member-service-crm-profile-update")

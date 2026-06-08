@@ -60,6 +60,7 @@ X-Body-Sha256
 - `REQUEST_URI` 以 BFF 实际收到的路径为准；当前代码内 Path 是 `/api/bff/...`，外部 `/bff` 是 UAT 网关前缀，如签名失败优先核对网关是否把该前缀转发进 BFF。
 - `GET` 接口即使需要登录，也不需要签名。
 - `POST /api/bff/auth/mini-program/login` 和 `POST /api/bff/auth/refresh` 是公开接口，不需要签名。
+- `POST /api/bff/files/images` 是登录接口，但上传体为 `multipart/form-data`，只校验 `Authorization`，不要求 BFF 签名 Header。
 - 截至 2026-06-08，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
 - 当前会员身份只由 BFF 根据 `Authorization` 解析，前端不得传 `userId`、`openId`、`externalUserId`、`memberNo`、`channelOpenId`、`payerId` 作为当前用户查询条件。
 - accessToken 仅作为访问凭证，JWT payload 不包含微信 openId、支付宝 userId、会员号或手机号；前端不要解析 token 获取业务身份。
@@ -73,6 +74,7 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 登录 | POST | `/api/bff/auth/mini-program/login` | 公开 | `MiniProgramLoginRequest` | `AuthTokenResponse` | 微信 `wx.login` code 或支付宝 `my.getAuthCode` authCode 换 BFF Token |
 | 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
+| 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；无 `memberInfo` 时视为非会员登录 |
 | 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone` |
 | 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 退出当前 accessToken，可选同时失效 refreshToken |
 
@@ -95,6 +97,12 @@ X-Body-Sha256
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
+
+### 文件上传
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 文件 | POST | `/api/bff/files/images` | 登录 | `multipart/form-data`，part 名称 `file` | `BffImageUploadResponse` | 上传 JPEG、PNG、GIF、WebP 图片，最大 10MB，只返回图片 URL |
 
 ### 会员 CRM
 
@@ -180,6 +188,43 @@ X-Body-Sha256
 - 微信：用户点击授权手机号按钮后，将事件里的 `code` 提交到本接口。
 - 支付宝：调用 `my.getPhoneNumber` 后，将 `res.response` 原样提交到本接口；如果前端已拆出 `response/sign/signType`，也可以分别透传。
 - 本接口是 `POST` 写接口，需要 `Authorization: Bearer <accessToken>` 和 BFF 签名头。
+- 调用手机号授权前，建议先调用 `GET /api/bff/auth/member/status`；如果返回了 `memberInfo.phone`，前端不要再次拉起手机号授权。
+
+### `MiniProgramMemberStatusResponse`
+
+用 `Authorization: Bearer <accessToken>` 调用。服务端会用 token 内部关联的小程序身份查询会员资料，不接受前端传 openId、memberNo 或 memberId。
+
+```json
+{
+  "memberLoggedIn": true,
+  "memberInfo": {
+    "nickName": "Hello Kitty",
+    "avatarUrl": "https://...",
+    "phone": "13800000000",
+    "birthday": "1990-01-01",
+    "gender": "FEMALE",
+    "levelCode": "L1",
+    "levelName": "初级会员",
+    "levelNo": 1,
+    "badgeColor": "#FFC23D",
+    "iconUrl": "https://...",
+    "growthValue": 0,
+    "status": "ENABLED"
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `memberLoggedIn` | `true` 表示当前 token 已查询到带手机号的会员资料 |
+| `memberInfo` | 会员基础信息；未成为会员或未授权手机号时为 `null` |
+| `memberInfo.phone` | 当前会员手机号 |
+
+前端判断规则：
+
+- `memberInfo == null`：非会员登录，前端可拉起微信/支付宝手机号授权。
+- `memberInfo != null`：已是会员登录，不要再次拉起手机号授权。
+- 响应不包含 `memberNo`、`memberId`、`openId`、`externalUserId`、支付宝 `userId`。
 
 ### `MiniProgramPhoneAuthorizeResponse`
 
@@ -190,6 +235,32 @@ X-Body-Sha256
 | `purePhoneNumber` | 不带区号手机号；会员资料 `phone` 优先写该字段 |
 | `countryCode` | 国家或地区码，默认 `86` |
 | `profile` | 绑定手机号后的 `CrmMemberProfileView` |
+
+### `BffImageUploadResponse`
+
+`POST /api/bff/files/images` 使用 `multipart/form-data`：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `file` | 是 | 图片文件，支持 JPEG、PNG、GIF、WebP，最大 10MB |
+
+响应：
+
+```json
+{
+  "imageUrl": "https://hellokitty-uat.yoursite.xin/ng/2026/06/08/xxxx.jpg"
+}
+```
+
+错误码：
+
+| 错误码 | 场景 |
+| --- | --- |
+| `AUTH_TOKEN_MISSING` | 未带登录 token |
+| `BFF_FILE_EMPTY` | 未上传 `file` 或文件为空 |
+| `BFF_FILE_TOO_LARGE` | 图片超过 10MB |
+| `BFF_FILE_TYPE_NOT_ALLOWED` | 非 JPEG、PNG、GIF、WebP 图片内容 |
+| `BFF_FILE_STORAGE_ERROR` | 图片保存失败 |
 
 ### `CrmMemberProfileUpdateRequest`
 
@@ -257,7 +328,9 @@ X-Body-Sha256
 | `MiniProgramAdPageView` | `id`、`pageCode`、`pageName`、`status`、`sortOrder`、`operator`、`fieldConfig`、`createdAt`、`updatedAt` |
 | `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
 | `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
+| `MiniProgramMemberStatusResponse` | `memberLoggedIn`、`memberInfo`；`memberInfo` 只含会员基础信息和手机号，不包含会员 ID、openId 或支付宝 userId |
 | `MiniProgramPhoneAuthorizeResponse` | `platform`、`phoneNumber`、`purePhoneNumber`、`countryCode`、`profile` |
+| `BffImageUploadResponse` | `imageUrl` |
 | `BffCrmMemberProfileView` | `nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status`；不包含 `memberNo/platform/appId/externalUserId` |
 | `BffCrmMemberAddressView` | `addressNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status`；不包含 `memberNo` |
 | `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
@@ -272,7 +345,7 @@ X-Body-Sha256
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
 
-除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 同时需要签名。
+除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 同时需要签名。上传图片接口 `POST /api/bff/files/images` 是例外：需要登录，但不需要签名。
 
 小程序广告登录后读取规则：
 

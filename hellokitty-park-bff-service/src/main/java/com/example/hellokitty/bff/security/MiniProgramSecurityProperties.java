@@ -132,6 +132,8 @@ public class MiniProgramSecurityProperties {
 
         private List<String> protectedPaths = new ArrayList<>(List.of("/api/bff/**"));
 
+        private List<String> excludedPaths = new ArrayList<>();
+
         public boolean isEnabled() {
             return enabled;
         }
@@ -162,6 +164,14 @@ public class MiniProgramSecurityProperties {
 
         public void setProtectedPaths(List<String> protectedPaths) {
             this.protectedPaths = protectedPaths;
+        }
+
+        public List<String> getExcludedPaths() {
+            return excludedPaths;
+        }
+
+        public void setExcludedPaths(List<String> excludedPaths) {
+            this.excludedPaths = excludedPaths;
         }
     }
 

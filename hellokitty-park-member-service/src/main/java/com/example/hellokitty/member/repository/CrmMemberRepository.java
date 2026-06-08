@@ -111,6 +111,22 @@ public class CrmMemberRepository {
         return profile;
     }
 
+    public Optional<CrmMemberProfileView> findProfile(CrmMemberIdentity identity) {
+        String platform = normalizePlatform(identity.platform());
+        String appId = normalizeText(identity.appId(), "appId");
+        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
+        String redisKey = CrmRedisKeys.memberProfile(platform, appId, externalUserId);
+
+        Optional<CrmMemberProfileView> cached = readOne(redisKey, CrmMemberProfileView.class);
+        if (cached.isPresent()) {
+            return cached;
+        }
+
+        Optional<CrmMemberProfileView> loaded = loadProfile(platform, appId, externalUserId);
+        loaded.ifPresent(profile -> writeOne(redisKey, profile));
+        return loaded;
+    }
+
     public CrmMemberProfileView updateProfile(CrmMemberIdentity identity, CrmMemberProfileUpdateRequest request) {
         CrmMemberProfileView current = findOrCreateProfile(identity);
         jdbcTemplate.update(

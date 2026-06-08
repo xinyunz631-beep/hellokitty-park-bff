@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-08 | [BFF 会员状态和图片上传接口](changes/2026-06-08-bff-member-status-upload.md) | 小程序 | 新增/鉴权/签名规则 | `/api/bff/auth/member/status`、`/api/bff/files/images`、`/api/bff/auth/mini-program/login`、`/api/bff/auth/logout` | 前端用 token 查询是否已是会员；有 `memberInfo.phone` 时不再授权手机号；新增登录后图片上传，只返回 `imageUrl` | 本地 BFF/member 测试通过；待提交、UAT 发布验证 |
 | 2026-06-08 | [BFF CRM 会员功能入口命名调整](changes/2026-06-08-bff-crm-entry-rename.md) | 小程序、后端管理平台 | 路径调整/命名调整/权限数据 | `/api/bff/crm/entries/**`、`/api/admin-config/crm/entries/items/**` | 小程序入口接口统一使用 `crm/entries`；管理后台配置接口和权限码改为 `CRM_ENTRY_ITEM`；会员资料接口集中在 BFF CRM controller | UAT 已通过服务器侧 Jenkins job shell fallback 发布 admin-config、BFF；已执行 V13 等价迁移；入口读取 200，匿名写 401，BFF 匿名访问 401 |
 | 2026-06-08 | [BFF 会员身份脱敏和 token 派生](changes/2026-06-08-bff-member-identity-hardening.md) | 小程序 | 鉴权/字段脱敏/行为收紧 | `/api/bff/crm/**`、`/api/bff/promotion/**`、`/api/bff/orders/**`、`/api/bff/pay/**` | 前端不再提交或读取 openId、externalUserId、memberNo、userId、channelOpenId、payerId；当前会员身份全部由 BFF token 服务端转换 | UAT 已通过服务器侧 Jenkins job shell fallback 发布 promotion、pay、BFF；health 200，内部 `/api/member/status` 404，匿名 CRM/券接口 401 |
 | 2026-06-08 | [小程序授权手机号 API](changes/2026-06-08-mini-program-phone-authorize.md) | 小程序 | 新增/鉴权/会员资料写入 | `/api/bff/auth/mini-program/phone/authorize` | 微信和支付宝授权手机号共用一个 BFF 接口；前端提交官方授权凭证，后端换取/解密手机号并写入会员资料 `phone` | 本地 BFF 测试通过；UAT 已通过 Jenkins job shell fallback 发布 BFF，health 200，新路由匿名 401 |

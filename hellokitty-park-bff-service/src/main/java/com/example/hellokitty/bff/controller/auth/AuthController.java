@@ -2,6 +2,7 @@ package com.example.hellokitty.bff.controller.auth;
 
 import com.example.hellokitty.bff.auth.AuthTokenResponse;
 import com.example.hellokitty.bff.auth.LogoutRequest;
+import com.example.hellokitty.bff.auth.MiniProgramMemberStatusResponse;
 import com.example.hellokitty.bff.auth.MiniProgramLoginRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
@@ -18,6 +19,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -62,6 +64,21 @@ public class AuthController {
     public ApiResponse<AuthTokenResponse> refresh(@Valid @RequestBody TokenRefreshRequest request) {
         log.info("bff.auth.refresh");
         return ApiResponse.ok(authService.refresh(request));
+    }
+
+    /**
+     * 查询当前 token 是否已经完成会员登录。
+     */
+    @GetMapping("/member/status")
+    @Operation(
+            summary = "查询会员登录状态",
+            description = "用当前 accessToken 查询是否已有带手机号的会员资料；未返回 memberInfo 时前端视为非会员登录。"
+    )
+    public ApiResponse<MiniProgramMemberStatusResponse> memberStatus(
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        log.info("bff.auth.member.status platform={} appId={}", user.platform(), user.appId());
+        return ApiResponse.ok(authService.memberStatus(user));
     }
 
     /**
