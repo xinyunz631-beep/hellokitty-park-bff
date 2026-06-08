@@ -74,7 +74,7 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 登录 | POST | `/api/bff/auth/mini-program/login` | 公开 | `MiniProgramLoginRequest` | `AuthTokenResponse` | 微信 `wx.login` code 或支付宝 `my.getAuthCode` authCode 换 BFF Token |
 | 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
-| 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；无 `memberInfo` 时视为非会员登录 |
+| 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；无 `memberInfo` 时视为未成为会员 |
 | 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone` |
 | 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 退出当前 accessToken，可选同时失效 refreshToken |
 
@@ -173,7 +173,7 @@ X-Body-Sha256
 
 ### `MiniProgramPhoneAuthorizeRequest`
 
-调用前必须先完成 `POST /api/bff/auth/mini-program/login`，本接口使用当前 token 对应的服务端登录态绑定会员资料，不接受前端明文手机号，也不接受前端传 openId/userId/memberNo。
+调用前必须先完成 `POST /api/bff/auth/mini-program/login` 获取小程序/BFF 登录态。本接口使用当前 token 对应的服务端登录态绑定会员资料，不接受前端明文手机号，也不接受前端传 openId/userId/memberNo。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
@@ -222,8 +222,8 @@ X-Body-Sha256
 
 前端判断规则：
 
-- `memberInfo == null`：非会员登录，前端可拉起微信/支付宝手机号授权。
-- `memberInfo != null`：已是会员登录，不要再次拉起手机号授权。
+- `memberInfo == null`：当前小程序登录态还没有关联带手机号的会员资料，前端可拉起微信/支付宝手机号授权。
+- `memberInfo != null`：当前小程序登录态已关联会员资料，不要再次拉起手机号授权。
 - 响应不包含 `memberNo`、`memberId`、`openId`、`externalUserId`、支付宝 `userId`。
 
 ### `MiniProgramPhoneAuthorizeResponse`

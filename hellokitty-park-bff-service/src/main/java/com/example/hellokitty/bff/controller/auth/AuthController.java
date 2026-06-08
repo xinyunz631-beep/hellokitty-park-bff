@@ -67,12 +67,12 @@ public class AuthController {
     }
 
     /**
-     * 查询当前 token 是否已经完成会员登录。
+     * 查询当前小程序登录态是否已经关联会员资料。
      */
     @GetMapping("/member/status")
     @Operation(
-            summary = "查询会员登录状态",
-            description = "用当前 accessToken 查询是否已有带手机号的会员资料；未返回 memberInfo 时前端视为非会员登录。"
+            summary = "查询会员状态",
+            description = "小程序登录只代表已获取 BFF token；本接口用当前 accessToken 查询是否已有带手机号的会员资料。"
     )
     public ApiResponse<MiniProgramMemberStatusResponse> memberStatus(
             @AuthenticationPrincipal AuthenticatedUser user
