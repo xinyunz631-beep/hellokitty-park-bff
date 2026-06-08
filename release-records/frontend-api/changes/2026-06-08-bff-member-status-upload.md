@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `GET /api/bff/auth/member/status` | 新增 | 登录 | 小程序登录后先查会员状态；`memberInfo=null` 时再拉起手机号授权 |
 | `POST /api/bff/auth/mini-program/login` | 已有 | 公开 | 小程序登录入口，微信 code 或支付宝 authCode 换 BFF token |
-| `POST /api/bff/auth/logout` | 已有 | 登录+签名 | 小程序/BFF 登录态登出入口，当前 accessToken 立即失效 |
+| `POST /api/bff/auth/logout` | 已有 | 登录+签名 | 会员登出按钮调用本接口；当前小程序/BFF 登录态立即失效 |
 | `POST /api/bff/files/images` | 新增 | 登录 | `multipart/form-data` 上传图片，part 名称 `file` |
 
 ## 响应规则
@@ -25,6 +25,7 @@
 
 - `GET /api/bff/auth/member/status`：登录即可，不需要签名。
 - `POST /api/bff/files/images`：登录即可，不需要签名；仍校验 token、文件大小和图片内容类型。
+- `POST /api/bff/auth/logout`：登录+签名；会员登出按钮调用它，服务端失效当前 accessToken，可选同步失效 refreshToken。
 - 其它 BFF 非公开写接口仍需要 BFF 签名 Header。
 
 ## 验证

@@ -76,7 +76,7 @@ X-Body-Sha256
 | 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
 | 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；无 `memberInfo` 时视为未成为会员 |
 | 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone` |
-| 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 退出当前 accessToken，可选同时失效 refreshToken |
+| 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 会员登出按钮调用本接口；退出当前小程序/BFF 登录态，可选同时失效 refreshToken |
 
 ### 基础聚合
 
@@ -170,6 +170,34 @@ X-Body-Sha256
 | `refreshToken` | 刷新令牌 |
 | `refreshExpiresIn` | refreshToken 剩余秒数 |
 | `signSecret` | 当前会话签名密钥，前端只在 HTTPS 环境保存使用 |
+
+### `LogoutRequest`
+
+前端会员登出按钮调用 `POST /api/bff/auth/logout`。这个接口没有单独的会员账号概念，实际作用是让当前小程序/BFF 登录态失效；因为会员状态由 token 内部关联，所以 token 失效后前端也应清空本地会员态。
+
+请求体可以不传；如果前端本地还持有 refreshToken，建议一起传入，让 refreshToken 同步失效：
+
+```json
+{
+  "refreshToken": "xxx"
+}
+```
+
+成功响应：
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "message": "success",
+  "data": null
+}
+```
+
+前端处理：
+
+- 调用成功后清空本地 `accessToken`、`refreshToken`、`signSecret` 和会员状态缓存。
+- 再进入会员页时，重新走 `POST /api/bff/auth/mini-program/login` 和 `GET /api/bff/auth/member/status`。
 
 ### `MiniProgramPhoneAuthorizeRequest`
 

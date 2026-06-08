@@ -103,7 +103,10 @@ public class AuthController {
      * 登出当前登录态。
      */
     @PostMapping("/logout")
-    @Operation(summary = "登出", description = "当前 accessToken 会立即失效，可选同时失效 refreshToken。")
+    @Operation(
+            summary = "小程序/BFF 登出",
+            description = "前端会员登出按钮也调用本接口；当前 accessToken 会立即失效，可选同时失效 refreshToken。"
+    )
     public ApiResponse<Void> logout(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody(required = false) LogoutRequest request
