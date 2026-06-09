@@ -120,6 +120,7 @@
 | 账号权限管理 | 角色管理 | `ACCESS_ROLE` | `ACCESS_ROLE_CREATE`、`ACCESS_ROLE_EDIT`、`ACCESS_ROLE_DELETE` | `API_ADMIN_ACCESS_ROLE_READ`、`API_ADMIN_ACCESS_ROLE_WRITE`、`API_ADMIN_ACCESS_ROLE_DELETE` |
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ`、`API_ADMIN_ACCESS_AUDIT_READ` |
+| 系统设置 | 通用系统配置 | `SYSTEM_CONFIG` | `SYSTEM_CONFIG_EDIT` | `API_ADMIN_SYSTEM_CONFIG_READ`、`API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE` |
 
 一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
@@ -207,6 +208,23 @@
 - 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；兼容权限审计路径 `/api/admin-config/access/audits/**` 需要 `API_ADMIN_ACCESS_AUDIT_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
 - dataScope 会过滤列表和详情：非 `ALL` 账号只能看到本人登录日志和本人操作审计。
 - 日志不存在时分别返回 `ADMIN_GOVERNANCE_LOGIN_LOG_NOT_FOUND`、`ADMIN_GOVERNANCE_AUDIT_LOG_NOT_FOUND`。
+
+### 系统设置
+
+`/api/admin-config/system/configs` 是后端管理平台系统设置通用配置接口，覆盖前端设备、字典、素材、通知、导出、集成、消息渠道、消息模板、消息记录、事件主题、事件场景、元事件和自动任务配置。前端代理路径应使用 `/admin-config/system/configs`，不要继续使用裸 `/system/configs` mock 路径。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 系统设置 | GET | `/api/admin-config/system/configs` | query `keyword?`, `kind?`, `status?`, `page=1`, `size=20` | `AdminAccessPageResponse<SystemConfigRecord>` | 分页查询系统设置配置 |
+| 系统设置 | POST | `/api/admin-config/system/configs` | `SystemConfigPayload` | `SystemConfigRecord` | 新增系统设置配置，保存完整前端字段快照 |
+| 系统设置 | PUT | `/api/admin-config/system/configs/{id}` | `SystemConfigPayload` | `SystemConfigRecord` | 编辑系统设置配置，`id` 为 `configId` |
+
+字段和行为：
+
+- `kind` 支持 `devices`、`dictionaries`、`assets`、`notifications`、`exports`、`integrations`、`messageTemplates`、`messageChannels`、`messageRecords`、`eventTopics`、`eventScenes`、`events`、`tasks`。
+- 后端用索引列保存 `configId/configCode/title/kind/bizDomain/status/ownerTeam/ownerName/summary/sortOrder/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`，并用 JSONB 保存完整 `SystemConfigRecord` 差异字段。
+- `keyword` 支持匹配标题、编码、团队、负责人、摘要和完整 JSONB 快照。
+- 新增和编辑需要 `API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE`；查询需要 `API_ADMIN_SYSTEM_CONFIG_READ`。
 
 ### CMS 资源位配置
 
