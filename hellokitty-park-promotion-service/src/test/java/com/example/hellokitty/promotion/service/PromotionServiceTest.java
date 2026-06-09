@@ -12,11 +12,14 @@ import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.MockPromotionDataRepository;
 import com.example.hellokitty.promotion.repository.NoopPromotionHolidayCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -36,7 +39,9 @@ class PromotionServiceTest {
                 new MockPromotionRuleEngine(),
                 new MockPromotionDataRepository(mockData),
                 new NoopPromotionHolidayCache(),
-                new PromotionOptimizer()
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
         );
     }
 
@@ -220,5 +225,54 @@ class PromotionServiceTest {
                 List.of(),
                 Map.of("province", "Shanghai")
         );
+    }
+
+    private static class NoopPromotionSnapshotMapper implements PromotionSnapshotMapper {
+
+        @Override
+        public int insertSnapshot(
+                String snapshotNo,
+                String quoteSnapshotNo,
+                String orderNo,
+                String userId,
+                String sceneType,
+                String snapshotStatus,
+                long originalAmountCent,
+                long freightAmountCent,
+                long discountAmountCent,
+                long freightDiscountCent,
+                long payableAmountCent,
+                String selectedCouponNos,
+                String appliedDiscounts,
+                String itemAllocations,
+                String mutualExclusionPayload,
+                String requestPayload,
+                String responsePayload,
+                OffsetDateTime expiresAt,
+                OffsetDateTime lockedAt
+        ) {
+            return 1;
+        }
+
+        @Override
+        public SnapshotRow findBySnapshotNo(String snapshotNo) {
+            return null;
+        }
+
+        @Override
+        public SnapshotRow findBySnapshotNoForUpdate(String snapshotNo) {
+            return null;
+        }
+
+        @Override
+        public int updateStatus(
+                String snapshotNo,
+                String orderNo,
+                String fromStatus,
+                String toStatus,
+                String releaseReason
+        ) {
+            return 1;
+        }
     }
 }
