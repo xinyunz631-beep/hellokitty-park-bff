@@ -4,8 +4,8 @@
 
 - 日期：2026-06-09
 - 分支：uat
-- 提交：待提交
-- 发布环境：UAT 待发布
+- 提交：c67cc14
+- 发布环境：UAT 已发布
 - 影响端：小程序
 - 变更类型：新增
 
@@ -50,5 +50,8 @@
 - 请求：`git diff --check`。
 - 结果：格式检查通过。
 - 环境：UAT。
-- 发布：待发布 `admin-config`、`bff`。
-- 路由验证：待验证匿名 `GET /api/bff/hotels` 返回 `401 AUTH_TOKEN_MISSING`，带登录态返回酒店分页数据。
+- 发布：服务器侧 Jenkins job shell fallback 发布 `admin-config`、`bff`，Maven 构建成功，服务重启后 `hellokitty-admin-config` 和 `hellokitty-bff` 均为 `RUNNING`。
+- 健康检查：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 HTTP 200，`status=UP`，`X-Trace-Id=43850aa4fd2941f19f4e0da944a4c7dc`。
+- 路由验证：`GET https://hellokitty-uat.yoursite.xin/api/bff/hotels` 不带 Token 返回 HTTP 401，`code=AUTH_TOKEN_MISSING`，确认酒店 BFF 路由已发布并受登录保护。
+- Swagger 验证：`GET https://hellokitty-uat.yoursite.xin/bff/v3/api-docs` 返回 HTTP 200，包含 `BFF 酒店接口`、`BffHotelProfileView`、`BffHotelRoomView`、`BffHotelInventoryDayView` 和 `/api/bff/hotels/**` 路径。
+- 数据源验证：`GET http://47.99.149.184:8086/api/admin-config/mini-program/hotels?page=1&size=1` 返回 HTTP 200，`total=1`，首条酒店 `hotelId=HKP-HOTEL-001`。
