@@ -36,11 +36,10 @@ public class AdminSystemConfigRepository {
     private static final Set<String> STATUSES = Set.of("active", "pending", "disabled", "warning");
 
     private final AdminSystemConfigMapper adminSystemConfigMapper;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
-    public AdminSystemConfigRepository(AdminSystemConfigMapper adminSystemConfigMapper, ObjectMapper objectMapper) {
+    public AdminSystemConfigRepository(AdminSystemConfigMapper adminSystemConfigMapper) {
         this.adminSystemConfigMapper = adminSystemConfigMapper;
-        this.objectMapper = objectMapper;
     }
 
     public AdminAccessPageResponse<Map<String, Object>> list(String keyword, String kind, String status, int page, int size) {
