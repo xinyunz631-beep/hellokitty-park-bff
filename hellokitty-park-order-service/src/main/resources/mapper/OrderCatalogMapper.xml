@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.OrderCatalogMapper">
+
+    <resultMap id="CatalogItemRowMap" type="com.example.hellokitty.order.mapper.OrderCatalogMapper$CatalogItemRow">
+        <constructor>
+            <arg column="inventory_key" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="category_id" javaType="java.lang.String"/>
+            <arg column="brand_id" javaType="java.lang.String"/>
+            <arg column="unit_price_cent" javaType="_long"/>
+            <arg column="available_stock" javaType="_int"/>
+            <arg column="attributes" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="LockedQuantity">
+        SELECT COALESCE(SUM(l.quantity), 0)
+          FROM park_order_inventory_lock l
+         WHERE l.inventory_key = inventory_key_source.inventory_key
+           AND l.lock_status IN ('LOCKED', 'CONFIRMED')
+    </sql>
+
+    <select id="findTicketItem" resultMap="CatalogItemRowMap">
+        SELECT *
+          FROM (
+                SELECT
+                    i.inventory_no AS inventory_key,
+                    p.product_code AS item_id,
+                    i.sku_id,
+                    p.title AS item_name,
+                    'TICKET' AS item_type,
+                    p.category_section AS category_id,
+                    NULL AS brand_id,
+                    i.price AS unit_price_cent,
+                    GREATEST(
+                        i.total_stock - i.sold_stock - i.locked_stock - i.safety_stock
+                        - COALESCE((
+                            SELECT SUM(l.quantity)
+                              FROM park_order_inventory_lock l
+                             WHERE l.inventory_key = i.inventory_no
+                               AND l.lock_status IN ('LOCKED', 'CONFIRMED')
+                        ), 0),
+                        0
+                    )::int AS available_stock,
+                    jsonb_build_object(
+                        'productCode', p.product_code,
+                        'skuId', i.sku_id,
+                        'visitDate', i.inventory_date::text,
+                        'inventoryNo', i.inventory_no,
+                        'refundRule', COALESCE(p.refund_rule, ''),
+                        'verificationChannels', p.verification_channels
+                    )::text AS attributes
+                FROM admin_ticket_product p
+                INNER JOIN admin_ticket_inventory_day i ON i.product_code = p.product_code
+                WHERE p.deleted = FALSE
+                  AND i.deleted = FALSE
+                  AND p.publish_status = 'published'
+                  AND i.publish_status = 'published'
+                  AND i.sale_status = 'onSale'
+                  AND p.channels ? 'miniProgram'
+                  AND i.inventory_date = #{visitDate}
+                  AND p.product_code = #{productCode}
+                  AND (#{skuId} IS NULL OR #{skuId} = '' OR i.sku_id = #{skuId})
+                ORDER BY i.price ASC, i.sku_id ASC
+                LIMIT 1
+          ) row
+    </select>
+
+    <select id="findMallItem" resultMap="CatalogItemRowMap">
+        SELECT
+            COALESCE(ir.inventory_id, CONCAT(p.spu_id, '~', s.sku_id, '~', s.warehouse_id, '~', s.channel)) AS inventory_key,
+            p.spu_id AS item_id,
+            s.sku_id,
+            CONCAT(p.title, CASE WHEN s.sku_text IS NULL OR s.sku_text = '' THEN '' ELSE CONCAT(' ', s.sku_text) END) AS item_name,
+            'SKU' AS item_type,
+            NULL AS category_id,
+            p.brand_name AS brand_id,
+            COALESCE(ir.price, s.price) AS unit_price_cent,
+            GREATEST(
+                COALESCE(ir.stock, s.stock) - COALESCE(ir.sold_stock, s.sold_stock)
+                - COALESCE(ir.locked_stock, s.locked_stock) - COALESCE(ir.safety_stock, s.safety_stock)
+                - COALESCE((
+                    SELECT SUM(l.quantity)
+                      FROM park_order_inventory_lock l
+                     WHERE l.inventory_key = COALESCE(ir.inventory_id, CONCAT(p.spu_id, '~', s.sku_id, '~', s.warehouse_id, '~', s.channel))
+                       AND l.lock_status IN ('LOCKED', 'CONFIRMED')
+                ), 0),
+                0
+            )::int AS available_stock,
+            jsonb_build_object(
+                'spuId', p.spu_id,
+                'productCode', p.product_code,
+                'skuId', s.sku_id,
+                'skuText', COALESCE(s.sku_text, ''),
+                'warehouseId', COALESCE(ir.warehouse_id, s.warehouse_id),
+                'channel', COALESCE(ir.channel, s.channel),
+                'shippingMode', COALESCE(ir.shipping_mode, (p.shipping_rule ->> 'shippingMode'), 'express'),
+                'freightAmount', COALESCE(ir.freight_amount, (p.shipping_rule ->> 'freightAmount')::bigint, 0),
+                'canRefund', p.can_refund,
+                'canAfterSale', p.can_after_sale,
+                'afterSaleRule', COALESCE(p.after_sale_rule, '')
+            )::text AS attributes
+        FROM admin_mall_product p
+        INNER JOIN admin_mall_sku s ON s.spu_id = p.spu_id AND s.deleted = FALSE
+        LEFT JOIN admin_mall_inventory_record ir
+               ON ir.spu_id = s.spu_id
+              AND ir.sku_id = s.sku_id
+              AND ir.deleted = FALSE
+              AND ir.channel = COALESCE(NULLIF(#{channel}, ''), 'miniProgram')
+        WHERE p.deleted = FALSE
+          AND p.publish_status = 'published'
+          AND p.sale_status = 'onSale'
+          AND p.channels ? 'miniProgram'
+          AND s.sale_status = 'onSale'
+          AND (ir.inventory_id IS NULL OR ir.sale_status = 'onSale')
+          AND (p.spu_id = #{itemId} OR p.product_code = #{itemId})
+          AND (#{skuId} IS NULL OR #{skuId} = '' OR s.sku_id = #{skuId})
+        ORDER BY COALESCE(ir.price, s.price) ASC, s.sku_id ASC
+        LIMIT 1
+    </select>
+
+    <select id="findHotelNightItems" resultMap="CatalogItemRowMap">
+        SELECT
+            i.inventory_no AS inventory_key,
+            p.hotel_id AS item_id,
+            i.rate_plan_id AS sku_id,
+            CONCAT(p.hotel_name, ' ', r.title_template, ' ', rp.title, ' ', i.inventory_date::text) AS item_name,
+            'HOTEL_ROOM' AS item_type,
+            r.room_type_id AS category_id,
+            p.hotel_id AS brand_id,
+            i.price AS unit_price_cent,
+            GREATEST(
+                i.total_stock - i.sold_stock - i.locked_stock - i.safety_stock
+                - COALESCE((
+                    SELECT SUM(l.quantity)
+                      FROM park_order_inventory_lock l
+                     WHERE l.inventory_key = i.inventory_no
+                       AND l.lock_status IN ('LOCKED', 'CONFIRMED')
+                ), 0),
+                0
+            )::int AS available_stock,
+            jsonb_build_object(
+                'hotelId', p.hotel_id,
+                'hotelName', p.hotel_name,
+                'roomTypeId', r.room_type_id,
+                'roomTitle', r.title_template,
+                'ratePlanId', rp.rate_plan_id,
+                'ratePlanTitle', rp.title,
+                'inventoryDate', i.inventory_date::text,
+                'checkInDate', #{checkInDate}::text,
+                'checkOutDate', #{checkOutDate}::text,
+                'cancelPolicyType', rp.cancel_policy_type,
+                'policyText', COALESCE(rp.policy_text, '')
+            )::text AS attributes
+        FROM admin_hotel_profile p
+        INNER JOIN admin_hotel_room_type r ON r.hotel_id = p.hotel_id
+        INNER JOIN admin_hotel_rate_plan rp ON rp.room_type_id = r.room_type_id
+        INNER JOIN admin_hotel_inventory_day i
+                ON i.hotel_id = p.hotel_id
+               AND i.room_type_id = r.room_type_id
+               AND i.rate_plan_id = rp.rate_plan_id
+        WHERE p.deleted = FALSE
+          AND r.deleted = FALSE
+          AND rp.deleted = FALSE
+          AND i.deleted = FALSE
+          AND p.publish_status = 'published'
+          AND r.publish_status = 'published'
+          AND rp.status = 'onSale'
+          AND i.sale_status = 'onSale'
+          AND i.stop_sell = FALSE
+          AND p.channels ? 'miniProgram'
+          AND r.channels ? 'miniProgram'
+          AND rp.channels ? 'miniProgram'
+          AND p.hotel_id = #{hotelId}
+          AND r.room_type_id = #{roomTypeId}
+          AND rp.rate_plan_id = #{ratePlanId}
+          AND i.inventory_date &gt;= #{checkInDate}
+          AND i.inventory_date &lt; #{checkOutDate}
+        ORDER BY i.inventory_date ASC
+    </select>
+</mapper>

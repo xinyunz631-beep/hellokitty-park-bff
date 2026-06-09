@@ -7,6 +7,8 @@ import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentStatusResponse;
 import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.example.hellokitty.pay.dto.PrepayResponse;
+import com.example.hellokitty.pay.dto.RefundRequest;
+import com.example.hellokitty.pay.dto.RefundResponse;
 import com.example.hellokitty.pay.provider.PaymentProviderRouter;
 import com.example.hellokitty.pay.service.PayService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -65,6 +67,14 @@ public class PayController {
         log.info("pay.prepay orderNo={} channel={} amountCent={}",
                 request.orderNo(), request.channel(), request.amountCent());
         return ApiResponse.ok(payService.prepay(request));
+    }
+
+    @PostMapping("/refunds")
+    @Operation(summary = "创建支付退款", description = "记录支付退款流水，UAT mock 模式直接返回退款成功。")
+    public ApiResponse<RefundResponse> refund(@Valid @RequestBody RefundRequest request) {
+        log.info("pay.refund orderNo={} payNo={} refundNo={} amountCent={}",
+                request.orderNo(), request.payNo(), request.refundNo(), request.amountCent());
+        return ApiResponse.ok(payService.refund(request));
     }
 
     /**

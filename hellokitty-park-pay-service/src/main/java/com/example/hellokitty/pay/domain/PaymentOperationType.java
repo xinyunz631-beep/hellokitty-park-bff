@@ -20,7 +20,12 @@ public enum PaymentOperationType {
     /**
      * 主动查询渠道支付订单。
      */
-    QUERY("QUERY");
+    QUERY("QUERY"),
+
+    /**
+     * 发起支付退款。
+     */
+    REFUND("REFUND");
 
     @EnumValue
     private final String value;

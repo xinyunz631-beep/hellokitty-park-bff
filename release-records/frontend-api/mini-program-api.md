@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-08
+- 基线日期：2026-06-09
 - 来源模块：`hellokitty-park-bff-service`
 - 来源代码：`src/main/java/com/example/hellokitty/bff/controller`
 - 代码内 Path：`/api/bff/...`
@@ -138,7 +138,12 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
 | 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0` | `Map<String,Object>` | 查询当前 token 用户可用券；响应不返回 `userId` |
-| 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 下单，内部编排试算、锁券、落单、预支付 |
+| 订单 | POST | `/api/bff/orders/confirm` | 登录+签名 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
+| 订单 | POST | `/api/bff/orders` | 登录+签名 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录+签名 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付，并回写订单支付流水 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步三方退票，优惠券不由前端核销 |
+| 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
 | 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；响应不返回 `userId` |
 | 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
@@ -307,6 +312,42 @@ X-Body-Sha256
 | `detailAddress` | 是 | 详细地址 |
 | `defaultAddress` | 是 | 是否默认地址 |
 
+### `OrderUnifiedRequest`
+
+用于 `POST /api/bff/orders/confirm` 和 `POST /api/bff/orders`。前端只提交用户选择项，不提交商品名、价格或库存；服务端会按 admin-config 后台票务、商城 SKU、酒店房态重新取价和锁库存。
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `sceneType` | 是 | `TICKET`、`MALL`、`HOTEL` |
+| `memberLevel` | 否 | 会员等级 |
+| `channel` | 否 | 不传默认小程序渠道 |
+| `paymentChannel` | 否 | 不传默认 `WECHAT` |
+| `items` | 是 | `OrderSelectionItem[]` |
+| `freightAmountCent` | 是 | 运费，单位分；非商城通常传 `0` |
+| `selectedCouponNos` | 否 | 用户选择的优惠券编号；`HOTEL` 场景可参与优惠券 |
+| `context` | 否 | 订单级上下文，例如 `visitDate`、`checkInDate`、`checkOutDate` |
+| `contactName` | 否 | 联系人 |
+| `contactPhone` | 否 | 联系电话 |
+| `remark` | 否 | 备注 |
+
+`OrderSelectionItem` 字段：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `lineNo` | 是 | 前端明细行号 |
+| `itemId` | 是 | 票务 `productCode`、商城 `spuId/productCode`、酒店 `hotelId` |
+| `skuId` | 否 | 票务 `skuId`、商城 `skuId`、酒店 `ratePlanId` |
+| `itemType` | 否 | 可传 `TICKET/SKU/HOTEL_ROOM`，服务端会按 `sceneType` 归一 |
+| `quantity` | 是 | 购买数量；酒店表示房间数 |
+| `attributes` | 否 | 票务需 `visitDate`；酒店需 `roomTypeId/checkInDate/checkOutDate`，`ratePlanId` 可放在 `skuId` 或 attributes |
+
+统一订单支付和售后：
+
+- 创建订单只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
+- 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
+- 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
+- `OrderRefundRequest` 可传 `refundAmountCent`、`lineNos`、`reason`；不传金额或传 `0` 表示整单退款。
+
 ### `OrderSubmitRequest`
 
 | 字段 | 必填 | 说明 |
@@ -344,7 +385,7 @@ X-Body-Sha256
 - `subject`
 - `description`
 
-下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。
+旧下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。新酒店、商城、票务订单建议使用 `POST /api/bff/orders` + `POST /api/bff/orders/{orderNo}/pay`。
 
 ## 主要响应对象
 
@@ -365,10 +406,14 @@ X-Body-Sha256
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
 | `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt`；不包含 `userId` |
+| `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
+| `BffOrderCreateResponse` | `order`、`confirmation`、`promotionLock` |
+| `BffOrderPaymentResponse` | `order`、`prepay`；`prepay.payNo` 为支付流水号 |
+| `OrderOperationResponse` | `orderNo`、`operation`、`status`、`message`、`data`、`operatedAt` |
 
 ## 当前公开接口
 
-截至 2026-06-08，BFF 小程序前端业务公开接口有：
+截至 2026-06-09，BFF 小程序前端业务公开接口有：
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`

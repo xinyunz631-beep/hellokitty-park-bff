@@ -1,10 +1,18 @@
 package com.example.hellokitty.order.controller;
 
 import com.example.hellokitty.order.service.OrderService;
+import com.example.hellokitty.order.service.UnifiedOrderService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateRequest;
+import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,8 +41,11 @@ public class OrderController {
 
     private final OrderService orderService;
 
-    public OrderController(OrderService orderService) {
+    private final UnifiedOrderService unifiedOrderService;
+
+    public OrderController(OrderService orderService, UnifiedOrderService unifiedOrderService) {
         this.orderService = orderService;
+        this.unifiedOrderService = unifiedOrderService;
     }
 
     @GetMapping("/status")
@@ -55,6 +66,71 @@ public class OrderController {
         return ApiResponse.ok(orderService.create(request));
     }
 
+    @PostMapping("/orders/confirm")
+    @Operation(summary = "统一订单确认", description = "按酒店、商城或票务场景读取后台配置，完成价格、库存和优惠试算。")
+    public ApiResponse<OrderConfirmResponse> confirm(
+            @RequestParam String userId,
+            @Valid @RequestBody OrderUnifiedRequest request
+    ) {
+        log.info("order.unified.confirm userId={} sceneType={}", userId, request.sceneType());
+        return ApiResponse.ok(unifiedOrderService.confirm(userId, request));
+    }
+
+    @PostMapping("/orders/unified")
+    @Operation(summary = "统一创建订单", description = "创建统一主单、业务快照、库存锁和优惠锁。")
+    public ApiResponse<OrderCreateResult> createUnified(
+            @RequestParam String userId,
+            @RequestParam(required = false) String platform,
+            @RequestParam(required = false) String appId,
+            @RequestParam(required = false) String externalUserId,
+            @Valid @RequestBody OrderUnifiedRequest request
+    ) {
+        log.info("order.unified.create userId={} sceneType={} itemCount={}",
+                userId, request.sceneType(), request.items().size());
+        return ApiResponse.ok(unifiedOrderService.create(userId, platform, appId, externalUserId, request));
+    }
+
+    @PostMapping("/orders/{orderNo}/payment-started")
+    @Operation(summary = "回写支付流水", description = "BFF 创建预支付后回写 payNo，支付成功由 MQ 推进后续履约。")
+    public ApiResponse<OrderView> paymentStarted(
+            @PathVariable String orderNo,
+            @RequestParam String userId,
+            @Valid @RequestBody OrderPaymentStartedRequest request
+    ) {
+        log.info("order.payment.started orderNo={} payNo={}", orderNo, request.payNo());
+        return ApiResponse.ok(unifiedOrderService.markPaymentStarted(userId, orderNo, request));
+    }
+
+    @PostMapping("/orders/{orderNo}/cancel")
+    @Operation(summary = "取消订单", description = "释放未支付订单的库存锁和优惠锁。")
+    public ApiResponse<OrderOperationResponse> cancel(
+            @PathVariable String orderNo,
+            @RequestParam String userId,
+            @RequestBody(required = false) OrderCancelRequest request
+    ) {
+        log.info("order.cancel orderNo={}", orderNo);
+        return ApiResponse.ok(unifiedOrderService.cancel(
+                userId,
+                orderNo,
+                request == null ? new OrderCancelRequest(null) : request
+        ));
+    }
+
+    @PostMapping("/orders/{orderNo}/refunds")
+    @Operation(summary = "订单退款", description = "统一处理支付退款、票务退票和库存释放。")
+    public ApiResponse<OrderOperationResponse> refund(
+            @PathVariable String orderNo,
+            @RequestParam String userId,
+            @RequestBody(required = false) OrderRefundRequest request
+    ) {
+        log.info("order.refund orderNo={}", orderNo);
+        return ApiResponse.ok(unifiedOrderService.refund(
+                userId,
+                orderNo,
+                request == null ? new OrderRefundRequest(null, null, null) : request
+        ));
+    }
+
     /**
      * 查询单个订单详情。
      */
@@ -65,7 +141,7 @@ public class OrderController {
             @RequestParam String userId
     ) {
         log.info("order.detail orderNo={} sceneTypeSource=detail", orderNo);
-        return ApiResponse.ok(orderService.detail(userId, orderNo));
+        return ApiResponse.ok(unifiedOrderService.detail(userId, orderNo));
     }
 
     /**
@@ -78,6 +154,6 @@ public class OrderController {
             @RequestParam(defaultValue = "TICKET") String sceneType
     ) {
         log.info("order.list sceneType={}", sceneType);
-        return ApiResponse.ok(orderService.list(userId, sceneType));
+        return ApiResponse.ok(unifiedOrderService.list(userId, sceneType));
     }
 }

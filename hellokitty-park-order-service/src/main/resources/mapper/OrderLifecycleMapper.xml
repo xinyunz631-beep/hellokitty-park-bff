@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.OrderLifecycleMapper">
+
+    <resultMap id="OrderRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderRow">
+        <constructor>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="original_amount_cent" javaType="_long"/>
+            <arg column="freight_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="freight_discount_cent" javaType="_long"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="quote_snapshot_no" javaType="java.lang.String"/>
+            <arg column="promotion_snapshot_no" javaType="java.lang.String"/>
+            <arg column="pay_no" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="contact_phone" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="context_payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderItemRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderItemRow">
+        <constructor>
+            <arg column="line_no" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="category_id" javaType="java.lang.String"/>
+            <arg column="brand_id" javaType="java.lang.String"/>
+            <arg column="unit_price_cent" javaType="_long"/>
+            <arg column="quantity" javaType="_int"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="attributes" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="OrderColumns">
+        order_no,
+        user_id,
+        scene_type,
+        order_status,
+        payment_channel,
+        channel,
+        original_amount_cent,
+        freight_amount_cent,
+        discount_amount_cent,
+        freight_discount_cent,
+        payable_amount_cent,
+        quote_snapshot_no,
+        promotion_snapshot_no,
+        pay_no,
+        fulfillment_status,
+        refund_status,
+        contact_name,
+        contact_phone,
+        remark,
+        context_payload::text AS context_payload,
+        created_at,
+        updated_at
+    </sql>
+
+    <insert id="insertOrder">
+        INSERT INTO park_order (
+            order_no, user_id, platform, app_id, external_user_id, scene_type,
+            order_status, payment_channel, channel, member_level, original_amount_cent,
+            freight_amount_cent, discount_amount_cent, freight_discount_cent,
+            payable_amount_cent, quote_snapshot_no, promotion_snapshot_no,
+            selected_coupon_nos, context_payload, contact_name, contact_phone, remark,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{orderNo}, #{userId}, #{platform}, #{appId}, #{externalUserId}, #{sceneType},
+            #{orderStatus}, #{paymentChannel}, #{channel}, #{memberLevel}, #{originalAmountCent},
+            #{freightAmountCent}, #{discountAmountCent}, #{freightDiscountCent},
+            #{payableAmountCent}, #{quoteSnapshotNo}, #{promotionSnapshotNo},
+            CAST(#{selectedCouponNos} AS jsonb), CAST(#{contextPayload} AS jsonb), #{contactName}, #{contactPhone}, #{remark},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0
+        )
+    </insert>
+
+    <insert id="insertOrderItem">
+        INSERT INTO park_order_item (
+            order_no, line_no, item_id, item_type, item_name, category_id, brand_id,
+            unit_price_cent, quantity, amount_cent, attributes, created_at
+        ) VALUES (
+            #{orderNo}, #{lineNo}, #{itemId}, #{itemType}, #{itemName}, #{categoryId}, #{brandId},
+            #{unitPriceCent}, #{quantity}, #{amountCent}, CAST(#{attributes} AS jsonb), CURRENT_TIMESTAMP
+        )
+    </insert>
+
+    <select id="findOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND order_no = #{orderNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findOrderForUpdate" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <select id="findUserOrderNos" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND scene_type = #{sceneType}
+           AND deleted = FALSE
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findOrderItems" resultMap="OrderItemRowMap">
+        SELECT line_no, item_id, item_type, item_name, category_id, brand_id,
+               unit_price_cent, quantity, amount_cent, attributes::text AS attributes
+          FROM park_order_item
+         WHERE order_no = #{orderNo}
+         ORDER BY id ASC
+    </select>
+
+    <update id="updatePaymentStarted">
+        UPDATE park_order
+           SET order_status = 'PAYING',
+               pay_no = #{payNo},
+               payment_channel = #{paymentChannel},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND user_id = #{userId}
+           AND payable_amount_cent = #{amountCent}
+           AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+           AND deleted = FALSE
+    </update>
+
+    <update id="updatePaid">
+        UPDATE park_order
+           SET order_status = 'PAID',
+               pay_no = COALESCE(pay_no, #{payNo}),
+               payment_channel = #{paymentChannel},
+               paid_at = #{paidAt},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateStatus">
+        UPDATE park_order
+           SET order_status = #{toStatus},
+               fulfillment_status = COALESCE(#{fulfillmentStatus}, fulfillment_status),
+               refund_status = COALESCE(#{refundStatus}, refund_status),
+               canceled_at = COALESCE(#{canceledAt}, canceled_at),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           <if test="fromStatuses != null and fromStatuses.size() > 0">
+             AND order_status IN
+             <foreach collection="fromStatuses" item="status" open="(" separator="," close=")">
+                 #{status}
+             </foreach>
+           </if>
+    </update>
+
+    <insert id="insertStatusEvent">
+        INSERT INTO park_order_status_event (
+            order_no, event_type, from_status, to_status, operator_type, operator_id, event_payload, created_at
+        ) VALUES (
+            #{orderNo}, #{eventType}, #{fromStatus}, #{toStatus}, #{operatorType}, #{operatorId},
+            CAST(#{eventPayload} AS jsonb), CURRENT_TIMESTAMP
+        )
+    </insert>
+
+    <insert id="insertInventoryLock">
+        INSERT INTO park_order_inventory_lock (
+            lock_no, order_no, line_no, scene_type, item_id, sku_id, inventory_key, inventory_date,
+            quantity, lock_status, locked_at, created_at, updated_at, version
+        ) VALUES (
+            #{lockNo}, #{orderNo}, #{lineNo}, #{sceneType}, #{itemId}, #{skuId}, #{inventoryKey}, #{inventoryDate},
+            #{quantity}, 'LOCKED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <update id="updateInventoryLocks">
+        UPDATE park_order_inventory_lock
+           SET lock_status = #{toStatus},
+               confirmed_at = CASE WHEN #{toStatus} = 'CONFIRMED' THEN CURRENT_TIMESTAMP ELSE confirmed_at END,
+               released_at = CASE WHEN #{toStatus} IN ('RELEASED', 'REFUNDED') THEN CURRENT_TIMESTAMP ELSE released_at END,
+               release_reason = CASE WHEN #{toStatus} IN ('RELEASED', 'REFUNDED') THEN #{reason} ELSE release_reason END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           <if test="fromStatuses != null and fromStatuses.size() > 0">
+             AND lock_status IN
+             <foreach collection="fromStatuses" item="status" open="(" separator="," close=")">
+                 #{status}
+             </foreach>
+           </if>
+    </update>
+
+    <insert id="insertFulfillment">
+        INSERT INTO park_order_fulfillment (
+            fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+            vendor, vendor_order_no, voucher_code, voucher_payload, error_message,
+            fulfilled_at, created_at, updated_at, version
+        ) VALUES (
+            #{fulfillmentNo}, #{orderNo}, #{lineNo}, #{sceneType}, #{fulfillmentType}, #{fulfillmentStatus},
+            #{vendor}, #{vendorOrderNo}, #{voucherCode}, CAST(#{voucherPayload} AS jsonb), #{errorMessage},
+            CASE WHEN #{fulfillmentStatus} = 'SUCCESS' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <update id="updateFulfillment">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               vendor_order_no = COALESCE(#{vendorOrderNo}, vendor_order_no),
+               voucher_code = COALESCE(#{voucherCode}, voucher_code),
+               voucher_payload = CAST(#{voucherPayload} AS jsonb),
+               error_message = #{errorMessage},
+               fulfilled_at = CASE WHEN #{fulfillmentStatus} = 'SUCCESS' THEN CURRENT_TIMESTAMP ELSE fulfilled_at END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE fulfillment_no = #{fulfillmentNo}
+    </update>
+
+    <insert id="insertRefund">
+        INSERT INTO park_order_refund (
+            refund_no, order_no, pay_no, scene_type, refund_amount_cent, refund_status,
+            reason, line_nos, thirdparty_payload, requested_at, created_at, updated_at, version
+        ) VALUES (
+            #{refundNo}, #{orderNo}, #{payNo}, #{sceneType}, #{refundAmountCent}, #{refundStatus},
+            #{reason}, CAST(#{lineNos} AS jsonb), CAST(#{thirdpartyPayload} AS jsonb),
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <update id="updateRefund">
+        UPDATE park_order_refund
+           SET refund_status = #{refundStatus},
+               pay_refund_no = COALESCE(#{payRefundNo}, pay_refund_no),
+               thirdparty_payload = CAST(#{thirdpartyPayload} AS jsonb),
+               error_message = #{errorMessage},
+               completed_at = CASE WHEN #{refundStatus} IN ('SUCCESS', 'REJECTED') THEN CURRENT_TIMESTAMP ELSE completed_at END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE refund_no = #{refundNo}
+    </update>
+</mapper>

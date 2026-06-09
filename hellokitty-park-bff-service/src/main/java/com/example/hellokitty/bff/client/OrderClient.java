@@ -1,7 +1,14 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateRequest;
+import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +27,42 @@ public interface OrderClient extends ModuleStatusClient {
 
     @PostMapping("/orders")
     ApiResponse<OrderView> create(@RequestBody OrderCreateRequest request);
+
+    @PostMapping("/orders/confirm")
+    ApiResponse<OrderConfirmResponse> confirm(
+            @RequestParam("userId") String userId,
+            @RequestBody OrderUnifiedRequest request
+    );
+
+    @PostMapping("/orders/unified")
+    ApiResponse<OrderCreateResult> createUnified(
+            @RequestParam("userId") String userId,
+            @RequestParam("platform") String platform,
+            @RequestParam("appId") String appId,
+            @RequestParam("externalUserId") String externalUserId,
+            @RequestBody OrderUnifiedRequest request
+    );
+
+    @PostMapping("/orders/{orderNo}/payment-started")
+    ApiResponse<OrderView> paymentStarted(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestBody OrderPaymentStartedRequest request
+    );
+
+    @PostMapping("/orders/{orderNo}/cancel")
+    ApiResponse<OrderOperationResponse> cancel(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestBody OrderCancelRequest request
+    );
+
+    @PostMapping("/orders/{orderNo}/refunds")
+    ApiResponse<OrderOperationResponse> refund(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestBody OrderRefundRequest request
+    );
 
     @GetMapping("/orders/{orderNo}")
     ApiResponse<OrderView> detail(

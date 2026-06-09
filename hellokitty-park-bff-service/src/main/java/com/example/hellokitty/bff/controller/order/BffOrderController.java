@@ -8,9 +8,17 @@ import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateRequest;
+import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPaymentRequest;
+import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
@@ -121,6 +129,84 @@ public class BffOrderController {
             prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
         }
         return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
+    }
+
+    @PostMapping("/confirm")
+    @Operation(summary = "统一订单确认", description = "酒店、商城和票务下单前统一确认价格、库存和优惠。")
+    @RateLimited(resource = "bff-order-confirm")
+    public ApiResponse<OrderConfirmResponse> confirm(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody OrderUnifiedRequest request
+    ) {
+        log.info("bff.order.confirm sceneType={} itemCount={}", request.sceneType(), request.items().size());
+        return orderClient.confirm(user.externalUserId(), request);
+    }
+
+    @PostMapping
+    @Operation(summary = "统一创建订单", description = "创建酒店、商城或票务统一订单，返回业务前缀订单号和优惠锁定结果。")
+    @RateLimited(resource = "bff-order-create")
+    public ApiResponse<BffOrderCreateResponse> createUnified(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody OrderUnifiedRequest request
+    ) {
+        log.info("bff.order.create.unified sceneType={} itemCount={}", request.sceneType(), request.items().size());
+        OrderCreateResult result = requireOk(orderClient.createUnified(
+                user.externalUserId(),
+                user.platform().name(),
+                user.appId(),
+                user.externalUserId(),
+                request
+        ), "ORDER_CREATE_FAILED");
+        return ApiResponse.ok(new BffOrderCreateResponse(
+                BffOrderViews.order(result.order()),
+                result.confirmation(),
+                result.promotionLock()
+        ));
+    }
+
+    @PostMapping("/{orderNo}/pay")
+    @Operation(summary = "发起订单支付", description = "为已创建订单创建预支付单，并回写支付流水号到订单服务。")
+    @RateLimited(resource = "bff-order-pay")
+    public ApiResponse<BffOrderPaymentResponse> pay(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo,
+            @RequestBody(required = false) OrderPaymentRequest request
+    ) {
+        String paymentChannel = normalizeDefault(request == null ? null : request.paymentChannel(), "WECHAT");
+        log.info("bff.order.pay orderNo={} paymentChannel={}", orderNo, paymentChannel);
+        OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
+        Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
+        String payNo = text(prepay, "payNo");
+        OrderView paidOrder = requireOk(orderClient.paymentStarted(
+                orderNo,
+                user.externalUserId(),
+                new OrderPaymentStartedRequest(payNo, paymentChannel, order.payableAmountCent())
+        ), "ORDER_PAYMENT_STARTED_FAILED");
+        return ApiResponse.ok(new BffOrderPaymentResponse(BffOrderViews.order(paidOrder), prepay));
+    }
+
+    @PostMapping("/{orderNo}/cancel")
+    @Operation(summary = "取消订单", description = "取消未支付订单并释放优惠券锁和库存锁。")
+    @RateLimited(resource = "bff-order-cancel")
+    public ApiResponse<OrderOperationResponse> cancel(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo,
+            @RequestBody(required = false) OrderCancelRequest request
+    ) {
+        log.info("bff.order.cancel orderNo={}", orderNo);
+        return orderClient.cancel(orderNo, user.externalUserId(), request == null ? new OrderCancelRequest(null) : request);
+    }
+
+    @PostMapping("/{orderNo}/refunds")
+    @Operation(summary = "订单退款", description = "发起订单退款，票务订单同步调用三方退票。")
+    @RateLimited(resource = "bff-order-refund")
+    public ApiResponse<OrderOperationResponse> refund(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo,
+            @RequestBody(required = false) OrderRefundRequest request
+    ) {
+        log.info("bff.order.refund orderNo={}", orderNo);
+        return orderClient.refund(orderNo, user.externalUserId(), request == null ? new OrderRefundRequest(null, null, null) : request);
     }
 
     @GetMapping("/{orderNo}")
@@ -259,6 +345,19 @@ public class BffOrderController {
             BffOrderView order,
             Map<String, Object> promotionQuote,
             Map<String, Object> promotionLock,
+            Map<String, Object> prepay
+    ) {
+    }
+
+    public record BffOrderCreateResponse(
+            BffOrderView order,
+            OrderConfirmResponse confirmation,
+            Map<String, Object> promotionLock
+    ) {
+    }
+
+    public record BffOrderPaymentResponse(
+            BffOrderView order,
             Map<String, Object> prepay
     ) {
     }

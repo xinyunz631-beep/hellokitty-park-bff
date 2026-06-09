@@ -8,6 +8,7 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import com.example.hellokitty.pay.domain.PaymentChannel;
 import com.example.hellokitty.pay.domain.PaymentOperationStatus;
 import com.example.hellokitty.pay.domain.PaymentOperationType;
+import com.example.hellokitty.pay.domain.PaymentRefundRecord;
 import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
@@ -16,6 +17,9 @@ import com.example.hellokitty.pay.dto.PaymentQueryResult;
 import com.example.hellokitty.pay.dto.PaymentStatusResponse;
 import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.example.hellokitty.pay.dto.PrepayResponse;
+import com.example.hellokitty.pay.dto.RefundRequest;
+import com.example.hellokitty.pay.dto.RefundResponse;
+import com.example.hellokitty.pay.mapper.PaymentRefundMapper;
 import com.example.hellokitty.pay.mapper.PaymentRecordMapper;
 import com.example.hellokitty.pay.mq.OrderPaymentPublisher;
 import com.example.hellokitty.pay.provider.ChannelPrepayResult;
@@ -47,6 +51,8 @@ public class PayService {
 
     private final PaymentRecordMapper paymentRecordMapper;
 
+    private final PaymentRefundMapper paymentRefundMapper;
+
     private final PaymentProviderRouter providerRouter;
 
     private final OrderPaymentPublisher orderPaymentPublisher;
@@ -57,16 +63,101 @@ public class PayService {
 
     public PayService(
             PaymentRecordMapper paymentRecordMapper,
+            PaymentRefundMapper paymentRefundMapper,
             PaymentProviderRouter providerRouter,
             OrderPaymentPublisher orderPaymentPublisher,
             PaymentOperationLogService paymentOperationLogService,
             ObjectMapper objectMapper
     ) {
         this.paymentRecordMapper = paymentRecordMapper;
+        this.paymentRefundMapper = paymentRefundMapper;
         this.providerRouter = providerRouter;
         this.orderPaymentPublisher = orderPaymentPublisher;
         this.paymentOperationLogService = paymentOperationLogService;
         this.objectMapper = objectMapper;
+    }
+
+    /**
+     * 记录支付退款流水。当前渠道退款先按 UAT mock 成功处理。
+     */
+    @Transactional
+    public RefundResponse refund(RefundRequest request) {
+        long startedAtNanos = System.nanoTime();
+        PaymentRefundRecord existed = findRefundByRefundNo(request.refundNo());
+        if (existed != null) {
+            paymentOperationLogService.record(
+                    existed.getPayNo(),
+                    existed.getOrderNo(),
+                    existed.getChannel(),
+                    PaymentOperationType.REFUND,
+                    PaymentOperationStatus.IGNORED,
+                    PaymentStatus.PAID,
+                    null,
+                    existed.getAmountCent(),
+                    toJson(refundRequestPayload(request)),
+                    toJson(refundResponsePayload(existed, true)),
+                    null,
+                    startedAtNanos
+            );
+            return toRefundResponse(existed, true);
+        }
+
+        PaymentRecord payment = findByPayNo(request.payNo());
+        if (!payment.getOrderNo().equals(request.orderNo())) {
+            throw new BizException("PAY_REFUND_ORDER_NOT_MATCH", "退款订单号与支付流水不一致");
+        }
+        if (payment.getStatus() != PaymentStatus.PAID) {
+            throw new BizException("PAY_REFUND_STATUS_INVALID", "只有已支付流水允许退款");
+        }
+        long refundedAmount = paymentRefundMapper.selectList(new LambdaQueryWrapper<PaymentRefundRecord>()
+                        .eq(PaymentRefundRecord::getPayNo, request.payNo())
+                        .eq(PaymentRefundRecord::getRefundStatus, "SUCCESS"))
+                .stream()
+                .mapToLong(PaymentRefundRecord::getAmountCent)
+                .sum();
+        if (request.amountCent() <= 0 || refundedAmount + request.amountCent() > payment.getAmountCent()) {
+            throw new BizException("PAY_REFUND_AMOUNT_INVALID", "退款金额超过可退金额");
+        }
+
+        PaymentRefundRecord refund = new PaymentRefundRecord();
+        refund.setPayRefundNo(nextRefundNo());
+        refund.setRefundNo(request.refundNo());
+        refund.setPayNo(payment.getPayNo());
+        refund.setOrderNo(payment.getOrderNo());
+        refund.setChannel(payment.getChannel());
+        refund.setAmountCent(request.amountCent());
+        refund.setCurrency(payment.getCurrency());
+        refund.setRefundStatus("PROCESSING");
+        refund.setReason(request.reason());
+        refund.setRequestPayload(toJson(refundRequestPayload(request)));
+        paymentRefundMapper.insert(refund);
+
+        Map<String, Object> responsePayload = refundResponsePayload(refund, false);
+        paymentRefundMapper.update(null, new LambdaUpdateWrapper<PaymentRefundRecord>()
+                .eq(PaymentRefundRecord::getPayRefundNo, refund.getPayRefundNo())
+                .set(PaymentRefundRecord::getRefundStatus, "SUCCESS")
+                .setSql("response_payload = {0}::jsonb", toJson(responsePayload))
+                .set(PaymentRefundRecord::getRefundedAt, OffsetDateTime.now())
+                .setSql("updated_at = CURRENT_TIMESTAMP")
+                .setSql("version = version + 1"));
+        PaymentRefundRecord refreshed = findRefundByRefundNo(request.refundNo());
+        paymentOperationLogService.record(
+                payment.getPayNo(),
+                payment.getOrderNo(),
+                payment.getChannel(),
+                PaymentOperationType.REFUND,
+                PaymentOperationStatus.SUCCESS,
+                PaymentStatus.PAID,
+                payment.getChannelTradeNo(),
+                request.amountCent(),
+                toJson(refundRequestPayload(request)),
+                toJson(refundResponsePayload(refreshed, false)),
+                null,
+                startedAtNanos
+        );
+        log.info("支付退款已处理 payRefundNo={} refundNo={} payNo={} amountCent={}",
+                refreshed.getPayRefundNo(), refreshed.getRefundNo(), refreshed.getPayNo(), refreshed.getAmountCent());
+        return toRefundResponse(refreshed, false);
     }
 
     /**
@@ -406,6 +497,15 @@ public class PayService {
         return record;
     }
 
+    private PaymentRefundRecord findRefundByRefundNo(String refundNo) {
+        if (!StringUtils.hasText(refundNo)) {
+            return null;
+        }
+        return paymentRefundMapper.selectOne(new LambdaQueryWrapper<PaymentRefundRecord>()
+                .eq(PaymentRefundRecord::getRefundNo, refundNo)
+                .last("LIMIT 1"));
+    }
+
     private void markPrepay(String payNo, String channelTradeNo, String channelPrepayId, String paymentParams) {
         paymentRecordMapper.update(null, new LambdaUpdateWrapper<PaymentRecord>()
                 .eq(PaymentRecord::getPayNo, payNo)
@@ -475,6 +575,12 @@ public class PayService {
         String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String random = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         return "PAY" + date + random;
+    }
+
+    private String nextRefundNo() {
+        String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        return "PFR" + date + random;
     }
 
     private String resolveChannelOpenId(PrepayRequest request) {
@@ -557,6 +663,44 @@ public class PayService {
         payload.put("paidAt", result.paidAt());
         payload.put("action", action);
         return payload;
+    }
+
+    private Map<String, Object> refundRequestPayload(RefundRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("refundNo", request.refundNo());
+        payload.put("orderNo", request.orderNo());
+        payload.put("payNo", request.payNo());
+        payload.put("amountCent", request.amountCent());
+        payload.put("reason", request.reason());
+        return payload;
+    }
+
+    private Map<String, Object> refundResponsePayload(PaymentRefundRecord record, boolean duplicated) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payRefundNo", record.getPayRefundNo());
+        payload.put("refundNo", record.getRefundNo());
+        payload.put("orderNo", record.getOrderNo());
+        payload.put("payNo", record.getPayNo());
+        payload.put("channel", record.getChannel());
+        payload.put("amountCent", record.getAmountCent());
+        payload.put("refundStatus", record.getRefundStatus());
+        payload.put("mockLocalRefund", true);
+        payload.put("duplicated", duplicated);
+        return payload;
+    }
+
+    private RefundResponse toRefundResponse(PaymentRefundRecord record, boolean duplicated) {
+        return new RefundResponse(
+                record.getPayRefundNo(),
+                record.getRefundNo(),
+                record.getOrderNo(),
+                record.getPayNo(),
+                record.getChannel(),
+                record.getAmountCent(),
+                record.getRefundStatus(),
+                record.getRefundedAt(),
+                refundResponsePayload(record, duplicated)
+        );
     }
 
     private Map<String, Object> errorPayload(RuntimeException exception) {

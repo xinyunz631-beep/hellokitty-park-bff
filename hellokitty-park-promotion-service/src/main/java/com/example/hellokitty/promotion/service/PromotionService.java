@@ -18,12 +18,16 @@ import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.PromotionHolidayCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -52,18 +56,26 @@ public class PromotionService {
 
     private final PromotionOptimizer optimizer;
 
+    private final PromotionSnapshotMapper snapshotMapper;
+
+    private final ObjectMapper objectMapper;
+
     private final Map<String, StoredPromotionSnapshot> snapshots = new ConcurrentHashMap<>();
 
     public PromotionService(
             PromotionRuleEngine ruleEngine,
             PromotionDataRepository dataRepository,
             PromotionHolidayCache holidayCache,
-            PromotionOptimizer optimizer
+            PromotionOptimizer optimizer,
+            PromotionSnapshotMapper snapshotMapper,
+            ObjectMapper objectMapper
     ) {
         this.ruleEngine = ruleEngine;
         this.dataRepository = dataRepository;
         this.holidayCache = holidayCache;
         this.optimizer = optimizer;
+        this.snapshotMapper = snapshotMapper;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -75,8 +87,9 @@ public class PromotionService {
     }
 
     /**
-     * 对门票、商城、餐饮统一进行促销试算。
+     * 对门票、商城、餐饮、酒店统一进行促销试算。
      */
+    @Transactional
     public PromotionQuoteResponse quote(PromotionQuoteRequest request) {
         assertRealScene(request.sceneType());
         OffsetDateTime bizTime = OffsetDateTime.now();
@@ -118,12 +131,14 @@ public class PromotionService {
                 plan.mutualExclusionMessages(),
                 OffsetDateTime.now()
         );
-        snapshots.put(quoteSnapshotNo, new StoredPromotionSnapshot(
+        StoredPromotionSnapshot snapshot = new StoredPromotionSnapshot(
                 quoteSnapshotNo,
                 PromotionSnapshotStatus.QUOTED,
                 request,
                 response
-        ));
+        );
+        snapshots.put(quoteSnapshotNo, snapshot);
+        persistQuoteSnapshot(snapshot);
         log.info("促销试算完成 quoteSnapshotNo={} sceneType={} userId={} discountAmountCent={} payableAmountCent={}",
                 quoteSnapshotNo, request.sceneType(), request.userId(), response.discountAmountCent(), response.payableAmountCent());
         return response;
@@ -146,11 +161,9 @@ public class PromotionService {
     /**
      * 下单前锁定试算快照和已选择优惠券。
      */
+    @Transactional
     public PromotionLockResponse lock(PromotionLockRequest request) {
-        StoredPromotionSnapshot quoteSnapshot = snapshots.get(request.quoteSnapshotNo());
-        if (quoteSnapshot == null || quoteSnapshot.getStatus() != PromotionSnapshotStatus.QUOTED) {
-            throw new BizException("PROMOTION_QUOTE_NOT_FOUND", "促销试算快照不存在或已失效");
-        }
+        StoredPromotionSnapshot quoteSnapshot = quoteSnapshot(request.quoteSnapshotNo());
         assertSnapshotUser(quoteSnapshot, request.userId());
 
         String promotionSnapshotNo = nextNo("PROMO");
@@ -158,6 +171,7 @@ public class PromotionService {
         quoteSnapshot.setOrderNo(request.orderNo());
         quoteSnapshot.setStatus(PromotionSnapshotStatus.LOCKED);
         snapshots.put(promotionSnapshotNo, quoteSnapshot);
+        persistLockedSnapshot(quoteSnapshot, request.orderNo(), promotionSnapshotNo);
 
         couponNos(quoteSnapshot).forEach(couponNo ->
                 dataRepository.lockCoupon(couponNo, promotionSnapshotNo, request.orderNo()));
@@ -179,10 +193,18 @@ public class PromotionService {
     /**
      * 支付成功后核销优惠券和促销快照。
      */
+    @Transactional
     public PromotionSnapshotResponse confirm(PromotionConfirmRequest request) {
         StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(couponNo -> dataRepository.useCoupon(couponNo, request.orderNo()));
         snapshot.setStatus(PromotionSnapshotStatus.USED);
+        snapshotMapper.updateStatus(
+                request.promotionSnapshotNo(),
+                request.orderNo(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                PromotionSnapshotStatus.USED.name(),
+                null
+        );
         OffsetDateTime operatedAt = OffsetDateTime.now();
         log.info("促销优惠已核销 promotionSnapshotNo={} orderNo={} payNo={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.payNo());
@@ -197,10 +219,18 @@ public class PromotionService {
     /**
      * 订单取消或支付超时释放锁定优惠。
      */
+    @Transactional
     public PromotionSnapshotResponse release(PromotionReleaseRequest request) {
         StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(dataRepository::releaseCoupon);
         snapshot.setStatus(PromotionSnapshotStatus.RELEASED);
+        snapshotMapper.updateStatus(
+                request.promotionSnapshotNo(),
+                request.orderNo(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                PromotionSnapshotStatus.RELEASED.name(),
+                request.reason()
+        );
         OffsetDateTime operatedAt = OffsetDateTime.now();
         log.info("促销优惠已释放 promotionSnapshotNo={} orderNo={} reason={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.reason());
@@ -212,8 +242,28 @@ public class PromotionService {
         );
     }
 
+    private StoredPromotionSnapshot quoteSnapshot(String quoteSnapshotNo) {
+        StoredPromotionSnapshot snapshot = snapshots.get(quoteSnapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(quoteSnapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(quoteSnapshotNo, snapshot);
+            }
+        }
+        if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.QUOTED) {
+            throw new BizException("PROMOTION_QUOTE_NOT_FOUND", "促销试算快照不存在或已失效");
+        }
+        return snapshot;
+    }
+
     private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo, String userId) {
         StoredPromotionSnapshot snapshot = snapshots.get(promotionSnapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(promotionSnapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(promotionSnapshotNo, snapshot);
+            }
+        }
         if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.LOCKED) {
             throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
         }
@@ -222,6 +272,86 @@ public class PromotionService {
         }
         assertSnapshotUser(snapshot, userId);
         return snapshot;
+    }
+
+    private void persistQuoteSnapshot(StoredPromotionSnapshot snapshot) {
+        PromotionQuoteResponse response = snapshot.getResponse();
+        PromotionQuoteRequest request = snapshot.getRequest();
+        snapshotMapper.insertSnapshot(
+                snapshot.getQuoteSnapshotNo(),
+                null,
+                null,
+                request.userId(),
+                request.sceneType().name(),
+                PromotionSnapshotStatus.QUOTED.name(),
+                response.originalAmountCent(),
+                response.freightAmountCent(),
+                response.discountAmountCent(),
+                response.freightDiscountCent(),
+                response.payableAmountCent(),
+                toJson(request.selectedCouponNos() == null ? List.of() : request.selectedCouponNos()),
+                toJson(response.appliedDiscounts() == null ? List.of() : response.appliedDiscounts()),
+                toJson(response.itemAllocations() == null ? List.of() : response.itemAllocations()),
+                toJson(response.mutualExclusionMessages() == null ? List.of() : response.mutualExclusionMessages()),
+                toJson(request),
+                toJson(response),
+                OffsetDateTime.now().plusMinutes(30),
+                null
+        );
+    }
+
+    private void persistLockedSnapshot(
+            StoredPromotionSnapshot snapshot,
+            String orderNo,
+            String promotionSnapshotNo
+    ) {
+        PromotionQuoteResponse response = snapshot.getResponse();
+        PromotionQuoteRequest request = snapshot.getRequest();
+        snapshotMapper.insertSnapshot(
+                promotionSnapshotNo,
+                snapshot.getQuoteSnapshotNo(),
+                orderNo,
+                request.userId(),
+                request.sceneType().name(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                response.originalAmountCent(),
+                response.freightAmountCent(),
+                response.discountAmountCent(),
+                response.freightDiscountCent(),
+                response.payableAmountCent(),
+                toJson(request.selectedCouponNos() == null ? List.of() : request.selectedCouponNos()),
+                toJson(response.appliedDiscounts() == null ? List.of() : response.appliedDiscounts()),
+                toJson(response.itemAllocations() == null ? List.of() : response.itemAllocations()),
+                toJson(response.mutualExclusionMessages() == null ? List.of() : response.mutualExclusionMessages()),
+                toJson(request),
+                toJson(response),
+                null,
+                OffsetDateTime.now()
+        );
+    }
+
+    private Optional<StoredPromotionSnapshot> loadSnapshot(String snapshotNo) {
+        PromotionSnapshotMapper.SnapshotRow row = snapshotMapper.findBySnapshotNo(snapshotNo);
+        if (row == null) {
+            return Optional.empty();
+        }
+        try {
+            PromotionQuoteRequest request = objectMapper.readValue(row.requestPayload(), PromotionQuoteRequest.class);
+            PromotionQuoteResponse response = objectMapper.readValue(row.responsePayload(), PromotionQuoteResponse.class);
+            StoredPromotionSnapshot snapshot = new StoredPromotionSnapshot(
+                    row.quoteSnapshotNo() == null ? row.snapshotNo() : row.quoteSnapshotNo(),
+                    PromotionSnapshotStatus.valueOf(row.snapshotStatus()),
+                    request,
+                    response
+            );
+            if (row.quoteSnapshotNo() != null) {
+                snapshot.setPromotionSnapshotNo(row.snapshotNo());
+            }
+            snapshot.setOrderNo(row.orderNo());
+            return Optional.of(snapshot);
+        } catch (JacksonException | IllegalArgumentException exception) {
+            throw new BizException("PROMOTION_SNAPSHOT_PAYLOAD_INVALID", "促销快照内容解析失败");
+        }
     }
 
     private void assertSnapshotUser(StoredPromotionSnapshot snapshot, String userId) {
@@ -340,7 +470,7 @@ public class PromotionService {
         if (CollectionUtils.isEmpty(context)) {
             return null;
         }
-        for (String key : List.of("visitDate", "bizDate", "orderDate", "useDate")) {
+        for (String key : List.of("visitDate", "checkInDate", "bizDate", "orderDate", "useDate")) {
             String value = context.get(key);
             if (value == null || value.isBlank()) {
                 continue;
@@ -364,5 +494,13 @@ public class PromotionService {
         String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String random = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         return prefix + date + random;
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            throw new BizException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", "促销快照内容序列化失败");
+        }
     }
 }

@@ -23,5 +23,10 @@ public enum PromotionSceneType {
     /**
      * 园区餐饮点餐、外卖配送场景。
      */
-    DINING
+    DINING,
+
+    /**
+     * 酒店客房预订场景。
+     */
+    HOTEL
 }
