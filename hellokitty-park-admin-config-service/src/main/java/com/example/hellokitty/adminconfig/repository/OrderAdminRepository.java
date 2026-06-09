@@ -289,18 +289,18 @@ public class OrderAdminRepository {
         amount.put("couponAmount", row.discountAmountCent());
         amount.put("freightAmount", row.freightAmountCent());
         amount.put("payableAmount", row.payableAmountCent());
-        amount.put("paidAmount", "paid".equals(row.paymentStatus()) ? row.payableAmountCent() : 0);
-        amount.put("refundAmount", 0);
+        amount.put("paidAmount", Set.of("paid", "refunding", "refunded").contains(row.paymentStatus()) ? row.payableAmountCent() : 0);
+        amount.put("refundAmount", row.refundAmountCent());
         amount.put("pointsAmount", 0);
         amount.put("amountFields", amountFields(row));
 
         LinkedHashMap<String, Object> paymentSnapshot = new LinkedHashMap<>();
-        paymentSnapshot.put("paymentNo", null);
+        paymentSnapshot.put("paymentNo", row.payNo());
         paymentSnapshot.put("transactionNo", null);
         paymentSnapshot.put("paymentChannel", paymentChannelName(row.paymentChannel()));
-        paymentSnapshot.put("refundNo", null);
-        paymentSnapshot.put("refundChannel", null);
-        paymentSnapshot.put("refundStatus", "none");
+        paymentSnapshot.put("refundNo", firstText(row.payRefundNo(), row.refundNo()));
+        paymentSnapshot.put("refundChannel", row.refundAmountCent() > 0 ? paymentChannelName(row.paymentChannel()) : null);
+        paymentSnapshot.put("refundStatus", refundStatus(row.refundStatus(), row.orderStatus(), row.refundAmountCent()));
 
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("id", row.id());
@@ -359,6 +359,9 @@ public class OrderAdminRepository {
         }
         if (row.freightAmountCent() > 0) {
             fields.add(labelValue("运费", money(row.freightAmountCent())));
+        }
+        if (row.refundAmountCent() > 0) {
+            fields.add(labelValue("退款金额", "-" + money(row.refundAmountCent())));
         }
         fields.add(labelValue("应付金额", money(row.payableAmountCent())));
         return fields;
@@ -696,6 +699,12 @@ public class OrderAdminRepository {
         if ("closed".equals(row.frontendOrderStatus()) || "cancelled".equals(row.frontendOrderStatus())) {
             flags.add("已关闭");
         }
+        if ("refunding".equals(row.frontendOrderStatus())) {
+            flags.add("退款中");
+        }
+        if ("refunded".equals(row.frontendOrderStatus())) {
+            flags.add("已退款");
+        }
         return flags;
     }
 
@@ -717,6 +726,29 @@ public class OrderAdminRepository {
             case "exception" -> "物流异常";
             default -> "待发货";
         };
+    }
+
+    private String refundStatus(String refundStatus, String orderStatus, long refundAmountCent) {
+        String normalizedRefundStatus = StringUtils.hasText(refundStatus)
+                ? refundStatus.trim().toUpperCase(Locale.ROOT)
+                : "NONE";
+        String normalizedOrderStatus = StringUtils.hasText(orderStatus)
+                ? orderStatus.trim().toUpperCase(Locale.ROOT)
+                : "";
+        if ("REFUNDED".equals(normalizedOrderStatus) || "REFUNDED".equals(normalizedRefundStatus)) {
+            return "succeeded";
+        }
+        if (Set.of("REFUNDING", "PART_REFUNDED", "AFTER_SALE").contains(normalizedOrderStatus)
+                || Set.of("PROCESSING", "PART_REFUNDED").contains(normalizedRefundStatus)) {
+            return "processing";
+        }
+        if ("REFUND_REQUESTED".equals(normalizedOrderStatus) || "REQUESTED".equals(normalizedRefundStatus)) {
+            return "pending";
+        }
+        if ("REJECTED".equals(normalizedRefundStatus) || "FAILED".equals(normalizedRefundStatus)) {
+            return "failed";
+        }
+        return refundAmountCent > 0 ? "processing" : "none";
     }
 
     private void validateApprovedAmount(Map<String, Object> payload) {

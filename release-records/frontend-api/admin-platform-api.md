@@ -234,6 +234,8 @@
 字段和行为：
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
+- 订单状态按真实生命周期映射为 `pendingPayment/paid/fulfilling/fulfilled/cancelled/refunding/refunded/closed`；`paymentStatus` 会根据 `refund_status` 返回 `refunding/refunded`，不再把退款中订单兜底成 `paid`。
+- `paymentSnapshot.paymentNo` 读取 `park_order.pay_no`；`amount.refundAmount`、`paymentSnapshot.refundNo/refundStatus` 读取 `park_order.refund_status` 和 `park_order_refund` 汇总，`refundStatus` 输出 `none/pending/processing/succeeded/failed`。
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
 - 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。

@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +32,38 @@ class OrderAdminRepositoryTest {
             mapper,
             new ObjectMapper()
     );
+
+    @Test
+    void orderMapsRefundSnapshotAndAmount() {
+        when(mapper.findOrderByIdentity("ORD-REF")).thenReturn(orderRow(
+                "REFUNDING",
+                "refunding",
+                "refunding",
+                "PROCESSING",
+                8800L,
+                "RF-1",
+                "PAY-RF-1"
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> response = repository.order("ORD-REF");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> amount = (Map<String, Object>) response.get("amount");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentSnapshot = (Map<String, Object>) response.get("paymentSnapshot");
+        @SuppressWarnings("unchecked")
+        List<String> riskFlags = (List<String>) response.get("riskFlags");
+        assertThat(response.get("orderStatus")).isEqualTo("refunding");
+        assertThat(response.get("paymentStatus")).isEqualTo("refunding");
+        assertThat(amount.get("paidAmount")).isEqualTo(10000L);
+        assertThat(amount.get("refundAmount")).isEqualTo(8800L);
+        assertThat(paymentSnapshot.get("paymentNo")).isEqualTo("PAY-1");
+        assertThat(paymentSnapshot.get("refundNo")).isEqualTo("PAY-RF-1");
+        assertThat(paymentSnapshot.get("refundChannel")).isEqualTo("微信支付");
+        assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("processing");
+        assertThat(riskFlags).contains("退款中");
+    }
 
     @Test
     void auditAftersaleRejectsAmountOverflow() {
@@ -115,6 +149,53 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateReview(eq("RV-1"), eq("visible"), payloadCaptor.capture(), eq("当前用户"), any());
         assertThat(payloadCaptor.getValue()).doesNotContain("blockedReason");
+    }
+
+    private OrderRow orderRow(
+            String orderStatus,
+            String frontendOrderStatus,
+            String paymentStatus,
+            String refundStatus,
+            long refundAmountCent,
+            String refundNo,
+            String payRefundNo
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        return new OrderRow(
+                "1",
+                "ORD-1",
+                "member-openid-001",
+                "MALL",
+                "mall",
+                orderStatus,
+                frontendOrderStatus,
+                paymentStatus,
+                "shipping",
+                "WECHAT",
+                "PAY-1",
+                refundStatus,
+                refundAmountCent,
+                refundNo,
+                payRefundNo,
+                "WECHAT",
+                "miniProgram",
+                12000L,
+                0L,
+                2000L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                "{}",
+                "张三",
+                "13800138000",
+                "退款中",
+                now.minusDays(1),
+                now,
+                now.minusHours(23),
+                null
+        );
     }
 
     private AftersaleRow aftersaleRow(String payload) {

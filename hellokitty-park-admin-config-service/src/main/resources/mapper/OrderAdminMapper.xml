@@ -16,6 +16,11 @@
             <arg column="payment_status" javaType="java.lang.String"/>
             <arg column="fulfillment_status" javaType="java.lang.String"/>
             <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="pay_no" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+            <arg column="refund_no" javaType="java.lang.String"/>
+            <arg column="pay_refund_no" javaType="java.lang.String"/>
             <arg column="channel" javaType="java.lang.String"/>
             <arg column="frontend_channel" javaType="java.lang.String"/>
             <arg column="original_amount_cent" javaType="_long"/>
@@ -119,26 +124,45 @@
             ELSE 'ticket'
         END AS business_type,
         o.order_status,
-        CASE o.order_status
-            WHEN 'PENDING_PAYMENT' THEN 'pendingPayment'
-            WHEN 'PAID' THEN 'paid'
-            WHEN 'CANCELED' THEN 'cancelled'
-            WHEN 'CLOSED' THEN 'closed'
+        CASE
+            WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+            WHEN o.order_status = 'PAID' THEN 'paid'
+            WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
+            WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
+            WHEN o.order_status = 'CANCELED' THEN 'cancelled'
+            WHEN o.order_status = 'CLOSED' THEN 'closed'
             ELSE 'paid'
         END AS frontend_order_status,
         CASE
-            WHEN o.order_status = 'PAID' THEN 'paid'
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+            WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
             WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
             ELSE 'unpaid'
         END AS payment_status,
         CASE
-            WHEN o.order_status = 'PAID' AND o.scene_type = 'TICKET' THEN 'ticketReady'
-            WHEN o.order_status = 'PAID' AND o.scene_type = 'MALL' THEN 'pending'
-            WHEN o.order_status = 'PAID' AND o.scene_type = 'DINING' THEN 'completed'
             WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN 'exception'
+            WHEN o.scene_type = 'TICKET' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'ticketReady'
+            WHEN o.scene_type = 'TICKET' AND o.order_status = 'PART_USED' THEN 'partlyUsed'
+            WHEN o.scene_type = 'TICKET' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'used'
+            WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'shipping'
+            WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'received'
+            WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'reserved'
+            WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
+            WHEN o.scene_type = 'DINING' AND o.order_status IN ('PAID', 'FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE') THEN 'exception'
             ELSE 'pending'
         END AS fulfillment_status,
         o.payment_channel,
+        o.pay_no,
+        COALESCE(o.refund_status, 'NONE') AS refund_status,
+        COALESCE(refund_summary.refund_amount_cent, 0) AS refund_amount_cent,
+        refund_summary.refund_no,
+        refund_summary.pay_refund_no,
         o.channel,
         CASE
             WHEN UPPER(o.channel) LIKE '%ADMIN%' THEN 'admin'
@@ -189,11 +213,16 @@
                 END = #{businessType}
         </if>
         <if test="orderStatus != null">
-            AND CASE o.order_status
-                    WHEN 'PENDING_PAYMENT' THEN 'pendingPayment'
-                    WHEN 'PAID' THEN 'paid'
-                    WHEN 'CANCELED' THEN 'cancelled'
-                    WHEN 'CLOSED' THEN 'closed'
+            AND CASE
+                    WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
+                    WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                        OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
+                    WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+                    WHEN o.order_status = 'PAID' THEN 'paid'
+                    WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
+                    WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
+                    WHEN o.order_status = 'CANCELED' THEN 'cancelled'
+                    WHEN o.order_status = 'CLOSED' THEN 'closed'
                     ELSE 'paid'
                 END = #{orderStatus}
         </if>
@@ -217,6 +246,13 @@
     <select id="findOrders" resultMap="OrderRowMap">
         SELECT <include refid="OrderDerivedColumns"/>
           FROM park_order o
+          LEFT JOIN LATERAL (
+              SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
+                     (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,
+                     (ARRAY_AGG(r.pay_refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS pay_refund_no
+                FROM park_order_refund r
+               WHERE r.order_no = o.order_no
+          ) refund_summary ON TRUE
         <include refid="OrderFilters"/>
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT #{limit} OFFSET #{offset}
@@ -225,6 +261,13 @@
     <select id="findOrderByIdentity" resultMap="OrderRowMap">
         SELECT <include refid="OrderDerivedColumns"/>
           FROM park_order o
+          LEFT JOIN LATERAL (
+              SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
+                     (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,
+                     (ARRAY_AGG(r.pay_refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS pay_refund_no
+                FROM park_order_refund r
+               WHERE r.order_no = o.order_no
+          ) refund_summary ON TRUE
          WHERE o.deleted = FALSE
            AND (o.order_no = #{identity} OR o.id::text = #{identity})
          ORDER BY o.created_at DESC, o.id DESC
