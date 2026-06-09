@@ -4,8 +4,8 @@
 
 - 日期：2026-06-09
 - 分支：uat
-- 提交：待提交
-- 发布环境：待发布 UAT
+- 提交：a68598c
+- 发布环境：UAT
 - 影响端：小程序
 - 变更类型：新增 / 行为变更
 
@@ -46,7 +46,11 @@
 
 ## 验证记录
 
-- 环境：本地编译。
-- 请求：Maven 编译 common、BFF、order、promotion、pay、admin-config 相关模块。
-- 结果：编译通过。
-- 备注：待 Jenkins 发布 UAT 后补充真实接口验证记录。
+- 环境：UAT。
+- 请求：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`。
+- 结果：`200`，`status=UP`。
+- 请求：`POST https://hellokitty-uat.yoursite.xin/api/bff/orders/confirm`，不带 Token。
+- 结果：`401 AUTH_TOKEN_MISSING`，证明新 BFF 路由已发布且受登录保护。
+- 请求：`POST https://hellokitty-uat.yoursite.xin/api/bff/auth/refresh`，传无效 refreshToken。
+- 结果：`400 AUTH_REFRESH_TOKEN_INVALID`，证明 BFF 业务链路可达。
+- 备注：本地相关模块 compile 通过；服务器侧 Jenkins job shell fallback 构建、重启 `admin-config/promotion/pay/order/bff` 并恢复健康。
