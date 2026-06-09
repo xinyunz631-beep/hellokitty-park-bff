@@ -225,6 +225,7 @@
 - 后端用索引列保存 `configId/configCode/title/kind/bizDomain/status/ownerTeam/ownerName/summary/sortOrder/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`，并用 JSONB 保存完整 `SystemConfigRecord` 差异字段。
 - `keyword` 支持匹配标题、编码、团队、负责人、摘要和完整 JSONB 快照。
 - 新增和编辑需要 `API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE`；查询需要 `API_ADMIN_SYSTEM_CONFIG_READ`。
+- UAT 已发布 `admin-config`，`V21__create_admin_system_config.sql` 表和权限数据已补执行；匿名列表返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态列表返回 `200 OK`。本次只做无写入验证，验证后 `admin_system_config` 行数仍为 `0`。
 
 ### CMS 资源位配置
 
