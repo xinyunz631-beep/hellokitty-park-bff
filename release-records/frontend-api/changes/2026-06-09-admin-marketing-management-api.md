@@ -38,4 +38,4 @@
 ## 验证
 
 - 本地验证：admin-config 编译和测试通过；营销 Java 代码 SQL leak scan 无业务 SQL；hkp-admin typecheck 通过。
-- UAT 验证：发布 admin-config 和 hkp-admin 后，验证匿名访问返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态访问营销列表返回 `200 OK`。
+- UAT 验证：已通过服务器侧 Jenkins job shell fallback 发布 admin-config，并通过 hkp-admin Jenkins job shell 发布前端；`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/marketing/campaigns` 和匿名 `GET /api/admin-config/marketing/coupon-codes/generate` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`；`GET /admin/` 和 `GET /admin/umi.c1a6a49e.js` 返回 `200 OK`。
