@@ -237,7 +237,7 @@
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；本次不写入 mock seed，列表可能为空。
 - 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理和评价状态更新需要 `API_ADMIN_ORDER_OPERATION`。
-- UAT 待发布后验证匿名 401、登录态订单/售后/物流/评价列表 200，以及 PATCH 不存在 ID 返回无写入业务错误。
+- UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。
 
 ### 数据分析
 
@@ -252,7 +252,7 @@
 - `category` 支持 `realtime`、`funnel`、`member`；`status` 支持 `stable`、`watching`、`risk`。
 - 当前由 `park_order`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 实时聚合返回，不写入 mock 样例数据。
 - 查询需要 `API_ADMIN_ANALYTICS_READ`。
-- UAT 待发布后验证匿名 401、登录态 `GET /api/admin-config/analytics/insights` 返回 200。
+- UAT 已发布 `admin-config`，匿名分析接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`；登录态 `GET /api/admin-config/analytics/insights` 返回 `200 OK`，当前 `total=3`。
 
 ### 系统设置
 

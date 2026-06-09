@@ -32,4 +32,9 @@
 
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
 - 本地 SQL 规范检查：新增 Java 源码未包含业务 SQL，CRUD 和查询位于 `OrderAdminMapper.xml`，DDL 和权限数据位于 `V22__create_admin_order_analytics_management.sql`。
-- 待发布 UAT 后验证：匿名订单和分析接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`；登录态订单列表、售后/物流/评价空列表、分析洞察列表返回 `200 OK`；写接口用不存在 ID 返回无写入业务错误；V22 表和权限数据生效。
+- UAT 已通过 Jenkins server-side job shell fallback 发布 `admin-config`，发布标识 `codex-admin-config-order-analytics-f02bcf4`。
+- UAT 健康检查：`GET http://127.0.0.1:8086/actuator/health` 返回 `200`、`status=UP`。
+- UAT 已补执行 `V22__create_admin_order_analytics_management.sql`；`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 表存在，`API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION`、`API_ADMIN_ANALYTICS_READ` 权限资源存在并授予 `SUPER_ADMIN`。
+- UAT 鉴权验证：匿名 `GET /api/admin-config/orders?page=1&size=1` 和 `GET /api/admin-config/analytics/insights` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- UAT 登录态验证：订单列表、售后列表、物流列表、评价列表均返回 `200 OK`，当前 `total=0`；数据分析洞察返回 `200 OK`，`total=3`。
+- UAT 写接口无污染验证：PATCH 不存在售后、物流、评价 ID 分别返回 `400 ADMIN_ORDER_AFTERSALE_NOT_FOUND`、`400 ADMIN_ORDER_LOGISTICS_NOT_FOUND`、`400 ADMIN_ORDER_REVIEW_NOT_FOUND`；验证后三张扩展表行数仍为 `0`。
