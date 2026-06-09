@@ -4,10 +4,9 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.order.client.ThirdPartyOrderClient;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaConfirmOrderRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaReturnGoodsRequest;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaTryCalcOrderRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -37,28 +36,16 @@ public class OrderThirdPartyService {
         return callThirdParty("status", thirdPartyOrderClient::status, "ORDER_THIRDPARTY_STATUS_FAILED");
     }
 
-    public ShendaMobileApiResponse tryCalcShendaOrder(ShendaTryCalcOrderRequest request) {
-        return callThirdParty("shenda.tryCalcOrder",
-                () -> thirdPartyOrderClient.tryCalcShendaOrder(request),
-                "ORDER_SHENDA_TRY_CALC_FAILED");
+    public ShendaMobileApiResponse callShendaMethod(ShendaMethodCallRequest request) {
+        return callThirdParty("shenda.callMethod",
+                () -> thirdPartyOrderClient.callShendaMethod(request),
+                "ORDER_SHENDA_METHOD_FAILED");
     }
 
-    public ShendaMobileApiResponse confirmShendaOrder(ShendaConfirmOrderRequest request) {
-        return callThirdParty("shenda.confirmOrder",
-                () -> thirdPartyOrderClient.confirmShendaOrder(request),
-                "ORDER_SHENDA_CONFIRM_FAILED");
-    }
-
-    public ShendaMobileApiResponse tryCalcShendaReturn(ShendaReturnGoodsRequest request) {
-        return callThirdParty("shenda.tryCalcReturn",
-                () -> thirdPartyOrderClient.tryCalcShendaReturn(request),
-                "ORDER_SHENDA_RETURN_TRY_CALC_FAILED");
-    }
-
-    public ShendaMobileApiResponse confirmShendaReturn(ShendaReturnGoodsRequest request) {
-        return callThirdParty("shenda.confirmReturn",
-                () -> thirdPartyOrderClient.confirmShendaReturn(request),
-                "ORDER_SHENDA_RETURN_CONFIRM_FAILED");
+    public ShendaMobileApiResponse uploadShendaBill(ShendaBillUploadRequest request) {
+        return callThirdParty("shenda.uploadBill",
+                () -> thirdPartyOrderClient.uploadShendaBill(request),
+                "ORDER_SHENDA_BILL_UPLOAD_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse sendZhiyoubaoCode(ZhiyoubaoSendCodeRequest request) {

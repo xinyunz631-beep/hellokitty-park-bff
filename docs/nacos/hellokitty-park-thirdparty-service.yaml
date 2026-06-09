@@ -5,21 +5,22 @@ hellokitty:
   thirdparty:
     shenda:
       enabled: true
+      # 深大零售单据上报接口地址，甲方当前说明走 8051。
       base-url: ${SHENDA_BASE_URL:}
-      username: ${SHENDA_USERNAME:}
-      password: ${SHENDA_PASSWORD:}
-      token-ttl: ${SHENDA_TOKEN_TTL:25m}
+      # 基础数据 METHODNAME/INPARAMS 拉取接口地址，甲方当前说明走 10081。
+      basic-data-base-url: ${SHENDA_BASIC_DATA_BASE_URL:}
+      # 深大接口签名 key。测试环境甲方说明为 123456，生产环境由甲方另行提供。
+      sign-key: ${SHENDA_SIGN_KEY:}
+      # 基础数据接口返回格式，深大文档支持 XML/JSON。
+      method-data-type: ${SHENDA_METHOD_DATA_TYPE:JSON}
       connect-timeout: ${SHENDA_CONNECT_TIMEOUT:3s}
       read-timeout: ${SHENDA_READ_TIMEOUT:10s}
       endpoints:
-        # The Word document uses /control/mobileapi/*.
-        # The provided runtime log uses /mobileapi/control/*.
-        # Set these to the real target environment paths in Nacos.
-        login: ${SHENDA_LOGIN_PATH:/mobileapi/control/login}
-        try-calc-order: ${SHENDA_TRY_CALC_ORDER_PATH:/mobileapi/control/tryCalcOrder}
-        confirm-order: ${SHENDA_CONFIRM_ORDER_PATH:/mobileapi/control/confirmOrder}
-        try-calc-return-goods: ${SHENDA_TRY_CALC_RETURN_GOODS_PATH:/mobileapi/control/tryCalcReturnGoods}
-        confirm-return-goods: ${SHENDA_CONFIRM_RETURN_GOODS_PATH:/mobileapi/control/confirmReturnGoods}
+        # Basic data METHODNAME/INPARAMS gateway from Shenda, POST JSON body:
+        # {"METHOD":"methodName","PARAMS":{...},"DATATYPE":"JSON"}.
+        method: ${SHENDA_METHOD_PATH:/}
+        # Retail bill upload endpoint from Shenda: POST JSON to /sendinfo/jxcBill.
+        bill-upload: ${SHENDA_BILL_UPLOAD_PATH:/sendinfo/jxcBill}
     zhiyoubao:
       enabled: true
       gateway-url: ${ZHIYOUBAO_GATEWAY_URL:}

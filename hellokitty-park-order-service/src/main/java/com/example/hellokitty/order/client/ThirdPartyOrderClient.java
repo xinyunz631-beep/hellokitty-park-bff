@@ -2,10 +2,9 @@ package com.example.hellokitty.order.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaConfirmOrderRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaReturnGoodsRequest;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaTryCalcOrderRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -31,28 +30,16 @@ public interface ThirdPartyOrderClient {
     ApiResponse<ModuleStatus> status();
 
     /**
-     * 调用深大移动平台订单试算接口，返回外部平台试算结果。
+     * 调用深大基础数据 METHOD 接口，按 METHODNAME 和 INPARAMS 透传查询参数。
      */
-    @PostMapping("/shenda/orders/try-calc")
-    ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(@RequestBody ShendaTryCalcOrderRequest request);
+    @PostMapping("/shenda/methods/call")
+    ApiResponse<ShendaMobileApiResponse> callShendaMethod(@RequestBody ShendaMethodCallRequest request);
 
     /**
-     * 调用深大移动平台订单确认接口，完成外部订单确认。
+     * 调用深大零售消费单据上报接口，将订单单据推送给深大。
      */
-    @PostMapping("/shenda/orders/confirm")
-    ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(@RequestBody ShendaConfirmOrderRequest request);
-
-    /**
-     * 调用深大移动平台退货试算接口，返回外部平台退货试算结果。
-     */
-    @PostMapping("/shenda/returns/try-calc")
-    ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(@RequestBody ShendaReturnGoodsRequest request);
-
-    /**
-     * 调用深大移动平台退货确认接口，完成外部退货确认。
-     */
-    @PostMapping("/shenda/returns/confirm")
-    ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(@RequestBody ShendaReturnGoodsRequest request);
+    @PostMapping("/shenda/bills/upload")
+    ApiResponse<ShendaMobileApiResponse> uploadShendaBill(@RequestBody ShendaBillUploadRequest request);
 
     /**
      * 调用智游宝发送电子码接口，为订单下发入园凭证。

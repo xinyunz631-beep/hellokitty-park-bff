@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * 深大/HS mobileapi 接口配置。
+ * 深大接口配置。
  *
  * <p>生产和 UAT 环境的真实值必须放在 Nacos 的
  * {@code hellokitty-park-thirdparty-service.yaml} 中。</p>
@@ -17,11 +17,11 @@ public class ShendaMobileApiProperties {
 
     private String baseUrl = "";
 
-    private String username = "";
+    private String basicDataBaseUrl = "";
 
-    private String password = "";
+    private String signKey = "";
 
-    private Duration tokenTtl = Duration.ofMinutes(25);
+    private String methodDataType = "JSON";
 
     private Duration connectTimeout = Duration.ofSeconds(3);
 
@@ -45,28 +45,28 @@ public class ShendaMobileApiProperties {
         this.baseUrl = baseUrl;
     }
 
-    public String getUsername() {
-        return username;
+    public String getBasicDataBaseUrl() {
+        return basicDataBaseUrl;
     }
 
-    public void setUsername(String username) {
-        this.username = username;
+    public void setBasicDataBaseUrl(String basicDataBaseUrl) {
+        this.basicDataBaseUrl = basicDataBaseUrl;
     }
 
-    public String getPassword() {
-        return password;
+    public String getSignKey() {
+        return signKey;
     }
 
-    public void setPassword(String password) {
-        this.password = password;
+    public void setSignKey(String signKey) {
+        this.signKey = signKey;
     }
 
-    public Duration getTokenTtl() {
-        return tokenTtl;
+    public String getMethodDataType() {
+        return methodDataType;
     }
 
-    public void setTokenTtl(Duration tokenTtl) {
-        this.tokenTtl = tokenTtl;
+    public void setMethodDataType(String methodDataType) {
+        this.methodDataType = methodDataType;
     }
 
     public Duration getConnectTimeout() {
@@ -94,59 +94,28 @@ public class ShendaMobileApiProperties {
     }
 
     /**
-     * 深大接口路径。不同环境可能存在 /control/mobileapi 和 /mobileapi/control 差异，
-     * 必须在 Nacos 中明确配置。
+     * 深大接口路径。基础数据和零售单据上报接口由甲方环境分别提供，必须在 Nacos 中明确配置。
      */
     public static class Endpoints {
 
-        private String login = "";
+        private String method = "";
 
-        private String tryCalcOrder = "";
+        private String billUpload = "";
 
-        private String confirmOrder = "";
-
-        private String tryCalcReturnGoods = "";
-
-        private String confirmReturnGoods = "";
-
-        public String getLogin() {
-            return login;
+        public String getMethod() {
+            return method;
         }
 
-        public void setLogin(String login) {
-            this.login = login;
+        public void setMethod(String method) {
+            this.method = method;
         }
 
-        public String getTryCalcOrder() {
-            return tryCalcOrder;
+        public String getBillUpload() {
+            return billUpload;
         }
 
-        public void setTryCalcOrder(String tryCalcOrder) {
-            this.tryCalcOrder = tryCalcOrder;
-        }
-
-        public String getConfirmOrder() {
-            return confirmOrder;
-        }
-
-        public void setConfirmOrder(String confirmOrder) {
-            this.confirmOrder = confirmOrder;
-        }
-
-        public String getTryCalcReturnGoods() {
-            return tryCalcReturnGoods;
-        }
-
-        public void setTryCalcReturnGoods(String tryCalcReturnGoods) {
-            this.tryCalcReturnGoods = tryCalcReturnGoods;
-        }
-
-        public String getConfirmReturnGoods() {
-            return confirmReturnGoods;
-        }
-
-        public void setConfirmReturnGoods(String confirmReturnGoods) {
-            this.confirmReturnGoods = confirmReturnGoods;
+        public void setBillUpload(String billUpload) {
+            this.billUpload = billUpload;
         }
     }
 }

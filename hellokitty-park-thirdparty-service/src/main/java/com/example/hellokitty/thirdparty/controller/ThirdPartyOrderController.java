@@ -3,11 +3,10 @@ package com.example.hellokitty.thirdparty.controller;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaConfirmOrderRequest;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnGoodsRequest;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaTryCalcOrderRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -59,47 +58,25 @@ public class ThirdPartyOrderController {
     }
 
     /**
-     * 调用深大移动平台订单试算接口，返回外部平台试算结果。
+     * 调用深大基础数据 METHOD 接口，按 METHODNAME 和 INPARAMS 透传查询参数。
      */
-    @PostMapping("/shenda/orders/try-calc")
-    @Operation(summary = "深大订单试算", description = "调用深大移动平台订单试算接口，返回外部平台试算结果。")
-    public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
-            @RequestBody ShendaTryCalcOrderRequest request
+    @PostMapping("/shenda/methods/call")
+    @Operation(summary = "深大 METHOD 调用", description = "调用深大基础数据 METHOD 接口，返回 OUTPARAMS 和数据明细。")
+    public ApiResponse<ShendaMobileApiResponse> callShendaMethod(
+            @RequestBody ShendaMethodCallRequest request
     ) {
-        return callVendor("shenda.tryCalcOrder", () -> shendaMobileApiClient.tryCalcOrder(request));
+        return callVendor("shenda.callMethod", () -> shendaMobileApiClient.callMethod(request));
     }
 
     /**
-     * 调用深大移动平台订单确认接口，完成外部订单确认。
+     * 调用深大零售消费单据上报接口，将订单单据以 JSON 方式推送给深大。
      */
-    @PostMapping("/shenda/orders/confirm")
-    @Operation(summary = "深大订单确认", description = "调用深大移动平台订单确认接口，完成外部订单确认。")
-    public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
-            @RequestBody ShendaConfirmOrderRequest request
+    @PostMapping("/shenda/bills/upload")
+    @Operation(summary = "深大零售单据上报", description = "调用深大零售消费单据上报接口，将订单单据推送给深大。")
+    public ApiResponse<ShendaMobileApiResponse> uploadShendaBill(
+            @RequestBody ShendaBillUploadRequest request
     ) {
-        return callVendor("shenda.confirmOrder", () -> shendaMobileApiClient.confirmOrder(request));
-    }
-
-    /**
-     * 调用深大移动平台退货试算接口，返回外部平台退货试算结果。
-     */
-    @PostMapping("/shenda/returns/try-calc")
-    @Operation(summary = "深大退货试算", description = "调用深大移动平台退货试算接口，返回外部平台退货试算结果。")
-    public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
-            @RequestBody ShendaReturnGoodsRequest request
-    ) {
-        return callVendor("shenda.tryCalcReturn", () -> shendaMobileApiClient.tryCalcReturnGoods(request));
-    }
-
-    /**
-     * 调用深大移动平台退货确认接口，完成外部退货确认。
-     */
-    @PostMapping("/shenda/returns/confirm")
-    @Operation(summary = "深大退货确认", description = "调用深大移动平台退货确认接口，完成外部退货确认。")
-    public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
-            @RequestBody ShendaReturnGoodsRequest request
-    ) {
-        return callVendor("shenda.confirmReturn", () -> shendaMobileApiClient.confirmReturnGoods(request));
+        return callVendor("shenda.uploadBill", () -> shendaMobileApiClient.uploadBill(request));
     }
 
     /**

@@ -3,10 +3,9 @@ package com.example.hellokitty.order.controller;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.order.service.OrderThirdPartyService;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaConfirmOrderRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaReturnGoodsRequest;
-import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaTryCalcOrderRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -51,56 +50,29 @@ public class OrderThirdPartyController {
     }
 
     /**
-     * 转发深大订单试算请求，返回外部平台试算结果。
+     * 转发深大基础数据 METHOD 请求，按 METHODNAME 和 INPARAMS 透传查询参数。
      */
-    @PostMapping("/shenda/orders/try-calc")
-    @Operation(summary = "深大订单试算", description = "转发深大订单试算请求，返回外部平台试算结果。")
-    public ApiResponse<ShendaMobileApiResponse> tryCalcShendaOrder(
-            @RequestBody ShendaTryCalcOrderRequest request
+    @PostMapping("/shenda/methods/call")
+    @Operation(summary = "深大 METHOD 调用", description = "转发深大基础数据 METHOD 请求，返回 OUTPARAMS 和数据明细。")
+    public ApiResponse<ShendaMobileApiResponse> callShendaMethod(
+            @RequestBody ShendaMethodCallRequest request
     ) {
-        log.info("order.thirdparty.http.shenda.try-calc productStoreId={} lineCount={}",
-                request.productStoreId(), request.productLines() == null ? 0 : request.productLines().size());
-        return ApiResponse.ok(orderThirdPartyService.tryCalcShendaOrder(request));
+        log.info("order.thirdparty.http.shenda.method-call methodName={}", request.methodName());
+        return ApiResponse.ok(orderThirdPartyService.callShendaMethod(request));
     }
 
     /**
-     * 转发深大订单确认请求，完成外部订单确认。
+     * 转发深大零售消费单据上报请求，将订单单据推送给深大。
      */
-    @PostMapping("/shenda/orders/confirm")
-    @Operation(summary = "深大订单确认", description = "转发深大订单确认请求，完成外部订单确认。")
-    public ApiResponse<ShendaMobileApiResponse> confirmShendaOrder(
-            @RequestBody ShendaConfirmOrderRequest request
+    @PostMapping("/shenda/bills/upload")
+    @Operation(summary = "深大零售单据上报", description = "转发深大零售消费单据上报请求，将订单单据推送给深大。")
+    public ApiResponse<ShendaMobileApiResponse> uploadShendaBill(
+            @RequestBody ShendaBillUploadRequest request
     ) {
-        log.info("order.thirdparty.http.shenda.confirm billNum={} productStoreId={} lineCount={}",
-                request.billNum(), request.productStoreId(),
-                request.productLines() == null ? 0 : request.productLines().size());
-        return ApiResponse.ok(orderThirdPartyService.confirmShendaOrder(request));
-    }
-
-    /**
-     * 转发深大退货试算请求，返回外部平台退货试算结果。
-     */
-    @PostMapping("/shenda/returns/try-calc")
-    @Operation(summary = "深大退货试算", description = "转发深大退货试算请求，返回外部平台退货试算结果。")
-    public ApiResponse<ShendaMobileApiResponse> tryCalcShendaReturn(
-            @RequestBody ShendaReturnGoodsRequest request
-    ) {
-        log.info("order.thirdparty.http.shenda.return.try-calc orderId={} lineCount={}",
-                request.orderId(), request.productLines() == null ? 0 : request.productLines().size());
-        return ApiResponse.ok(orderThirdPartyService.tryCalcShendaReturn(request));
-    }
-
-    /**
-     * 转发深大退货确认请求，完成外部退货确认。
-     */
-    @PostMapping("/shenda/returns/confirm")
-    @Operation(summary = "深大退货确认", description = "转发深大退货确认请求，完成外部退货确认。")
-    public ApiResponse<ShendaMobileApiResponse> confirmShendaReturn(
-            @RequestBody ShendaReturnGoodsRequest request
-    ) {
-        log.info("order.thirdparty.http.shenda.return.confirm orderId={} lineCount={}",
-                request.orderId(), request.productLines() == null ? 0 : request.productLines().size());
-        return ApiResponse.ok(orderThirdPartyService.confirmShendaReturn(request));
+        log.info("order.thirdparty.http.shenda.bill-upload billNo={} goodsCount={} payCount={}",
+                request.billNo(), request.goodsInfo() == null ? 0 : request.goodsInfo().size(),
+                request.payInfo() == null ? 0 : request.payInfo().size());
+        return ApiResponse.ok(orderThirdPartyService.uploadShendaBill(request));
     }
 
     /**

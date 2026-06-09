@@ -1,13 +1,9 @@
 package com.example.hellokitty.thirdparty.client.shenda;
 
 import com.example.hellokitty.thirdparty.config.shenda.ShendaMobileApiProperties;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaConfirmOrderRequest;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaLoginResponse;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaOrderLine;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnGoodsRequest;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaReturnLine;
-import com.example.hellokitty.thirdparty.dto.shenda.ShendaTryCalcOrderRequest;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 
@@ -17,8 +13,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -26,18 +20,25 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
-import java.math.BigDecimal;
+import java.lang.reflect.Array;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
+import java.util.TreeMap;
 
 /**
- * 深大/HS mobileapi 客户端。
+ * 深大接口客户端。
  */
 @Service
 public class ShendaMobileApiClient {
@@ -47,6 +48,8 @@ public class ShendaMobileApiClient {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
+    private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final ShendaMobileApiProperties properties;
 
     private final ObjectMapper objectMapper;
@@ -54,10 +57,6 @@ public class ShendaMobileApiClient {
     private final ThirdPartyApiCallLogRepository callLogRepository;
 
     private final RestClient restClient;
-
-    private final Object tokenMonitor = new Object();
-
-    private volatile CachedToken cachedToken;
 
     public ShendaMobileApiClient(ShendaMobileApiProperties properties,
                                  ObjectMapper objectMapper,
@@ -70,87 +69,47 @@ public class ShendaMobileApiClient {
                 .build();
     }
 
-    /**
-     * 强制登录并刷新本地 externalLoginKey 缓存。
-     */
-    public ShendaLoginResponse login() {
-        log.info("thirdparty.shenda.login.start");
-        ShendaLoginResponse response = doLogin();
-        cacheToken(response);
-        log.info("thirdparty.shenda.login.success tokenTtl={}", properties.getTokenTtl());
-        return response;
-    }
-
-    public ShendaMobileApiResponse tryCalcOrder(ShendaTryCalcOrderRequest request) {
-        MultiValueMap<String, String> form = orderForm(request.partyId(), request.productLines(),
-                request.productStoreId(), request.storeType(), request.productPromoCodeId(),
-                request.useActCoin(), request.useCardCoin());
-        return postAuthenticated(properties.getEndpoints().getTryCalcOrder(), form);
-    }
-
-    public ShendaMobileApiResponse confirmOrder(ShendaConfirmOrderRequest request) {
-        MultiValueMap<String, String> form = orderForm(request.partyId(), request.productLines(),
-                request.productStoreId(), request.storeType(), request.productPromoCodeId(),
-                request.useActCoin(), request.useCardCoin());
-        form.add("billNum", requireText(request.billNum(), "深大下单缺少 billNum"));
-        return postAuthenticated(properties.getEndpoints().getConfirmOrder(), form);
-    }
-
-    public ShendaMobileApiResponse tryCalcReturnGoods(ShendaReturnGoodsRequest request) {
-        return postAuthenticated(properties.getEndpoints().getTryCalcReturnGoods(), returnForm(request));
-    }
-
-    public ShendaMobileApiResponse confirmReturnGoods(ShendaReturnGoodsRequest request) {
-        return postAuthenticated(properties.getEndpoints().getConfirmReturnGoods(), returnForm(request));
-    }
-
-    private ShendaLoginResponse doLogin() {
-        ensureEnabled();
-        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("USERNAME", requireText(properties.getUsername(), "深大登录账号未配置"));
-        form.add("PASSWORD", requireText(properties.getPassword(), "深大登录密码未配置"));
-
-        Map<String, Object> fields = postForm(properties.getEndpoints().getLogin(), form);
-        String externalLoginKey = firstText(asText(fields.get("externalLoginKey")), asText(fields.get("_TOKEN_")));
-        if (!StringUtils.hasText(externalLoginKey)) {
-            throw new BizException("SHENDA_TOKEN_MISSING", "深大登录未返回 externalLoginKey");
-        }
-        return new ShendaLoginResponse(asText(fields.get("_TOKEN_")), externalLoginKey, fields);
-    }
-
-    private ShendaMobileApiResponse postAuthenticated(String path, MultiValueMap<String, String> form) {
-        form.add("externalLoginKey", externalLoginKey());
-        Map<String, Object> fields = postForm(path, form);
+    public ShendaMobileApiResponse callMethod(ShendaMethodCallRequest request) {
+        Map<String, Object> payload = methodPayload(request);
+        Map<String, Object> fields = postJson(properties.getEndpoints().getMethod(),
+                "callMethod", request.methodName(), payload);
         return new ShendaMobileApiResponse(fields);
     }
 
-    private Map<String, Object> postForm(String path, MultiValueMap<String, String> form) {
+    public ShendaMobileApiResponse uploadBill(ShendaBillUploadRequest request) {
+        Map<String, Object> payload = billUploadPayload(request);
+        Map<String, Object> fields = postJson(properties.getEndpoints().getBillUpload(),
+                "uploadBill", request.billNo(), payload);
+        return new ShendaMobileApiResponse(fields);
+    }
+
+    private Map<String, Object> postJson(String path, String operation, String businessOrderNo,
+                                         Map<String, Object> payload) {
         ensureEnabled();
         URI uri = endpoint(path);
         Instant start = Instant.now();
-        Map<String, Object> requestPayload = shendaRequestPayload(form);
-        // 只记录路径、字段名和耗时，避免日志泄露账号、密码、token 和完整表单值。
-        log.info("thirdparty.shenda.http.start path={} formKeys={}", path, form.keySet());
+        // 只记录字段和值的脱敏摘要，避免日志泄露账号、token、手机号、证件号和完整业务敏感数据。
+        log.info("thirdparty.shenda.http.start path={} jsonKeys={}", path, payload.keySet());
         try {
             String responseBody = restClient.post()
                     .uri(uri)
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(form)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
                     .retrieve()
                     .body(String.class);
             Map<String, Object> fields = parseJsonObject(responseBody);
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "SHENDA",
-                    shendaOperation(path),
+                    operation,
                     path,
                     "POST",
-                    shendaBusinessOrderNo(form),
-                    requestPayload,
+                    businessOrderNo,
+                    sanitizeMap(payload),
                     sanitizeMap(fields),
                     null,
                     "SUCCESS",
-                    asText(fields.get("code")),
+                    firstText(asText(fields.get("errCode")), asText(fields.get("code"))),
                     null,
                     null,
                     elapsedMs
@@ -162,11 +121,11 @@ public class ShendaMobileApiClient {
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "SHENDA",
-                    shendaOperation(path),
+                    operation,
                     path,
                     "POST",
-                    shendaBusinessOrderNo(form),
-                    requestPayload,
+                    businessOrderNo,
+                    sanitizeMap(payload),
                     null,
                     null,
                     "FAILED",
@@ -181,44 +140,35 @@ public class ShendaMobileApiClient {
         }
     }
 
-    private Map<String, Object> shendaRequestPayload(MultiValueMap<String, String> form) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        form.forEach((key, values) -> payload.put(key, sensitiveKey(key) ? "***" : values));
-        return payload;
-    }
-
     private Map<String, Object> sanitizeMap(Map<String, Object> fields) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        fields.forEach((key, value) -> payload.put(key, sensitiveKey(key) ? "***" : value));
+        fields.forEach((key, value) -> payload.put(key, sensitiveKey(key) ? "***" : sanitizeValue(value)));
         return payload;
     }
 
-    private String shendaOperation(String path) {
-        ShendaMobileApiProperties.Endpoints endpoints = properties.getEndpoints();
-        if (path.equals(endpoints.getLogin())) {
-            return "login";
+    private Object sanitizeValue(Object value) {
+        if (value instanceof Map<?, ?> mapValue) {
+            Map<String, Object> sanitized = new LinkedHashMap<>();
+            mapValue.forEach((key, nestedValue) -> {
+                String textKey = String.valueOf(key);
+                sanitized.put(textKey, sensitiveKey(textKey) ? "***" : sanitizeValue(nestedValue));
+            });
+            return sanitized;
         }
-        if (path.equals(endpoints.getTryCalcOrder())) {
-            return "tryCalcOrder";
+        if (value instanceof Collection<?> collectionValue) {
+            List<Object> sanitized = new ArrayList<>();
+            collectionValue.forEach(item -> sanitized.add(sanitizeValue(item)));
+            return sanitized;
         }
-        if (path.equals(endpoints.getConfirmOrder())) {
-            return "confirmOrder";
+        if (value != null && value.getClass().isArray()) {
+            List<Object> sanitized = new ArrayList<>();
+            int length = Array.getLength(value);
+            for (int i = 0; i < length; i++) {
+                sanitized.add(sanitizeValue(Array.get(value, i)));
+            }
+            return sanitized;
         }
-        if (path.equals(endpoints.getTryCalcReturnGoods())) {
-            return "tryCalcReturn";
-        }
-        if (path.equals(endpoints.getConfirmReturnGoods())) {
-            return "confirmReturn";
-        }
-        return path;
-    }
-
-    private String shendaBusinessOrderNo(MultiValueMap<String, String> form) {
-        String billNum = form.getFirst("billNum");
-        if (StringUtils.hasText(billNum)) {
-            return billNum;
-        }
-        return form.getFirst("orderId");
+        return value;
     }
 
     private static boolean sensitiveKey(String key) {
@@ -226,71 +176,101 @@ public class ShendaMobileApiClient {
         return normalizedKey.contains("password")
                 || normalizedKey.contains("token")
                 || normalizedKey.contains("login")
-                || normalizedKey.contains("key");
+                || normalizedKey.contains("key")
+                || normalizedKey.contains("sign");
     }
 
-    private MultiValueMap<String, String> orderForm(String partyId, List<ShendaOrderLine> productLines,
-                                                   String productStoreId, String storeType,
-                                                   String productPromoCodeId, BigDecimal useActCoin,
-                                                   BigDecimal useCardCoin) {
-        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("partyId", requireText(partyId, "深大订单缺少会员 ID"));
-        form.add("productInfo", orderProductInfo(productLines));
-        form.add("productStoreId", requireText(productStoreId, "深大订单缺少店铺 ID"));
-        form.add("storeType", requireText(storeType, "深大订单缺少店铺类型"));
-        form.add("productPromoCodeId", blankToEmpty(productPromoCodeId));
-        form.add("useActCoin", money(useActCoin));
-        form.add("useCardCoin", money(useCardCoin));
-        return form;
-    }
-
-    private MultiValueMap<String, String> returnForm(ShendaReturnGoodsRequest request) {
-        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("orderId", requireText(request.orderId(), "深大退货缺少订单号"));
-        form.add("productInfo", returnProductInfo(request.productLines()));
-        return form;
-    }
-
-    private String externalLoginKey() {
-        CachedToken token = cachedToken;
-        Instant now = Instant.now();
-        if (token != null && token.expiresAt().isAfter(now)) {
-            return token.externalLoginKey();
+    private Map<String, Object> methodPayload(ShendaMethodCallRequest request) {
+        if (request == null) {
+            throw new BizException("SHENDA_REQUEST_INVALID", "深大 METHOD 调用请求不能为空");
         }
-        synchronized (tokenMonitor) {
-            token = cachedToken;
-            if (token != null && token.expiresAt().isAfter(now)) {
-                return token.externalLoginKey();
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (request.params() != null) {
+            request.params().forEach((key, value) -> {
+                if (StringUtils.hasText(key) && value != null) {
+                    params.put(key, value);
+                }
+            });
+        }
+        params.putIfAbsent("v_sTime", SHENDA_TIME_FORMATTER.format(LocalDateTime.now(ZoneId.systemDefault())));
+        params.remove("v_sSign");
+        params.put("v_sSign", signature(params, "v_sSign"));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("METHOD", requireText(request.methodName(), "深大 METHOD 调用缺少 methodName"));
+        payload.put("PARAMS", params);
+        payload.put("DATATYPE", StringUtils.hasText(properties.getMethodDataType())
+                ? properties.getMethodDataType()
+                : "JSON");
+        return payload;
+    }
+
+    private Map<String, Object> billUploadPayload(ShendaBillUploadRequest request) {
+        if (request == null) {
+            throw new BizException("SHENDA_REQUEST_INVALID", "深大单据上报请求不能为空");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("timeStamp", requireText(request.timeStamp(), "深大单据上报缺少 timeStamp"));
+        payload.put("billNo", requireText(request.billNo(), "深大单据上报缺少 billNo"));
+        payload.put("tradeDate", requireText(request.tradeDate(), "深大单据上报缺少 tradeDate"));
+        payload.put("locationCode", requireText(request.locationCode(), "深大单据上报缺少 locationCode"));
+        payload.put("storageCode", requireText(request.storageCode(), "深大单据上报缺少 storageCode"));
+        payload.put("GoodsInfo", requireMaps(request.goodsInfo(), "深大单据上报商品明细不能为空"));
+        payload.put("PayInfo", requireMaps(request.payInfo(), "深大单据上报支付信息不能为空"));
+        payload.put("sign", signature(payload, "sign"));
+        return payload;
+    }
+
+    private String signature(Map<String, Object> fields, String signField) {
+        String signKey = requireText(properties.getSignKey(), "深大接口签名 key 未配置");
+        Map<String, String> signFields = new TreeMap<>();
+        fields.forEach((key, value) -> {
+            if (!signField.equals(key) && signableValue(value)) {
+                signFields.put(key, String.valueOf(value));
             }
-            log.info("thirdparty.shenda.token.refresh");
-            return login().externalLoginKey();
+        });
+        StringBuilder source = new StringBuilder();
+        signFields.forEach((key, value) -> {
+            if (source.length() > 0) {
+                source.append('&');
+            }
+            source.append(key).append('=').append(value);
+        });
+        if (source.length() > 0) {
+            source.append('&');
         }
+        source.append("key=").append(signKey);
+        return md5Upper(source.toString());
     }
 
-    private void cacheToken(ShendaLoginResponse response) {
-        Duration ttl = properties.getTokenTtl() == null ? Duration.ofMinutes(25) : properties.getTokenTtl();
-        cachedToken = new CachedToken(response.externalLoginKey(), Instant.now().plus(ttl));
+    private static boolean signableValue(Object value) {
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof CharSequence charSequence) {
+            return StringUtils.hasText(charSequence.toString());
+        }
+        if (value instanceof Map<?, ?> || value instanceof Collection<?>) {
+            return false;
+        }
+        return !value.getClass().isArray();
     }
 
-    private String orderProductInfo(List<ShendaOrderLine> lines) {
-        return requireLines(lines, "深大订单商品行不能为空").stream()
-                .map(line -> String.join(",",
-                        requireText(line.productId(), "深大订单商品行缺少商品 ID"),
-                        requirePositive(line.quantity(), "深大订单商品数量必须大于 0"),
-                        money(Objects.requireNonNull(line.unitPrice(), "深大订单商品行缺少单价")),
-                        requireText(line.rowNo(), "深大订单商品行缺少行号")
-                ))
-                .collect(Collectors.joining("@@"));
-    }
-
-    private String returnProductInfo(List<ShendaReturnLine> lines) {
-        return requireLines(lines, "深大退货商品行不能为空").stream()
-                .map(line -> String.join(",",
-                        requireText(line.productId(), "深大退货商品行缺少商品 ID"),
-                        requirePositive(line.quantity(), "深大退货商品数量必须大于 0"),
-                        requireText(line.rowNo(), "深大退货商品行缺少行号")
-                ))
-                .collect(Collectors.joining("@@"));
+    private static String md5Upper(String source) {
+        try {
+            MessageDigest md5 = MessageDigest.getInstance("MD5");
+            byte[] digest = md5.digest(source.getBytes(StandardCharsets.UTF_8));
+            char[] chars = new char[digest.length * 2];
+            char[] hex = "0123456789ABCDEF".toCharArray();
+            for (int i = 0; i < digest.length; i++) {
+                int value = digest[i] & 0xFF;
+                chars[i * 2] = hex[value >>> 4];
+                chars[i * 2 + 1] = hex[value & 0x0F];
+            }
+            return new String(chars);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("MD5 algorithm unavailable", exception);
+        }
     }
 
     private Map<String, Object> parseJsonObject(String responseBody) {
@@ -306,11 +286,19 @@ public class ShendaMobileApiClient {
     }
 
     private URI endpoint(String path) {
-        String baseUrl = requireText(properties.getBaseUrl(), "深大接口 base-url 未配置");
+        String baseUrl = requireText(baseUrlFor(path), "深大接口 base-url 未配置");
         return UriComponentsBuilder.fromUriString(baseUrl)
                 .path(requireText(path, "深大接口路径未配置"))
                 .build()
                 .toUri();
+    }
+
+    private String baseUrlFor(String path) {
+        if (path.equals(properties.getEndpoints().getMethod())
+                && StringUtils.hasText(properties.getBasicDataBaseUrl())) {
+            return properties.getBasicDataBaseUrl();
+        }
+        return properties.getBaseUrl();
     }
 
     private void ensureEnabled() {
@@ -326,20 +314,12 @@ public class ShendaMobileApiClient {
         return requestFactory;
     }
 
-    private static String money(BigDecimal value) {
-        return (value == null ? BigDecimal.ZERO : value).stripTrailingZeros().toPlainString();
-    }
-
     private static String firstText(String first, String second) {
         return StringUtils.hasText(first) ? first : second;
     }
 
     private static String asText(Object value) {
         return value == null ? "" : String.valueOf(value);
-    }
-
-    private static String blankToEmpty(String value) {
-        return StringUtils.hasText(value) ? value : "";
     }
 
     private static String requireText(String value, String message) {
@@ -349,20 +329,10 @@ public class ShendaMobileApiClient {
         return value;
     }
 
-    private static String requirePositive(Integer value, String message) {
-        if (value == null || value <= 0) {
-            throw new BizException("SHENDA_REQUEST_INVALID", message);
-        }
-        return String.valueOf(value);
-    }
-
-    private static <T> List<T> requireLines(List<T> lines, String message) {
+    private static List<Map<String, Object>> requireMaps(List<Map<String, Object>> lines, String message) {
         if (lines == null || lines.isEmpty()) {
             throw new BizException("SHENDA_REQUEST_INVALID", message);
         }
         return lines;
-    }
-
-    private record CachedToken(String externalLoginKey, Instant expiresAt) {
     }
 }
