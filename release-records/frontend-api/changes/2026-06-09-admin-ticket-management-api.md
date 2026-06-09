@@ -1,0 +1,30 @@
+# 管理后台票务中心原生接口
+
+日期：2026-06-09
+
+## 变更
+
+- 新增票务商品接口：`GET/POST /api/admin-config/ticket/products`、`GET/PUT/PATCH /api/admin-config/ticket/products/{id}`。
+- 新增库存日历接口：`GET /api/admin-config/ticket/inventory`、`PUT /api/admin-config/ticket/inventory/{id}`。
+- 新增 `admin_ticket_product`、`admin_ticket_inventory_day` 表，完整保存票务商品、票种实名、核验方式、加购、审计记录、库存日历。
+- 新增票务中心菜单和 API 权限：`TICKET`、`TICKET_PRODUCT`、`TICKET_INVENTORY`、`TICKET_RULE`、`TICKET_AUDIT`、`API_ADMIN_TICKET_*`。
+
+## 前端影响
+
+- `/trade/ticket/products` 可直接接 `TicketProductView`，不需要再从 `/purchase/menus` 推断 `productType`、`skuRules`、实名字段和核验方式。
+- `/trade/ticket/inventory` 接 `/api/admin-config/ticket/inventory`；库存日历返回的 `id` 需要原样用于 `PUT /api/admin-config/ticket/inventory/{id}`。
+- `/trade/ticket/rules` 和 `/trade/ticket/audit` 可复用商品详情、库存日历和状态接口。
+- 旧 `/api/admin-config/purchase/menus` 保留给小程序购票入口卡片配置，不建议作为完整票务商品接口继续扩展。
+
+## 鉴权
+
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`。
+- 票务查询需要 `API_ADMIN_TICKET_READ`；新增、编辑、状态变更和库存编辑分别需要对应 `API_ADMIN_TICKET_*` 权限。
+
+## 验证
+
+- 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
+- 本地已通过：`git diff --check`。
+- 本地已通过：新增 TicketAdmin Java 文件 SQL 扫描无业务 SQL 泄漏。
+- 本地已通过：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am test`。
+- UAT 待发布工程师发布 admin-config 后验证：商品列表/详情/新增/编辑/提交审核/审核通过/下线、库存日历查询和单日编辑。

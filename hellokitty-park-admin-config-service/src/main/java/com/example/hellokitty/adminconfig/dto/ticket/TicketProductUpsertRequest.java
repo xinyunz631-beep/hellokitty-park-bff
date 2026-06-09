@@ -1,0 +1,55 @@
+package com.example.hellokitty.adminconfig.dto.ticket;
+
+import jakarta.validation.constraints.NotBlank;
+
+import java.util.List;
+
+/**
+ * 票务商品新增或编辑请求。
+ */
+public record TicketProductUpsertRequest(
+        @NotBlank(message = "productCode 不能为空")
+        String productCode,
+        @NotBlank(message = "title 不能为空")
+        String title,
+        String subtitle,
+        @NotBlank(message = "productType 不能为空")
+        String productType,
+        @NotBlank(message = "categorySection 不能为空")
+        String categorySection,
+        @NotBlank(message = "admissionMode 不能为空")
+        String admissionMode,
+        @NotBlank(message = "capacityMode 不能为空")
+        String capacityMode,
+        List<TicketProductView.ImageAsset> coverImages,
+        List<String> tags,
+        String badgeText,
+        Long minPrice,
+        Long maxPrice,
+        String stockMode,
+        String saleStartAt,
+        String saleEndAt,
+        String visitStartAt,
+        String visitEndAt,
+        List<String> blackoutDates,
+        String entryAddress,
+        String servicePhone,
+        String notice,
+        String refundRule,
+        Boolean offlineSaleEnabled,
+        String offlineIssueMode,
+        List<String> posTerminalScope,
+        List<String> gateDeviceScope,
+        List<String> verificationChannels,
+        Boolean idCardVerificationRequired,
+        Boolean memberCodeVerificationRequired,
+        Boolean manualFallbackEnabled,
+        List<TicketProductView.TicketAddon> addons,
+        List<TicketProductView.SkuRule> skuRules,
+        String publishStatus,
+        List<String> channels,
+        String effectiveAt,
+        String expiredAt,
+        String operator
+) {
+}

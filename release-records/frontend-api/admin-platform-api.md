@@ -82,6 +82,10 @@
 | 内容配置 | 小程序广告 | `CONTENT_MINI_PROGRAM_AD` | `CONTENT_MINI_PROGRAM_AD_CREATE`、`CONTENT_MINI_PROGRAM_AD_EDIT`、`CONTENT_MINI_PROGRAM_AD_STATUS`、`CONTENT_MINI_PROGRAM_AD_SORT`、`CONTENT_MINI_PROGRAM_AD_DELETE` | `API_ADMIN_MINI_PROGRAM_AD_READ`、`API_ADMIN_MINI_PROGRAM_AD_CREATE`、`API_ADMIN_MINI_PROGRAM_AD_UPDATE`、`API_ADMIN_MINI_PROGRAM_AD_STATUS`、`API_ADMIN_MINI_PROGRAM_AD_DELETE` |
 | 内容配置 | 购票列表 | `CONTENT_PURCHASE_MENU` | `CONTENT_PURCHASE_MENU_CREATE`、`CONTENT_PURCHASE_MENU_EDIT`、`CONTENT_PURCHASE_MENU_DELETE` | `API_ADMIN_PURCHASE_MENU_READ`、`API_ADMIN_PURCHASE_MENU_WRITE`、`API_ADMIN_PURCHASE_MENU_DELETE` |
 | 内容配置 | 共用图片上传 | 无独立页面 | 复用对应配置页新增、编辑按钮权限 | `API_ADMIN_FILE_IMAGE_UPLOAD` |
+| 票务中心 | 票务商品 | `TICKET_PRODUCT` | `TICKET_PRODUCT_CREATE`、`TICKET_PRODUCT_EDIT`、`TICKET_PRODUCT_STATUS` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_PRODUCT_CREATE`、`API_ADMIN_TICKET_PRODUCT_UPDATE`、`API_ADMIN_TICKET_PRODUCT_STATUS` |
+| 票务中心 | 库存日历 | `TICKET_INVENTORY` | `TICKET_INVENTORY_EDIT` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_INVENTORY_UPDATE` |
+| 票务中心 | 票种规则 | `TICKET_RULE` | 复用票务商品编辑权限 | `API_ADMIN_TICKET_READ` |
+| 票务中心 | 发布审核 | `TICKET_AUDIT` | `TICKET_PRODUCT_STATUS` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_PRODUCT_STATUS` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
 | CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CRM_ENTRY_ITEM_CREATE`、`CRM_ENTRY_ITEM_EDIT`、`CRM_ENTRY_ITEM_DELETE` | `API_ADMIN_CRM_ENTRY_ITEM_READ`、`API_ADMIN_CRM_ENTRY_ITEM_WRITE`、`API_ADMIN_CRM_ENTRY_ITEM_DELETE` |
@@ -91,7 +95,7 @@
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -230,6 +234,29 @@
 | 购票 | GET | `/api/admin-config/purchase/menus/{menuNo}` | path `menuNo` | `PurchaseMenuItemView` | 查询购票配置详情 |
 | 购票 | POST | `/api/admin-config/purchase/menus` | `PurchaseMenuUpsertRequest` | `PurchaseMenuItemView` | 新增或更新购票列表项，保存后刷新 Redis |
 | 购票 | DELETE | `/api/admin-config/purchase/menus/{menuNo}` | path `menuNo` | `null` | 软删除购票列表项并刷新 Redis |
+
+### 票务中心
+
+`/api/admin-config/ticket/**` 是后端管理平台票务中心原生接口，覆盖前端 `/trade/ticket/products`、`/trade/ticket/inventory`、`/trade/ticket/rules`、`/trade/ticket/audit`。旧 `/api/admin-config/purchase/menus` 保留给小程序购票入口卡片配置，不再承载完整票种实名和库存日历。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、年卡、套票、渠道票 |
+| 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、加购和审计记录 |
+| 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest` | `TicketProductView` | 新增票务商品 |
+| 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest` | `TicketProductView` | 编辑票务商品 |
+| 票务商品 | PATCH | `/api/admin-config/ticket/products/{id}/status` | `{ "publishStatus": "pendingReview", "operator": "admin" }` | `TicketProductView` | 提交审核、审核通过、下线或归档 |
+| 库存日历 | GET | `/api/admin-config/ticket/inventory` | query `productId?`, `skuId?`, `startDate?`, `endDate?`, `publishStatus?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInventoryDayView>` | 查询库存和价格日历；未持久化日期会按商品票种合成默认日历行 |
+| 库存日历 | PUT | `/api/admin-config/ticket/inventory/{id}` | `TicketInventoryDayUpdateRequest` | `TicketInventoryDayView` | 编辑单日票价、总库存、安全线、发布状态和售卖状态 |
+
+字段和枚举：
+
+- `TicketProductView` 对齐前端 `TicketProduct`：包含 `productCode/title/productType/categorySection/admissionMode/capacityMode/coverImages/tags/minPrice/maxPrice/stockMode/saleStartAt/saleEndAt/visitStartAt/visitEndAt/blackoutDates/notice/refundRule/offlineSaleEnabled/offlineIssueMode/posTerminalScope/gateDeviceScope/verificationChannels/idCardVerificationRequired/memberCodeVerificationRequired/manualFallbackEnabled/addons/auditRecords/skuRules/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/offlineIdentityRequired/refundRule`。
+- `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
+- `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`。
+- `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
 
 ### CRM 会员等级配置
 

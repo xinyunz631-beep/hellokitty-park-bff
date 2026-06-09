@@ -1,0 +1,102 @@
+package com.example.hellokitty.adminconfig.dto.ticket;
+
+import java.util.List;
+
+/**
+ * 管理后台票务商品完整视图。
+ */
+public record TicketProductView(
+        String id,
+        String productCode,
+        String title,
+        String subtitle,
+        String productType,
+        String categorySection,
+        String admissionMode,
+        String capacityMode,
+        List<ImageAsset> coverImages,
+        List<String> tags,
+        String badgeText,
+        long minPrice,
+        long maxPrice,
+        String stockMode,
+        String saleStartAt,
+        String saleEndAt,
+        String visitStartAt,
+        String visitEndAt,
+        List<String> blackoutDates,
+        String entryAddress,
+        String servicePhone,
+        String notice,
+        String refundRule,
+        boolean offlineSaleEnabled,
+        String offlineIssueMode,
+        List<String> posTerminalScope,
+        List<String> gateDeviceScope,
+        List<String> verificationChannels,
+        boolean idCardVerificationRequired,
+        boolean memberCodeVerificationRequired,
+        boolean manualFallbackEnabled,
+        List<TicketAddon> addons,
+        List<AuditRecord> auditRecords,
+        List<SkuRule> skuRules,
+        String publishStatus,
+        List<String> channels,
+        String effectiveAt,
+        String expiredAt,
+        String operator,
+        String updatedAt
+) {
+
+    public record ImageAsset(
+            String id,
+            String url,
+            String alt,
+            int sortOrder
+    ) {
+    }
+
+    public record SkuRule(
+            String id,
+            String productId,
+            String variantCode,
+            String name,
+            String audience,
+            long basePrice,
+            Long marketPrice,
+            int minQuantity,
+            int maxQuantity,
+            String travelerSlotMode,
+            List<String> travelerRoles,
+            List<String> requiredFields,
+            boolean mobileRequired,
+            boolean certificateRequired,
+            String qualificationRule,
+            String verificationMethod,
+            boolean offlineIdentityRequired,
+            String refundRule
+    ) {
+    }
+
+    public record TicketAddon(
+            String id,
+            String addonType,
+            String addonObjectId,
+            String addonObjectName,
+            int defaultQuantity,
+            int minQuantity,
+            int maxQuantity,
+            boolean requiresBaseTicket,
+            List<String> displayScenes
+    ) {
+    }
+
+    public record AuditRecord(
+            String id,
+            String action,
+            String operator,
+            String operatedAt,
+            String remark
+    ) {
+    }
+}

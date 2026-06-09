@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper">
+
+    <resultMap id="TicketProductRowMap" type="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper$TicketProductRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="subtitle" javaType="java.lang.String"/>
+            <arg column="product_type" javaType="java.lang.String"/>
+            <arg column="category_section" javaType="java.lang.String"/>
+            <arg column="admission_mode" javaType="java.lang.String"/>
+            <arg column="capacity_mode" javaType="java.lang.String"/>
+            <arg column="cover_images" javaType="java.lang.String"/>
+            <arg column="tags" javaType="java.lang.String"/>
+            <arg column="badge_text" javaType="java.lang.String"/>
+            <arg column="min_price" javaType="_long"/>
+            <arg column="max_price" javaType="_long"/>
+            <arg column="stock_mode" javaType="java.lang.String"/>
+            <arg column="sale_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="sale_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="visit_start_at" javaType="java.time.LocalDate"/>
+            <arg column="visit_end_at" javaType="java.time.LocalDate"/>
+            <arg column="blackout_dates" javaType="java.lang.String"/>
+            <arg column="entry_address" javaType="java.lang.String"/>
+            <arg column="service_phone" javaType="java.lang.String"/>
+            <arg column="notice" javaType="java.lang.String"/>
+            <arg column="refund_rule" javaType="java.lang.String"/>
+            <arg column="offline_sale_enabled" javaType="_boolean"/>
+            <arg column="offline_issue_mode" javaType="java.lang.String"/>
+            <arg column="pos_terminal_scope" javaType="java.lang.String"/>
+            <arg column="gate_device_scope" javaType="java.lang.String"/>
+            <arg column="verification_channels" javaType="java.lang.String"/>
+            <arg column="id_card_verification_required" javaType="_boolean"/>
+            <arg column="member_code_verification_required" javaType="_boolean"/>
+            <arg column="manual_fallback_enabled" javaType="_boolean"/>
+            <arg column="addons" javaType="java.lang.String"/>
+            <arg column="audit_records" javaType="java.lang.String"/>
+            <arg column="sku_rules" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInventoryRowMap" type="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper$TicketInventoryRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="inventory_no" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="inventory_date" javaType="java.time.LocalDate"/>
+            <arg column="time_slot" javaType="java.lang.String"/>
+            <arg column="price" javaType="_long"/>
+            <arg column="total_stock" javaType="_int"/>
+            <arg column="sold_stock" javaType="_int"/>
+            <arg column="locked_stock" javaType="_int"/>
+            <arg column="safety_stock" javaType="_int"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="restriction_reason" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="TicketProductColumns">
+        p.id::text AS id,
+        p.product_code,
+        p.title,
+        p.subtitle,
+        p.product_type,
+        p.category_section,
+        p.admission_mode,
+        p.capacity_mode,
+        p.cover_images::text AS cover_images,
+        p.tags::text AS tags,
+        p.badge_text,
+        p.min_price,
+        p.max_price,
+        p.stock_mode,
+        p.sale_start_at,
+        p.sale_end_at,
+        p.visit_start_at,
+        p.visit_end_at,
+        p.blackout_dates::text AS blackout_dates,
+        p.entry_address,
+        p.service_phone,
+        p.notice,
+        p.refund_rule,
+        p.offline_sale_enabled,
+        p.offline_issue_mode,
+        p.pos_terminal_scope::text AS pos_terminal_scope,
+        p.gate_device_scope::text AS gate_device_scope,
+        p.verification_channels::text AS verification_channels,
+        p.id_card_verification_required,
+        p.member_code_verification_required,
+        p.manual_fallback_enabled,
+        p.addons::text AS addons,
+        p.audit_records::text AS audit_records,
+        p.sku_rules::text AS sku_rules,
+        p.publish_status,
+        p.channels::text AS channels,
+        p.effective_at,
+        p.expired_at,
+        p.operator_name AS operator,
+        p.updated_at
+    </sql>
+
+    <sql id="TicketProductFilters">
+        WHERE p.deleted = FALSE
+        <if test="keyword != null">
+           AND (p.product_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.title ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.subtitle ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND p.publish_status = #{publishStatus}
+        </if>
+        <if test="productType != null">
+           AND p.product_type = #{productType}
+        </if>
+        <if test="channel != null">
+           AND jsonb_exists(p.channels, #{channel})
+        </if>
+    </sql>
+
+    <select id="countProducts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_ticket_product p
+        <include refid="TicketProductFilters"/>
+    </select>
+
+    <select id="findProductRows" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+        <include refid="TicketProductFilters"/>
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProductsForInventory" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE p.deleted = FALSE
+        <if test="productCode != null">
+           AND p.product_code = #{productCode}
+        </if>
+         ORDER BY p.updated_at DESC, p.id DESC
+    </select>
+
+    <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE (p.product_code = #{identity} OR p.id::text = #{identity})
+           AND p.deleted = FALSE
+    </select>
+
+    <insert id="upsertProduct">
+        INSERT INTO admin_ticket_product (
+            product_code,
+            title,
+            subtitle,
+            product_type,
+            category_section,
+            admission_mode,
+            capacity_mode,
+            cover_images,
+            tags,
+            badge_text,
+            min_price,
+            max_price,
+            stock_mode,
+            sale_start_at,
+            sale_end_at,
+            visit_start_at,
+            visit_end_at,
+            blackout_dates,
+            entry_address,
+            service_phone,
+            notice,
+            refund_rule,
+            offline_sale_enabled,
+            offline_issue_mode,
+            pos_terminal_scope,
+            gate_device_scope,
+            verification_channels,
+            id_card_verification_required,
+            member_code_verification_required,
+            manual_fallback_enabled,
+            addons,
+            audit_records,
+            sku_rules,
+            publish_status,
+            channels,
+            effective_at,
+            expired_at,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{productCode},
+            #{title},
+            #{subtitle},
+            #{productType},
+            #{categorySection},
+            #{admissionMode},
+            #{capacityMode},
+            CAST(#{coverImages} AS jsonb),
+            CAST(#{tags} AS jsonb),
+            #{badgeText},
+            #{minPrice},
+            #{maxPrice},
+            #{stockMode},
+            #{saleStartAt},
+            #{saleEndAt},
+            #{visitStartAt},
+            #{visitEndAt},
+            CAST(#{blackoutDates} AS jsonb),
+            #{entryAddress},
+            #{servicePhone},
+            #{notice},
+            #{refundRule},
+            #{offlineSaleEnabled},
+            #{offlineIssueMode},
+            CAST(#{posTerminalScope} AS jsonb),
+            CAST(#{gateDeviceScope} AS jsonb),
+            CAST(#{verificationChannels} AS jsonb),
+            #{idCardVerificationRequired},
+            #{memberCodeVerificationRequired},
+            #{manualFallbackEnabled},
+            CAST(#{addons} AS jsonb),
+            CAST(#{auditRecords} AS jsonb),
+            CAST(#{skuRules} AS jsonb),
+            #{publishStatus},
+            CAST(#{channels} AS jsonb),
+            #{effectiveAt},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (product_code) DO UPDATE SET
+            title = EXCLUDED.title,
+            subtitle = EXCLUDED.subtitle,
+            product_type = EXCLUDED.product_type,
+            category_section = EXCLUDED.category_section,
+            admission_mode = EXCLUDED.admission_mode,
+            capacity_mode = EXCLUDED.capacity_mode,
+            cover_images = EXCLUDED.cover_images,
+            tags = EXCLUDED.tags,
+            badge_text = EXCLUDED.badge_text,
+            min_price = EXCLUDED.min_price,
+            max_price = EXCLUDED.max_price,
+            stock_mode = EXCLUDED.stock_mode,
+            sale_start_at = EXCLUDED.sale_start_at,
+            sale_end_at = EXCLUDED.sale_end_at,
+            visit_start_at = EXCLUDED.visit_start_at,
+            visit_end_at = EXCLUDED.visit_end_at,
+            blackout_dates = EXCLUDED.blackout_dates,
+            entry_address = EXCLUDED.entry_address,
+            service_phone = EXCLUDED.service_phone,
+            notice = EXCLUDED.notice,
+            refund_rule = EXCLUDED.refund_rule,
+            offline_sale_enabled = EXCLUDED.offline_sale_enabled,
+            offline_issue_mode = EXCLUDED.offline_issue_mode,
+            pos_terminal_scope = EXCLUDED.pos_terminal_scope,
+            gate_device_scope = EXCLUDED.gate_device_scope,
+            verification_channels = EXCLUDED.verification_channels,
+            id_card_verification_required = EXCLUDED.id_card_verification_required,
+            member_code_verification_required = EXCLUDED.member_code_verification_required,
+            manual_fallback_enabled = EXCLUDED.manual_fallback_enabled,
+            addons = EXCLUDED.addons,
+            audit_records = EXCLUDED.audit_records,
+            sku_rules = EXCLUDED.sku_rules,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_ticket_product.version + 1
+    </insert>
+
+    <update id="updateProductStatus">
+        UPDATE admin_ticket_product
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE product_code = #{productCode}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="TicketInventoryColumns">
+        i.id::text AS id,
+        i.inventory_no,
+        i.product_code,
+        i.sku_id,
+        i.inventory_date,
+        i.time_slot,
+        i.price,
+        i.total_stock,
+        i.sold_stock,
+        i.locked_stock,
+        i.safety_stock,
+        i.publish_status,
+        i.sale_status,
+        i.restriction_reason,
+        i.operator_name AS operator,
+        i.updated_at
+    </sql>
+
+    <select id="findInventoryRows" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.deleted = FALSE
+        <if test="productCode != null">
+           AND i.product_code = #{productCode}
+        </if>
+        <if test="skuId != null">
+           AND i.sku_id = #{skuId}
+        </if>
+        <if test="startDate != null">
+           AND i.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND i.inventory_date &lt;= #{endDate}
+        </if>
+        <if test="publishStatus != null">
+           AND i.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND i.sale_status = #{saleStatus}
+        </if>
+         ORDER BY i.inventory_date ASC, i.product_code ASC, i.sku_id ASC, i.time_slot ASC NULLS FIRST
+    </select>
+
+    <select id="findInventoryRowByNo" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.inventory_no = #{inventoryNo}
+           AND i.deleted = FALSE
+    </select>
+
+    <insert id="upsertInventoryDay">
+        INSERT INTO admin_ticket_inventory_day (
+            inventory_no,
+            product_code,
+            sku_id,
+            inventory_date,
+            time_slot,
+            price,
+            total_stock,
+            sold_stock,
+            locked_stock,
+            safety_stock,
+            publish_status,
+            sale_status,
+            restriction_reason,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{inventoryNo},
+            #{productCode},
+            #{skuId},
+            #{inventoryDate},
+            #{timeSlot},
+            #{price},
+            #{totalStock},
+            #{soldStock},
+            #{lockedStock},
+            #{safetyStock},
+            #{publishStatus},
+            #{saleStatus},
+            #{restrictionReason},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (inventory_no) DO UPDATE SET
+            price = EXCLUDED.price,
+            total_stock = EXCLUDED.total_stock,
+            sold_stock = EXCLUDED.sold_stock,
+            locked_stock = EXCLUDED.locked_stock,
+            safety_stock = EXCLUDED.safety_stock,
+            publish_status = EXCLUDED.publish_status,
+            sale_status = EXCLUDED.sale_status,
+            restriction_reason = EXCLUDED.restriction_reason,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_ticket_inventory_day.version + 1
+    </insert>
+</mapper>
