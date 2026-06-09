@@ -11,7 +11,7 @@
 说明：
 
 - 本清单面向后端管理平台前端。
-- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、酒店中心、CRM 配置、促销增量发布、小程序广告等配置接口。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
 - 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
@@ -90,6 +90,13 @@
 | 酒店中心 | 房型套餐 | `HOTEL_ROOM` | `HOTEL_ROOM_CREATE`、`HOTEL_ROOM_EDIT`、`HOTEL_ROOM_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房态库存 | `HOTEL_INVENTORY` | `HOTEL_INVENTORY_EDIT` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_UPDATE` |
 | 酒店中心 | 入住规则 | `HOTEL_RULE` | `HOTEL_RULE_CREATE`、`HOTEL_RULE_EDIT`、`HOTEL_RULE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
+| 会员中心 | 会员档案 | `MEMBER_PROFILE` | `MEMBER_PROFILE_OPERATION` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_OPERATION` |
+| 会员中心 | 会员权益 | `MEMBER_BENEFIT` | `MEMBER_BENEFIT_EDIT`、`MEMBER_BENEFIT_GRANT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
+| 会员中心 | 等级积分 | `MEMBER_LEVEL` | `MEMBER_LEVEL_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
+| 会员中心 | 成长值方案 | `MEMBER_GROWTH` | `MEMBER_GROWTH_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE`、`API_ADMIN_MEMBER_OPERATION` |
+| 会员中心 | 会员码 | `MEMBER_CODE` | 无 | `API_ADMIN_MEMBER_READ` |
+| 会员中心 | 地址视图 | `MEMBER_ADDRESS` | 无 | `API_ADMIN_MEMBER_READ` |
+| 会员中心 | 会员功能入口 | `MEMBER_ENTRY_ITEM` | `MEMBER_ENTRY_ITEM_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
 | CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CRM_ENTRY_ITEM_CREATE`、`CRM_ENTRY_ITEM_EDIT`、`CRM_ENTRY_ITEM_DELETE` | `API_ADMIN_CRM_ENTRY_ITEM_READ`、`API_ADMIN_CRM_ENTRY_ITEM_WRITE`、`API_ADMIN_CRM_ENTRY_ITEM_DELETE` |
@@ -99,7 +106,7 @@
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`HOTEL`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -293,6 +300,51 @@
 - `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
 - `saleStatus`/价规 `status` 支持 `onSale`、`offSale`、`soldOut`、`notStarted`、`restricted`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_HOTEL_*` 对应 API 权限。
+
+### 会员中心
+
+`/api/admin-config/members/**` 是后端管理平台会员中心原生接口，覆盖前端会员档案、会员权益、等级积分、成长值方案、会员码核销流水、地址视图和会员功能入口。前端代理路径使用 `/admin-config/members/**`，不要继续使用裸 `/members/**` mock 路径；会员功能入口路径使用 `entries`。
+
+安全边界：
+
+- 会员档案列表不会返回真实 `openId`、`externalUserId` 或数据库 `memberId`。为兼容既有前端字段，`platform/appId/externalUserId` 只返回脱敏占位值。
+- 管理后台可显示业务会员编号 `memberNo`、手机号和基础资料，用于运营查询、调级、调账、冻结、黑名单和注销闭环；小程序当前会员身份仍由 BFF token 服务端转换。
+- 会员码返回 `MEMBER_CODE_TOKEN:*` 展示令牌，不把 `openId/externalUserId` 放入二维码内容。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态 |
+| 会员档案 | PATCH | `/api/admin-config/members/profiles/{memberNo}/operation` | `ProfileOperationRequest` | `ProfileView` | 支持 `adjustLevel/adjustAsset/freezeAsset/changePhone/blacklist/removeBlacklist/disableMember` |
+| 会员权益 | GET | `/api/admin-config/members/benefits` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<BenefitView>` | 分页查询会员权益、适用等级、关联券模板和发放批次 |
+| 会员权益 | GET | `/api/admin-config/members/benefits/{id}` | path `id=benefitNo` | `BenefitView` | 查询会员权益详情 |
+| 会员权益 | POST | `/api/admin-config/members/benefits` | `BenefitUpsertRequest` | `BenefitView` | 新增会员权益 |
+| 会员权益 | PUT | `/api/admin-config/members/benefits/{id}` | `BenefitUpsertRequest` | `BenefitView` | 编辑会员权益 |
+| 会员权益 | POST | `/api/admin-config/members/benefits/{id}/grant` | `BenefitGrantRequest` | `BenefitView` | 提交会员权益发放批次 |
+| 等级积分 | GET | `/api/admin-config/members/levels` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<LevelRuleView>` | 分页查询会员等级、成长值门槛、积分倍率和保级规则 |
+| 等级积分 | GET | `/api/admin-config/members/levels/{id}` | path `id=levelCode` | `LevelRuleView` | 查询会员等级详情 |
+| 等级积分 | POST | `/api/admin-config/members/levels` | `LevelRuleUpsertRequest` | `LevelRuleView` | 新增会员等级 |
+| 等级积分 | PUT | `/api/admin-config/members/levels/{id}` | `LevelRuleUpsertRequest` | `LevelRuleView` | 编辑会员等级 |
+| 成长值记录 | GET | `/api/admin-config/members/growth` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<GrowthRecordView>` | 分页查询成长值和积分流水 |
+| 成长值方案 | GET | `/api/admin-config/members/growth-schemes` | query `keyword?`, `schemeStatus?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<GrowthSchemeView>` | 分页查询成长值方案和入账规则 |
+| 成长值方案 | GET | `/api/admin-config/members/growth-schemes/{id}` | path `id=schemeId` | `GrowthSchemeView` | 查询成长值方案详情 |
+| 成长值方案 | POST | `/api/admin-config/members/growth-schemes` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 新增成长值方案 |
+| 成长值方案 | PUT | `/api/admin-config/members/growth-schemes/{id}` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 编辑成长值方案 |
+| 成长值方案 | PATCH | `/api/admin-config/members/growth-schemes/{id}/status` | `{ "schemeStatus": "enabled", "operator": "admin" }` | `GrowthSchemeView` | 启停成长值方案 |
+| 会员码 | GET | `/api/admin-config/members/codes` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<CodeRecordView>` | 查询会员码展示令牌和近 20 条核销流水 |
+| 地址视图 | GET | `/api/admin-config/members/addresses` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<AddressRecordView>` | 查询会员收货联系人和地址 |
+| 会员功能入口 | GET | `/api/admin-config/members/entries` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<EntryItemView>` | 分页查询商城、券、兑换、酒店和服务入口配置 |
+| 会员功能入口 | GET | `/api/admin-config/members/entries/{id}` | path `id=itemNo` | `EntryItemView` | 查询会员功能入口详情 |
+| 会员功能入口 | POST | `/api/admin-config/members/entries` | `EntryItemUpsertRequest` | `EntryItemView` | 新增会员功能入口 |
+| 会员功能入口 | PUT | `/api/admin-config/members/entries/{id}` | `EntryItemUpsertRequest` | `EntryItemView` | 编辑会员功能入口 |
+
+字段和枚举：
+
+- `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
+- `ProfileView.status` 支持 `active`、`silent`、`disabled`；`silent` 由最近访问时间超过 90 天自动计算。
+- `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
+- `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
+- `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MEMBER_*` 对应 API 权限。
 
 ### CRM 会员等级配置
 
