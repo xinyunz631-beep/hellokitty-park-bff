@@ -49,6 +49,7 @@
 
 - 本地后端：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`
 - UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
-- UAT SQL：已用已部署 admin-config jar 内的 `V18__create_admin_mall_management.sql` 补执行；数据库确认 `admin_mall_*` 表共 6 张，商城权限已写入 `SUPER_ADMIN`。
-- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/mall/products` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
-- 登录后访问 `/api/admin-config/mall/products`、`/api/admin-config/mall/ticket-options` 以及不存在 `ticketProductCodes` 校验仍需前端联调验证。
+- UAT 复验（2026-06-09）：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/mall/products?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- UAT 数据库复核：`admin_mall_product`、`admin_mall_sku`、`admin_mall_category`、`admin_mall_recommendation`、`admin_mall_gift_rule`、`admin_mall_inventory_record` 均已存在；商城菜单/API 权限已存在。
+- UAT 登录态已验证：`GET /api/admin-config/mall/products?page=1&size=5`、`/mall/categories`、`/mall/recommendations`、`/mall/gifts`、`/mall/inventory` 均返回 `200 OK`，当前商城配置数据为空；`GET /api/admin-config/mall/ticket-options` 返回 `200 OK`，共 3 条票务选项。
+- 登录态详情、保存、状态变更、库存编辑和不存在 `ticketProductCodes` 校验仍需前端联调或专用测试数据验证。

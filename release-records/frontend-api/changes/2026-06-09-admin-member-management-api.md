@@ -55,5 +55,7 @@
 - 本地 `admin-config` 模块编译通过。
 - UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
 - UAT SQL：已确认会员扩展字段和 `admin_member_*` 表存在，并用已部署 jar 内的 `V17__create_admin_member_management.sql` 补执行权限数据。
-- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/members/profiles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
-- 登录态真实接口、权限树和前端页面联调仍需后续验证。
+- UAT 验证补充（2026-06-09）：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/members/profiles?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- UAT 登录态已验证：`/members/profiles`、`/members/benefits`、`/members/levels`、`/members/growth`、`/members/growth-schemes`、`/members/codes`、`/members/addresses`、`/members/entries` 列表均返回 `200 OK`；其中会员档案 2 条、权益 4 条、等级 3 条、成长值方案 1 条、会员码 2 条、入口配置 11 条，成长值记录和地址当前为空。
+- UAT 登录态详情已验证：`GET /api/admin-config/members/entries/SERVICE_MEMBER_BENEFIT`、`/members/benefits/BENEFIT_L1_SHOPPING`、`/members/levels/L1` 均返回 `200 OK`。
+- 登录态写操作、权益发放、会员运营操作和权限树页面联调仍需后续验证。

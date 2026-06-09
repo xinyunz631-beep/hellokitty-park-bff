@@ -288,6 +288,8 @@
 
 `/api/admin-config/mall/**` 是后端管理平台商城中心原生接口，覆盖前端 `/trade/mall/products`、`/trade/mall/categories`、`/trade/mall/recommendations`、`/trade/mall/gifts`、`/trade/mall/inventory`。商城商品可通过 `ticketProductCodes/ticketBundleRules` 关联已存在票务商品；后端只校验票务商品编码，不在商城配置阶段扣减票务库存。
 
+UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录态商城列表类接口返回 200，但当前商城配置数据为空；`/api/admin-config/mall/ticket-options` 返回 200 且可返回票务商品选项。新增/编辑、详情和状态变更需准备测试数据后继续联调。
+
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 商城商品 | GET | `/api/admin-config/mall/products` | query `keyword?`, `publishStatus?`, `saleStatus?`, `categoryId?`, `merchantId?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProductView>` | 分页查询 SPU、SKU、规格、媒体、配送、售后和票务关联字段 |

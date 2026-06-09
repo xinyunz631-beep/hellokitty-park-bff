@@ -31,5 +31,6 @@
 - 本地已通过：新增 HotelAdmin Java 文件 SQL 扫描无业务 SQL 泄漏。
 - UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
 - UAT SQL：已确认 `admin_hotel_profile`、`admin_hotel_room_type`、`admin_hotel_rate_plan`、`admin_hotel_inventory_day`、`admin_hotel_booking_rule` 存在，并用已部署 jar 内的 `V16__create_admin_hotel_management.sql` 补执行权限数据。
-- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/hotel/profiles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
-- 登录态酒店资料、房型套餐、房态日历、入住取消规则仍需前端联调验证。
+- UAT 验证补充（2026-06-09）：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/hotel/profiles?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- UAT 登录态已验证：`GET /api/admin-config/hotel/profiles?page=1&size=5`、`/hotel/rooms`、`/hotel/inventory`、`/hotel/rules` 均返回 `200 OK`；当前 UAT 酒店数据为空。
+- 登录态新增/编辑、详情和房态日历编辑仍需前端联调或专用测试数据验证。
