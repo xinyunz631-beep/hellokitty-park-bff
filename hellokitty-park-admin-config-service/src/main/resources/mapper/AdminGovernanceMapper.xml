@@ -144,6 +144,18 @@
         <if test="operatorAccountNo != null">
             AND operator_account_no = #{operatorAccountNo}
         </if>
+        <if test="keywordLike != null">
+            AND (
+                LOWER(operator_account_no) LIKE #{keywordLike}
+                OR LOWER(operator_username) LIKE #{keywordLike}
+                OR LOWER(COALESCE(operator_display_name, '')) LIKE #{keywordLike}
+                OR LOWER(action) LIKE #{keywordLike}
+                OR LOWER(object_type) LIKE #{keywordLike}
+                OR LOWER(COALESCE(object_id, '')) LIKE #{keywordLike}
+                OR LOWER(COALESCE(request_path, '')) LIKE #{keywordLike}
+                OR LOWER(COALESCE(trace_id, '')) LIKE #{keywordLike}
+            )
+        </if>
         <if test="objectType != null">
             AND object_type = #{objectType}
         </if>

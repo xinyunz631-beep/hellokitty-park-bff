@@ -75,6 +75,7 @@ public interface AdminGovernanceMapper {
     );
 
     long countAuditLogs(
+            @Param("keywordLike") String keywordLike,
             @Param("operatorAccountNo") String operatorAccountNo,
             @Param("objectType") String objectType,
             @Param("objectId") String objectId,
@@ -86,6 +87,7 @@ public interface AdminGovernanceMapper {
     );
 
     List<AdminGovernanceAuditLogView> findAuditLogs(
+            @Param("keywordLike") String keywordLike,
             @Param("operatorAccountNo") String operatorAccountNo,
             @Param("objectType") String objectType,
             @Param("objectId") String objectId,

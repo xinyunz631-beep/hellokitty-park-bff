@@ -40,6 +40,7 @@ public class AdminGovernanceController {
     @Operation(summary = "分页查询操作审计", description = "可按操作人、操作对象、动作、成功状态和时间范围过滤。")
     public ApiResponse<AdminAccessPageResponse<AdminGovernanceAuditLogView>> operationAudits(
             @AuthenticationPrincipal AdminConsoleUser user,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String operatorAccountNo,
             @RequestParam(required = false) String objectType,
             @RequestParam(required = false) String objectId,
@@ -50,10 +51,10 @@ public class AdminGovernanceController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("查询操作审计 operator={} objectType={} objectId={} action={} page={} size={}",
-                operatorAccountNo, objectType, objectId, action, page, size);
+        log.info("查询操作审计 keyword={} operator={} objectType={} objectId={} action={} page={} size={}",
+                keyword, operatorAccountNo, objectType, objectId, action, page, size);
         return ApiResponse.ok(adminGovernanceService.auditLogs(
-                user, operatorAccountNo, objectType, objectId, action, success, startAt, endAt, page, size
+                user, keyword, operatorAccountNo, objectType, objectId, action, success, startAt, endAt, page, size
         ));
     }
 
@@ -70,7 +71,7 @@ public class AdminGovernanceController {
             @RequestParam(defaultValue = "20") int size
     ) {
         return ApiResponse.ok(adminGovernanceService.auditLogs(
-                user, null, objectType, objectId, null, success, startAt, endAt, page, size
+                user, null, null, objectType, objectId, null, success, startAt, endAt, page, size
         ));
     }
 
@@ -86,7 +87,7 @@ public class AdminGovernanceController {
             @RequestParam(defaultValue = "20") int size
     ) {
         return ApiResponse.ok(adminGovernanceService.auditLogs(
-                user, operatorAccountNo, null, null, null, success, startAt, endAt, page, size
+                user, null, operatorAccountNo, null, null, null, success, startAt, endAt, page, size
         ));
     }
 

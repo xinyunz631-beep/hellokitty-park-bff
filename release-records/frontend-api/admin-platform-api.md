@@ -119,7 +119,7 @@
 | 账号权限管理 | 账号管理 | `ACCESS_ACCOUNT` | `ACCESS_ACCOUNT_CREATE`、`ACCESS_ACCOUNT_EDIT`、`ACCESS_ACCOUNT_DELETE`、`ACCESS_ACCOUNT_RESET_PASSWORD` | `API_ADMIN_ACCESS_ACCOUNT_READ`、`API_ADMIN_ACCESS_ACCOUNT_WRITE`、`API_ADMIN_ACCESS_ACCOUNT_DELETE` |
 | 账号权限管理 | 角色管理 | `ACCESS_ROLE` | `ACCESS_ROLE_CREATE`、`ACCESS_ROLE_EDIT`、`ACCESS_ROLE_DELETE` | `API_ADMIN_ACCESS_ROLE_READ`、`API_ADMIN_ACCESS_ROLE_WRITE`、`API_ADMIN_ACCESS_ROLE_DELETE` |
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
-| 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
+| 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ`、`API_ADMIN_ACCESS_AUDIT_READ` |
 
 一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
@@ -195,6 +195,8 @@
 | 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/by-object` | query `objectType`, `objectId`, `success?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceAuditLogView>` | 按操作对象查询审计历史 |
 | 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/by-operator` | query `operatorAccountNo`, `success?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceAuditLogView>` | 按操作人查询审计历史 |
 | 操作审计 | GET | `/api/admin-config/access/governance/operation-audits/{auditId}` | path `auditId` | `AdminGovernanceAuditLogView` | 查询操作审计详情 |
+| 权限审计兼容 | GET | `/api/admin-config/access/audits` | query `keyword?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminAccessAuditLogView>` | 兼容 hkp-admin `src/services/access-admin.ts` 的 `/access/audits` 领域调用，返回前端 `AccessAuditLog` 字段形状 |
+| 权限审计兼容 | GET | `/api/admin-config/access/audits/{auditId}` | path `auditId` | `AdminAccessAuditLogView` | 查询前端权限审计详情字段形状 |
 | 登录日志 | GET | `/api/admin-config/access/governance/login-logs` | query `keyword?`, `success?`, `accountNo?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `AdminAccessPageResponse<AdminGovernanceLoginLogView>` | 查询后台登录成功和失败记录 |
 | 登录日志 | GET | `/api/admin-config/access/governance/login-logs/{loginId}` | path `loginId` | `AdminGovernanceLoginLogView` | 查询登录日志详情 |
 
@@ -202,7 +204,7 @@
 
 - 登录日志记录 `/api/admin-config/auth/login` 的成功和失败，包含登录账号、成功状态、错误码、IP、设备标识和时间。
 - 操作审计自动记录已登录账号发起的管理端写请求，包括新增、编辑、删除、修改密码、更新个人资料、登出等；`GET`、`HEAD`、`OPTIONS` 以及登录、刷新、验证码接口不写操作审计。
-- 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
+- 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；兼容权限审计路径 `/api/admin-config/access/audits/**` 需要 `API_ADMIN_ACCESS_AUDIT_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
 - dataScope 会过滤列表和详情：非 `ALL` 账号只能看到本人登录日志和本人操作审计。
 - 日志不存在时分别返回 `ADMIN_GOVERNANCE_LOGIN_LOG_NOT_FOUND`、`ADMIN_GOVERNANCE_AUDIT_LOG_NOT_FOUND`。
 
@@ -655,6 +657,21 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | `clientIp` / `userAgent` | 客户端 IP 和设备浏览器标识 |
 | `traceId` | 请求链路追踪 ID |
 | `occurredAt` / `durationMs` | 操作发生时间和耗时毫秒数 |
+
+### `AdminAccessAuditLogView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `auditId` | 操作审计日志编号 |
+| `bizObjectType` / `bizObjectNo` | 前端审计工作台展示的对象类型和业务对象编号 |
+| `action` | 操作动作 |
+| `result` / `riskLevel` | 前端标签枚举，`result` 为 `success`、`failed` 或 `blocked`，`riskLevel` 为 `low`、`medium` 或 `high` |
+| `operator` / `operatedAt` | 操作人展示名和操作时间 |
+| `changeSummary` | 前端列表摘要，默认由请求方法、路径和错误码组成 |
+| `changeBefore` / `changeAfter` | 兼容字段，当前返回空对象 |
+| `remark` | 失败时的错误描述 |
+| `ip` / `deviceInfo` / `requestSource` | 客户端 IP、浏览器设备信息和请求来源 |
+| `resourceScope` / `correlationId` / `exportTaskId` | 操作对象范围、traceId 和导出任务兼容字段 |
 
 ### `AdminGovernanceLoginLogView`
 

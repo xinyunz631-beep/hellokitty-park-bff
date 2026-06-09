@@ -143,6 +143,7 @@ public class AdminGovernanceRepository {
     }
 
     public AdminAccessPageResponse<AdminGovernanceAuditLogView> findAuditLogs(
+            String keyword,
             String operatorAccountNo,
             String objectType,
             String objectId,
@@ -156,6 +157,7 @@ public class AdminGovernanceRepository {
     ) {
         int normalizedPage = normalizePage(page);
         int normalizedSize = normalizeSize(size);
+        String keywordLike = StringUtils.hasText(keyword) ? "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%" : null;
         String normalizedOperator = StringUtils.hasText(operatorAccountNo) ? normalizeCode(operatorAccountNo) : null;
         String normalizedObjectType = StringUtils.hasText(objectType)
                 ? objectType.trim().toLowerCase(Locale.ROOT)
@@ -163,6 +165,7 @@ public class AdminGovernanceRepository {
         String normalizedAction = StringUtils.hasText(action) ? normalizeCode(action) : null;
         String normalizedVisibleAccountNo = StringUtils.hasText(visibleAccountNo) ? normalizeCode(visibleAccountNo) : null;
         long total = adminGovernanceMapper.countAuditLogs(
+                keywordLike,
                 normalizedOperator,
                 normalizedObjectType,
                 trimToNull(objectId),
@@ -174,6 +177,7 @@ public class AdminGovernanceRepository {
         );
         return new AdminAccessPageResponse<>(
                 adminGovernanceMapper.findAuditLogs(
+                        keywordLike,
                         normalizedOperator,
                         normalizedObjectType,
                         trimToNull(objectId),
