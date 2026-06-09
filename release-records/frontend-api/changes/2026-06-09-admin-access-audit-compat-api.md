@@ -24,4 +24,8 @@
 ## 验证
 
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
-- 待发布 UAT 后验证：匿名 `GET /api/admin-config/access/audits` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`；登录态返回 `200 OK`；`V20__add_admin_access_audit_compat_api.sql` 权限数据生效。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config`，构建号 `codex-admin-config-audit-compat-cc9d778`。
+- UAT SQL：`V20__add_admin_access_audit_compat_api.sql` 已从已部署 admin-config jar 补执行，`API_ADMIN_ACCESS_AUDIT_READ` 和 `SUPER_ADMIN` 授权已确认。
+- UAT 已通过：匿名 `GET /api/admin-config/access/audits?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- UAT 已通过：登录态 `GET /api/admin-config/access/audits?page=1&size=5` 返回 `200 OK`，共 19 条，响应包含 `auditId/bizObjectType/bizObjectNo/action/result/riskLevel/operator/operatedAt/changeSummary/changeBefore/changeAfter/remark/ip/deviceInfo/requestSource/resourceScope/correlationId/exportTaskId`。
+- UAT 已通过：登录态 `GET /api/admin-config/access/audits?page=1&size=1&keyword=profile` 返回 `200 OK`，共 3 条；`GET /api/admin-config/access/audits/{auditId}` 返回 `200 OK`。
