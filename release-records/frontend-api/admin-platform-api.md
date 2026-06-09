@@ -112,6 +112,13 @@
 | 会员中心 | 会员码 | `MEMBER_CODE` | 无 | `API_ADMIN_MEMBER_READ` |
 | 会员中心 | 地址视图 | `MEMBER_ADDRESS` | 无 | `API_ADMIN_MEMBER_READ` |
 | 会员中心 | 会员功能入口 | `MEMBER_ENTRY_ITEM` | `MEMBER_ENTRY_ITEM_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
+| 订单中心 | 订单列表 | `ORDER_LIST` | 无 | `API_ADMIN_ORDER_READ` |
+| 订单中心 | 退款售后 | `ORDER_AFTERSALE` | `ORDER_AFTERSALE_AUDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
+| 订单中心 | 物流处理 | `ORDER_LOGISTICS` | `ORDER_LOGISTICS_EDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
+| 订单中心 | 评价审核 | `ORDER_REVIEW` | `ORDER_REVIEW_AUDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
+| 数据分析 | 实时分析 | `ANALYTICS_REALTIME` | 无 | `API_ADMIN_ANALYTICS_READ` |
+| 数据分析 | 转化漏斗 | `ANALYTICS_FUNNEL` | 无 | `API_ADMIN_ANALYTICS_READ` |
+| 数据分析 | 会员洞察 | `ANALYTICS_MEMBER` | 无 | `API_ADMIN_ANALYTICS_READ` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
 | CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CRM_ENTRY_ITEM_CREATE`、`CRM_ENTRY_ITEM_EDIT`、`CRM_ENTRY_ITEM_DELETE` | `API_ADMIN_CRM_ENTRY_ITEM_READ`、`API_ADMIN_CRM_ENTRY_ITEM_WRITE`、`API_ADMIN_CRM_ENTRY_ITEM_DELETE` |
@@ -122,7 +129,7 @@
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ`、`API_ADMIN_ACCESS_AUDIT_READ` |
 | 系统设置 | 通用系统配置 | `SYSTEM_CONFIG` | `SYSTEM_CONFIG_EDIT` | `API_ADMIN_SYSTEM_CONFIG_READ`、`API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`ORDER_CENTER`、`ANALYTICS`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -208,6 +215,44 @@
 - 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；兼容权限审计路径 `/api/admin-config/access/audits/**` 需要 `API_ADMIN_ACCESS_AUDIT_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
 - dataScope 会过滤列表和详情：非 `ALL` 账号只能看到本人登录日志和本人操作审计。
 - 日志不存在时分别返回 `ADMIN_GOVERNANCE_LOGIN_LOG_NOT_FOUND`、`ADMIN_GOVERNANCE_AUDIT_LOG_NOT_FOUND`。
+
+### 订单中心
+
+`/api/admin-config/orders` 是后端管理平台订单中心接口，覆盖前端订单列表、退款售后、物流处理和评价审核页面。前端代理路径应使用 `/admin-config/orders/**`，不要继续使用裸 `/orders/**` mock 路径。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `orderStatus?`, `channel?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单，订单主数据来自 `park_order` 和 `park_order_item` |
+| 订单列表 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord` | 查询订单详情 |
+| 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后审核记录 |
+| 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请 |
+| 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录 |
+| 物流处理 | PATCH | `/api/admin-config/orders/logistics/{id}` | `OrderLogisticsPayload` | `OrderLogisticsRecord` | 更新承运商、运单号、物流状态和异常备注 |
+| 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录 |
+| 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
+
+字段和行为：
+
+- 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
+- 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
+- 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；本次不写入 mock seed，列表可能为空。
+- 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理和评价状态更新需要 `API_ADMIN_ORDER_OPERATION`。
+- UAT 待发布后验证匿名 401、登录态订单/售后/物流/评价列表 200，以及 PATCH 不存在 ID 返回无写入业务错误。
+
+### 数据分析
+
+`/api/admin-config/analytics/insights` 是后端管理平台数据分析洞察接口，覆盖实时分析、转化漏斗和会员洞察页面。前端代理路径应使用 `/admin-config/analytics/insights`，不要继续使用裸 `/analytics/insights` mock 路径。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 数据分析 | GET | `/api/admin-config/analytics/insights` | query `keyword?`, `category?`, `status?` | `PageResult<AnalyticsInsightRecord>` | 查询实时分析、转化漏斗和会员洞察记录 |
+
+字段和行为：
+
+- `category` 支持 `realtime`、`funnel`、`member`；`status` 支持 `stable`、`watching`、`risk`。
+- 当前由 `park_order`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 实时聚合返回，不写入 mock 样例数据。
+- 查询需要 `API_ADMIN_ANALYTICS_READ`。
+- UAT 待发布后验证匿名 401、登录态 `GET /api/admin-config/analytics/insights` 返回 200。
 
 ### 系统设置
 

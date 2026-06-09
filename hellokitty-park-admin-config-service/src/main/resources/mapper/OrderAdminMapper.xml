@@ -1,0 +1,458 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper">
+
+    <resultMap id="OrderRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$OrderRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="frontend_order_status" javaType="java.lang.String"/>
+            <arg column="payment_status" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="frontend_channel" javaType="java.lang.String"/>
+            <arg column="original_amount_cent" javaType="_long"/>
+            <arg column="freight_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="freight_discount_cent" javaType="_long"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="quote_snapshot_no" javaType="java.lang.String"/>
+            <arg column="promotion_snapshot_no" javaType="java.lang.String"/>
+            <arg column="selected_coupon_nos" javaType="java.lang.String"/>
+            <arg column="context_payload" javaType="java.lang.String"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="contact_phone" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="canceled_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderItemRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$OrderItemRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="line_no" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="category_id" javaType="java.lang.String"/>
+            <arg column="brand_id" javaType="java.lang.String"/>
+            <arg column="unit_price_cent" javaType="_long"/>
+            <arg column="quantity" javaType="_int"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="attributes" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AftersaleRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$AftersaleRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="aftersale_type" javaType="java.lang.String"/>
+            <arg column="aftersale_status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="LogisticsRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$LogisticsRow">
+        <constructor>
+            <arg column="logistics_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="logistics_status" javaType="java.lang.String"/>
+            <arg column="status_text" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ReviewRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReviewRow">
+        <constructor>
+            <arg column="review_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="review_status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AnalyticsSummaryRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$AnalyticsSummaryRow">
+        <constructor>
+            <arg column="total_orders" javaType="_long"/>
+            <arg column="paid_orders" javaType="_long"/>
+            <arg column="pending_payment_orders" javaType="_long"/>
+            <arg column="ticket_orders" javaType="_long"/>
+            <arg column="mall_orders" javaType="_long"/>
+            <arg column="dining_orders" javaType="_long"/>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="pending_aftersales" javaType="_long"/>
+            <arg column="pending_logistics" javaType="_long"/>
+            <arg column="pending_reviews" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="OrderDerivedColumns">
+        o.id::text AS id,
+        o.order_no,
+        o.user_id,
+        o.scene_type,
+        CASE o.scene_type
+            WHEN 'MALL' THEN 'mall'
+            WHEN 'HOTEL' THEN 'hotel'
+            WHEN 'DINING' THEN 'dining'
+            ELSE 'ticket'
+        END AS business_type,
+        o.order_status,
+        CASE o.order_status
+            WHEN 'PENDING_PAYMENT' THEN 'pendingPayment'
+            WHEN 'PAID' THEN 'paid'
+            WHEN 'CANCELED' THEN 'cancelled'
+            WHEN 'CLOSED' THEN 'closed'
+            ELSE 'paid'
+        END AS frontend_order_status,
+        CASE
+            WHEN o.order_status = 'PAID' THEN 'paid'
+            WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
+            ELSE 'unpaid'
+        END AS payment_status,
+        CASE
+            WHEN o.order_status = 'PAID' AND o.scene_type = 'TICKET' THEN 'ticketReady'
+            WHEN o.order_status = 'PAID' AND o.scene_type = 'MALL' THEN 'pending'
+            WHEN o.order_status = 'PAID' AND o.scene_type = 'DINING' THEN 'completed'
+            WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN 'exception'
+            ELSE 'pending'
+        END AS fulfillment_status,
+        o.payment_channel,
+        o.channel,
+        CASE
+            WHEN UPPER(o.channel) LIKE '%ADMIN%' THEN 'admin'
+            WHEN UPPER(o.channel) LIKE '%OTA%' THEN 'ota'
+            WHEN UPPER(o.channel) LIKE '%OFFLINE%' THEN 'offline'
+            WHEN UPPER(o.channel) LIKE '%WECHAT_CHANNEL%' THEN 'wechat'
+            ELSE 'miniProgram'
+        END AS frontend_channel,
+        o.original_amount_cent,
+        o.freight_amount_cent,
+        o.discount_amount_cent,
+        o.freight_discount_cent,
+        o.payable_amount_cent,
+        o.quote_snapshot_no,
+        o.promotion_snapshot_no,
+        COALESCE(o.selected_coupon_nos, '[]'::jsonb)::text AS selected_coupon_nos,
+        COALESCE(o.context_payload, '{}'::jsonb)::text AS context_payload,
+        o.contact_name,
+        o.contact_phone,
+        o.remark,
+        o.created_at,
+        o.updated_at,
+        o.paid_at,
+        o.canceled_at
+    </sql>
+
+    <sql id="OrderFilters">
+        WHERE o.deleted = FALSE
+        <if test="keyword != null">
+            AND (
+                o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR o.contact_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR o.contact_phone ILIKE CONCAT('%', #{keyword}, '%')
+                OR EXISTS (
+                    SELECT 1
+                      FROM park_order_item oi
+                     WHERE oi.order_no = o.order_no
+                       AND oi.item_name ILIKE CONCAT('%', #{keyword}, '%')
+                )
+            )
+        </if>
+        <if test="businessType != null">
+            AND CASE o.scene_type
+                    WHEN 'MALL' THEN 'mall'
+                    WHEN 'HOTEL' THEN 'hotel'
+                    WHEN 'DINING' THEN 'dining'
+                    ELSE 'ticket'
+                END = #{businessType}
+        </if>
+        <if test="orderStatus != null">
+            AND CASE o.order_status
+                    WHEN 'PENDING_PAYMENT' THEN 'pendingPayment'
+                    WHEN 'PAID' THEN 'paid'
+                    WHEN 'CANCELED' THEN 'cancelled'
+                    WHEN 'CLOSED' THEN 'closed'
+                    ELSE 'paid'
+                END = #{orderStatus}
+        </if>
+        <if test="channel != null">
+            AND CASE
+                    WHEN UPPER(o.channel) LIKE '%ADMIN%' THEN 'admin'
+                    WHEN UPPER(o.channel) LIKE '%OTA%' THEN 'ota'
+                    WHEN UPPER(o.channel) LIKE '%OFFLINE%' THEN 'offline'
+                    WHEN UPPER(o.channel) LIKE '%WECHAT_CHANNEL%' THEN 'wechat'
+                    ELSE 'miniProgram'
+                END = #{channel}
+        </if>
+    </sql>
+
+    <select id="countOrders" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order o
+        <include refid="OrderFilters"/>
+    </select>
+
+    <select id="findOrders" resultMap="OrderRowMap">
+        SELECT <include refid="OrderDerivedColumns"/>
+          FROM park_order o
+        <include refid="OrderFilters"/>
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findOrderByIdentity" resultMap="OrderRowMap">
+        SELECT <include refid="OrderDerivedColumns"/>
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND (o.order_no = #{identity} OR o.id::text = #{identity})
+         ORDER BY o.created_at DESC, o.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findOrderItems" resultMap="OrderItemRowMap">
+        SELECT id::text AS id,
+               line_no,
+               item_id,
+               item_type,
+               item_name,
+               category_id,
+               brand_id,
+               unit_price_cent,
+               quantity,
+               amount_cent,
+               COALESCE(attributes, '{}'::jsonb)::text AS attributes
+          FROM park_order_item
+         WHERE order_no = #{orderNo}
+         ORDER BY id ASC
+    </select>
+
+    <sql id="AftersaleFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+            AND (record_id ILIKE CONCAT('%', #{keyword}, '%')
+                 OR order_no ILIKE CONCAT('%', #{keyword}, '%')
+                 OR payload::text ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="aftersaleType != null">
+            AND aftersale_type = #{aftersaleType}
+        </if>
+        <if test="aftersaleStatus != null">
+            AND aftersale_status = #{aftersaleStatus}
+        </if>
+    </sql>
+
+    <select id="countAftersales" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_aftersale
+        <include refid="AftersaleFilters"/>
+    </select>
+
+    <select id="findAftersales" resultMap="AftersaleRowMap">
+        SELECT record_id,
+               order_no,
+               business_type,
+               aftersale_type,
+               aftersale_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_aftersale
+        <include refid="AftersaleFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAftersaleByIdentity" resultMap="AftersaleRowMap">
+        SELECT record_id,
+               order_no,
+               business_type,
+               aftersale_type,
+               aftersale_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_aftersale
+         WHERE deleted = FALSE
+           AND (record_id = #{identity} OR id::text = #{identity})
+         LIMIT 1
+    </select>
+
+    <update id="updateAftersale">
+        UPDATE admin_order_aftersale
+           SET aftersale_status = #{aftersaleStatus},
+               payload = #{payload}::jsonb,
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE record_id = #{recordId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="LogisticsFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+            AND (logistics_id ILIKE CONCAT('%', #{keyword}, '%')
+                 OR order_no ILIKE CONCAT('%', #{keyword}, '%')
+                 OR tracking_number ILIKE CONCAT('%', #{keyword}, '%')
+                 OR payload::text ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="statusText != null">
+            AND status_text = #{statusText}
+        </if>
+    </sql>
+
+    <select id="countLogistics" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_logistics
+        <include refid="LogisticsFilters"/>
+    </select>
+
+    <select id="findLogistics" resultMap="LogisticsRowMap">
+        SELECT logistics_id,
+               order_no,
+               business_type,
+               logistics_status,
+               status_text,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_logistics
+        <include refid="LogisticsFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findLogisticsByIdentity" resultMap="LogisticsRowMap">
+        SELECT logistics_id,
+               order_no,
+               business_type,
+               logistics_status,
+               status_text,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_logistics
+         WHERE deleted = FALSE
+           AND (logistics_id = #{identity} OR id::text = #{identity})
+         LIMIT 1
+    </select>
+
+    <update id="updateLogistics">
+        UPDATE admin_order_logistics
+           SET logistics_status = #{logisticsStatus},
+               status_text = #{statusText},
+               payload = #{payload}::jsonb,
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE logistics_id = #{logisticsId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="ReviewFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+            AND (review_id ILIKE CONCAT('%', #{keyword}, '%')
+                 OR order_no ILIKE CONCAT('%', #{keyword}, '%')
+                 OR item_id ILIKE CONCAT('%', #{keyword}, '%')
+                 OR payload::text ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="reviewStatus != null">
+            AND review_status = #{reviewStatus}
+        </if>
+    </sql>
+
+    <select id="countReviews" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_review
+        <include refid="ReviewFilters"/>
+    </select>
+
+    <select id="findReviews" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+        <include refid="ReviewFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findReviewByIdentity" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+         WHERE deleted = FALSE
+           AND (review_id = #{identity} OR id::text = #{identity})
+         LIMIT 1
+    </select>
+
+    <update id="updateReview">
+        UPDATE admin_order_review
+           SET review_status = #{reviewStatus},
+               payload = #{payload}::jsonb,
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE review_id = #{reviewId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="analyticsSummary" resultMap="AnalyticsSummaryRowMap">
+        SELECT COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE), 0) AS total_orders,
+               COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE AND order_status = 'PAID'), 0) AS paid_orders,
+               COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE AND order_status = 'PENDING_PAYMENT'), 0) AS pending_payment_orders,
+               COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE AND scene_type = 'TICKET'), 0) AS ticket_orders,
+               COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE AND scene_type = 'MALL'), 0) AS mall_orders,
+               COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE AND scene_type = 'DINING'), 0) AS dining_orders,
+               COALESCE((SELECT SUM(payable_amount_cent) FROM park_order WHERE deleted = FALSE AND order_status = 'PAID'), 0) AS paid_amount_cent,
+               COALESCE((SELECT COUNT(1) FROM admin_order_aftersale WHERE deleted = FALSE AND aftersale_status = 'pendingReview'), 0) AS pending_aftersales,
+               COALESCE((SELECT COUNT(1) FROM admin_order_logistics WHERE deleted = FALSE AND logistics_status IN ('pendingShipment', 'exception')), 0) AS pending_logistics,
+               COALESCE((SELECT COUNT(1) FROM admin_order_review WHERE deleted = FALSE AND review_status = 'pendingReview'), 0) AS pending_reviews
+    </select>
+</mapper>

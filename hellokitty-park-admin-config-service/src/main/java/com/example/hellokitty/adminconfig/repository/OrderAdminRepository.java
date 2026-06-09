@@ -1,0 +1,794 @@
+package com.example.hellokitty.adminconfig.repository;
+
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 管理后台订单中心仓库。
+ */
+@Repository
+public class OrderAdminRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderAdminRepository.class);
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
+
+    private static final Set<String> ORDER_STATUSES = Set.of(
+            "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "refunded", "closed"
+    );
+
+    private static final Set<String> CHANNELS = Set.of("miniProgram", "admin", "wechat", "ota", "offline");
+
+    private static final Set<String> AFTERSALE_TYPES = Set.of("cancel", "refund", "return", "exchange", "complaint");
+
+    private static final Set<String> AFTERSALE_STATUSES = Set.of("pendingReview", "processing", "approved", "rejected", "completed");
+
+    private static final Set<String> LOGISTICS_STATUSES = Set.of(
+            "pendingShipment", "collected", "inTransit", "delivering", "signed", "exception"
+    );
+
+    private static final Set<String> REVIEW_STATUSES = Set.of("pendingReview", "visible", "blocked");
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final OrderAdminMapper orderAdminMapper;
+
+    private final ObjectMapper objectMapper;
+
+    public OrderAdminRepository(OrderAdminMapper orderAdminMapper, ObjectMapper objectMapper) {
+        this.orderAdminMapper = orderAdminMapper;
+        this.objectMapper = objectMapper;
+    }
+
+    public PageResult<Map<String, Object>> orders(String keyword, String businessType, String orderStatus, String channel, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
+        String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        long total = orderAdminMapper.countOrders(trimToNull(keyword), normalizedBusinessType, normalizedOrderStatus, normalizedChannel);
+        List<Map<String, Object>> list = orderAdminMapper.findOrders(
+                        trimToNull(keyword),
+                        normalizedBusinessType,
+                        normalizedOrderStatus,
+                        normalizedChannel,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toOrder)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> order(String identity) {
+        return toOrder(resolveOrder(identity));
+    }
+
+    public PageResult<Map<String, Object>> aftersales(
+            String keyword,
+            String businessType,
+            String aftersaleType,
+            String aftersaleStatus,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedType = normalizeOptional(aftersaleType, AFTERSALE_TYPES, "ADMIN_ORDER_AFTERSALE_TYPE_INVALID", "售后类型不合法");
+        String normalizedStatus = normalizeOptional(aftersaleStatus, AFTERSALE_STATUSES, "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
+        long total = orderAdminMapper.countAftersales(trimToNull(keyword), normalizedBusinessType, normalizedType, normalizedStatus);
+        List<Map<String, Object>> list = orderAdminMapper.findAftersales(
+                        trimToNull(keyword),
+                        normalizedBusinessType,
+                        normalizedType,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toAftersale)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> auditAftersale(String identity, Map<String, Object> request) {
+        AftersaleRow row = resolveAftersale(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> payload = payload(row.payload());
+        payload.putAll(mutable(request));
+        String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
+                "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
+        String operator = operator(payload);
+        payload.put("aftersaleNo", row.recordId());
+        payload.put("orderNo", row.orderNo());
+        payload.put("businessType", row.businessType());
+        payload.put("aftersaleType", row.aftersaleType());
+        payload.put("aftersaleStatus", status);
+        payload.put("processor", operator);
+        payload.put("updatedAt", formatTime(now));
+        appendLog(payload, "progress", statusAction(status), operator, text(payload.get("remark")), now);
+        int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_AFTERSALE_NOT_FOUND", "售后记录不存在");
+        }
+        return toAftersale(resolveAftersale(row.recordId()));
+    }
+
+    public PageResult<Map<String, Object>> logistics(String keyword, String businessType, String statusText, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        long total = orderAdminMapper.countLogistics(trimToNull(keyword), normalizedBusinessType, trimToNull(statusText));
+        List<Map<String, Object>> list = orderAdminMapper.findLogistics(
+                        trimToNull(keyword),
+                        normalizedBusinessType,
+                        trimToNull(statusText),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toLogistics)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> updateLogistics(String identity, Map<String, Object> request) {
+        LogisticsRow row = resolveLogistics(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> payload = payload(row.payload());
+        payload.putAll(mutable(request));
+        String status = normalizeRequired(text(payload.get("logisticsStatus")), LOGISTICS_STATUSES,
+                "ADMIN_ORDER_LOGISTICS_STATUS_INVALID", "物流状态不合法");
+        String statusText = firstText(text(payload.get("statusText")), logisticsStatusText(status));
+        String operator = operator(payload);
+        payload.put("logisticsId", row.logisticsId());
+        payload.put("orderNo", row.orderNo());
+        payload.put("businessType", row.businessType());
+        payload.put("logisticsStatus", status);
+        payload.put("statusText", statusText);
+        payload.put("operator", operator);
+        payload.put("updatedAt", formatTime(now));
+        appendLog(payload, "traces", statusText, operator, text(payload.get("remark")), now);
+        int affected = orderAdminMapper.updateLogistics(row.logisticsId(), status, statusText, writeJson(payload), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_LOGISTICS_NOT_FOUND", "物流记录不存在");
+        }
+        return toLogistics(resolveLogistics(row.logisticsId()));
+    }
+
+    public PageResult<Map<String, Object>> reviews(String keyword, String businessType, String reviewStatus, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedStatus = normalizeOptional(reviewStatus, REVIEW_STATUSES, "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
+        long total = orderAdminMapper.countReviews(trimToNull(keyword), normalizedBusinessType, normalizedStatus);
+        List<Map<String, Object>> list = orderAdminMapper.findReviews(
+                        trimToNull(keyword),
+                        normalizedBusinessType,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toReview)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> updateReview(String identity, Map<String, Object> request) {
+        ReviewRow row = resolveReview(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> payload = payload(row.payload());
+        payload.putAll(mutable(request));
+        String status = normalizeRequired(text(payload.get("reviewStatus")), REVIEW_STATUSES,
+                "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
+        String operator = operator(payload);
+        payload.put("reviewId", row.reviewId());
+        payload.put("orderNo", row.orderNo());
+        payload.put("itemId", row.itemId());
+        payload.put("businessType", row.businessType());
+        payload.put("reviewStatus", status);
+        payload.put("updatedAt", formatTime(now));
+        payload.put("operator", operator);
+        int affected = orderAdminMapper.updateReview(row.reviewId(), status, writeJson(payload), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_REVIEW_NOT_FOUND", "评价记录不存在");
+        }
+        return toReview(resolveReview(row.reviewId()));
+    }
+
+    public PageResult<Map<String, Object>> analyticsInsights(String keyword, String category, String status) {
+        String normalizedCategory = normalizeOptional(category, Set.of("realtime", "funnel", "member"),
+                "ADMIN_ANALYTICS_CATEGORY_INVALID", "分析分类不合法");
+        String normalizedStatus = normalizeOptional(status, Set.of("stable", "watching", "risk"),
+                "ADMIN_ANALYTICS_STATUS_INVALID", "分析状态不合法");
+        AnalyticsSummaryRow summary = orderAdminMapper.analyticsSummary();
+        List<Map<String, Object>> all = List.of(
+                realtimeInsight(summary),
+                funnelInsight(summary),
+                memberInsight(summary)
+        );
+        String normalizedKeyword = trimToNull(keyword);
+        List<Map<String, Object>> filtered = all.stream()
+                .filter(item -> normalizedCategory == null || normalizedCategory.equals(item.get("category")))
+                .filter(item -> normalizedStatus == null || normalizedStatus.equals(item.get("status")))
+                .filter(item -> normalizedKeyword == null || contains(item.get("title"), normalizedKeyword) || contains(item.get("metricName"), normalizedKeyword))
+                .toList();
+        return new PageResult<>(filtered.size(), filtered);
+    }
+
+    private Map<String, Object> toOrder(OrderRow row) {
+        List<Map<String, Object>> items = orderAdminMapper.findOrderItems(row.orderNo())
+                .stream()
+                .map(item -> toOrderItem(row, item))
+                .toList();
+        LinkedHashMap<String, Object> amount = new LinkedHashMap<>();
+        amount.put("goodsAmount", row.originalAmountCent());
+        amount.put("discountAmount", row.discountAmountCent() + row.freightDiscountCent());
+        amount.put("couponAmount", row.discountAmountCent());
+        amount.put("freightAmount", row.freightAmountCent());
+        amount.put("payableAmount", row.payableAmountCent());
+        amount.put("paidAmount", "paid".equals(row.paymentStatus()) ? row.payableAmountCent() : 0);
+        amount.put("refundAmount", 0);
+        amount.put("pointsAmount", 0);
+        amount.put("amountFields", amountFields(row));
+
+        LinkedHashMap<String, Object> paymentSnapshot = new LinkedHashMap<>();
+        paymentSnapshot.put("paymentNo", null);
+        paymentSnapshot.put("transactionNo", null);
+        paymentSnapshot.put("paymentChannel", paymentChannelName(row.paymentChannel()));
+        paymentSnapshot.put("refundNo", null);
+        paymentSnapshot.put("refundChannel", null);
+        paymentSnapshot.put("refundStatus", "none");
+
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("id", row.id());
+        view.put("orderId", row.id());
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("sceneType", row.sceneType());
+        view.put("orderStatus", row.frontendOrderStatus());
+        view.put("paymentStatus", row.paymentStatus());
+        view.put("fulfillmentStatus", row.fulfillmentStatus());
+        view.put("channel", row.frontendChannel());
+        view.put("memberNo", memberNo(row.userId()));
+        view.put("memberName", firstText(row.contactName(), "游客"));
+        view.put("memberPhone", maskPhone(row.contactPhone()));
+        view.put("contactName", row.contactName());
+        view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("amount", amount);
+        view.put("paymentSnapshot", paymentSnapshot);
+        view.put("items", items);
+        view.put("payExpireAt", row.createdAt() == null ? null : formatTime(row.createdAt().plusMinutes(30)));
+        view.put("paidAt", formatTime(row.paidAt()));
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        view.put("operator", operatorByBusiness(row.businessType()));
+        view.put("riskFlags", riskFlags(row));
+        view.put("operationLogs", operationLogs(row));
+        return view;
+    }
+
+    private Map<String, Object> toOrderItem(OrderRow order, OrderItemRow row) {
+        Map<String, Object> attributes = payload(row.attributes());
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("id", row.id());
+        view.put("itemId", row.id());
+        view.put("bizObjectId", row.itemId());
+        view.put("title", row.itemName());
+        view.put("skuName", firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType()));
+        view.put("imageUrl", text(attributes.get("imageUrl")));
+        view.put("quantity", row.quantity());
+        view.put("unitPrice", row.unitPriceCent());
+        view.put("totalAmount", row.amountCent());
+        view.put("fulfillmentStatus", order.fulfillmentStatus());
+        view.put("canRefund", "paid".equals(order.paymentStatus()));
+        view.put("canAfterSale", "paid".equals(order.paymentStatus()));
+        view.put("giftText", text(attributes.get("giftText")));
+        view.put("couponSnapshots", List.of());
+        view.put("contextFields", contextFields(row, attributes));
+        return view;
+    }
+
+    private List<Map<String, Object>> amountFields(OrderRow row) {
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(labelValue("商品金额", money(row.originalAmountCent())));
+        if (row.discountAmountCent() > 0) {
+            fields.add(labelValue("优惠金额", "-" + money(row.discountAmountCent())));
+        }
+        if (row.freightAmountCent() > 0) {
+            fields.add(labelValue("运费", money(row.freightAmountCent())));
+        }
+        fields.add(labelValue("应付金额", money(row.payableAmountCent())));
+        return fields;
+    }
+
+    private List<Map<String, Object>> contextFields(OrderItemRow row, Map<String, Object> attributes) {
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(labelValue("明细类型", row.itemType()));
+        if (StringUtils.hasText(row.categoryId())) {
+            fields.add(labelValue("类目", row.categoryId()));
+        }
+        if (StringUtils.hasText(row.brandId())) {
+            fields.add(labelValue("品牌", row.brandId()));
+        }
+        attributes.forEach((key, value) -> {
+            if (value != null && !List.of("skuName", "specName", "imageUrl", "giftText").contains(key)) {
+                fields.add(labelValue(key, String.valueOf(value)));
+            }
+        });
+        return fields;
+    }
+
+    private Map<String, Object> toAftersale(AftersaleRow row) {
+        Map<String, Object> view = payload(row.payload());
+        view.putIfAbsent("id", row.recordId());
+        view.put("aftersaleNo", row.recordId());
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("aftersaleType", row.aftersaleType());
+        view.put("aftersaleStatus", row.aftersaleStatus());
+        view.putIfAbsent("memberName", "游客");
+        view.putIfAbsent("memberPhone", "");
+        view.putIfAbsent("reason", "");
+        view.putIfAbsent("requestedAmount", 0);
+        view.putIfAbsent("approvedAmount", 0);
+        view.putIfAbsent("evidenceCount", 0);
+        view.putIfAbsent("processor", row.operator());
+        view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        view.putIfAbsent("progress", List.of());
+        return view;
+    }
+
+    private Map<String, Object> toLogistics(LogisticsRow row) {
+        Map<String, Object> view = payload(row.payload());
+        view.put("logisticsId", row.logisticsId());
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("logisticsStatus", row.logisticsStatus());
+        view.put("statusText", row.statusText());
+        view.putIfAbsent("memberName", "游客");
+        view.putIfAbsent("receiverName", "");
+        view.putIfAbsent("receiverMobile", "");
+        view.putIfAbsent("receiverAddress", "");
+        view.putIfAbsent("companyName", "");
+        view.putIfAbsent("trackingNumber", "");
+        view.putIfAbsent("traces", List.of());
+        view.putIfAbsent("operator", row.operator());
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        return view;
+    }
+
+    private Map<String, Object> toReview(ReviewRow row) {
+        Map<String, Object> view = payload(row.payload());
+        view.put("reviewId", row.reviewId());
+        view.put("orderNo", row.orderNo());
+        view.put("itemId", row.itemId());
+        view.put("businessType", row.businessType());
+        view.put("reviewStatus", row.reviewStatus());
+        view.putIfAbsent("memberName", "游客");
+        view.putIfAbsent("rating", 5);
+        view.putIfAbsent("tags", List.of());
+        view.putIfAbsent("content", "");
+        view.putIfAbsent("imageUrls", List.of());
+        view.putIfAbsent("anonymous", false);
+        view.putIfAbsent("createdAt", formatTime(row.updatedAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        return view;
+    }
+
+    private Map<String, Object> realtimeInsight(AnalyticsSummaryRow summary) {
+        LinkedHashMap<String, Object> view = baseInsight(
+                "analytics_realtime_order",
+                "实时交易与履约",
+                "realtime",
+                "今日订单",
+                summary.totalOrders(),
+                summary.pendingAftersales() > 30 ? "risk" : "stable"
+        );
+        view.put("trend", "+" + summary.paidOrders());
+        view.put("suffix", "单");
+        view.put("dataSource", "park_order、admin_order_aftersale、admin_order_logistics、admin_order_review");
+        view.put("metricDefinition", "统计当前订单表和管理侧订单扩展表的交易、履约、售后和评价状态。");
+        view.put("metricItems", List.of(
+                metric("订单总数", summary.totalOrders(), "单"),
+                metric("已支付", summary.paidOrders(), "单"),
+                metric("待支付", summary.pendingPaymentOrders(), "单"),
+                metric("售后待审", summary.pendingAftersales(), "单"),
+                metric("物流待处理", summary.pendingLogistics(), "单"),
+                metric("评价待审", summary.pendingReviews(), "单")
+        ));
+        view.put("channelMetrics", List.of(
+                channelMetric("小程序", summary.totalOrders(), summary.paidAmountCent(), payRate(summary))
+        ));
+        view.put("businessRevenue", List.of(
+                revenue("票务", summary.ticketOrders(), summary.paidAmountCent(), summary.totalOrders()),
+                revenue("商城", summary.mallOrders(), 0, summary.totalOrders()),
+                revenue("餐饮", summary.diningOrders(), 0, summary.totalOrders())
+        ));
+        return view;
+    }
+
+    private Map<String, Object> funnelInsight(AnalyticsSummaryRow summary) {
+        LinkedHashMap<String, Object> view = baseInsight(
+                "analytics_order_funnel",
+                "订单支付转化漏斗",
+                "funnel",
+                "支付转化率",
+                payRate(summary),
+                summary.pendingPaymentOrders() > summary.paidOrders() ? "watching" : "stable"
+        );
+        view.put("suffix", "%");
+        view.put("funnelOrder", "ordered");
+        view.put("conversionWindow", "当前订单数据全集");
+        view.put("funnelSteps", List.of(
+                funnelStep("创建订单", summary.totalOrders(), 100, 0),
+                funnelStep("支付成功", summary.paidOrders(), payRate(summary), Math.max(0, 100 - payRate(summary))),
+                funnelStep("进入履约", summary.paidOrders(), payRate(summary), 0)
+        ));
+        return view;
+    }
+
+    private Map<String, Object> memberInsight(AnalyticsSummaryRow summary) {
+        LinkedHashMap<String, Object> view = baseInsight(
+                "analytics_member_order",
+                "会员订单洞察",
+                "member",
+                "交易会员订单",
+                summary.totalOrders(),
+                "stable"
+        );
+        view.put("suffix", "单");
+        view.put("segmentName", "已下单会员");
+        view.put("cohortRule", "按订单联系人和会员标识聚合，未接会员宽表前不暴露 openId");
+        view.put("memberLevels", List.of(
+                memberLevel("订单会员", summary.totalOrders(), 100, 0, 0)
+        ));
+        return view;
+    }
+
+    private LinkedHashMap<String, Object> baseInsight(String id, String title, String category, String metricName, Number value, String status) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("id", id);
+        view.put("title", title);
+        view.put("category", category);
+        view.put("metricName", metricName);
+        view.put("currentValue", value);
+        view.put("compareValue", null);
+        view.put("trend", "0%");
+        view.put("trendDirection", "up");
+        view.put("owner", "数据运营");
+        view.put("status", status);
+        view.put("timeRange", "当前 UAT 数据");
+        view.put("granularity", "realtime");
+        view.put("refreshFrequency", "实时查询");
+        view.put("alertLevel", "risk".equals(status) ? "warning" : "normal");
+        view.put("exportStatus", "notRequested");
+        view.put("updatedAt", formatTime(OffsetDateTime.now(DEFAULT_ZONE)));
+        view.put("remark", "后台真实接口聚合返回，未写入 mock 样例数据。");
+        return view;
+    }
+
+    private OrderRow resolveOrder(String identity) {
+        String value = requireIdentity(identity);
+        OrderRow row = orderAdminMapper.findOrderByIdentity(value);
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_NOT_FOUND", "订单不存在");
+        }
+        return row;
+    }
+
+    private AftersaleRow resolveAftersale(String identity) {
+        String value = requireIdentity(identity);
+        AftersaleRow row = orderAdminMapper.findAftersaleByIdentity(value);
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_AFTERSALE_NOT_FOUND", "售后记录不存在");
+        }
+        return row;
+    }
+
+    private LogisticsRow resolveLogistics(String identity) {
+        String value = requireIdentity(identity);
+        LogisticsRow row = orderAdminMapper.findLogisticsByIdentity(value);
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_LOGISTICS_NOT_FOUND", "物流记录不存在");
+        }
+        return row;
+    }
+
+    private ReviewRow resolveReview(String identity) {
+        String value = requireIdentity(identity);
+        ReviewRow row = orderAdminMapper.findReviewByIdentity(value);
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_REVIEW_NOT_FOUND", "评价记录不存在");
+        }
+        return row;
+    }
+
+    private void appendLog(Map<String, Object> payload, String key, String action, String operator, String remark, OffsetDateTime now) {
+        List<Object> logs = new ArrayList<>();
+        Object existing = payload.get(key);
+        if (existing instanceof List<?> list) {
+            logs.addAll(list);
+        }
+        LinkedHashMap<String, Object> logItem = new LinkedHashMap<>();
+        logItem.put("id", key + "_" + now.toInstant().toEpochMilli());
+        logItem.put("action", action);
+        logItem.put("operator", operator);
+        logItem.put("operatedAt", formatTime(now));
+        logItem.put("remark", firstText(remark, action));
+        logs.add(logItem);
+        payload.put(key, logs);
+    }
+
+    private Map<String, Object> payload(String value) {
+        if (!StringUtils.hasText(value)) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(value, MAP_TYPE);
+            return parsed == null ? new LinkedHashMap<>() : new LinkedHashMap<>(parsed);
+        } catch (Exception exception) {
+            log.warn("解析订单中心 JSON 失败 message={}", exception.getMessage());
+            return new LinkedHashMap<>();
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            throw new BizException("ADMIN_ORDER_JSON_INVALID", "订单中心 JSON 字段不合法");
+        }
+    }
+
+    private Map<String, Object> mutable(Map<String, Object> request) {
+        return request == null ? Map.of() : request;
+    }
+
+    private Map<String, Object> labelValue(String label, String value) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("label", label);
+        item.put("value", value);
+        return item;
+    }
+
+    private Map<String, Object> metric(String label, Number value, String suffix) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("label", label);
+        item.put("value", value);
+        item.put("suffix", suffix);
+        item.put("trend", "0%");
+        item.put("trendDirection", "up");
+        return item;
+    }
+
+    private Map<String, Object> channelMetric(String channel, long orders, long amount, long payRate) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("channel", channel);
+        item.put("orders", orders);
+        item.put("amount", amount);
+        item.put("payRate", payRate);
+        return item;
+    }
+
+    private Map<String, Object> revenue(String businessType, long orderCount, long revenue, long totalOrders) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("businessType", businessType);
+        item.put("revenue", revenue);
+        item.put("orderCount", orderCount);
+        item.put("percent", totalOrders <= 0 ? 0 : orderCount * 100 / totalOrders);
+        return item;
+    }
+
+    private Map<String, Object> funnelStep(String stepName, long visitCount, long conversionRate, long dropOffRate) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("stepName", stepName);
+        item.put("visitCount", visitCount);
+        item.put("conversionRate", conversionRate);
+        item.put("dropOffRate", dropOffRate);
+        return item;
+    }
+
+    private Map<String, Object> memberLevel(String levelName, long memberCount, long proportion, long couponReceived, long couponUsed) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("levelName", levelName);
+        item.put("memberCount", memberCount);
+        item.put("proportion", proportion);
+        item.put("couponReceived", couponReceived);
+        item.put("couponUsed", couponUsed);
+        return item;
+    }
+
+    private List<Map<String, Object>> operationLogs(OrderRow row) {
+        List<Map<String, Object>> logs = new ArrayList<>();
+        logs.add(operationLog("order_created_" + row.id(), "订单创建", "游客", row.createdAt(), "小程序提交订单"));
+        if (row.paidAt() != null) {
+            logs.add(operationLog("order_paid_" + row.id(), "支付成功", "支付系统", row.paidAt(), paymentChannelName(row.paymentChannel()) + "回调确认"));
+        }
+        if (row.canceledAt() != null) {
+            logs.add(operationLog("order_cancel_" + row.id(), "订单取消", "系统", row.canceledAt(), "订单已取消或关闭"));
+        }
+        if (row.updatedAt() != null) {
+            logs.add(operationLog("order_update_" + row.id(), "订单更新", operatorByBusiness(row.businessType()), row.updatedAt(), firstText(row.remark(), "订单状态同步")));
+        }
+        return logs;
+    }
+
+    private Map<String, Object> operationLog(String id, String action, String operator, OffsetDateTime at, String remark) {
+        LinkedHashMap<String, Object> log = new LinkedHashMap<>();
+        log.put("id", id);
+        log.put("action", action);
+        log.put("operator", operator);
+        log.put("operatedAt", formatTime(at));
+        log.put("remark", remark);
+        return log;
+    }
+
+    private List<String> riskFlags(OrderRow row) {
+        List<String> flags = new ArrayList<>();
+        if ("pendingPayment".equals(row.frontendOrderStatus())) {
+            flags.add("待支付");
+        }
+        if ("closed".equals(row.frontendOrderStatus()) || "cancelled".equals(row.frontendOrderStatus())) {
+            flags.add("已关闭");
+        }
+        return flags;
+    }
+
+    private String statusAction(String status) {
+        return switch (status) {
+            case "approved" -> "审核通过";
+            case "rejected" -> "驳回申请";
+            case "completed" -> "处理完成";
+            default -> "更新进度";
+        };
+    }
+
+    private String logisticsStatusText(String status) {
+        return switch (status) {
+            case "collected" -> "已揽收";
+            case "inTransit" -> "运输中";
+            case "delivering" -> "派送中";
+            case "signed" -> "已签收";
+            case "exception" -> "异常";
+            default -> "待发货";
+        };
+    }
+
+    private String paymentChannelName(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "微信支付";
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "ALIPAY" -> "支付宝";
+            case "BALANCE" -> "余额支付";
+            default -> "微信支付";
+        };
+    }
+
+    private String operatorByBusiness(String businessType) {
+        return switch (businessType) {
+            case "mall" -> "商城履约";
+            case "hotel" -> "酒店运营";
+            case "dining" -> "餐饮履约";
+            default -> "票务履约";
+        };
+    }
+
+    private String memberNo(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return "MBR-UNKNOWN";
+        }
+        String normalized = userId.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
+        String suffix = normalized.length() <= 8 ? normalized : normalized.substring(normalized.length() - 8);
+        return "MBR-" + suffix;
+    }
+
+    private String maskPhone(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String digits = value.replaceAll("\\D", "");
+        if (digits.length() < 7) {
+            return value;
+        }
+        return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+    }
+
+    private String money(long cent) {
+        return String.format(Locale.ROOT, "¥%.2f", cent / 100.0);
+    }
+
+    private long payRate(AnalyticsSummaryRow summary) {
+        return summary.totalOrders() <= 0 ? 0 : summary.paidOrders() * 100 / summary.totalOrders();
+    }
+
+    private boolean contains(Object value, String keyword) {
+        return value != null && String.valueOf(value).toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT));
+    }
+
+    private String normalizeOptional(String value, Set<String> allowed, String code, String message) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeRequired(value, allowed, code, message);
+    }
+
+    private String normalizeRequired(String value, Set<String> allowed, String code, String message) {
+        String normalized = text(value);
+        if (!allowed.contains(normalized)) {
+            throw new BizException(code, message + "：" + value);
+        }
+        return normalized;
+    }
+
+    private String operator(Map<String, Object> payload) {
+        return firstText(text(payload.get("operator")), text(payload.get("processor")), "当前用户");
+    }
+
+    private String requireIdentity(String value) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_ORDER_ID_EMPTY", "订单中心记录 ID 不能为空");
+        }
+        return value.trim();
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String text(Object value) {
+        return value == null ? null : String.valueOf(value).trim();
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private String formatTime(OffsetDateTime value) {
+        return value == null ? null : value.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(API_TIME_FORMATTER);
+    }
+
+    private PageWindow pageWindow(int page, int size) {
+        int normalizedPage = Math.max(page, 1);
+        int normalizedSize = Math.max(1, Math.min(size, 200));
+        return new PageWindow(normalizedSize, (normalizedPage - 1) * normalizedSize);
+    }
+
+    private record PageWindow(int limit, int offset) {
+    }
+}
