@@ -25,4 +25,7 @@
 
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
 - 本地已通过：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am test`。
-- UAT 待发布工程师发布 admin-config 后验证：登录管理后台后分别调用 3 个 DELETE 接口，再确认对应列表/详情不返回已删除记录。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
+- UAT SQL：已用已部署 admin-config jar 内的 `V14__add_mini_program_ad_delete_permissions.sql` 补执行权限数据。
+- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `DELETE /api/content/mini-program/ads/999999999` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- 登录态删除业务流需前端联调时再验证，避免误删真实配置。

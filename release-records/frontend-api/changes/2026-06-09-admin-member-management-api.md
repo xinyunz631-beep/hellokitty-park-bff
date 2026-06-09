@@ -53,4 +53,7 @@
 ## 验证
 
 - 本地 `admin-config` 模块编译通过。
-- UAT 需由发布工程师发布 `admin-config` 后验证真实接口、权限树和前端页面联调。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
+- UAT SQL：已确认会员扩展字段和 `admin_member_*` 表存在，并用已部署 jar 内的 `V17__create_admin_member_management.sql` 补执行权限数据。
+- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/members/profiles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- 登录态真实接口、权限树和前端页面联调仍需后续验证。

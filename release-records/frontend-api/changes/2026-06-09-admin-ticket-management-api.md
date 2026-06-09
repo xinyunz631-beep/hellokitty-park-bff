@@ -27,4 +27,7 @@
 - 本地已通过：`git diff --check`。
 - 本地已通过：新增 TicketAdmin Java 文件 SQL 扫描无业务 SQL 泄漏。
 - 本地已通过：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am test`。
-- UAT 待发布工程师发布 admin-config 后验证：商品列表/详情/新增/编辑/提交审核/审核通过/下线、库存日历查询和单日编辑。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
+- UAT SQL：已确认 `admin_ticket_product`、`admin_ticket_inventory_day` 存在，并用已部署 jar 内的 `V15__create_admin_ticket_management.sql` 补执行权限数据。
+- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/ticket/products` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- 登录态商品列表/详情/新增/编辑、库存日历查询和单日编辑仍需前端联调验证。

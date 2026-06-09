@@ -29,4 +29,7 @@
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
 - 本地已通过：`git diff --check`。
 - 本地已通过：新增 HotelAdmin Java 文件 SQL 扫描无业务 SQL 泄漏。
-- UAT 待发布工程师发布 admin-config 后验证：酒店资料列表/详情/新增/编辑/发布状态、房型套餐新增编辑、房态日历查询和单日编辑、入住取消规则新增编辑。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `admin-config,order,thirdparty`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`。
+- UAT SQL：已确认 `admin_hotel_profile`、`admin_hotel_room_type`、`admin_hotel_rate_plan`、`admin_hotel_inventory_day`、`admin_hotel_booking_rule` 存在，并用已部署 jar 内的 `V16__create_admin_hotel_management.sql` 补执行权限数据。
+- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/hotel/profiles` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- 登录态酒店资料、房型套餐、房态日历、入住取消规则仍需前端联调验证。

@@ -38,4 +38,6 @@
 ## 验证
 
 - 本地验证：admin-config 编译和测试通过；营销 Java 代码 SQL leak scan 无业务 SQL；hkp-admin typecheck 通过。
-- UAT 验证：已通过服务器侧 Jenkins job shell fallback 发布 admin-config，并通过 hkp-admin Jenkins job shell 发布前端；`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/marketing/campaigns` 和匿名 `GET /api/admin-config/marketing/coupon-codes/generate` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`；`GET /admin/` 和 `GET /admin/umi.c1a6a49e.js` 返回 `200 OK`。
+- UAT 发布：已通过服务器侧 Jenkins job shell fallback 发布 admin-config、order、thirdparty，分支 `uat`，构建号 `codex-admin-config-order-thirdparty-d16b3d4`；此前已通过 hkp-admin Jenkins job shell 发布前端。
+- UAT SQL：已用已部署 admin-config jar 内的 `V19__create_admin_marketing_management.sql` 补执行；数据库确认 `admin_marketing_*` 表共 10 张，营销权限已写入 `SUPER_ADMIN`。
+- UAT 验证：`GET /api/admin-config/status` 返回 `200 OK/UP`；匿名 `GET /api/admin-config/marketing/campaigns` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`；`admin-config`、`order`、`thirdparty` 内网 health 均为 `UP`。
