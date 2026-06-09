@@ -9,6 +9,7 @@ import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
@@ -952,6 +953,13 @@ public class UnifiedOrderService {
 
     private BigDecimal yuan(long amountCent) {
         return BigDecimal.valueOf(amountCent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    private String normalizeSceneType(OrderSceneType sceneType) {
+        if (sceneType == null) {
+            throw new BizException("ORDER_FIELD_REQUIRED", "sceneType 不能为空");
+        }
+        return sceneType.name();
     }
 
     private String normalizeSceneType(String sceneType) {

@@ -318,7 +318,7 @@ X-Body-Sha256
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `sceneType` | 是 | `TICKET`、`MALL`、`HOTEL` |
+| `sceneType` | 是 | `OrderSceneType` 枚举字符串：`TICKET` 票务、`MALL` 商城、`HOTEL` 酒店 |
 | `memberLevel` | 否 | 会员等级 |
 | `channel` | 否 | 不传默认小程序渠道 |
 | `paymentChannel` | 否 | 不传默认 `WECHAT` |
@@ -344,6 +344,7 @@ X-Body-Sha256
 统一订单支付和售后：
 
 - 创建订单只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
+- 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
 - 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
 - `OrderRefundRequest` 可传 `refundAmountCent`、`lineNos`、`reason`；不传金额或传 `0` 表示整单退款。
@@ -406,6 +407,7 @@ X-Body-Sha256
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
 | `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt`；不包含 `userId` |
+| `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
 | `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
 | `BffOrderCreateResponse` | `order`、`confirmation`、`promotionLock` |
 | `BffOrderPaymentResponse` | `order`、`prepay`；`prepay.payNo` 为支付流水号 |
