@@ -22,6 +22,7 @@
 
 后端现在：
 
+- 通过 `V25__extend_admin_order_lifecycle_schema.sql` 幂等补齐 `park_order.pay_no`、`park_order.refund_status` 和 `park_order_refund`，保证只发布 admin-config 时订单中心查询不依赖外部迁移状态。
 - 从 `park_order.order_status/refund_status` 映射完整前端订单状态。
 - `orderStatus` 筛选支持 `fulfilling/fulfilled/refunding/refunded`。
 - `paymentStatus` 根据退款状态返回 `refunding/refunded`。
