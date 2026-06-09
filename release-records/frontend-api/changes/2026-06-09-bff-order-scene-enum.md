@@ -4,8 +4,8 @@
 
 - 日期：2026-06-09
 - 分支：uat
-- 提交：待提交
-- 发布环境：待发布 UAT
+- 提交：c1d8202（代码发布提交）
+- 发布环境：UAT 已发布
 - 影响端：小程序
 - 变更类型：字段变更 / 文档补充
 
@@ -45,4 +45,9 @@
 - 环境：本地。
 - 请求：`mvn -q -DskipTests -pl hellokitty-park-common,hellokitty-park-order-service,hellokitty-park-bff-service -am compile`。
 - 结果：编译通过。
-- 备注：待 UAT 发布后补充接口验证记录。
+- 环境：UAT。
+- 发布：通过服务器侧 Jenkins job shell fallback 发布 `order`、`bff`，构建模块包含 `hellokitty-park-common`、`hellokitty-park-order-service`、`hellokitty-park-bff-service`。
+- 服务：`hellokitty-order`、`hellokitty-bff` 均为 `RUNNING`，本机健康检查返回 `status=UP`。
+- 健康检查：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 HTTP 200，`status=UP`，`X-Trace-Id=dcc365181af14303a988f53b0c1041ac`。
+- 路由验证：`POST https://hellokitty-uat.yoursite.xin/api/bff/orders/confirm` 不带 Token 返回 HTTP 401，`code=AUTH_TOKEN_MISSING`，确认 UAT BFF 已发布该路由。
+- Swagger 验证：`GET https://hellokitty-uat.yoursite.xin/bff/v3/api-docs` 返回 HTTP 200，`components.schemas.OrderUnifiedRequest.properties.sceneType.enum=["TICKET","MALL","HOTEL"]`。
