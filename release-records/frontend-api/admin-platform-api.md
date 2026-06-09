@@ -11,7 +11,7 @@
 说明：
 
 - 本清单面向后端管理平台前端。
-- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、商城中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、商城中心、营销中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
 - 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
@@ -91,6 +91,16 @@
 | 商城中心 | 搜索推荐 | `MALL_RECOMMENDATION` | `MALL_RECOMMENDATION_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE` |
 | 商城中心 | 赠品规则 | `MALL_GIFT` | `MALL_GIFT_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE` |
 | 商城中心 | 库存配送 | `MALL_INVENTORY` | `MALL_INVENTORY_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_UPDATE` |
+| 营销中心 | 活动 | `MARKETING_CAMPAIGN` | `MARKETING_CAMPAIGN_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_UPDATE` |
+| 营销中心 | 优惠券模板 | `MARKETING_COUPON` | `MARKETING_COUPON_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_UPDATE` |
+| 营销中心 | 券包 | `MARKETING_COUPON_PACKAGE` | `MARKETING_PACKAGE_EDIT`、`MARKETING_PACKAGE_GRANT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_UPDATE` |
+| 营销中心 | 券批次 | `MARKETING_COUPON_BATCH` | `MARKETING_BATCH_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
+| 营销中心 | 券码 | `MARKETING_COUPON_CODE` | `MARKETING_CODE_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
+| 营销中心 | 领券活动 | `MARKETING_CLAIM_ACTIVITY` | `MARKETING_CLAIM_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
+| 营销中心 | 发券任务 | `MARKETING_ISSUE_TASK` | `MARKETING_TASK_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
+| 营销中心 | 人群分组 | `MARKETING_SEGMENT` | `MARKETING_SEGMENT_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE` |
+| 营销中心 | 预算与核销 | `MARKETING_BUDGET` | 无 | `API_ADMIN_MARKETING_READ` |
+| 营销中心 | 互斥规则 | `MARKETING_MUTEX` | `MARKETING_MUTEX_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_UPDATE` |
 | 酒店中心 | 酒店资料 | `HOTEL_PROFILE` | `HOTEL_PROFILE_CREATE`、`HOTEL_PROFILE_EDIT`、`HOTEL_PROFILE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房型套餐 | `HOTEL_ROOM` | `HOTEL_ROOM_CREATE`、`HOTEL_ROOM_EDIT`、`HOTEL_ROOM_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房态库存 | `HOTEL_INVENTORY` | `HOTEL_INVENTORY_EDIT` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_UPDATE` |
@@ -111,7 +121,7 @@
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -305,6 +315,54 @@
 - `productType` 支持 `normal`、`exchange`、`gift`、`virtual`；`saleStatus` 支持 `onSale`、`offSale`、`soldOut`、`preSale`。
 - `shippingRule.shippingMode` 支持 `express`、`pickup`、`none`；`warehouseId` 支持 `centralWarehouse`、`parkStore`、`hotelConcierge`、`pickupPoint`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MALL_*` 对应 API 权限。
+
+### 营销中心
+
+`/api/admin-config/marketing/**` 是后端管理平台营销中心原生接口，覆盖前端 `/customer/marketing/campaigns`、`/customer/marketing/coupons`、`/customer/marketing/coupon-packages`、`/customer/marketing/coupon-batches`、`/customer/marketing/coupon-codes`、`/customer/marketing/claim-activities`、`/customer/marketing/issue-tasks`、`/customer/marketing/segments`、`/customer/marketing/budgets`、`/customer/marketing/mutex-schemes`。前端代理路径应使用 `/admin-config/marketing/**`，不要继续使用裸 `/marketing/**` mock 路径。
+
+| 领域 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 活动 | GET | `/api/admin-config/marketing/campaigns` | query `keyword?`, `publishStatus?`, `executeStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询营销活动、入口、预算、目标人群和关联对象 |
+| 活动 | GET | `/api/admin-config/marketing/campaigns/{id}` | path `id=campaignId/dbId` | `MarketingRecord` | 查询营销活动详情 |
+| 活动 | POST | `/api/admin-config/marketing/campaigns` | `MarketingCampaignPayload` | `MarketingRecord` | 新增营销活动 |
+| 活动 | PUT | `/api/admin-config/marketing/campaigns/{id}` | `MarketingCampaignPayload` | `MarketingRecord` | 编辑营销活动 |
+| 优惠券模板 | GET | `/api/admin-config/marketing/coupons` | query `keyword?`, `publishStatus?`, `couponType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券面、有效期、适用范围和发放规则 |
+| 优惠券模板 | GET | `/api/admin-config/marketing/coupons/{id}` | path `id=couponTemplateId/dbId` | `MarketingRecord` | 查询优惠券模板详情 |
+| 优惠券模板 | POST | `/api/admin-config/marketing/coupons` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 新增优惠券模板 |
+| 优惠券模板 | PUT | `/api/admin-config/marketing/coupons/{id}` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 编辑优惠券模板 |
+| 券包 | GET | `/api/admin-config/marketing/coupon-packages` | query `keyword?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券包模板和会员券包记录 |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages` | `MarketingCouponPackagePayload` | `MarketingRecord` | 新增券包 |
+| 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包 |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回 `memberId/openId` |
+| 券批次 | GET | `/api/admin-config/marketing/coupon-batches` | query `keyword?`, `batchStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询发券批次、库存、预算和活动占用 |
+| 券批次 | POST | `/api/admin-config/marketing/coupon-batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 新增券批次 |
+| 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/status` | `MarketingCouponBatchStatusPayload` | `MarketingRecord` | 暂停、恢复、终止和作废类状态调整 |
+| 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/stock` | `MarketingCouponBatchStockPayload` | `MarketingRecord` | 增减批次总库存和可用库存 |
+| 券码 | GET | `/api/admin-config/marketing/coupon-codes` | query `keyword?`, `codeType?`, `codeStatus?`, `couponTemplateId?`, `batchId?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询自有券码、三方券码、核销和退款返还状态 |
+| 券码 | POST | `/api/admin-config/marketing/coupon-codes/generate` | `MarketingCouponCodeBatchGeneratePayload` | `MarketingRecord[]` | 系统生成自有券码，单次最多生成 500 条 |
+| 券码 | POST | `/api/admin-config/marketing/coupon-codes/import` | `MarketingCouponCodeImportPayload` | `MarketingRecord[]` | 导入三方券码码包，单次最多写入 500 条 |
+| 券码 | PATCH | `/api/admin-config/marketing/coupon-codes/{id}/status` | `MarketingCouponCodeStatusPayload` | `MarketingRecord` | 作废、退款返还、三方券同步重试等状态调整 |
+| 领券活动 | GET | `/api/admin-config/marketing/claim-activities` | query `keyword?`, `activityStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询免费领券和积分兑换领券活动 |
+| 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动 |
+| 领券活动 | PATCH | `/api/admin-config/marketing/claim-activities/{id}/operation` | `MarketingClaimActivityOperationPayload` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步 |
+| 发券任务 | GET | `/api/admin-config/marketing/issue-tasks` | query `keyword?`, `taskStatus?`, `approvalStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询定向、分群、导入和自动化发券任务 |
+| 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务 |
+| 发券任务 | PATCH | `/api/admin-config/marketing/issue-tasks/{id}/operation` | `MarketingIssueTaskOperationPayload` | `MarketingRecord` | 提交审批、审批通过、执行、暂停、重试和取消 |
+| 人群分组 | GET | `/api/admin-config/marketing/segments` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询动态、静态和导入人群分组 |
+| 人群分组 | POST | `/api/admin-config/marketing/segments` | `MarketingSegmentPayload` | `MarketingRecord` | 新增人群分组 |
+| 预算与核销 | GET | `/api/admin-config/marketing/budgets` | query `keyword?`, `reconcileStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询预算使用、券实例和核销流水汇总 |
+| 互斥规则 | GET | `/api/admin-config/marketing/mutex-schemes` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询优惠共享互斥矩阵和特殊券规则 |
+| 互斥规则 | GET | `/api/admin-config/marketing/mutex-schemes/{id}` | path `id=schemeId/dbId` | `MarketingRecord` | 查询共享互斥方案详情 |
+| 互斥规则 | POST | `/api/admin-config/marketing/mutex-schemes` | `MarketingMutexSchemePayload` | `MarketingRecord` | 新增共享互斥方案 |
+| 互斥规则 | PUT | `/api/admin-config/marketing/mutex-schemes/{id}` | `MarketingMutexSchemePayload` | `MarketingRecord` | 编辑共享互斥方案 |
+
+字段和规则：
+
+- `MarketingRecord` 会按前端 `Marketing*` 类型字段原样展开，后端同时保留 `recordId/title/publishStatus/status/payload` 管理索引。
+- 列表统一支持 `page/current`、`size/pageSize`，默认 `1/20`，最大 `200`。
+- 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；后续接真实发券/核销履约时再从该配置快照驱动同步。
+- 该接口是管理后台配置接口，必须携带后台控制台 `Authorization: Bearer <accessToken>`；不使用小程序 BFF token，也不要求小程序签名。
+- 小程序会员相关当前用户身份仍只能由 BFF token 服务端转换；营销管理端不得要求前端提交或读取 `openId/externalUserId/memberId`。
 
 ### 酒店中心
 

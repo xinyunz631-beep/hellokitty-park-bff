@@ -1,0 +1,77 @@
+package com.example.hellokitty.adminconfig.service;
+
+import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
+import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository;
+import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository.RecordType;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 管理后台营销中心业务入口。
+ */
+@Service
+public class MarketingAdminService {
+
+    private final MarketingAdminRepository marketingAdminRepository;
+
+    public MarketingAdminService(MarketingAdminRepository marketingAdminRepository) {
+        this.marketingAdminRepository = marketingAdminRepository;
+    }
+
+    @RateLimited(resource = "admin-config-marketing-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> list(RecordType type, Map<String, String> query) {
+        return marketingAdminRepository.list(type, query);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-detail")
+    public MarketingAdminRecords.MarketingRecord detail(RecordType type, String id) {
+        return marketingAdminRepository.detail(type, id);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-create")
+    public MarketingAdminRecords.MarketingRecord create(RecordType type, Map<String, Object> payload) {
+        return marketingAdminRepository.create(type, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-update")
+    public MarketingAdminRecords.MarketingRecord update(RecordType type, String id, Map<String, Object> payload) {
+        return marketingAdminRepository.update(type, id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-operation")
+    public MarketingAdminRecords.MarketingRecord patchStatus(RecordType type, String id, Map<String, Object> payload) {
+        return marketingAdminRepository.patchStatus(type, id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-batch-stock")
+    public MarketingAdminRecords.MarketingRecord updateBatchStock(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.updateBatchStock(id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-code-generate")
+    public List<MarketingAdminRecords.MarketingRecord> generateCodes(Map<String, Object> payload) {
+        return marketingAdminRepository.generateCodes(payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-code-import")
+    public List<MarketingAdminRecords.MarketingRecord> importCodes(Map<String, Object> payload) {
+        return marketingAdminRepository.importCodes(payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-package-grant")
+    public MarketingAdminRecords.MarketingRecord grantPackage(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.grantPackage(id, payload);
+    }
+}

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper">
+
+    <resultMap id="MarketingRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$MarketingRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="MarketingColumns">
+        r.id::text AS id,
+        r.record_id,
+        r.title,
+        r.publish_status,
+        r.status,
+        r.payload::text AS payload,
+        r.operator_name AS operator,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="MarketingFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+          AND (
+              r.record_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.title ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+        <if test="publishStatus != null">
+          AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="status != null">
+          AND r.status = #{status}
+        </if>
+    </sql>
+
+    <select id="countRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM ${tableName} r
+        <include refid="MarketingFilters"/>
+    </select>
+
+    <select id="findRecords" resultMap="MarketingRowMap">
+        SELECT <include refid="MarketingColumns"/>
+          FROM ${tableName} r
+        <include refid="MarketingFilters"/>
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findRecordByIdentity" resultMap="MarketingRowMap">
+        SELECT <include refid="MarketingColumns"/>
+          FROM ${tableName} r
+         WHERE (r.record_id = #{identity} OR r.id::text = #{identity})
+           AND r.deleted = FALSE
+    </select>
+
+    <insert id="upsertRecord">
+        INSERT INTO ${tableName} (
+            record_id, title, publish_status, status, payload, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{recordId}, #{title}, #{publishStatus}, #{status}, CAST(#{payload} AS jsonb), #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (record_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            publish_status = EXCLUDED.publish_status,
+            status = EXCLUDED.status,
+            payload = EXCLUDED.payload,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = ${tableName}.version + 1
+    </insert>
+</mapper>

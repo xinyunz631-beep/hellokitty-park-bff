@@ -1,0 +1,308 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
+import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository.RecordType;
+import com.example.hellokitty.adminconfig.service.MarketingAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 管理平台营销中心接口。
+ */
+@Tag(name = "后台营销中心")
+@RestController
+@RequestMapping("/api/admin-config/marketing")
+public class MarketingAdminController {
+
+    private static final Logger log = LoggerFactory.getLogger(MarketingAdminController.class);
+
+    private final MarketingAdminService marketingAdminService;
+
+    public MarketingAdminController(MarketingAdminService marketingAdminService) {
+        this.marketingAdminService = marketingAdminService;
+    }
+
+    @GetMapping("/campaigns")
+    @Operation(summary = "分页查询营销活动", description = "返回活动入口、预算、目标人群、券模板和关联对象配置。")
+    @RateLimited(resource = "admin-config-http-marketing-campaign-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> campaigns(@RequestParam Map<String, String> query) {
+        log.info("查询营销活动 query={}", query);
+        return ApiResponse.ok(marketingAdminService.list(RecordType.CAMPAIGN, query));
+    }
+
+    @GetMapping("/campaigns/{id}")
+    @Operation(summary = "查询营销活动详情")
+    @RateLimited(resource = "admin-config-http-marketing-campaign-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> campaign(@PathVariable String id) {
+        return ApiResponse.ok(marketingAdminService.detail(RecordType.CAMPAIGN, id));
+    }
+
+    @PostMapping("/campaigns")
+    @Operation(summary = "新增营销活动")
+    @RateLimited(resource = "admin-config-http-marketing-campaign-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCampaign(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.CAMPAIGN, payload));
+    }
+
+    @PutMapping("/campaigns/{id}")
+    @Operation(summary = "编辑营销活动")
+    @RateLimited(resource = "admin-config-http-marketing-campaign-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCampaign(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.update(RecordType.CAMPAIGN, id, payload));
+    }
+
+    @GetMapping("/coupons")
+    @Operation(summary = "分页查询优惠券模板", description = "返回券面、适用范围、有效期、发放规则、库存和核销统计字段。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> coupons(@RequestParam Map<String, String> query) {
+        log.info("查询优惠券模板 query={}", query);
+        return ApiResponse.ok(marketingAdminService.list(RecordType.COUPON_TEMPLATE, query));
+    }
+
+    @GetMapping("/coupons/{id}")
+    @Operation(summary = "查询优惠券模板详情")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> coupon(@PathVariable String id) {
+        return ApiResponse.ok(marketingAdminService.detail(RecordType.COUPON_TEMPLATE, id));
+    }
+
+    @PostMapping("/coupons")
+    @Operation(summary = "新增优惠券模板")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCoupon(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.COUPON_TEMPLATE, payload));
+    }
+
+    @PutMapping("/coupons/{id}")
+    @Operation(summary = "编辑优惠券模板")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCoupon(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.update(RecordType.COUPON_TEMPLATE, id, payload));
+    }
+
+    @GetMapping("/coupon-packages")
+    @Operation(summary = "分页查询券包")
+    @RateLimited(resource = "admin-config-http-marketing-package-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponPackages(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.COUPON_PACKAGE, query));
+    }
+
+    @PostMapping("/coupon-packages")
+    @Operation(summary = "新增券包")
+    @RateLimited(resource = "admin-config-http-marketing-package-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCouponPackage(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.COUPON_PACKAGE, payload));
+    }
+
+    @PutMapping("/coupon-packages/{id}")
+    @Operation(summary = "编辑券包")
+    @RateLimited(resource = "admin-config-http-marketing-package-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCouponPackage(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.update(RecordType.COUPON_PACKAGE, id, payload));
+    }
+
+    @PostMapping("/coupon-packages/{id}/grant")
+    @Operation(summary = "赠送券包给会员", description = "后台只接收手机号和发放参数，不暴露 memberId、openId 等会员内部标识。")
+    @RateLimited(resource = "admin-config-http-marketing-package-grant")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> grantCouponPackage(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.grantPackage(id, payload));
+    }
+
+    @GetMapping("/coupon-batches")
+    @Operation(summary = "分页查询券批次")
+    @RateLimited(resource = "admin-config-http-marketing-batch-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponBatches(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.COUPON_BATCH, query));
+    }
+
+    @PostMapping("/coupon-batches")
+    @Operation(summary = "新增券批次")
+    @RateLimited(resource = "admin-config-http-marketing-batch-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCouponBatch(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.COUPON_BATCH, payload));
+    }
+
+    @PatchMapping("/coupon-batches/{id}/status")
+    @Operation(summary = "更新券批次状态")
+    @RateLimited(resource = "admin-config-http-marketing-batch-status")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCouponBatchStatus(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.COUPON_BATCH, id, payload));
+    }
+
+    @PatchMapping("/coupon-batches/{id}/stock")
+    @Operation(summary = "调整券批次库存")
+    @RateLimited(resource = "admin-config-http-marketing-batch-stock")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCouponBatchStock(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.updateBatchStock(id, payload == null ? Map.of() : payload));
+    }
+
+    @GetMapping("/coupon-codes")
+    @Operation(summary = "分页查询券码")
+    @RateLimited(resource = "admin-config-http-marketing-code-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponCodes(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.COUPON_CODE, query));
+    }
+
+    @PostMapping("/coupon-codes/generate")
+    @Operation(summary = "生成自有券码")
+    @RateLimited(resource = "admin-config-http-marketing-code-generate")
+    public ApiResponse<List<MarketingAdminRecords.MarketingRecord>> generateCouponCodes(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.generateCodes(payload == null ? Map.of() : payload));
+    }
+
+    @PostMapping("/coupon-codes/import")
+    @Operation(summary = "导入三方券码")
+    @RateLimited(resource = "admin-config-http-marketing-code-import")
+    public ApiResponse<List<MarketingAdminRecords.MarketingRecord>> importCouponCodes(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.importCodes(payload == null ? Map.of() : payload));
+    }
+
+    @PatchMapping("/coupon-codes/{id}/status")
+    @Operation(summary = "更新券码状态")
+    @RateLimited(resource = "admin-config-http-marketing-code-status")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateCouponCodeStatus(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.COUPON_CODE, id, payload));
+    }
+
+    @GetMapping("/claim-activities")
+    @Operation(summary = "分页查询领券活动")
+    @RateLimited(resource = "admin-config-http-marketing-claim-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> claimActivities(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.CLAIM_ACTIVITY, query));
+    }
+
+    @PostMapping("/claim-activities")
+    @Operation(summary = "新增领券活动")
+    @RateLimited(resource = "admin-config-http-marketing-claim-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createClaimActivity(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.CLAIM_ACTIVITY, payload));
+    }
+
+    @PatchMapping("/claim-activities/{id}/operation")
+    @Operation(summary = "操作领券活动")
+    @RateLimited(resource = "admin-config-http-marketing-claim-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateClaimActivity(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.CLAIM_ACTIVITY, id, payload));
+    }
+
+    @GetMapping("/issue-tasks")
+    @Operation(summary = "分页查询发券任务")
+    @RateLimited(resource = "admin-config-http-marketing-task-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> issueTasks(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.ISSUE_TASK, query));
+    }
+
+    @PostMapping("/issue-tasks")
+    @Operation(summary = "新增发券任务")
+    @RateLimited(resource = "admin-config-http-marketing-task-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createIssueTask(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.ISSUE_TASK, payload));
+    }
+
+    @PatchMapping("/issue-tasks/{id}/operation")
+    @Operation(summary = "操作发券任务")
+    @RateLimited(resource = "admin-config-http-marketing-task-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateIssueTask(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.ISSUE_TASK, id, payload));
+    }
+
+    @GetMapping("/segments")
+    @Operation(summary = "分页查询人群分组")
+    @RateLimited(resource = "admin-config-http-marketing-segment-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> segments(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.SEGMENT, query));
+    }
+
+    @PostMapping("/segments")
+    @Operation(summary = "新增人群分组")
+    @RateLimited(resource = "admin-config-http-marketing-segment-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createSegment(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.SEGMENT, payload));
+    }
+
+    @GetMapping("/budgets")
+    @Operation(summary = "分页查询预算与核销", description = "返回预算使用、券实例和核销流水汇总字段。")
+    @RateLimited(resource = "admin-config-http-marketing-budget-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> budgets(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.BUDGET, query));
+    }
+
+    @GetMapping("/mutex-schemes")
+    @Operation(summary = "分页查询共享互斥方案")
+    @RateLimited(resource = "admin-config-http-marketing-mutex-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> mutexSchemes(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.MUTEX_SCHEME, query));
+    }
+
+    @GetMapping("/mutex-schemes/{id}")
+    @Operation(summary = "查询共享互斥方案详情")
+    @RateLimited(resource = "admin-config-http-marketing-mutex-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> mutexScheme(@PathVariable String id) {
+        return ApiResponse.ok(marketingAdminService.detail(RecordType.MUTEX_SCHEME, id));
+    }
+
+    @PostMapping("/mutex-schemes")
+    @Operation(summary = "新增共享互斥方案")
+    @RateLimited(resource = "admin-config-http-marketing-mutex-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createMutexScheme(@RequestBody(required = false) Map<String, Object> payload) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.MUTEX_SCHEME, payload));
+    }
+
+    @PutMapping("/mutex-schemes/{id}")
+    @Operation(summary = "编辑共享互斥方案")
+    @RateLimited(resource = "admin-config-http-marketing-mutex-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateMutexScheme(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.update(RecordType.MUTEX_SCHEME, id, payload));
+    }
+}
