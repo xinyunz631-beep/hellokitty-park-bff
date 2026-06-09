@@ -127,7 +127,12 @@ public class OrderAdminRepository {
         payload.putAll(mutable(request));
         String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
                 "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
+        String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
+        validateApprovedAmount(payload);
+        validateApprovedQuantity(payload);
         String operator = operator(payload);
+        payload.putIfAbsent("id", row.recordId());
+        payload.putIfAbsent("orderId", row.orderNo());
         payload.put("aftersaleNo", row.recordId());
         payload.put("orderNo", row.orderNo());
         payload.put("businessType", row.businessType());
@@ -135,7 +140,7 @@ public class OrderAdminRepository {
         payload.put("aftersaleStatus", status);
         payload.put("processor", operator);
         payload.put("updatedAt", formatTime(now));
-        appendLog(payload, "progress", statusAction(status), operator, text(payload.get("remark")), now);
+        appendLog(payload, "progress", statusAction(status), operator, remark, now);
         int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_AFTERSALE_NOT_FOUND", "售后记录不存在");
@@ -143,14 +148,29 @@ public class OrderAdminRepository {
         return toAftersale(resolveAftersale(row.recordId()));
     }
 
-    public PageResult<Map<String, Object>> logistics(String keyword, String businessType, String statusText, int page, int size) {
+    public PageResult<Map<String, Object>> logistics(
+            String keyword,
+            String businessType,
+            String statusText,
+            String logisticsStatus,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
-        long total = orderAdminMapper.countLogistics(trimToNull(keyword), normalizedBusinessType, trimToNull(statusText));
+        String normalizedLogisticsStatus = normalizeOptional(logisticsStatus, LOGISTICS_STATUSES,
+                "ADMIN_ORDER_LOGISTICS_STATUS_INVALID", "物流状态不合法");
+        long total = orderAdminMapper.countLogistics(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                trimToNull(statusText),
+                normalizedLogisticsStatus
+        );
         List<Map<String, Object>> list = orderAdminMapper.findLogistics(
                         trimToNull(keyword),
                         normalizedBusinessType,
                         trimToNull(statusText),
+                        normalizedLogisticsStatus,
                         window.limit(),
                         window.offset()
                 )
@@ -167,17 +187,25 @@ public class OrderAdminRepository {
         payload.putAll(mutable(request));
         String status = normalizeRequired(text(payload.get("logisticsStatus")), LOGISTICS_STATUSES,
                 "ADMIN_ORDER_LOGISTICS_STATUS_INVALID", "物流状态不合法");
-        String statusText = firstText(text(payload.get("statusText")), logisticsStatusText(status));
+        String companyName = requireText(payload.get("companyName"), "ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED", "物流公司不能为空");
+        String trackingNumber = requireText(payload.get("trackingNumber"), "ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED", "运单号不能为空");
+        String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
+        if ("exception".equals(status)) {
+            requireText(payload.get("exceptionReason"), "ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED", "物流异常原因不能为空");
+        }
+        String statusText = logisticsStatusText(status);
         String operator = operator(payload);
         payload.put("logisticsId", row.logisticsId());
         payload.put("orderNo", row.orderNo());
         payload.put("businessType", row.businessType());
+        payload.put("companyName", companyName);
+        payload.put("trackingNumber", trackingNumber);
         payload.put("logisticsStatus", status);
         payload.put("statusText", statusText);
         payload.put("operator", operator);
         payload.put("updatedAt", formatTime(now));
-        appendLog(payload, "traces", statusText, operator, text(payload.get("remark")), now);
-        int affected = orderAdminMapper.updateLogistics(row.logisticsId(), status, statusText, writeJson(payload), operator, now);
+        appendLog(payload, "traces", statusText, operator, remark, now);
+        int affected = orderAdminMapper.updateLogistics(row.logisticsId(), status, statusText, trackingNumber, writeJson(payload), operator, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_LOGISTICS_NOT_FOUND", "物流记录不存在");
         }
@@ -209,6 +237,12 @@ public class OrderAdminRepository {
         payload.putAll(mutable(request));
         String status = normalizeRequired(text(payload.get("reviewStatus")), REVIEW_STATUSES,
                 "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
+        if ("blocked".equals(status)) {
+            requireText(payload.get("blockedReason"), "ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED", "屏蔽评价原因不能为空");
+        }
+        if ("visible".equals(status)) {
+            payload.remove("blockedReason");
+        }
         String operator = operator(payload);
         payload.put("reviewId", row.reviewId());
         payload.put("orderNo", row.orderNo());
@@ -350,6 +384,7 @@ public class OrderAdminRepository {
     private Map<String, Object> toAftersale(AftersaleRow row) {
         Map<String, Object> view = payload(row.payload());
         view.putIfAbsent("id", row.recordId());
+        view.putIfAbsent("orderId", row.orderNo());
         view.put("aftersaleNo", row.recordId());
         view.put("orderNo", row.orderNo());
         view.put("businessType", row.businessType());
@@ -679,9 +714,45 @@ public class OrderAdminRepository {
             case "inTransit" -> "运输中";
             case "delivering" -> "派送中";
             case "signed" -> "已签收";
-            case "exception" -> "异常";
+            case "exception" -> "物流异常";
             default -> "待发货";
         };
+    }
+
+    private void validateApprovedAmount(Map<String, Object> payload) {
+        Long approvedAmount = optionalNonNegativeLong(payload.get("approvedAmount"), "ADMIN_ORDER_AMOUNT_INVALID", "核准金额不合法");
+        Long requestedAmount = optionalNonNegativeLong(payload.get("requestedAmount"), "ADMIN_ORDER_AMOUNT_INVALID", "申请金额不合法");
+        if (approvedAmount != null && requestedAmount != null && approvedAmount > requestedAmount) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "核准金额不能大于申请金额");
+        }
+    }
+
+    private void validateApprovedQuantity(Map<String, Object> payload) {
+        Long approvedQuantity = optionalNonNegativeLong(payload.get("approvedQuantity"), "ADMIN_ORDER_AMOUNT_INVALID", "核准数量不合法");
+        Long requestedQuantity = optionalNonNegativeLong(payload.get("requestedQuantity"), "ADMIN_ORDER_AMOUNT_INVALID", "申请数量不合法");
+        if (approvedQuantity != null && requestedQuantity != null && approvedQuantity > requestedQuantity) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "核准数量不能大于申请数量");
+        }
+    }
+
+    private Long optionalNonNegativeLong(Object value, String code, String message) {
+        if (value == null || !StringUtils.hasText(String.valueOf(value))) {
+            return null;
+        }
+        long number;
+        if (value instanceof Number numericValue) {
+            number = numericValue.longValue();
+        } else {
+            try {
+                number = Long.parseLong(String.valueOf(value).trim());
+            } catch (NumberFormatException exception) {
+                throw new BizException(code, message);
+            }
+        }
+        if (number < 0) {
+            throw new BizException(code, message);
+        }
+        return number;
     }
 
     private String paymentChannelName(String value) {
@@ -760,6 +831,14 @@ public class OrderAdminRepository {
             throw new BizException("ADMIN_ORDER_ID_EMPTY", "订单中心记录 ID 不能为空");
         }
         return value.trim();
+    }
+
+    private String requireText(Object value, String code, String message) {
+        String text = text(value);
+        if (!StringUtils.hasText(text)) {
+            throw new BizException(code, message);
+        }
+        return text;
     }
 
     private String trimToNull(String value) {

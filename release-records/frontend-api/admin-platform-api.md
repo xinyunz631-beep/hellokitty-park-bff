@@ -226,7 +226,7 @@
 | 订单列表 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord` | 查询订单详情 |
 | 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后审核记录 |
 | 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请 |
-| 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录 |
+| 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `logisticsStatus?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录 |
 | 物流处理 | PATCH | `/api/admin-config/orders/logistics/{id}` | `OrderLogisticsPayload` | `OrderLogisticsRecord` | 更新承运商、运单号、物流状态和异常备注 |
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录 |
 | 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
@@ -235,8 +235,10 @@
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
-- 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；本次不写入 mock seed，列表可能为空。
+- 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
+- 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。
 - 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理和评价状态更新需要 `API_ADMIN_ORDER_OPERATION`。
+- 契约错误码包含：`ADMIN_ORDER_AMOUNT_INVALID`、`ADMIN_ORDER_REMARK_REQUIRED`、`ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED`、`ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED`、`ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED`、`ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED`。
 - UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。
 
 ### 数据分析

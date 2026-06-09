@@ -328,6 +328,9 @@
         <if test="statusText != null">
             AND status_text = #{statusText}
         </if>
+        <if test="logisticsStatus != null">
+            AND logistics_status = #{logisticsStatus}
+        </if>
     </sql>
 
     <select id="countLogistics" resultType="long">
@@ -370,6 +373,7 @@
         UPDATE admin_order_logistics
            SET logistics_status = #{logisticsStatus},
                status_text = #{statusText},
+               tracking_number = #{trackingNumber},
                payload = #{payload}::jsonb,
                operator_name = #{operator},
                updated_by = #{operator},

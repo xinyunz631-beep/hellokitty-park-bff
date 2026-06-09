@@ -98,6 +98,7 @@ public class OrderAdminController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String businessType,
             @RequestParam(required = false) String statusText,
+            @RequestParam(required = false) String logisticsStatus,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -105,8 +106,9 @@ public class OrderAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询后台物流 keyword={} businessType={} statusText={}", keyword, businessType, statusText);
-        return ApiResponse.ok(orderAdminService.logistics(keyword, businessType, statusText, resolvedPage, resolvedSize));
+        log.info("查询后台物流 keyword={} businessType={} statusText={} logisticsStatus={}",
+                keyword, businessType, statusText, logisticsStatus);
+        return ApiResponse.ok(orderAdminService.logistics(keyword, businessType, statusText, logisticsStatus, resolvedPage, resolvedSize));
     }
 
     @PatchMapping("/orders/logistics/{id}")

@@ -49,8 +49,15 @@ public class OrderAdminService {
     }
 
     @RateLimited(resource = "admin-config-order-logistics-list")
-    public PageResult<Map<String, Object>> logistics(String keyword, String businessType, String statusText, int page, int size) {
-        return orderAdminRepository.logistics(keyword, businessType, statusText, page, size);
+    public PageResult<Map<String, Object>> logistics(
+            String keyword,
+            String businessType,
+            String statusText,
+            String logisticsStatus,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.logistics(keyword, businessType, statusText, logisticsStatus, page, size);
     }
 
     @Transactional

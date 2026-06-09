@@ -61,13 +61,15 @@ public interface OrderAdminMapper {
     long countLogistics(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
-            @Param("statusText") String statusText
+            @Param("statusText") String statusText,
+            @Param("logisticsStatus") String logisticsStatus
     );
 
     List<LogisticsRow> findLogistics(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("statusText") String statusText,
+            @Param("logisticsStatus") String logisticsStatus,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -78,6 +80,7 @@ public interface OrderAdminMapper {
             @Param("logisticsId") String logisticsId,
             @Param("logisticsStatus") String logisticsStatus,
             @Param("statusText") String statusText,
+            @Param("trackingNumber") String trackingNumber,
             @Param("payload") String payload,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
