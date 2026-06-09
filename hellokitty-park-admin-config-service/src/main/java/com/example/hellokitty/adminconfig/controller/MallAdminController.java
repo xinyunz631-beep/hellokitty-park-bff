@@ -1,0 +1,256 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.dto.mall.MallAdminRecords;
+import com.example.hellokitty.adminconfig.service.MallAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * 管理平台商城中心接口。
+ */
+@Tag(name = "后台商城中心")
+@RestController
+@RequestMapping("/api/admin-config/mall")
+public class MallAdminController {
+
+    private static final Logger log = LoggerFactory.getLogger(MallAdminController.class);
+
+    private final MallAdminService mallAdminService;
+
+    public MallAdminController(MallAdminService mallAdminService) {
+        this.mallAdminService = mallAdminService;
+    }
+
+    @GetMapping("/products")
+    @Operation(summary = "分页查询商城商品", description = "返回 SPU、SKU、规格、媒体、配送、售后和票务关联字段。")
+    @RateLimited(resource = "admin-config-http-mall-product-list")
+    public ApiResponse<PageResult<MallAdminRecords.ProductView>> products(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String saleStatus,
+            @RequestParam(required = false) String categoryId,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城商品 keyword={} publishStatus={} saleStatus={} page={} size={}",
+                keyword, publishStatus, saleStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.products(
+                keyword,
+                publishStatus,
+                saleStatus,
+                categoryId,
+                merchantId,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @GetMapping("/products/{id}")
+    @Operation(summary = "查询商城商品详情", description = "id 支持 spuId、productCode 或数据库 id。")
+    @RateLimited(resource = "admin-config-http-mall-product-detail")
+    public ApiResponse<MallAdminRecords.ProductView> product(@PathVariable String id) {
+        log.info("查询商城商品详情 id={}", id);
+        return ApiResponse.ok(mallAdminService.product(id));
+    }
+
+    @PostMapping("/products")
+    @Operation(summary = "新增商城商品", description = "保存 SPU、SKU、规格、媒体、配送、售后、票务联动和发布字段。")
+    @RateLimited(resource = "admin-config-http-mall-product-create")
+    public ApiResponse<MallAdminRecords.ProductView> createProduct(@Valid @RequestBody MallAdminRecords.ProductUpsertRequest request) {
+        log.info("新增商城商品 productCode={} title={}", request.productCode(), request.title());
+        return ApiResponse.ok(mallAdminService.createProduct(request));
+    }
+
+    @PutMapping("/products/{id}")
+    @Operation(summary = "编辑商城商品", description = "id 支持 spuId 或 productCode；请求体 productCode 作为最终保存编码。")
+    @RateLimited(resource = "admin-config-http-mall-product-update")
+    public ApiResponse<MallAdminRecords.ProductView> updateProduct(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.ProductUpsertRequest request
+    ) {
+        log.info("编辑商城商品 pathId={} productCode={}", id, request.productCode());
+        return ApiResponse.ok(mallAdminService.updateProduct(id, request));
+    }
+
+    @PatchMapping("/products/{id}/status")
+    @Operation(summary = "变更商城商品状态", description = "支持 publishStatus 和 saleStatus 局部变更。")
+    @RateLimited(resource = "admin-config-http-mall-product-status")
+    public ApiResponse<MallAdminRecords.ProductView> updateProductStatus(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.ProductStatusUpdateRequest request
+    ) {
+        log.info("变更商城商品状态 id={} publishStatus={} saleStatus={}", id, request.publishStatus(), request.saleStatus());
+        return ApiResponse.ok(mallAdminService.updateProductStatus(id, request));
+    }
+
+    @GetMapping("/categories")
+    @Operation(summary = "分页查询商城分类", description = "返回分类层级、图标、Banner、发布状态和关联商品数量。")
+    @RateLimited(resource = "admin-config-http-mall-category-list")
+    public ApiResponse<PageResult<MallAdminRecords.CategoryView>> categories(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城分类 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.categories(keyword, publishStatus, resolvedPage, resolvedSize));
+    }
+
+    @PostMapping("/categories")
+    @Operation(summary = "新增商城分类", description = "保存分类层级、图标、Banner 和发布生命周期字段。")
+    @RateLimited(resource = "admin-config-http-mall-category-create")
+    public ApiResponse<MallAdminRecords.CategoryView> createCategory(@Valid @RequestBody MallAdminRecords.CategoryUpsertRequest request) {
+        log.info("新增商城分类 categoryId={} title={}", request.categoryId(), request.title());
+        return ApiResponse.ok(mallAdminService.upsertCategory(request));
+    }
+
+    @PutMapping("/categories/{id}")
+    @Operation(summary = "编辑商城分类", description = "id 支持 categoryId；请求体 categoryId 作为最终保存编码。")
+    @RateLimited(resource = "admin-config-http-mall-category-update")
+    public ApiResponse<MallAdminRecords.CategoryView> updateCategory(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.CategoryUpsertRequest request
+    ) {
+        log.info("编辑商城分类 pathId={} categoryId={}", id, request.categoryId());
+        return ApiResponse.ok(mallAdminService.upsertCategory(request));
+    }
+
+    @GetMapping("/recommendations")
+    @Operation(summary = "分页查询商城推荐池", description = "返回首页推荐、搜索热词、分类货架和购物车推荐配置。")
+    @RateLimited(resource = "admin-config-http-mall-recommendation-list")
+    public ApiResponse<PageResult<MallAdminRecords.RecommendationView>> recommendations(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城推荐 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.recommendations(keyword, publishStatus, resolvedPage, resolvedSize));
+    }
+
+    @PostMapping("/recommendations")
+    @Operation(summary = "新增商城推荐池", description = "保存推荐位、热词、商品集合、排序和有效期。")
+    @RateLimited(resource = "admin-config-http-mall-recommendation-create")
+    public ApiResponse<MallAdminRecords.RecommendationView> createRecommendation(
+            @Valid @RequestBody MallAdminRecords.RecommendationUpsertRequest request
+    ) {
+        log.info("新增商城推荐 poolId={} title={}", request.poolId(), request.title());
+        return ApiResponse.ok(mallAdminService.upsertRecommendation(request));
+    }
+
+    @PutMapping("/recommendations/{id}")
+    @Operation(summary = "编辑商城推荐池", description = "id 支持 poolId；请求体 poolId 作为最终保存编码。")
+    @RateLimited(resource = "admin-config-http-mall-recommendation-update")
+    public ApiResponse<MallAdminRecords.RecommendationView> updateRecommendation(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.RecommendationUpsertRequest request
+    ) {
+        log.info("编辑商城推荐 pathId={} poolId={}", id, request.poolId());
+        return ApiResponse.ok(mallAdminService.upsertRecommendation(request));
+    }
+
+    @GetMapping("/gifts")
+    @Operation(summary = "分页查询商城赠品规则", description = "返回满额赠、满件赠、指定商品赠和库存限制。")
+    @RateLimited(resource = "admin-config-http-mall-gift-list")
+    public ApiResponse<PageResult<MallAdminRecords.GiftRuleView>> giftRules(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城赠品 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.giftRules(keyword, publishStatus, resolvedPage, resolvedSize));
+    }
+
+    @PostMapping("/gifts")
+    @Operation(summary = "新增商城赠品规则", description = "保存赠品条件、适用商品、赠品商品、数量和有效期。")
+    @RateLimited(resource = "admin-config-http-mall-gift-create")
+    public ApiResponse<MallAdminRecords.GiftRuleView> createGiftRule(@Valid @RequestBody MallAdminRecords.GiftRuleUpsertRequest request) {
+        log.info("新增商城赠品 giftRuleId={} title={}", request.giftRuleId(), request.title());
+        return ApiResponse.ok(mallAdminService.upsertGiftRule(request));
+    }
+
+    @PutMapping("/gifts/{id}")
+    @Operation(summary = "编辑商城赠品规则", description = "id 支持 giftRuleId；请求体 giftRuleId 作为最终保存编码。")
+    @RateLimited(resource = "admin-config-http-mall-gift-update")
+    public ApiResponse<MallAdminRecords.GiftRuleView> updateGiftRule(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.GiftRuleUpsertRequest request
+    ) {
+        log.info("编辑商城赠品 pathId={} giftRuleId={}", id, request.giftRuleId());
+        return ApiResponse.ok(mallAdminService.upsertGiftRule(request));
+    }
+
+    @GetMapping("/inventory")
+    @Operation(summary = "分页查询商城库存和配送", description = "按 SKU 查询价格、库存、仓点、渠道和配送限制。")
+    @RateLimited(resource = "admin-config-http-mall-inventory-list")
+    public ApiResponse<PageResult<MallAdminRecords.InventoryRecordView>> inventory(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城库存 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.inventory(keyword, publishStatus, resolvedPage, resolvedSize));
+    }
+
+    @PutMapping("/inventory/{id}")
+    @Operation(summary = "编辑商城 SKU 库存", description = "id 使用库存列表返回的 inventoryId。")
+    @RateLimited(resource = "admin-config-http-mall-inventory-update")
+    public ApiResponse<MallAdminRecords.InventoryRecordView> updateInventory(
+            @PathVariable String id,
+            @Valid @RequestBody MallAdminRecords.InventoryUpdateRequest request
+    ) {
+        log.info("编辑商城库存 id={} saleStatus={}", id, request.saleStatus());
+        return ApiResponse.ok(mallAdminService.updateInventory(id, request));
+    }
+
+    @GetMapping("/ticket-options")
+    @Operation(summary = "查询可关联票务商品", description = "给商城商品套票、加购票、赠票选择器使用。")
+    @RateLimited(resource = "admin-config-http-mall-ticket-options")
+    public ApiResponse<List<MallAdminRecords.TicketProductOption>> ticketOptions(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "50") int limit
+    ) {
+        log.info("查询商城可关联票务商品 keyword={} limit={}", keyword, limit);
+        return ApiResponse.ok(mallAdminService.ticketProductOptions(keyword, limit));
+    }
+}

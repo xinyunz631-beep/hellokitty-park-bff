@@ -1,0 +1,108 @@
+package com.example.hellokitty.adminconfig.service;
+
+import com.example.hellokitty.adminconfig.dto.mall.MallAdminRecords;
+import com.example.hellokitty.adminconfig.repository.MallAdminRepository;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * 管理后台商城中心业务入口。
+ */
+@Service
+public class MallAdminService {
+
+    private final MallAdminRepository mallAdminRepository;
+
+    public MallAdminService(MallAdminRepository mallAdminRepository) {
+        this.mallAdminRepository = mallAdminRepository;
+    }
+
+    @RateLimited(resource = "admin-config-mall-product-list")
+    public PageResult<MallAdminRecords.ProductView> products(
+            String keyword,
+            String publishStatus,
+            String saleStatus,
+            String categoryId,
+            String merchantId,
+            int page,
+            int size
+    ) {
+        return mallAdminRepository.findProducts(keyword, publishStatus, saleStatus, categoryId, merchantId, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-mall-product-detail")
+    public MallAdminRecords.ProductView product(String id) {
+        return mallAdminRepository.findProduct(id);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-product-create")
+    public MallAdminRecords.ProductView createProduct(MallAdminRecords.ProductUpsertRequest request) {
+        return mallAdminRepository.upsertProduct(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-product-update")
+    public MallAdminRecords.ProductView updateProduct(String id, MallAdminRecords.ProductUpsertRequest request) {
+        return mallAdminRepository.upsertProduct(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-product-status")
+    public MallAdminRecords.ProductView updateProductStatus(String id, MallAdminRecords.ProductStatusUpdateRequest request) {
+        return mallAdminRepository.updateProductStatus(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-category-list")
+    public PageResult<MallAdminRecords.CategoryView> categories(String keyword, String publishStatus, int page, int size) {
+        return mallAdminRepository.findCategories(keyword, publishStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-category-upsert")
+    public MallAdminRecords.CategoryView upsertCategory(MallAdminRecords.CategoryUpsertRequest request) {
+        return mallAdminRepository.upsertCategory(request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-recommendation-list")
+    public PageResult<MallAdminRecords.RecommendationView> recommendations(String keyword, String publishStatus, int page, int size) {
+        return mallAdminRepository.findRecommendations(keyword, publishStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-recommendation-upsert")
+    public MallAdminRecords.RecommendationView upsertRecommendation(MallAdminRecords.RecommendationUpsertRequest request) {
+        return mallAdminRepository.upsertRecommendation(request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-gift-list")
+    public PageResult<MallAdminRecords.GiftRuleView> giftRules(String keyword, String publishStatus, int page, int size) {
+        return mallAdminRepository.findGiftRules(keyword, publishStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-gift-upsert")
+    public MallAdminRecords.GiftRuleView upsertGiftRule(MallAdminRecords.GiftRuleUpsertRequest request) {
+        return mallAdminRepository.upsertGiftRule(request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-inventory-list")
+    public PageResult<MallAdminRecords.InventoryRecordView> inventory(String keyword, String publishStatus, int page, int size) {
+        return mallAdminRepository.findInventory(keyword, publishStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-inventory-update")
+    public MallAdminRecords.InventoryRecordView updateInventory(String id, MallAdminRecords.InventoryUpdateRequest request) {
+        return mallAdminRepository.updateInventory(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-ticket-options")
+    public List<MallAdminRecords.TicketProductOption> ticketProductOptions(String keyword, int limit) {
+        return mallAdminRepository.ticketProductOptions(keyword, limit);
+    }
+}

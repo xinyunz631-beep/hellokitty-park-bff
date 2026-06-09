@@ -11,7 +11,7 @@
 说明：
 
 - 本清单面向后端管理平台前端。
-- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、商城中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
 - 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
@@ -86,6 +86,11 @@
 | 票务中心 | 库存日历 | `TICKET_INVENTORY` | `TICKET_INVENTORY_EDIT` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_INVENTORY_UPDATE` |
 | 票务中心 | 票种规则 | `TICKET_RULE` | 复用票务商品编辑权限 | `API_ADMIN_TICKET_READ` |
 | 票务中心 | 发布审核 | `TICKET_AUDIT` | `TICKET_PRODUCT_STATUS` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_PRODUCT_STATUS` |
+| 商城中心 | 商城商品 | `MALL_PRODUCT` | `MALL_PRODUCT_CREATE`、`MALL_PRODUCT_EDIT`、`MALL_PRODUCT_STATUS` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE`、`API_ADMIN_MALL_STATUS` |
+| 商城中心 | 商城分类 | `MALL_CATEGORY` | `MALL_CATEGORY_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE` |
+| 商城中心 | 搜索推荐 | `MALL_RECOMMENDATION` | `MALL_RECOMMENDATION_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE` |
+| 商城中心 | 赠品规则 | `MALL_GIFT` | `MALL_GIFT_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_CREATE`、`API_ADMIN_MALL_UPDATE` |
+| 商城中心 | 库存配送 | `MALL_INVENTORY` | `MALL_INVENTORY_EDIT` | `API_ADMIN_MALL_READ`、`API_ADMIN_MALL_UPDATE` |
 | 酒店中心 | 酒店资料 | `HOTEL_PROFILE` | `HOTEL_PROFILE_CREATE`、`HOTEL_PROFILE_EDIT`、`HOTEL_PROFILE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房型套餐 | `HOTEL_ROOM` | `HOTEL_ROOM_CREATE`、`HOTEL_ROOM_EDIT`、`HOTEL_ROOM_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房态库存 | `HOTEL_INVENTORY` | `HOTEL_INVENTORY_EDIT` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_UPDATE` |
@@ -106,7 +111,7 @@
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`HOTEL`、`MEMBER`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -268,6 +273,38 @@
 - `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`。
 - `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
+
+### 商城中心
+
+`/api/admin-config/mall/**` 是后端管理平台商城中心原生接口，覆盖前端 `/trade/mall/products`、`/trade/mall/categories`、`/trade/mall/recommendations`、`/trade/mall/gifts`、`/trade/mall/inventory`。商城商品可通过 `ticketProductCodes/ticketBundleRules` 关联已存在票务商品；后端只校验票务商品编码，不在商城配置阶段扣减票务库存。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 商城商品 | GET | `/api/admin-config/mall/products` | query `keyword?`, `publishStatus?`, `saleStatus?`, `categoryId?`, `merchantId?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProductView>` | 分页查询 SPU、SKU、规格、媒体、配送、售后和票务关联字段 |
+| 商城商品 | GET | `/api/admin-config/mall/products/{id}` | path `id=spuId/productCode/dbId` | `ProductView` | 查询商城商品详情 |
+| 商城商品 | POST | `/api/admin-config/mall/products` | `ProductUpsertRequest` | `ProductView` | 新增商城商品 |
+| 商城商品 | PUT | `/api/admin-config/mall/products/{id}` | `ProductUpsertRequest` | `ProductView` | 编辑商城商品 |
+| 商城商品 | PATCH | `/api/admin-config/mall/products/{id}/status` | `{ "publishStatus": "published", "saleStatus": "onSale", "operator": "admin" }` | `ProductView` | 变更发布状态或售卖状态 |
+| 商城分类 | GET | `/api/admin-config/mall/categories` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<CategoryView>` | 查询分类层级、图标、Banner 和关联商品数 |
+| 商城分类 | POST | `/api/admin-config/mall/categories` | `CategoryUpsertRequest` | `CategoryView` | 新增商城分类 |
+| 商城分类 | PUT | `/api/admin-config/mall/categories/{id}` | `CategoryUpsertRequest` | `CategoryView` | 编辑商城分类 |
+| 搜索推荐 | GET | `/api/admin-config/mall/recommendations` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<RecommendationView>` | 查询首页推荐、搜索热词、分类货架和购物车推荐 |
+| 搜索推荐 | POST | `/api/admin-config/mall/recommendations` | `RecommendationUpsertRequest` | `RecommendationView` | 新增推荐池或热搜词 |
+| 搜索推荐 | PUT | `/api/admin-config/mall/recommendations/{id}` | `RecommendationUpsertRequest` | `RecommendationView` | 编辑推荐池或热搜词 |
+| 赠品规则 | GET | `/api/admin-config/mall/gifts` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<GiftRuleView>` | 查询满额赠、满件赠、指定商品赠和库存限制 |
+| 赠品规则 | POST | `/api/admin-config/mall/gifts` | `GiftRuleUpsertRequest` | `GiftRuleView` | 新增赠品规则 |
+| 赠品规则 | PUT | `/api/admin-config/mall/gifts/{id}` | `GiftRuleUpsertRequest` | `GiftRuleView` | 编辑赠品规则 |
+| 库存配送 | GET | `/api/admin-config/mall/inventory` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<InventoryRecordView>` | 查询 SKU 价格、库存、仓点、渠道和配送限制 |
+| 库存配送 | PUT | `/api/admin-config/mall/inventory/{id}` | `InventoryUpdateRequest` | `InventoryRecordView` | 编辑 SKU 价格、库存、仓点、渠道和配送限制 |
+| 票务选择 | GET | `/api/admin-config/mall/ticket-options` | query `keyword?`, `limit=50` | `List<TicketProductOption>` | 查询可关联票务商品，供商城套票、加购票、赠票选择器使用 |
+
+字段和枚举：
+
+- `ProductView` 对齐前端 `MallProduct`：包含 `spuId/productCode/title/subtitle/categoryIds/brandName/characterName/merchantId/merchantName/productType/tags/salesText/minPrice/maxPrice/marketMinPrice/marketMaxPrice/saleStatus/saleStartAt/saleEndAt/mainImageUrl/galleryImages/detailImages/detailHtml/shareTitle/shareImageUrl/servicePhone/paramGroups/limitPerOrder/limitPerMember/canRefund/canAfterSale/afterSaleRule/couponIds/promotionText/recommendProductIds/specGroups/skus/shippingRule/auditRecords/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- 商城票务联动字段：`ticketProductCodes` 为关联票务商品编码数组；`ticketBundleRules` 为套票、加购票或赠票规则数组。保存时后端校验编码必须存在于 `admin_ticket_product` 且未删除。
+- `productType` 支持 `normal`、`exchange`、`gift`、`virtual`；`saleStatus` 支持 `onSale`、`offSale`、`soldOut`、`preSale`。
+- `shippingRule.shippingMode` 支持 `express`、`pickup`、`none`；`warehouseId` 支持 `centralWarehouse`、`parkStore`、`hotelConcierge`、`pickupPoint`。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MALL_*` 对应 API 权限。
 
 ### 酒店中心
 
