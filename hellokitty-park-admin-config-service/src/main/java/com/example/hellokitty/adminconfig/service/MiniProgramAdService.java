@@ -64,6 +64,12 @@ public class MiniProgramAdService {
         miniProgramAdRepository.updatePageStatus(pageId, request.status(), request.updatedBy());
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-mini-program-ad-page-delete")
+    public void deletePage(String pageId) {
+        miniProgramAdRepository.deletePage(pageId, "system");
+    }
+
     @RateLimited(resource = "admin-config-mini-program-ad-slot-list")
     public PageResult<MiniProgramAdSlotView> slots(
             String keyword,
@@ -102,6 +108,12 @@ public class MiniProgramAdService {
     @RateLimited(resource = "admin-config-mini-program-ad-slot-status")
     public void updateSlotStatus(String slotId, MiniProgramAdSlotStatusUpdateRequest request) {
         miniProgramAdRepository.updateSlotStatus(slotId, request.status(), request.updatedBy());
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mini-program-ad-slot-delete")
+    public void deleteSlot(String slotId) {
+        miniProgramAdRepository.deleteSlot(slotId, "system");
     }
 
     @RateLimited(resource = "admin-config-mini-program-ad-list")
@@ -186,6 +198,12 @@ public class MiniProgramAdService {
     @RateLimited(resource = "admin-config-mini-program-ad-status")
     public void updateAdStatus(String adId, MiniProgramAdStatusUpdateRequest request) {
         miniProgramAdRepository.updateAdStatus(adId, request.status(), request.updatedBy());
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mini-program-ad-delete")
+    public void deleteAd(String adId) {
+        miniProgramAdRepository.deleteAd(adId, "system");
     }
 
     @Transactional

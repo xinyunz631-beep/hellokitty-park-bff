@@ -129,6 +129,14 @@ public class MiniProgramAdRepository {
         }
     }
 
+    public void deletePage(String identity, String updatedBy) {
+        PageRow page = resolvePage(identity, null);
+        int affected = miniProgramAdMapper.deletePage(page.pageCode(), normalizeOperator(updatedBy));
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND", "小程序广告页面不存在");
+        }
+    }
+
     public PageResult<MiniProgramAdSlotView> findSlots(
             String keyword,
             String pageId,
@@ -200,6 +208,18 @@ public class MiniProgramAdRepository {
         int affected = miniProgramAdMapper.updateSlotStatus(
                 slot.slotCode(),
                 normalizeStatus(status),
+                normalizeOperator(updatedBy)
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND", "小程序广告资源位不存在");
+        }
+    }
+
+    public void deleteSlot(String identity, String updatedBy) {
+        SlotRow slot = resolveSlot(identity, null, null);
+        int affected = miniProgramAdMapper.deleteSlot(
+                slot.pageCode(),
+                slot.slotCode(),
                 normalizeOperator(updatedBy)
         );
         if (affected <= 0) {
@@ -370,6 +390,14 @@ public class MiniProgramAdRepository {
                 normalizeStatus(status),
                 normalizeOperator(updatedBy)
         );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "小程序广告不存在");
+        }
+    }
+
+    public void deleteAd(String identity, String updatedBy) {
+        AdRow ad = resolveAd(identity);
+        int affected = miniProgramAdMapper.deleteAd(ad.adNo(), normalizeOperator(updatedBy));
         if (affected <= 0) {
             throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "小程序广告不存在");
         }

@@ -20,6 +20,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -104,6 +105,15 @@ public class MiniProgramAdController {
         return ApiResponse.ok(null);
     }
 
+    @DeleteMapping("/ad-pages/{id}")
+    @Operation(summary = "删除小程序广告页面", description = "逻辑删除广告页面，id 支持 page.id/pageCode/pageNo。")
+    @RateLimited(resource = "admin-config-http-mini-program-ad-page-delete")
+    public ApiResponse<Void> deletePage(@PathVariable String id) {
+        log.info("删除小程序广告页面 id={}", id);
+        miniProgramAdService.deletePage(id);
+        return ApiResponse.ok(null);
+    }
+
     @GetMapping("/ad-slots")
     @Operation(summary = "分页查询小程序广告资源位", description = "可按 pageCode 过滤。")
     @RateLimited(resource = "admin-config-http-mini-program-ad-slot-list")
@@ -160,6 +170,15 @@ public class MiniProgramAdController {
     ) {
         log.info("启停小程序广告资源位 slotCode={} status={}", id, request.status());
         miniProgramAdService.updateSlotStatus(id, request);
+        return ApiResponse.ok(null);
+    }
+
+    @DeleteMapping("/ad-slots/{id}")
+    @Operation(summary = "删除小程序广告资源位", description = "逻辑删除广告资源位，id 支持 slot.id/slotCode/slotNo。")
+    @RateLimited(resource = "admin-config-http-mini-program-ad-slot-delete")
+    public ApiResponse<Void> deleteSlot(@PathVariable String id) {
+        log.info("删除小程序广告资源位 id={}", id);
+        miniProgramAdService.deleteSlot(id);
         return ApiResponse.ok(null);
     }
 
@@ -226,6 +245,15 @@ public class MiniProgramAdController {
     ) {
         log.info("启停小程序广告 adNo={} status={}", id, request.status());
         miniProgramAdService.updateAdStatus(id, request);
+        return ApiResponse.ok(null);
+    }
+
+    @DeleteMapping("/ads/{id}")
+    @Operation(summary = "删除小程序广告", description = "逻辑删除广告，id 支持 ad.id/adNo。")
+    @RateLimited(resource = "admin-config-http-mini-program-ad-delete")
+    public ApiResponse<Void> deleteAd(@PathVariable String id) {
+        log.info("删除小程序广告 id={}", id);
+        miniProgramAdService.deleteAd(id);
         return ApiResponse.ok(null);
     }
 

@@ -236,8 +236,25 @@
            AND deleted = FALSE
     </update>
 
+    <update id="deletePage">
+        UPDATE admin_mini_program_ad_page
+           SET status = 'DISABLED',
+               deleted = TRUE,
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE page_code = #{pageCode}
+           AND deleted = FALSE
+    </update>
+
     <sql id="SlotFilters">
         WHERE deleted = FALSE
+          AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad_slot.page_code
+                   AND p.deleted = FALSE
+          )
         <if test="keyword != null">
            AND (slot_code ILIKE CONCAT('%', #{keyword}, '%')
                 OR slot_name ILIKE CONCAT('%', #{keyword}, '%')
@@ -296,6 +313,12 @@
           FROM admin_mini_program_ad_slot
          WHERE slot_code = #{slotCode}
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad_slot.page_code
+                   AND p.deleted = FALSE
+           )
     </select>
 
     <select id="findSlotRowByIdentity" resultMap="SlotRowMap">
@@ -303,6 +326,12 @@
           FROM admin_mini_program_ad_slot
          WHERE (slot_code = #{identity} OR slot_no = #{identity} OR id::text = #{identity})
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad_slot.page_code
+                   AND p.deleted = FALSE
+           )
     </select>
 
     <select id="findVisibleSlotRow" resultMap="SlotRowMap">
@@ -373,8 +402,33 @@
            AND deleted = FALSE
     </update>
 
+    <update id="deleteSlot">
+        UPDATE admin_mini_program_ad_slot
+           SET status = 'DISABLED',
+               deleted = TRUE,
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE page_code = #{pageCode}
+           AND slot_code = #{slotCode}
+           AND deleted = FALSE
+    </update>
+
     <sql id="AdFilters">
         WHERE deleted = FALSE
+          AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad.page_code
+                   AND p.deleted = FALSE
+          )
+          AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_slot s
+                 WHERE s.page_code = admin_mini_program_ad.page_code
+                   AND s.slot_code = admin_mini_program_ad.slot_code
+                   AND s.deleted = FALSE
+          )
         <if test="keyword != null">
            AND (title ILIKE CONCAT('%', #{keyword}, '%')
                 OR ad_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -423,6 +477,19 @@
           FROM admin_mini_program_ad
          WHERE page_code = #{pageCode}
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad.page_code
+                   AND p.deleted = FALSE
+           )
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_slot s
+                 WHERE s.page_code = admin_mini_program_ad.page_code
+                   AND s.slot_code = admin_mini_program_ad.slot_code
+                   AND s.deleted = FALSE
+           )
          ORDER BY sort_order DESC, id DESC
     </select>
 
@@ -522,6 +589,19 @@
             #{adNo}
         </foreach>)
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad.page_code
+                   AND p.deleted = FALSE
+           )
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_slot s
+                 WHERE s.page_code = admin_mini_program_ad.page_code
+                   AND s.slot_code = admin_mini_program_ad.slot_code
+                   AND s.deleted = FALSE
+           )
          ORDER BY sort_order DESC, id DESC
     </select>
 
@@ -530,6 +610,19 @@
           FROM admin_mini_program_ad
          WHERE ad_no = #{adNo}
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad.page_code
+                   AND p.deleted = FALSE
+           )
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_slot s
+                 WHERE s.page_code = admin_mini_program_ad.page_code
+                   AND s.slot_code = admin_mini_program_ad.slot_code
+                   AND s.deleted = FALSE
+           )
     </select>
 
     <select id="findAdRowByIdentity" resultMap="AdRowMap">
@@ -537,6 +630,19 @@
           FROM admin_mini_program_ad
          WHERE (ad_no = #{identity} OR id::text = #{identity})
            AND deleted = FALSE
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_page p
+                 WHERE p.page_code = admin_mini_program_ad.page_code
+                   AND p.deleted = FALSE
+           )
+           AND EXISTS (
+                SELECT 1
+                  FROM admin_mini_program_ad_slot s
+                 WHERE s.page_code = admin_mini_program_ad.page_code
+                   AND s.slot_code = admin_mini_program_ad.slot_code
+                   AND s.deleted = FALSE
+           )
     </select>
 
     <select id="findVisibleAdRowByIdentity" resultMap="AdRowMap">
@@ -660,6 +766,17 @@
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
          WHERE (ad_no = #{adNo} OR id::text = #{adNo})
+           AND deleted = FALSE
+    </update>
+
+    <update id="deleteAd">
+        UPDATE admin_mini_program_ad
+           SET status = 'DISABLED',
+               deleted = TRUE,
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE ad_no = #{adNo}
            AND deleted = FALSE
     </update>
 

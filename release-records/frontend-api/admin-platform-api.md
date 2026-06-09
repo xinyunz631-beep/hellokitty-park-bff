@@ -79,7 +79,7 @@
 | --- | --- | --- | --- | --- |
 | 工作台 | 服务概览 | `DASHBOARD_OVERVIEW` | `DASHBOARD_OVERVIEW_REFRESH` | `API_ADMIN_STATUS_READ`、`API_ADMIN_DEFAULTS_READ` |
 | 内容配置 | CMS 资源位 | `CONTENT_CMS_RESOURCE` | `CONTENT_CMS_RESOURCE_CREATE`、`CONTENT_CMS_RESOURCE_EDIT`、`CONTENT_CMS_RESOURCE_DELETE` | `API_ADMIN_CMS_RESOURCE_READ`、`API_ADMIN_CMS_RESOURCE_WRITE`、`API_ADMIN_CMS_RESOURCE_DELETE` |
-| 内容配置 | 小程序广告 | `CONTENT_MINI_PROGRAM_AD` | `CONTENT_MINI_PROGRAM_AD_CREATE`、`CONTENT_MINI_PROGRAM_AD_EDIT`、`CONTENT_MINI_PROGRAM_AD_STATUS`、`CONTENT_MINI_PROGRAM_AD_SORT` | `API_ADMIN_MINI_PROGRAM_AD_READ`、`API_ADMIN_MINI_PROGRAM_AD_CREATE`、`API_ADMIN_MINI_PROGRAM_AD_UPDATE`、`API_ADMIN_MINI_PROGRAM_AD_STATUS` |
+| 内容配置 | 小程序广告 | `CONTENT_MINI_PROGRAM_AD` | `CONTENT_MINI_PROGRAM_AD_CREATE`、`CONTENT_MINI_PROGRAM_AD_EDIT`、`CONTENT_MINI_PROGRAM_AD_STATUS`、`CONTENT_MINI_PROGRAM_AD_SORT`、`CONTENT_MINI_PROGRAM_AD_DELETE` | `API_ADMIN_MINI_PROGRAM_AD_READ`、`API_ADMIN_MINI_PROGRAM_AD_CREATE`、`API_ADMIN_MINI_PROGRAM_AD_UPDATE`、`API_ADMIN_MINI_PROGRAM_AD_STATUS`、`API_ADMIN_MINI_PROGRAM_AD_DELETE` |
 | 内容配置 | 购票列表 | `CONTENT_PURCHASE_MENU` | `CONTENT_PURCHASE_MENU_CREATE`、`CONTENT_PURCHASE_MENU_EDIT`、`CONTENT_PURCHASE_MENU_DELETE` | `API_ADMIN_PURCHASE_MENU_READ`、`API_ADMIN_PURCHASE_MENU_WRITE`、`API_ADMIN_PURCHASE_MENU_DELETE` |
 | 内容配置 | 共用图片上传 | 无独立页面 | 复用对应配置页新增、编辑按钮权限 | `API_ADMIN_FILE_IMAGE_UPLOAD` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
@@ -195,16 +195,19 @@
 | 小程序广告页 | GET | `/api/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `MiniProgramAdPageView` | 查询广告页面详情 |
 | 小程序广告页 | PUT | `/api/content/mini-program/ad-pages/{id}` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 编辑广告页面 |
 | 小程序广告页 | PATCH | `/api/content/mini-program/ad-pages/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告页面 |
+| 小程序广告页 | DELETE | `/api/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `null` | 逻辑删除广告页面 |
 | 小程序广告位 | GET | `/api/content/mini-program/ad-slots` | query `keyword?`, `pageId?`, `pageCode?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MiniProgramAdSlotView>` | 分页查询广告资源位 |
 | 小程序广告位 | POST | `/api/content/mini-program/ad-slots` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 新增广告资源位 |
 | 小程序广告位 | GET | `/api/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `MiniProgramAdSlotView` | 查询广告资源位详情 |
 | 小程序广告位 | PUT | `/api/content/mini-program/ad-slots/{id}` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 编辑广告资源位 |
 | 小程序广告位 | PATCH | `/api/content/mini-program/ad-slots/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告资源位 |
+| 小程序广告位 | DELETE | `/api/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `null` | 逻辑删除广告资源位 |
 | 小程序广告 | GET | `/api/content/mini-program/ads` | query `keyword?`, `pageId?`, `pageCode?`, `slotId?`, `status?`, `page/current=1`, `size/pageSize=20`; 或 `pagecode=index` | 不带 `pagecode` 返回 `PageResult<MiniProgramAdView>`；带 `pagecode` 返回 `MiniProgramAdPageAdsResponse` | 广告分页或页面广告聚合 |
 | 小程序广告 | POST | `/api/content/mini-program/ads` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 新增广告 |
 | 小程序广告 | GET | `/api/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `MiniProgramAdView` | 查询广告详情 |
 | 小程序广告 | PUT | `/api/content/mini-program/ads/{id}` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 编辑广告 |
 | 小程序广告 | PATCH | `/api/content/mini-program/ads/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告 |
+| 小程序广告 | DELETE | `/api/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `null` | 逻辑删除广告 |
 | 小程序广告 | POST | `/api/content/mini-program/ads/sort` | `MiniProgramAdSortRequest`，支持 `orderedIds` 和兼容 `adNos` | `MiniProgramAdView[]` | 调整同一页面或资源位内广告排序 |
 
 字段和枚举：
@@ -216,6 +219,7 @@
 - 资源位响应包含 `id`、`pageId`、`pageCode`、`pageName`、`fieldConfig`、`operator`；`fieldConfig.imageRules` 返回对象结构，兼容前端表单动态图片规则。
 - 广告响应包含前端 PRD 字段 `id`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`badgeText`、`backgroundImage`、`materialImage`、`iconImage`、`richTextHtml`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`operator`，同时保留旧字段 `adNo`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpTarget`、`jumpMiniProgramAppId`。
 - 字段映射：`adName` 使用 `title` 兜底；`badgeText` 与旧 `content` 互通；`backgroundImage/iconImage` 映射旧 `imageUrl`；`materialImage` 映射旧 `mobileImageUrl`；`richTextHtml` 映射旧 `richText`；`jumpPath/jumpUrl/jumpCustomValue` 按 `jumpType` 映射旧 `jumpTarget`。
+- DELETE 接口执行逻辑删除：将本实体 `deleted=true`、`status=DISABLED`；后台列表、详情、排序和小程序读取均只返回未删除记录，资源位/广告也会过滤已删除父级页面或资源位。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；BFF 内部只读别名 `/api/admin-config/content/mini-program/ads/**` 只供 BFF 转发使用。
 
 ### 购票列表配置

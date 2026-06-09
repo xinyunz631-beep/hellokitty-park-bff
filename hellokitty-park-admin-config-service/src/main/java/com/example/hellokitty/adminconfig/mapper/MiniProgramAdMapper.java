@@ -51,6 +51,11 @@ public interface MiniProgramAdMapper {
             @Param("updatedBy") String updatedBy
     );
 
+    int deletePage(
+            @Param("pageCode") String pageCode,
+            @Param("updatedBy") String updatedBy
+    );
+
     long countSlots(
             @Param("keyword") String keyword,
             @Param("pageId") String pageId,
@@ -94,6 +99,12 @@ public interface MiniProgramAdMapper {
     int updateSlotStatus(
             @Param("slotCode") String slotCode,
             @Param("status") String status,
+            @Param("updatedBy") String updatedBy
+    );
+
+    int deleteSlot(
+            @Param("pageCode") String pageCode,
+            @Param("slotCode") String slotCode,
             @Param("updatedBy") String updatedBy
     );
 
@@ -155,6 +166,11 @@ public interface MiniProgramAdMapper {
     int updateAdStatus(
             @Param("adNo") String adNo,
             @Param("status") String status,
+            @Param("updatedBy") String updatedBy
+    );
+
+    int deleteAd(
+            @Param("adNo") String adNo,
             @Param("updatedBy") String updatedBy
     );
 
