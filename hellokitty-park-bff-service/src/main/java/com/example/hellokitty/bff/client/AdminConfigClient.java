@@ -2,6 +2,10 @@ package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.bff.hotel.BffHotelInventoryDayView;
+import com.example.hellokitty.bff.hotel.BffHotelProfileView;
+import com.example.hellokitty.bff.hotel.BffHotelRoomView;
 import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
@@ -75,4 +79,44 @@ public interface AdminConfigClient extends ModuleStatusClient {
      */
     @GetMapping("/crm/entries/items/{itemNo}")
     ApiResponse<CrmEntryConfigItemView> crmEntryItem(@PathVariable("itemNo") String itemNo);
+
+    /**
+     * 查询小程序可见酒店列表。
+     */
+    @GetMapping("/mini-program/hotels")
+    ApiResponse<PageResult<BffHotelProfileView>> miniProgramHotels(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见酒店详情。
+     */
+    @GetMapping("/mini-program/hotels/{hotelId}")
+    ApiResponse<BffHotelProfileView> miniProgramHotel(@PathVariable("hotelId") String hotelId);
+
+    /**
+     * 查询小程序可售酒店房型和价规。
+     */
+    @GetMapping("/mini-program/hotels/{hotelId}/rooms")
+    ApiResponse<List<BffHotelRoomView>> miniProgramHotelRooms(
+            @PathVariable("hotelId") String hotelId,
+            @RequestParam(value = "checkInDate", required = false) String checkInDate,
+            @RequestParam(value = "checkOutDate", required = false) String checkOutDate
+    );
+
+    /**
+     * 查询小程序酒店房态库存日历。
+     */
+    @GetMapping("/mini-program/hotels/{hotelId}/inventory")
+    ApiResponse<PageResult<BffHotelInventoryDayView>> miniProgramHotelInventory(
+            @PathVariable("hotelId") String hotelId,
+            @RequestParam(value = "roomTypeId", required = false) String roomTypeId,
+            @RequestParam(value = "ratePlanId", required = false) String ratePlanId,
+            @RequestParam(value = "startDate", required = false) String startDate,
+            @RequestParam(value = "endDate", required = false) String endDate,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
 }

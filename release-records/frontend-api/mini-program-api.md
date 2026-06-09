@@ -129,6 +129,15 @@ X-Body-Sha256
 | CRM 入口 | GET | `/api/bff/crm/entries/services` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 服务工具 |
 | CRM 入口 | GET | `/api/bff/crm/entries/items/{itemNo}` | 登录 | path `itemNo` | `CrmEntryConfigItemView` | 会员功能入口配置详情 |
 
+### 酒店 BFF
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 酒店 | GET | `/api/bff/hotels` | 登录 | query `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<BffHotelProfileView>` | 小程序酒店首页列表，只返回后台已发布酒店资料 |
+| 酒店 | GET | `/api/bff/hotels/{hotelId}` | 登录 | path `hotelId` | `BffHotelDetailResponse` | 酒店详情，返回酒店资料和可售房型价规 |
+| 酒店 | GET | `/api/bff/hotels/{hotelId}/rooms` | 登录 | path `hotelId`, query `checkInDate?`, `checkOutDate?` | `List<BffHotelRoomView>` | 酒店房型和可售价规；日期库存仍以房态接口和确认单为准 |
+| 酒店 | GET | `/api/bff/hotels/{hotelId}/inventory` | 登录 | path `hotelId`, query `roomTypeId?`, `ratePlanId?`, `startDate?`, `endDate?`, `page/current?`, `size/pageSize?` | `PageResult<BffHotelInventoryDayView>` | 酒店房态库存日历，用于选房前展示可售库存 |
+
 ### 优惠、订单和支付
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
@@ -406,6 +415,10 @@ X-Body-Sha256
 | `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status` |
+| `BffHotelProfileView` | `hotelId`、`hotelName`、`label`、`heroTitle`、`heroSubtitle`、`address`、`areaText`、`latitude`、`longitude`、`introText/introRichText`、`phoneNumber`、`galleryImages`、`checkInTimeText`、`checkOutTimeText`、`bookingWindowDays`、`maxNights`、`maxRooms`、`channels`、`effectiveAt`、`expiredAt` |
+| `BffHotelRoomView` | `roomTypeId`、`hotelId`、`kind`、`inventoryType`、`titleTemplate`、`subtitleTemplate`、`imageUrl`、`galleryImages`、`floorText`、`areaText`、`bedText`、`breakfastText`、`baseAdultCount`、`baseChildCount`、`maxAdultCount`、`maxChildCount`、`capacityText`、`includeText`、`facilityTags`、`filterKeys`、`sortOrder`、`ratePlans` |
+| `BffHotelInventoryDayView` | `inventoryId`、`hotelId`、`hotelName`、`roomTypeId`、`roomTypeTitle`、`ratePlanId`、`ratePlanTitle`、`date`、`price`、`marketPrice`、`totalStock`、`soldStock`、`lockedStock`、`availableStock`、`safetyStock`、`saleStatus`、`stopSell`、`closedToArrival`、`closedToDeparture`、`minLos`、`maxLos`、`restrictionReason` |
+| `BffHotelDetailResponse` | `profile` 为 `BffHotelProfileView`；`rooms` 为 `List<BffHotelRoomView>` |
 | `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`createdAt`；不包含 `userId` |
 | `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
 | `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
@@ -421,6 +434,13 @@ X-Body-Sha256
 - `POST /api/bff/auth/refresh`
 
 除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 同时需要签名。上传图片接口 `POST /api/bff/files/images` 是例外：需要登录，但不需要签名。
+
+小程序酒店读取规则：
+
+- 前端先调用 `GET /api/bff/hotels`、`GET /api/bff/hotels/{hotelId}`、`GET /api/bff/hotels/{hotelId}/rooms` 或 `GET /api/bff/hotels/{hotelId}/inventory` 获取 `hotelId`、`roomTypeId`、`ratePlanId` 和日期房态。
+- 前端不直接调用 `/api/admin-config/hotel/**` 或 `/api/admin-config/mini-program/hotels/**`；这些是管理后台接口和 BFF 内部读取接口。
+- 酒店最终价格、连续日期库存、优惠券可用性和库存锁定以 `POST /api/bff/orders/confirm` 与 `POST /api/bff/orders` 为准，列表和房态接口只负责展示可选项。
+- 酒店下单 `OrderUnifiedRequest.sceneType` 固定传 `HOTEL`；`items[].itemId=hotelId`，`items[].skuId=ratePlanId`，`items[].attributes.roomTypeId/checkInDate/checkOutDate` 必填，`selectedCouponNos` 可传用户选择的优惠券编号。
 
 小程序广告登录后读取规则：
 

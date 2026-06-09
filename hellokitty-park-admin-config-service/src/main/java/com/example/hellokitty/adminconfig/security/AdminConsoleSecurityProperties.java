@@ -29,6 +29,8 @@ public class AdminConsoleSecurityProperties {
             "/api/admin-config/content/mini-program/ads",
             "/api/admin-config/content/mini-program/ads/**",
             "/api/admin-config/content/mini-program/slots/**",
+            "/api/admin-config/mini-program/hotels",
+            "/api/admin-config/mini-program/hotels/**",
             "/error"
     ));
 
