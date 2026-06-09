@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-09 | [管理后台酒店中心原生接口](changes/2026-06-09-admin-hotel-management-api.md) | 后端管理平台 | 新增/权限数据/字段补齐 | `/api/admin-config/hotel/profiles/**`、`/api/admin-config/hotel/rooms/**`、`/api/admin-config/hotel/inventory/**`、`/api/admin-config/hotel/rules/**` | 前端酒店资料、房型套餐、房态库存、入住取消规则可接真实后端接口；hkp-admin service 需要从裸 `/hotel/**` 改为 `/admin-config/hotel/**` | 本地 admin-config 编译通过；待发布工程师 UAT 发布后验证 |
 | 2026-06-09 | [管理后台票务中心原生接口](changes/2026-06-09-admin-ticket-management-api.md) | 后端管理平台 | 新增/权限数据/字段补齐 | `/api/admin-config/ticket/products/**`、`/api/admin-config/ticket/inventory/**` | 前端票务商品、票种实名、发布审核、库存日历可接真实后端接口；旧购票菜单接口保留为小程序入口配置 | 本地 admin-config 编译和测试通过；待发布工程师 UAT 发布后验证 |
 | 2026-06-09 | [管理后台小程序广告删除接口](changes/2026-06-09-admin-mini-program-ad-delete.md) | 后端管理平台 | 新增/权限数据/软删除 | `/api/content/mini-program/ad-pages/{id}`、`/api/content/mini-program/ad-slots/{id}`、`/api/content/mini-program/ads/{id}` | 广告页、资源位、广告配置页可接入删除按钮；删除为逻辑删除，列表和详情不再返回已删除记录 | 本地 admin-config 模块编译和测试通过；待发布工程师 UAT 发布后验证 |
 | 2026-06-08 | [BFF 会员状态和图片上传接口](changes/2026-06-08-bff-member-status-upload.md) | 小程序 | 新增/鉴权/签名规则 | `/api/bff/auth/member/status`、`/api/bff/files/images`、`/api/bff/auth/mini-program/login`、`/api/bff/auth/logout` | 小程序登录只换 BFF token；前端用 token 查询是否已关联会员资料；会员登出按钮调用 `/api/bff/auth/logout`；新增登录后图片上传，只返回 `imageUrl` | UAT 已通过服务器侧 Jenkins job shell fallback 发布 member、BFF；health 200，匿名状态/上传 401，测试 token 状态和上传 200 |

@@ -2,7 +2,7 @@
 
 ## 基线
 
-- 基线日期：2026-06-08
+- 基线日期：2026-06-09
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
 - 代码内 Path：`/api/admin-config/...`、`/api/content/mini-program/...`
@@ -11,7 +11,7 @@
 说明：
 
 - 本清单面向后端管理平台前端。
-- `admin-config` 服务当前负责 CMS 资源位、购票菜单、CRM 配置、促销增量发布、小程序广告等配置接口。
+- `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、酒店中心、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
 - 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
@@ -86,6 +86,10 @@
 | 票务中心 | 库存日历 | `TICKET_INVENTORY` | `TICKET_INVENTORY_EDIT` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_INVENTORY_UPDATE` |
 | 票务中心 | 票种规则 | `TICKET_RULE` | 复用票务商品编辑权限 | `API_ADMIN_TICKET_READ` |
 | 票务中心 | 发布审核 | `TICKET_AUDIT` | `TICKET_PRODUCT_STATUS` | `API_ADMIN_TICKET_READ`、`API_ADMIN_TICKET_PRODUCT_STATUS` |
+| 酒店中心 | 酒店资料 | `HOTEL_PROFILE` | `HOTEL_PROFILE_CREATE`、`HOTEL_PROFILE_EDIT`、`HOTEL_PROFILE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
+| 酒店中心 | 房型套餐 | `HOTEL_ROOM` | `HOTEL_ROOM_CREATE`、`HOTEL_ROOM_EDIT`、`HOTEL_ROOM_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
+| 酒店中心 | 房态库存 | `HOTEL_INVENTORY` | `HOTEL_INVENTORY_EDIT` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_UPDATE` |
+| 酒店中心 | 入住规则 | `HOTEL_RULE` | `HOTEL_RULE_CREATE`、`HOTEL_RULE_EDIT`、`HOTEL_RULE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | CRM 配置 | 会员等级 | `CRM_LEVEL` | `CRM_LEVEL_CREATE`、`CRM_LEVEL_EDIT`、`CRM_LEVEL_DELETE` | `API_ADMIN_CRM_LEVEL_READ`、`API_ADMIN_CRM_LEVEL_WRITE`、`API_ADMIN_CRM_LEVEL_DELETE` |
 | CRM 配置 | 会员权益 | `CRM_BENEFIT` | `CRM_BENEFIT_CREATE`、`CRM_BENEFIT_EDIT`、`CRM_BENEFIT_DELETE` | `API_ADMIN_CRM_BENEFIT_READ`、`API_ADMIN_CRM_BENEFIT_WRITE`、`API_ADMIN_CRM_BENEFIT_DELETE` |
 | CRM 配置 | 会员功能入口 | `CRM_ENTRY_ITEM` | `CRM_ENTRY_ITEM_CREATE`、`CRM_ENTRY_ITEM_EDIT`、`CRM_ENTRY_ITEM_DELETE` | `API_ADMIN_CRM_ENTRY_ITEM_READ`、`API_ADMIN_CRM_ENTRY_ITEM_WRITE`、`API_ADMIN_CRM_ENTRY_ITEM_DELETE` |
@@ -95,7 +99,7 @@
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ` |
 
-一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
+一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`HOTEL`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
 ### 基础接口
 
@@ -257,6 +261,38 @@
 - `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`。
 - `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
+
+### 酒店中心
+
+`/api/admin-config/hotel/**` 是后端管理平台酒店中心原生接口，覆盖前端 `/trade/hotel/profile`、`/trade/hotel/rooms`、`/trade/hotel/inventory`、`/trade/hotel/rules`。前端代理路径应使用 `/admin-config/hotel/**`，不要继续使用裸 `/hotel/**` mock 路径。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 酒店资料 | GET | `/api/admin-config/hotel/profiles` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelProfileView>` | 分页查询酒店资料、图集、定位、入住离店和发布字段 |
+| 酒店资料 | GET | `/api/admin-config/hotel/profiles/{id}` | path `id=hotelId/dbId` | `HotelProfileView` | 查询酒店资料详情 |
+| 酒店资料 | POST | `/api/admin-config/hotel/profiles` | `HotelProfileUpsertRequest` | `HotelProfileView` | 新增酒店资料 |
+| 酒店资料 | PUT | `/api/admin-config/hotel/profiles/{id}` | `HotelProfileUpsertRequest` | `HotelProfileView` | 编辑酒店资料 |
+| 酒店资料 | PATCH | `/api/admin-config/hotel/profiles/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `HotelProfileView` | 提交审核、发布、下线或归档 |
+| 房型套餐 | GET | `/api/admin-config/hotel/rooms` | query `keyword?`, `publishStatus?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelRoomView>` | 分页查询房型、套餐、设施、筛选标签和价规 |
+| 房型套餐 | GET | `/api/admin-config/hotel/rooms/{id}` | path `id=roomTypeId/dbId` | `HotelRoomView` | 查询房型套餐详情，返回聚合 `ratePlans` |
+| 房型套餐 | POST | `/api/admin-config/hotel/rooms` | `HotelRoomUpsertRequest` | `HotelRoomView` | 新增房型套餐和价规 |
+| 房型套餐 | PUT | `/api/admin-config/hotel/rooms/{id}` | `HotelRoomUpsertRequest` | `HotelRoomView` | 编辑房型套餐和价规 |
+| 房型套餐 | PATCH | `/api/admin-config/hotel/rooms/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `HotelRoomView` | 变更房型套餐发布状态 |
+| 房态库存 | GET | `/api/admin-config/hotel/inventory` | query `hotelId?`, `roomTypeId?`, `ratePlanId?`, `startDate?`, `endDate?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelInventoryDayView>` | 查询日期价格、库存、满房、停售和入住限制；未持久化日期会按房型价规合成默认日历行 |
+| 房态库存 | PUT | `/api/admin-config/hotel/inventory/{id}` | `HotelInventoryDayUpdateRequest` | `HotelInventoryDayView` | 编辑单日价格、市场价、总库存、安全线、停售、最少/最多入住晚数 |
+| 入住规则 | GET | `/api/admin-config/hotel/rules` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelBookingRuleView>` | 分页查询入住人数、联系人、发票、取消规则和核验方式 |
+| 入住规则 | POST | `/api/admin-config/hotel/rules` | `HotelBookingRuleUpsertRequest` | `HotelBookingRuleView` | 新增入住和取消规则 |
+| 入住规则 | PUT | `/api/admin-config/hotel/rules/{id}` | `HotelBookingRuleUpsertRequest` | `HotelBookingRuleView` | 编辑入住和取消规则 |
+| 入住规则 | PATCH | `/api/admin-config/hotel/rules/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `HotelBookingRuleView` | 变更规则发布状态 |
+
+字段和枚举：
+
+- `HotelProfileView` 对齐前端 `HotelProfile`：包含 `hotelId/hotelName/label/heroTitle/heroSubtitle/address/areaText/latitude/longitude/locationName/locationAddress/introText/introRichText/phoneNumber/galleryImages/checkInTimeText/checkOutTimeText/bookingWindowDays/maxNights/maxRooms/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `HotelRoomView` 对齐前端 `HotelRoomType`，并额外返回 `hotelId` 便于房态和后台联动；`ratePlans` 聚合自独立 `admin_hotel_rate_plan` 表。
+- `HotelInventoryDayView.inventoryId` 为房态库存编辑 ID，格式为 `hotelId~roomTypeId~ratePlanId~date`，前端 PUT 时原样放入 path。
+- `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
+- `saleStatus`/价规 `status` 支持 `onSale`、`offSale`、`soldOut`、`notStarted`、`restricted`。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_HOTEL_*` 对应 API 权限。
 
 ### CRM 会员等级配置
 
