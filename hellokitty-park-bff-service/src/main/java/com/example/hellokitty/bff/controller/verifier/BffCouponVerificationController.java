@@ -5,6 +5,7 @@ import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -16,8 +17,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 商米核销 APK 的 BFF 入口。
@@ -29,10 +35,16 @@ public class BffCouponVerificationController {
 
     private static final Logger log = LoggerFactory.getLogger(BffCouponVerificationController.class);
 
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
+
     private final AdminConfigClient adminConfigClient;
 
-    public BffCouponVerificationController(AdminConfigClient adminConfigClient) {
+    private final ObjectMapper objectMapper;
+
+    public BffCouponVerificationController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
         this.adminConfigClient = adminConfigClient;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping("/verify")
@@ -43,7 +55,11 @@ public class BffCouponVerificationController {
     ) {
         log.info("bff.verifier.coupon.verify coupon={} deviceNo={}",
                 maskCoupon(request.couponCode()), request.deviceNo());
-        return adminConfigClient.verifyCoupon(request);
+        try {
+            return adminConfigClient.verifyCoupon(request);
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "BFF_VERIFIER_VERIFY_FAILED", "核销服务暂不可用");
+        }
     }
 
     @GetMapping
@@ -54,7 +70,39 @@ public class BffCouponVerificationController {
             @RequestParam String deviceNo
     ) {
         log.info("bff.verifier.coupon.records deviceNo={} page={} pageSize={}", deviceNo, page, pageSize);
-        return adminConfigClient.couponVerificationRecords(page, pageSize, deviceNo);
+        try {
+            return adminConfigClient.couponVerificationRecords(page, pageSize, deviceNo);
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "BFF_VERIFIER_RECORDS_FAILED", "核销记录服务暂不可用");
+        }
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), fallbackCode);
+            String message = firstText(asString(response.get("message")), fallbackMessage);
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private String maskCoupon(String couponCode) {
