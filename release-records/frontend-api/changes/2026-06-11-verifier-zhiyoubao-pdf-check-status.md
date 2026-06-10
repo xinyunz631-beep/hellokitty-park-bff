@@ -32,4 +32,4 @@ payload = <orderRequest><order><orderCode>${couponCode}</orderCode></order></ord
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-thirdparty-service -am compile`。
 - UAT 已通过服务器侧 Jenkins job shell fallback 发布 `thirdparty`，提交 `41d8c30`；该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
 - UAT 复测 BFF 核销入口，thirdparty 日志已不再报“智游宝核销交易名未配置”，已进入 `envelope/send` 配置校验。
-- 当前 UAT 阻塞：`ZHIYOUBAO_GATEWAY_URL`、`ZHIYOUBAO_CORP_CODE`、`ZHIYOUBAO_USERNAME`、`ZHIYOUBAO_PRIVATE_KEY` 均未配置，最新错误为“智游宝网关地址未配置”。需要在 Nacos 或服务环境配置真实智游宝网关地址、企业码、用户名和私钥后才能完成真实券联调。
+- 后续 UAT 已补齐智游宝运行配置并完成网关联通，详见 [商米核销智游宝 UAT 网关联通](2026-06-11-verifier-zhiyoubao-uat-gateway.md)。

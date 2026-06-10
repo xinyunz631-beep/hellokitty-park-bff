@@ -167,6 +167,7 @@
 - 同一券码仅允许一条成功记录；成功后再次提交返回 `ADMIN_COUPON_ALREADY_VERIFIED`。
 - 正在处理的券码返回 `ADMIN_COUPON_VERIFICATION_BUSY`；失败记录允许再次提交重试。
 - APK 只提交券码和设备编号，智游宝网关地址、账号、私钥、交易名及 XML 模板只保存在服务端配置。
+- UAT 已配置智游宝网关和凭据；假券码复测已进入智游宝 `CHECK_STATUS_QUERY_REQ` 业务返回，拒绝码为 `ADMIN_COUPON_VERIFICATION_REJECTED`，消息为“外部订单号不存在”。
 
 ### 账号权限管理
 
