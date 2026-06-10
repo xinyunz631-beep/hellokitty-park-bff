@@ -1,6 +1,12 @@
 server:
   port: 8081
 
+logging:
+  level:
+    com.example.hellokitty.order.mapper: DEBUG
+    org.springframework.jdbc.core.JdbcTemplate: DEBUG
+    org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate: DEBUG
+
 spring:
   application:
     name: hellokitty-park-order-service
@@ -48,6 +54,7 @@ mybatis-plus:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 hellokitty:
   order:

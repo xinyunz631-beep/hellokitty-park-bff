@@ -113,4 +113,4 @@ xxl:
     appname: ${spring.application.name}
     port: ${XXL_JOB_EXECUTOR_PORT:9990}
     log-path: ./logs/xxl-job/${spring.application.name}
-    log-retention-days: 30
+    log-retention-days: 15
