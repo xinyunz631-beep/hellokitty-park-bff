@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
+import org.springframework.util.StreamUtils;
 import org.springframework.web.client.RestClient;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -126,8 +127,16 @@ public class ZhiyoubaoGatewayClient {
                     .uri(URI.create(requireText(properties.getGatewayUrl(), "智游宝网关地址未配置")))
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)
-                    .retrieve()
-                    .body(String.class);
+                    .exchange((request, response) -> {
+                        String body = StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8);
+                        if (response.getStatusCode().isError()) {
+                            throw new BizException(
+                                    "ZHIYOUBAO_HTTP_FAILED",
+                                    "智游宝接口HTTP状态异常: " + response.getStatusCode().value()
+                            );
+                        }
+                        return body;
+                    });
             ZhiyoubaoGatewayResponse response = parseResponse(responseBody);
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
