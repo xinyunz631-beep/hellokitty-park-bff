@@ -37,4 +37,7 @@
 - 本地联编通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-thirdparty-service -am compile`。
 - 本地定向单测通过：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-thirdparty-service -am -Dtest=CouponVerificationServiceTest,ZhiyoubaoGatewayClientVerificationTest,AdminConsoleSecurityPropertiesTest -Dsurefire.failIfNoSpecifiedTests=false test`。
 - 静态检查通过：`git diff --check`；触达 Java 文件未发现业务 SQL；`thirdparty-api` 和 common 下 thirdparty 包边界扫描无命中。
-- UAT 发布后需验证：匿名核销记录接口缺 `deviceNo` 返回业务错误；携带设备号可读取该设备记录；真实核销仍需智游宝测试券和 UAT 三方参数。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，提交 `6ab0cf7`，模块 `admin-config`、`thirdparty`。该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- UAT 数据库：当前 admin-config 未自动创建 Flyway schema history，已执行同源迁移文件 `V27__create_coupon_verification_tables.sql`；`admin_coupon_verification` 表存在，当前记录数为 0。
+- UAT smoke：`GET /api/admin-config/coupon-verifications` 匿名返回 `400 ADMIN_COUPON_DEVICE_NO_MISSING`；`GET /api/admin-config/coupon-verifications?deviceNo=SUNMI-T2&page=1&pageSize=5` 匿名返回 `200 OK`、`data=[]`；`/api/admin-config/status` 返回 `200 UP`。
+- 真实核销仍需智游宝测试券和 UAT 三方参数。
