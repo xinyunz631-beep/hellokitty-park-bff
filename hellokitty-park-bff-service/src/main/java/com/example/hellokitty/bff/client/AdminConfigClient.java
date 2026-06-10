@@ -6,6 +6,7 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.bff.hotel.BffHotelInventoryDayView;
 import com.example.hellokitty.bff.hotel.BffHotelProfileView;
 import com.example.hellokitty.bff.hotel.BffHotelRoomView;
+import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
@@ -114,6 +115,36 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @PathVariable("hotelId") String hotelId,
             @RequestParam(value = "roomTypeId", required = false) String roomTypeId,
             @RequestParam(value = "ratePlanId", required = false) String ratePlanId,
+            @RequestParam(value = "startDate", required = false) String startDate,
+            @RequestParam(value = "endDate", required = false) String endDate,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见票务商品列表。
+     */
+    @GetMapping("/mini-program/tickets/products")
+    ApiResponse<PageResult<BffTicketRecords.ProductView>> miniProgramTicketProducts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "productType", required = false) String productType,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见票务商品详情。
+     */
+    @GetMapping("/mini-program/tickets/products/{productCode}")
+    ApiResponse<BffTicketRecords.ProductView> miniProgramTicketProduct(@PathVariable("productCode") String productCode);
+
+    /**
+     * 查询小程序票务库存日历。
+     */
+    @GetMapping("/mini-program/tickets/products/{productCode}/calendar")
+    ApiResponse<PageResult<BffTicketRecords.InventoryDayView>> miniProgramTicketCalendar(
+            @PathVariable("productCode") String productCode,
+            @RequestParam(value = "skuId", required = false) String skuId,
             @RequestParam(value = "startDate", required = false) String startDate,
             @RequestParam(value = "endDate", required = false) String endDate,
             @RequestParam("page") int page,

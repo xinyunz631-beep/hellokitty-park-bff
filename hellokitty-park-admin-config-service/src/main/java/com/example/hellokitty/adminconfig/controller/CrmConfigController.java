@@ -127,7 +127,7 @@ public class CrmConfigController {
         return ApiResponse.ok(null);
     }
 
-    @GetMapping("/entries/items")
+    @GetMapping({"/entries/items", "/p1/items"})
     @Operation(summary = "查询会员功能入口配置", description = "后台配置使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "admin-config-http-crm-entry-item-list")
     public ApiResponse<List<CrmEntryConfigItemView>> entryItems(
@@ -137,7 +137,7 @@ public class CrmConfigController {
         return ApiResponse.ok(crmConfigService.listEntryConfigItems(itemType, false));
     }
 
-    @GetMapping("/entries/items/active")
+    @GetMapping({"/entries/items/active", "/p1/items/active"})
     @Operation(summary = "查询启用会员功能入口配置", description = "小程序展示使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "admin-config-http-crm-entry-item-active-list")
     public ApiResponse<List<CrmEntryConfigItemView>> activeEntryItems(
@@ -147,7 +147,7 @@ public class CrmConfigController {
         return ApiResponse.ok(crmConfigService.listEntryConfigItems(itemType, true));
     }
 
-    @GetMapping("/entries/items/{itemNo}")
+    @GetMapping({"/entries/items/{itemNo}", "/p1/items/{itemNo}"})
     @Operation(summary = "查询会员功能入口配置详情", description = "后台编辑使用，Redis 先查，未命中再查 PostgreSQL。")
     @RateLimited(resource = "admin-config-http-crm-entry-item-detail")
     public ApiResponse<CrmEntryConfigItemView> entryItem(@PathVariable String itemNo) {
@@ -155,7 +155,7 @@ public class CrmConfigController {
         return ApiResponse.ok(crmConfigService.entryConfigItem(itemNo));
     }
 
-    @PostMapping("/entries/items")
+    @PostMapping({"/entries/items", "/p1/items"})
     @Operation(summary = "保存会员功能入口配置", description = "新增或更新商城、领券、兑换、酒店、服务入口配置，保存后刷新 Redis 缓存。")
     @RateLimited(resource = "admin-config-http-crm-entry-item-upsert")
     public ApiResponse<CrmEntryConfigItemView> upsertEntryItem(@Valid @RequestBody CrmEntryConfigItemUpsertRequest request) {
@@ -163,7 +163,7 @@ public class CrmConfigController {
         return ApiResponse.ok(crmConfigService.upsertEntryConfigItem(request));
     }
 
-    @DeleteMapping("/entries/items/{itemNo}")
+    @DeleteMapping({"/entries/items/{itemNo}", "/p1/items/{itemNo}"})
     @Operation(summary = "删除会员功能入口配置", description = "软删除会员功能入口配置并刷新 Redis 缓存。")
     @RateLimited(resource = "admin-config-http-crm-entry-item-delete")
     public ApiResponse<Void> deleteEntryItem(@PathVariable String itemNo) {

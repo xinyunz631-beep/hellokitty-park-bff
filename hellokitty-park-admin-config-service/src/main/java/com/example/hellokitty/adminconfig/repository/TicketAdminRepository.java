@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
@@ -26,6 +28,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +47,16 @@ public class TicketAdminRepository {
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private static final Set<String> PRODUCT_TYPES = Set.of("singleDay", "annualPass", "combo", "night", "channel");
+    private static final Set<String> PRODUCT_TYPES = Set.of(
+            "singleDay",
+            "annualPass",
+            "combo",
+            "night",
+            "channel",
+            "monthPass",
+            "activityPass",
+            "multiUseCard"
+    );
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
 
@@ -112,10 +124,21 @@ public class TicketAdminRepository {
     }
 
     public TicketProductView upsertProduct(TicketProductUpsertRequest request) {
-        String productCode = requireText(request.productCode(), "productCode");
+        return upsertProduct(null, request);
+    }
+
+    public TicketProductView upsertProduct(String identity, TicketProductUpsertRequest request) {
+        TicketProductRow existing = StringUtils.hasText(identity) ? resolveProduct(identity) : null;
+        String requestedProductCode = trimToNull(request.productCode());
+        String productCode = firstText(requestedProductCode, existing == null ? null : existing.productCode());
+        if (!StringUtils.hasText(productCode)) {
+            productCode = generateProductCode();
+        }
         String operator = normalizeOperator(request.operator());
         OffsetDateTime now = OffsetDateTime.now();
-        TicketProductRow existing = ticketAdminMapper.findProductRowByIdentity(productCode);
+        if (existing == null) {
+            existing = ticketAdminMapper.findProductRowByIdentity(productCode);
+        }
         List<TicketProductView.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
                 : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
@@ -290,6 +313,102 @@ public class TicketAdminRepository {
         return toInventoryView(row);
     }
 
+    public TicketInventoryBatchUpdateResponse updateInventoryBatch(TicketInventoryBatchUpdateRequest request) {
+        if (request == null || request.safeItems().isEmpty()) {
+            return new TicketInventoryBatchUpdateResponse(0, 0, List.of());
+        }
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<TicketInventoryBatchUpdateResponse.FailedItem> failedItems = new ArrayList<>();
+        List<TicketInventoryBatchUpdateRequest.Item> items = request.safeItems();
+        for (int index = 0; index < items.size(); index++) {
+            TicketInventoryBatchUpdateRequest.Item item = items.get(index);
+            try {
+                boolean updated = updateInventoryBatchItem(item, request.operator());
+                if (updated) {
+                    updatedCount++;
+                } else {
+                    skippedCount++;
+                }
+            } catch (BizException exception) {
+                failedItems.add(failedItem(index, item, exception.code(), exception.getMessage()));
+            } catch (RuntimeException exception) {
+                failedItems.add(failedItem(index, item, "ADMIN_TICKET_INVENTORY_BATCH_ITEM_FAILED", exception.getMessage()));
+            }
+        }
+        return new TicketInventoryBatchUpdateResponse(updatedCount, skippedCount, failedItems);
+    }
+
+    private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
+        if (item == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_BATCH_ITEM_INVALID", "库存批量更新项不能为空");
+        }
+        if (!hasInventoryBatchUpdates(item)) {
+            return false;
+        }
+        String inventoryNo = resolveBatchInventoryNo(item);
+        TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(inventoryNo);
+        if (existing == null) {
+            return false;
+        }
+        int minimumStock = existing.soldStock() + existing.lockedStock();
+        int totalStock = item.totalStock() == null
+                ? existing.totalStock()
+                : Math.max(item.totalStock(), minimumStock);
+        int safetyStock = item.safetyStock() == null
+                ? existing.safetyStock()
+                : Math.max(item.safetyStock(), 0);
+        int affected = ticketAdminMapper.updateExistingInventoryDay(
+                inventoryNo,
+                item.price() == null ? existing.price() : Math.max(item.price(), 0L),
+                totalStock,
+                safetyStock,
+                item.publishStatus() == null ? existing.publishStatus() : normalizePublishStatus(item.publishStatus()),
+                item.saleStatus() == null ? existing.saleStatus() : normalizeSaleStatus(item.saleStatus()),
+                item.restrictionReason() == null ? existing.restrictionReason() : trimToNull(item.restrictionReason()),
+                normalizeOperator(firstText(item.operator(), defaultOperator)),
+                OffsetDateTime.now()
+        );
+        return affected > 0;
+    }
+
+    private boolean hasInventoryBatchUpdates(TicketInventoryBatchUpdateRequest.Item item) {
+        return item.price() != null
+                || item.totalStock() != null
+                || item.safetyStock() != null
+                || item.publishStatus() != null
+                || item.saleStatus() != null
+                || item.restrictionReason() != null;
+    }
+
+    private String resolveBatchInventoryNo(TicketInventoryBatchUpdateRequest.Item item) {
+        String inventoryNo = firstText(item.inventoryNo(), item.id());
+        if (StringUtils.hasText(inventoryNo)) {
+            return inventoryNo;
+        }
+        String productCode = requireText(firstText(item.productCode(), item.productId()), "productCode");
+        String skuId = requireText(item.skuId(), "skuId");
+        LocalDate date = parseDate(requireText(firstText(item.date(), item.inventoryDate()), "date"));
+        return buildInventoryNo(productCode, skuId, date, item.timeSlot());
+    }
+
+    private TicketInventoryBatchUpdateResponse.FailedItem failedItem(
+            int index,
+            TicketInventoryBatchUpdateRequest.Item item,
+            String code,
+            String message
+    ) {
+        return new TicketInventoryBatchUpdateResponse.FailedItem(
+                index,
+                item == null ? null : firstText(item.inventoryNo(), item.id()),
+                item == null ? null : firstText(item.productCode(), item.productId()),
+                item == null ? null : item.skuId(),
+                item == null ? null : firstText(item.date(), item.inventoryDate()),
+                code,
+                StringUtils.hasText(message) ? message : "库存批量更新失败"
+        );
+    }
+
     private TicketProductView toProductView(TicketProductRow row) {
         List<TicketProductView.SkuRule> skuRules = readList(row.skuRules(), SKU_LIST_TYPE, defaultSkuRules(row.productCode(), row.minPrice()));
         List<TicketProductView.AuditRecord> audits = readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of());
@@ -425,13 +544,27 @@ public class TicketAdminRepository {
             return defaultSkuRules(productCode, 0L);
         }
         List<TicketProductView.SkuRule> normalized = new ArrayList<>();
+        Set<String> skuIds = new HashSet<>();
+        Set<String> variantCodes = new HashSet<>();
         int index = 1;
         for (TicketProductView.SkuRule rule : skuRules) {
             String id = firstText(rule.id(), productCode + "_sku_" + index);
+            if (!skuIds.add(id)) {
+                throw new BizException("ADMIN_TICKET_SKU_ID_DUPLICATE", "skuRules.id 不能重复");
+            }
+            String requestedVariantCode = trimToNull(rule.variantCode());
+            String variantCode = requestedVariantCode == null ? id : requestedVariantCode;
+            if (variantCodes.contains(variantCode)) {
+                if (requestedVariantCode != null) {
+                    throw new BizException("ADMIN_TICKET_SKU_VARIANT_DUPLICATE", "skuRules.variantCode 不能重复");
+                }
+                variantCode = generateVariantCode(productCode, index, variantCodes);
+            }
+            variantCodes.add(variantCode);
             normalized.add(new TicketProductView.SkuRule(
                     id,
                     productCode,
-                    firstText(rule.variantCode(), id),
+                    variantCode,
                     requireText(rule.name(), "skuRules.name"),
                     defaultText(rule.audience(), "普通游客"),
                     rule.basePrice(),
@@ -451,6 +584,31 @@ public class TicketAdminRepository {
             index++;
         }
         return normalized;
+    }
+
+    private String generateProductCode() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            String candidate = "TICKET_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) + "_" + suffix;
+            if (ticketAdminMapper.findProductRowByIdentity(candidate) == null) {
+                return candidate;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_PRODUCT_CODE_GENERATE_FAILED", "生成票务商品编码失败");
+    }
+
+    private String generateVariantCode(String productCode, int index, Set<String> usedVariantCodes) {
+        String base = productCode + "_sku_" + index;
+        if (!usedVariantCodes.contains(base)) {
+            return base;
+        }
+        for (int attempt = 0; attempt < 10; attempt++) {
+            String candidate = base + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+            if (!usedVariantCodes.contains(candidate)) {
+                return candidate;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_SKU_VARIANT_GENERATE_FAILED", "生成票种编码失败");
     }
 
     private List<TicketProductView.SkuRule> defaultSkuRules(String productCode, long price) {

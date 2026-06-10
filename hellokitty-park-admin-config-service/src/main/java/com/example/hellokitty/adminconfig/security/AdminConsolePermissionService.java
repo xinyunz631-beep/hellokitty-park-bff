@@ -14,6 +14,10 @@ import java.util.Set;
 @Service
 public class AdminConsolePermissionService {
 
+    private static final String CRM_ENTRY_ITEMS_PATH = "/api/admin-config/crm/entries/items";
+
+    private static final String CRM_P1_ITEMS_PATH = "/api/admin-config/crm/p1/items";
+
     private final AdminAccessRepository adminAccessRepository;
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
@@ -23,9 +27,10 @@ public class AdminConsolePermissionService {
     }
 
     public void verify(AdminConsoleUser user, String method, String path) {
+        String permissionPath = normalizePermissionPath(path);
         List<AdminConsoleApiPermission> matchedPermissions = adminAccessRepository.findEnabledApiPermissions(method)
                 .stream()
-                .filter(permission -> matches(permission.apiPath(), path))
+                .filter(permission -> matches(permission.apiPath(), permissionPath))
                 .toList();
         if (matchedPermissions.isEmpty() || user.superAdmin()) {
             return;
@@ -38,6 +43,16 @@ public class AdminConsolePermissionService {
         if (!allowed) {
             throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有控制台接口访问权限");
         }
+    }
+
+    static String normalizePermissionPath(String path) {
+        if (path == null) {
+            return "";
+        }
+        if (path.equals(CRM_P1_ITEMS_PATH) || path.startsWith(CRM_P1_ITEMS_PATH + "/")) {
+            return CRM_ENTRY_ITEMS_PATH + path.substring(CRM_P1_ITEMS_PATH.length());
+        }
+        return path;
     }
 
     private boolean matches(String pattern, String path) {

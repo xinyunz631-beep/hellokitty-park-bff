@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.controller;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
@@ -138,5 +140,15 @@ public class TicketAdminController {
     ) {
         log.info("编辑票务库存日历 id={} publishStatus={} saleStatus={}", id, request.publishStatus(), request.saleStatus());
         return ApiResponse.ok(ticketAdminService.updateInventoryDay(id, request));
+    }
+
+    @PostMapping("/inventory/batch")
+    @Operation(summary = "批量更新票务库存和价格", description = "仅更新已存在库存日历记录，返回成功、跳过和失败明细。")
+    @RateLimited(resource = "admin-config-http-ticket-inventory-batch-update")
+    public ApiResponse<TicketInventoryBatchUpdateResponse> updateInventoryBatch(
+            @Valid @RequestBody TicketInventoryBatchUpdateRequest request
+    ) {
+        log.info("批量更新票务库存 itemCount={}", request == null ? 0 : request.safeItems().size());
+        return ApiResponse.ok(ticketAdminService.updateInventoryBatch(request));
     }
 }

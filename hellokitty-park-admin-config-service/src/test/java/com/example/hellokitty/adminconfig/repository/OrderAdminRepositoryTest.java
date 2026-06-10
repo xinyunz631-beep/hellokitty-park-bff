@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -63,6 +64,28 @@ class OrderAdminRepositoryTest {
         assertThat(paymentSnapshot.get("refundChannel")).isEqualTo("微信支付");
         assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("processing");
         assertThat(riskFlags).contains("退款中");
+    }
+
+    @Test
+    void ordersAppliesMinuteRangeToMapper() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0))).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, "2026-06-10 09:00", "2026-06-10 09:30", 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture());
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:31:00+08:00"));
+    }
+
+    @Test
+    void ordersRejectsInvalidTimeRange() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-10 10:00", "2026-06-10 09:59", 1, 20))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_TIME_RANGE_INVALID");
     }
 
     @Test
@@ -149,6 +172,72 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateReview(eq("RV-1"), eq("visible"), payloadCaptor.capture(), eq("当前用户"), any());
         assertThat(payloadCaptor.getValue()).doesNotContain("blockedReason");
+    }
+
+    @Test
+    void addRemarkPersistsOrderRemark() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.updateOrderRemark(eq("ORD-1"), eq("客服已电话跟进"), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.addRemark("ORD-1", Map.of("remark", "客服已电话跟进"));
+
+        verify(mapper).updateOrderRemark(eq("ORD-1"), eq("客服已电话跟进"), any());
+        assertThat(response.get("action")).isEqualTo("添加订单备注");
+        assertThat(response.get("remark")).isEqualTo("客服已电话跟进");
+    }
+
+    @Test
+    void addRemarkRejectsTagsWithoutStorage() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.addRemark("ORD-1", Map.of(
+                "remark", "客服已电话跟进",
+                "tags", List.of("高风险")
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED");
+
+        verify(mapper, never()).updateOrderRemark(anyString(), anyString(), any());
+    }
+
+    @Test
+    void updateRiskRequiresStorage() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.updateRisk("ORD-1", Map.of(
+                "riskFlags", List.of("人工关注"),
+                "riskLevel", "low",
+                "riskStatus", "observing",
+                "reason", "客服关注"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_RISK_STORAGE_REQUIRED");
     }
 
     private OrderRow orderRow(

@@ -75,6 +75,8 @@ hellokitty:
         - /api/admin-config/content/mini-program/slots/**
         - /api/admin-config/mini-program/hotels
         - /api/admin-config/mini-program/hotels/**
+        - /api/admin-config/mini-program/tickets/products
+        - /api/admin-config/mini-program/tickets/products/**
         - /error
       jwt:
         issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}

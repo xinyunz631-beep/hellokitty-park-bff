@@ -6,7 +6,13 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSumma
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketVerificationRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TimelineEventRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -17,10 +23,14 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +67,14 @@ public class OrderAdminRepository {
 
     private static final Set<String> REVIEW_STATUSES = Set.of("pendingReview", "visible", "blocked");
 
+    private static final Set<String> PAYMENT_STATUSES = Set.of("unpaid", "paid", "refunding", "refunded");
+
+    private static final Set<String> REFUND_STATUSES = Set.of("none", "pending", "processing", "succeeded", "failed");
+
+    private static final Set<String> RECONCILIATION_STATUSES = Set.of("pending", "matched", "refund", "exception");
+
+    private static final Set<String> REMARK_VISIBILITIES = Set.of("internal", "customer_service");
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -69,17 +87,36 @@ public class OrderAdminRepository {
         this.objectMapper = objectMapper;
     }
 
-    public PageResult<Map<String, Object>> orders(String keyword, String businessType, String orderStatus, String channel, int page, int size) {
+    public PageResult<Map<String, Object>> orders(
+            String keyword,
+            String businessType,
+            String orderStatus,
+            String channel,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
-        long total = orderAdminMapper.countOrders(trimToNull(keyword), normalizedBusinessType, normalizedOrderStatus, normalizedChannel);
+        long total = orderAdminMapper.countOrders(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedOrderStatus,
+                normalizedChannel,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
         List<Map<String, Object>> list = orderAdminMapper.findOrders(
                         trimToNull(keyword),
                         normalizedBusinessType,
                         normalizedOrderStatus,
                         normalizedChannel,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
                         window.limit(),
                         window.offset()
                 )
@@ -98,19 +135,31 @@ public class OrderAdminRepository {
             String businessType,
             String aftersaleType,
             String aftersaleStatus,
+            String startAt,
+            String endAt,
             int page,
             int size
     ) {
         PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedType = normalizeOptional(aftersaleType, AFTERSALE_TYPES, "ADMIN_ORDER_AFTERSALE_TYPE_INVALID", "售后类型不合法");
         String normalizedStatus = normalizeOptional(aftersaleStatus, AFTERSALE_STATUSES, "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
-        long total = orderAdminMapper.countAftersales(trimToNull(keyword), normalizedBusinessType, normalizedType, normalizedStatus);
+        long total = orderAdminMapper.countAftersales(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedType,
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
         List<Map<String, Object>> list = orderAdminMapper.findAftersales(
                         trimToNull(keyword),
                         normalizedBusinessType,
                         normalizedType,
                         normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
                         window.limit(),
                         window.offset()
                 )
@@ -153,10 +202,13 @@ public class OrderAdminRepository {
             String businessType,
             String statusText,
             String logisticsStatus,
+            String startAt,
+            String endAt,
             int page,
             int size
     ) {
         PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedLogisticsStatus = normalizeOptional(logisticsStatus, LOGISTICS_STATUSES,
                 "ADMIN_ORDER_LOGISTICS_STATUS_INVALID", "物流状态不合法");
@@ -164,13 +216,17 @@ public class OrderAdminRepository {
                 trimToNull(keyword),
                 normalizedBusinessType,
                 trimToNull(statusText),
-                normalizedLogisticsStatus
+                normalizedLogisticsStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
         );
         List<Map<String, Object>> list = orderAdminMapper.findLogistics(
                         trimToNull(keyword),
                         normalizedBusinessType,
                         trimToNull(statusText),
                         normalizedLogisticsStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
                         window.limit(),
                         window.offset()
                 )
@@ -212,15 +268,32 @@ public class OrderAdminRepository {
         return toLogistics(resolveLogistics(row.logisticsId()));
     }
 
-    public PageResult<Map<String, Object>> reviews(String keyword, String businessType, String reviewStatus, int page, int size) {
+    public PageResult<Map<String, Object>> reviews(
+            String keyword,
+            String businessType,
+            String reviewStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedStatus = normalizeOptional(reviewStatus, REVIEW_STATUSES, "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
-        long total = orderAdminMapper.countReviews(trimToNull(keyword), normalizedBusinessType, normalizedStatus);
+        long total = orderAdminMapper.countReviews(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
         List<Map<String, Object>> list = orderAdminMapper.findReviews(
                         trimToNull(keyword),
                         normalizedBusinessType,
                         normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
                         window.limit(),
                         window.offset()
                 )
@@ -276,6 +349,355 @@ public class OrderAdminRepository {
                 .filter(item -> normalizedKeyword == null || contains(item.get("title"), normalizedKeyword) || contains(item.get("metricName"), normalizedKeyword))
                 .toList();
         return new PageResult<>(filtered.size(), filtered);
+    }
+
+    public Map<String, Object> workbench(String startAt, String endAt, String businessType, String channel) {
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        WorkbenchSummaryRow summary = orderAdminMapper.workbenchSummary(
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                normalizedBusinessType,
+                normalizedChannel
+        );
+        List<Map<String, Object>> todoItems = orderAdminMapper.findWorkbenchTodos(
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        normalizedBusinessType,
+                        normalizedChannel,
+                        50
+                )
+                .stream()
+                .map(this::toWorkbenchTodo)
+                .toList();
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("summary", toWorkbenchSummary(summary));
+        view.put("todoItems", todoItems);
+        view.put("timeRange", timeRangeView(timeWindow));
+        return view;
+    }
+
+    public Map<String, Object> timeline(String identity) {
+        OrderRow order = resolveOrder(identity);
+        List<Map<String, Object>> events = new ArrayList<>();
+        events.add(timelineEvent(
+                "order_created_" + order.id(),
+                "order",
+                "订单创建",
+                "success",
+                order.createdAt(),
+                "member",
+                firstText(order.contactName(), "游客"),
+                order.orderNo(),
+                order.payableAmountCent(),
+                "订单提交"
+        ));
+        if (order.paidAt() != null) {
+            events.add(timelineEvent(
+                    "order_paid_" + order.id(),
+                    "payment",
+                    "支付成功",
+                    "success",
+                    order.paidAt(),
+                    "system",
+                    paymentChannelName(order.paymentChannel()),
+                    order.payNo(),
+                    order.payableAmountCent(),
+                    "支付回调确认"
+            ));
+        }
+        if (order.canceledAt() != null) {
+            events.add(timelineEvent(
+                    "order_cancelled_" + order.id(),
+                    "order",
+                    "订单取消",
+                    "cancelled",
+                    order.canceledAt(),
+                    "system",
+                    "订单系统",
+                    order.orderNo(),
+                    null,
+                    firstText(order.remark(), "订单已取消或关闭")
+            ));
+        }
+        orderAdminMapper.findOrderTimelineEvents(order.orderNo())
+                .stream()
+                .map(this::toTimelineEvent)
+                .forEach(events::add);
+        events.sort(Comparator.comparing(item -> String.valueOf(item.get("occurredAt")), Comparator.reverseOrder()));
+
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("orderNo", order.orderNo());
+        view.put("events", events);
+        return view;
+    }
+
+    public Map<String, Object> addRemark(String identity, Map<String, Object> request) {
+        OrderRow order = resolveOrder(identity);
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "订单备注不能为空");
+        if (remark.length() > 512) {
+            throw new BizException("ADMIN_ORDER_REMARK_TOO_LONG", "订单备注不能超过 512 个字符");
+        }
+        validateUnsupportedTags(payload.get("tags"));
+        normalizeOptional(text(payload.get("visibility")), REMARK_VISIBILITIES,
+                "ADMIN_ORDER_REMARK_VISIBILITY_INVALID", "备注可见范围不合法");
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = orderAdminMapper.updateOrderRemark(order.orderNo(), remark, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_NOT_FOUND", "订单不存在");
+        }
+        return operationLog("order_remark_" + now.toInstant().toEpochMilli(), "添加订单备注", operator(payload), now, remark);
+    }
+
+    public Map<String, Object> updateRisk(String identity, Map<String, Object> request) {
+        resolveOrder(identity);
+        throw new BizException("ADMIN_ORDER_RISK_STORAGE_REQUIRED", "风险标签、等级和处理状态需要订单风险表支持，当前不能伪造风险处理成功");
+    }
+
+    public PageResult<Map<String, Object>> reconciliation(
+            String keyword,
+            String businessType,
+            String channel,
+            String paymentStatus,
+            String refundStatus,
+            String reconciliationStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        String normalizedPaymentStatus = normalizeOptional(paymentStatus, PAYMENT_STATUSES,
+                "ADMIN_ORDER_PAYMENT_STATUS_INVALID", "支付状态不合法");
+        String normalizedRefundStatus = normalizeOptional(refundStatus, REFUND_STATUSES,
+                "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
+        String normalizedReconciliationStatus = normalizeOptional(reconciliationStatus, RECONCILIATION_STATUSES,
+                "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
+        long total = orderAdminMapper.countReconciliationRows(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedChannel,
+                normalizedPaymentStatus,
+                normalizedRefundStatus,
+                normalizedReconciliationStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findReconciliationRows(
+                        trimToNull(keyword),
+                        normalizedBusinessType,
+                        normalizedChannel,
+                        normalizedPaymentStatus,
+                        normalizedRefundStatus,
+                        normalizedReconciliationStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toReconciliation)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
+        String exportFormat = normalizeOptional(text(mutable(request).get("exportFormat")), Set.of("xlsx", "csv"),
+                "ADMIN_ORDER_EXPORT_FORMAT_INVALID", "导出格式不合法");
+        if (exportFormat == null) {
+            throw new BizException("ADMIN_ORDER_EXPORT_FORMAT_REQUIRED", "导出格式不能为空");
+        }
+        throw new BizException("ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED", "对账导出任务需要导出任务表和文件存储支持，当前不能伪造导出任务");
+    }
+
+    public PageResult<Map<String, Object>> ticketVerifications(String keyword, String status, String startAt, String endAt, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        String normalizedStatus = normalizeTicketVerificationStatus(status);
+        long total = orderAdminMapper.countTicketVerifications(
+                trimToNull(keyword),
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findTicketVerifications(
+                        trimToNull(keyword),
+                        normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toTicketVerification)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<Map<String, Object>> hotelStays(
+            String keyword,
+            String stayStatus,
+            String checkInDate,
+            String checkOutDate,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedStayStatus = normalizeHotelStayStatus(stayStatus);
+        String normalizedCheckInDate = normalizeDate(checkInDate, "ADMIN_ORDER_HOTEL_CHECK_IN_DATE_INVALID", "入住日期格式不合法");
+        String normalizedCheckOutDate = normalizeDate(checkOutDate, "ADMIN_ORDER_HOTEL_CHECK_OUT_DATE_INVALID", "离店日期格式不合法");
+        long total = orderAdminMapper.countHotelStays(
+                trimToNull(keyword),
+                normalizedStayStatus,
+                normalizedCheckInDate,
+                normalizedCheckOutDate
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findHotelStays(
+                        trimToNull(keyword),
+                        normalizedStayStatus,
+                        normalizedCheckInDate,
+                        normalizedCheckOutDate,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toHotelStay)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    private Map<String, Object> toWorkbenchSummary(WorkbenchSummaryRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("pendingPaymentCount", row == null ? 0 : row.pendingPaymentCount());
+        view.put("aftersalePendingReviewCount", row == null ? 0 : row.aftersalePendingReviewCount());
+        view.put("fulfillmentPendingCount", row == null ? 0 : row.fulfillmentPendingCount());
+        view.put("logisticsExceptionCount", row == null ? 0 : row.logisticsExceptionCount());
+        view.put("reviewPendingCount", row == null ? 0 : row.reviewPendingCount());
+        view.put("riskOrderCount", row == null ? 0 : row.riskOrderCount());
+        view.put("paidAmountCent", row == null ? 0 : row.paidAmountCent());
+        view.put("refundAmountCent", row == null ? 0 : row.refundAmountCent());
+        return view;
+    }
+
+    private Map<String, Object> toWorkbenchTodo(WorkbenchTodoRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("todoType", row.todoType());
+        view.put("priority", row.priority());
+        view.put("orderNo", row.orderNo());
+        view.put("bizNo", row.bizNo());
+        view.put("businessType", row.businessType());
+        view.put("title", row.title());
+        view.put("status", row.status());
+        view.put("amountCent", row.amountCent());
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("routePath", row.routePath());
+        return view;
+    }
+
+    private Map<String, Object> toTimelineEvent(TimelineEventRow row) {
+        return timelineEvent(
+                row.eventId(),
+                row.eventType(),
+                row.eventName(),
+                row.eventStatus(),
+                row.occurredAt(),
+                row.operatorType(),
+                row.operatorName(),
+                row.bizNo(),
+                row.amountCent(),
+                row.remark()
+        );
+    }
+
+    private Map<String, Object> timelineEvent(
+            String eventId,
+            String eventType,
+            String eventName,
+            String eventStatus,
+            OffsetDateTime occurredAt,
+            String operatorType,
+            String operatorName,
+            String bizNo,
+            Long amountCent,
+            String remark
+    ) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("eventId", eventId);
+        view.put("eventType", eventType);
+        view.put("eventName", eventName);
+        view.put("eventStatus", eventStatus);
+        view.put("occurredAt", formatTime(occurredAt));
+        view.put("operatorType", operatorType);
+        view.put("operatorName", operatorName);
+        view.put("bizNo", bizNo);
+        view.put("amountCent", amountCent);
+        view.put("remark", firstText(remark, ""));
+        return view;
+    }
+
+    private Map<String, Object> toReconciliation(ReconciliationRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("rowId", row.rowId());
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("channel", row.channel());
+        view.put("paymentTradeNo", row.paymentTradeNo());
+        view.put("refundTradeNo", row.refundTradeNo());
+        view.put("paidAmountCent", row.paidAmountCent());
+        view.put("refundAmountCent", row.refundAmountCent());
+        view.put("netAmountCent", row.netAmountCent());
+        view.put("feeCent", row.feeCent());
+        view.put("couponAmountCent", row.couponAmountCent());
+        view.put("paymentStatus", row.paymentStatus());
+        view.put("refundStatus", row.refundStatus());
+        view.put("reconciliationStatus", row.reconciliationStatus());
+        view.put("exceptionReason", row.exceptionReason());
+        view.put("paidAt", formatTime(row.paidAt()));
+        view.put("refundedAt", formatTime(row.refundedAt()));
+        return view;
+    }
+
+    private Map<String, Object> toTicketVerification(TicketVerificationRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("verificationId", row.verificationId());
+        view.put("orderNo", row.orderNo());
+        view.put("ticketCode", row.ticketCode());
+        view.put("itemName", row.itemName());
+        view.put("holderNameMasked", maskName(row.holderName()));
+        view.put("holderMobileMasked", maskPhone(row.holderMobile()));
+        view.put("verificationStatus", row.verificationStatus());
+        view.put("gateName", row.gateName());
+        view.put("verifiedAt", formatTime(row.verifiedAt()));
+        view.put("refundStatus", row.refundStatus());
+        return view;
+    }
+
+    private Map<String, Object> toHotelStay(HotelStayRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("stayRecordId", row.stayRecordId());
+        view.put("orderNo", row.orderNo());
+        view.put("hotelName", row.hotelName());
+        view.put("roomName", row.roomName());
+        view.put("guestNameMasked", maskName(row.guestName()));
+        view.put("guestMobileMasked", maskPhone(row.guestMobile()));
+        view.put("checkInDate", row.checkInDate());
+        view.put("checkOutDate", row.checkOutDate());
+        view.put("stayStatus", row.stayStatus());
+        view.put("paidAmountCent", row.paidAmountCent());
+        view.put("refundStatus", row.refundStatus());
+        return view;
+    }
+
+    private Map<String, Object> timeRangeView(TimeWindow timeWindow) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("startAt", formatTime(timeWindow.startAt()));
+        view.put("endAt", timeWindow.endAt() == null ? null : formatTime(timeWindow.endAt()));
+        return view;
     }
 
     private Map<String, Object> toOrder(OrderRow row) {
@@ -827,6 +1249,17 @@ public class OrderAdminRepository {
         return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
     }
 
+    private String maskName(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String text = value.trim();
+        if (text.length() <= 1) {
+            return text;
+        }
+        return text.charAt(0) + "*";
+    }
+
     private String money(long cent) {
         return String.format(Locale.ROOT, "¥%.2f", cent / 100.0);
     }
@@ -890,6 +1323,77 @@ public class OrderAdminRepository {
         return null;
     }
 
+    private TimeWindow timeWindow(String startAt, String endAt) {
+        OffsetDateTime start = parseMinuteTime(startAt, "ADMIN_ORDER_TIME_RANGE_INVALID", "开始时间格式不合法");
+        OffsetDateTime end = parseMinuteTime(endAt, "ADMIN_ORDER_TIME_RANGE_INVALID", "结束时间格式不合法");
+        OffsetDateTime endExclusive = end == null ? null : end.plusMinutes(1);
+        if (start != null && endExclusive != null && !start.isBefore(endExclusive)) {
+            throw new BizException("ADMIN_ORDER_TIME_RANGE_INVALID", "开始时间不能晚于结束时间");
+        }
+        return new TimeWindow(start, end, endExclusive);
+    }
+
+    private OffsetDateTime parseMinuteTime(String value, String code, String message) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        try {
+            LocalDateTime localDateTime = LocalDateTime.parse(normalized, API_TIME_FORMATTER);
+            return localDateTime.atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException exception) {
+            try {
+                return OffsetDateTime.parse(normalized);
+            } catch (DateTimeParseException ignored) {
+                throw new BizException(code, message + "，请使用 yyyy-MM-dd HH:mm");
+            }
+        }
+    }
+
+    private String normalizeTicketVerificationStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return switch (value.trim()) {
+            case "pending", "unverified", "未核销" -> "pending";
+            case "verified", "success", "已核销" -> "verified";
+            case "refunded", "已退票" -> "refunded";
+            case "exception", "failed", "异常" -> "exception";
+            default -> throw new BizException("ADMIN_ORDER_TICKET_VERIFICATION_STATUS_INVALID", "票务核销状态不合法：" + value);
+        };
+    }
+
+    private String normalizeHotelStayStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return switch (value.trim()) {
+            case "pending", "待入住" -> "pending";
+            case "inHouse", "staying", "入住中" -> "inHouse";
+            case "checkedOut", "已离店" -> "checkedOut";
+            case "cancelled", "canceled", "取消" -> "cancelled";
+            case "exception", "异常" -> "exception";
+            default -> throw new BizException("ADMIN_ORDER_HOTEL_STAY_STATUS_INVALID", "酒店入住状态不合法：" + value);
+        };
+    }
+
+    private String normalizeDate(String value, String code, String message) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim()).toString();
+        } catch (DateTimeParseException exception) {
+            throw new BizException(code, message + "，请使用 yyyy-MM-dd");
+        }
+    }
+
+    private void validateUnsupportedTags(Object value) {
+        if (value instanceof List<?> tags && !tags.isEmpty()) {
+            throw new BizException("ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED", "订单备注标签需要独立落库表支持，当前仅支持写入运营备注");
+        }
+    }
+
     private String formatTime(OffsetDateTime value) {
         return value == null ? null : value.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(API_TIME_FORMATTER);
     }
@@ -901,5 +1405,8 @@ public class OrderAdminRepository {
     }
 
     private record PageWindow(int limit, int offset) {
+    }
+
+    private record TimeWindow(OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime endExclusive) {
     }
 }

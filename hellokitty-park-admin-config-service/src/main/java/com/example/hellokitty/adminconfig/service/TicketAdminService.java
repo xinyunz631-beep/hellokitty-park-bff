@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.service;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
@@ -49,7 +51,7 @@ public class TicketAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-ticket-product-update")
     public TicketProductView updateProduct(String id, TicketProductUpsertRequest request) {
-        return ticketAdminRepository.upsertProduct(request);
+        return ticketAdminRepository.upsertProduct(id, request);
     }
 
     @Transactional
@@ -76,5 +78,11 @@ public class TicketAdminService {
     @RateLimited(resource = "admin-config-ticket-inventory-update")
     public TicketInventoryDayView updateInventoryDay(String id, TicketInventoryDayUpdateRequest request) {
         return ticketAdminRepository.updateInventoryDay(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-inventory-batch-update")
+    public TicketInventoryBatchUpdateResponse updateInventoryBatch(TicketInventoryBatchUpdateRequest request) {
+        return ticketAdminRepository.updateInventoryBatch(request);
     }
 }

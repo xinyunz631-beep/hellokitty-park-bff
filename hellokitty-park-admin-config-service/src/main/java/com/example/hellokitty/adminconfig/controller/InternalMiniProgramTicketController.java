@@ -1,0 +1,98 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
+import com.example.hellokitty.adminconfig.service.TicketAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * BFF 调用的 admin-config 票务只读接口。
+ */
+@Tag(name = "后台票务内部只读接口")
+@RestController
+@RequestMapping("/api/admin-config/mini-program/tickets")
+public class InternalMiniProgramTicketController {
+
+    private static final Logger log = LoggerFactory.getLogger(InternalMiniProgramTicketController.class);
+
+    private static final String PUBLISHED = "published";
+
+    private static final String ON_SALE = "onSale";
+
+    private static final String MINI_PROGRAM_CHANNEL = "miniProgram";
+
+    private final TicketAdminService ticketAdminService;
+
+    public InternalMiniProgramTicketController(TicketAdminService ticketAdminService) {
+        this.ticketAdminService = ticketAdminService;
+    }
+
+    @GetMapping("/products")
+    @Operation(summary = "查询小程序可见票务商品", description = "BFF 使用，只返回已发布且包含 miniProgram 渠道的票务商品。")
+    @RateLimited(resource = "admin-config-http-mini-program-ticket-product-list")
+    public ApiResponse<PageResult<TicketProductView>> products(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String productType,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        log.info("内部查询小程序票务商品 keyword={} productType={} page={} size={}", keyword, productType, page, size);
+        return ApiResponse.ok(ticketAdminService.products(keyword, PUBLISHED, productType, MINI_PROGRAM_CHANNEL, page, size));
+    }
+
+    @GetMapping("/products/{productCode}")
+    @Operation(summary = "查询小程序可见票务商品详情", description = "BFF 使用，不可见商品返回业务错误。")
+    @RateLimited(resource = "admin-config-http-mini-program-ticket-product-detail")
+    public ApiResponse<TicketProductView> product(@PathVariable String productCode) {
+        log.info("内部查询小程序票务商品详情 productCode={}", productCode);
+        return ApiResponse.ok(requireVisibleProduct(productCode));
+    }
+
+    @GetMapping("/products/{productCode}/calendar")
+    @Operation(summary = "查询小程序票务库存日历", description = "BFF 使用，只返回已发布商品的 onSale 日历行。")
+    @RateLimited(resource = "admin-config-http-mini-program-ticket-calendar")
+    public ApiResponse<PageResult<TicketInventoryDayView>> calendar(
+            @PathVariable String productCode,
+            @RequestParam(required = false) String skuId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "30") int size
+    ) {
+        log.info("内部查询小程序票务日历 productCode={} skuId={} startDate={} endDate={} page={} size={}",
+                productCode, skuId, startDate, endDate, page, size);
+        TicketProductView product = requireVisibleProduct(productCode);
+        return ApiResponse.ok(ticketAdminService.inventoryDays(
+                product.productCode(),
+                skuId,
+                startDate,
+                endDate,
+                PUBLISHED,
+                ON_SALE,
+                page,
+                size
+        ));
+    }
+
+    private TicketProductView requireVisibleProduct(String productCode) {
+        TicketProductView product = ticketAdminService.product(productCode);
+        if (!PUBLISHED.equals(product.publishStatus())
+                || product.channels() == null
+                || !product.channels().contains(MINI_PROGRAM_CHANNEL)) {
+            throw new BizException("BFF_TICKET_PRODUCT_NOT_AVAILABLE", "票务商品未发布或不可见");
+        }
+        return product;
+    }
+}

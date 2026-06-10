@@ -419,4 +419,20 @@
             deleted = FALSE,
             version = admin_ticket_inventory_day.version + 1
     </insert>
+
+    <update id="updateExistingInventoryDay">
+        UPDATE admin_ticket_inventory_day
+           SET price = #{price},
+               total_stock = #{totalStock},
+               safety_stock = #{safetyStock},
+               publish_status = #{publishStatus},
+               sale_status = #{saleStatus},
+               restriction_reason = #{restrictionReason},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE inventory_no = #{inventoryNo}
+           AND deleted = FALSE
+    </update>
 </mapper>

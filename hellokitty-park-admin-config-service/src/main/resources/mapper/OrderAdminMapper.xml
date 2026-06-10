@@ -112,6 +112,148 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="WorkbenchSummaryRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$WorkbenchSummaryRow">
+        <constructor>
+            <arg column="pending_payment_count" javaType="_long"/>
+            <arg column="aftersale_pending_review_count" javaType="_long"/>
+            <arg column="fulfillment_pending_count" javaType="_long"/>
+            <arg column="logistics_exception_count" javaType="_long"/>
+            <arg column="review_pending_count" javaType="_long"/>
+            <arg column="risk_order_count" javaType="_long"/>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="WorkbenchTodoRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$WorkbenchTodoRow">
+        <constructor>
+            <arg column="todo_type" javaType="java.lang.String"/>
+            <arg column="priority" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="biz_no" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="route_path" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TimelineEventRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$TimelineEventRow">
+        <constructor>
+            <arg column="event_id" javaType="java.lang.String"/>
+            <arg column="event_type" javaType="java.lang.String"/>
+            <arg column="event_name" javaType="java.lang.String"/>
+            <arg column="event_status" javaType="java.lang.String"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_type" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="biz_no" javaType="java.lang.String"/>
+            <arg column="amount_cent" javaType="java.lang.Long"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ReconciliationRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReconciliationRow">
+        <constructor>
+            <arg column="row_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="payment_trade_no" javaType="java.lang.String"/>
+            <arg column="refund_trade_no" javaType="java.lang.String"/>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+            <arg column="net_amount_cent" javaType="_long"/>
+            <arg column="fee_cent" javaType="_long"/>
+            <arg column="coupon_amount_cent" javaType="_long"/>
+            <arg column="payment_status" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="reconciliation_status" javaType="java.lang.String"/>
+            <arg column="exception_reason" javaType="java.lang.String"/>
+            <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketVerificationRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$TicketVerificationRow">
+        <constructor>
+            <arg column="verification_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="ticket_code" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="holder_name" javaType="java.lang.String"/>
+            <arg column="holder_mobile" javaType="java.lang.String"/>
+            <arg column="verification_status" javaType="java.lang.String"/>
+            <arg column="gate_name" javaType="java.lang.String"/>
+            <arg column="verified_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="HotelStayRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$HotelStayRow">
+        <constructor>
+            <arg column="stay_record_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="room_name" javaType="java.lang.String"/>
+            <arg column="guest_name" javaType="java.lang.String"/>
+            <arg column="guest_mobile" javaType="java.lang.String"/>
+            <arg column="check_in_date" javaType="java.lang.String"/>
+            <arg column="check_out_date" javaType="java.lang.String"/>
+            <arg column="stay_status" javaType="java.lang.String"/>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="BusinessTypeExpression">
+        CASE o.scene_type
+            WHEN 'MALL' THEN 'mall'
+            WHEN 'HOTEL' THEN 'hotel'
+            WHEN 'DINING' THEN 'dining'
+            ELSE 'ticket'
+        END
+    </sql>
+
+    <sql id="FrontendChannelExpression">
+        CASE
+            WHEN UPPER(o.channel) LIKE '%ADMIN%' THEN 'admin'
+            WHEN UPPER(o.channel) LIKE '%OTA%' THEN 'ota'
+            WHEN UPPER(o.channel) LIKE '%OFFLINE%' THEN 'offline'
+            WHEN UPPER(o.channel) LIKE '%WECHAT_CHANNEL%' THEN 'wechat'
+            ELSE 'miniProgram'
+        END
+    </sql>
+
+    <sql id="FrontendPaymentStatusExpression">
+        CASE
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+            WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
+            WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
+            ELSE 'unpaid'
+        END
+    </sql>
+
+    <sql id="FrontendRefundStatusExpression">
+        CASE
+            WHEN o.order_status = 'REFUNDED'
+                OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
+                OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'SUCCESS' THEN 'succeeded'
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING') THEN 'processing'
+            WHEN COALESCE(refund_summary.latest_refund_status, 'NONE') = 'REJECTED'
+                OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'FAILED'
+                OR COALESCE(o.refund_status, 'NONE') = 'REJECTED' THEN 'failed'
+            WHEN COALESCE(refund_summary.refund_amount_cent, 0) &gt; 0 THEN 'processing'
+            ELSE 'none'
+        END
+    </sql>
+
     <sql id="OrderDerivedColumns">
         o.id::text AS id,
         o.order_no,
@@ -235,6 +377,12 @@
                     ELSE 'miniProgram'
                 END = #{channel}
         </if>
+        <if test="startAt != null">
+            AND o.created_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+            AND o.created_at &lt; #{endExclusive}
+        </if>
     </sql>
 
     <select id="countOrders" resultType="long">
@@ -307,6 +455,12 @@
         <if test="aftersaleStatus != null">
             AND aftersale_status = #{aftersaleStatus}
         </if>
+        <if test="startAt != null">
+            AND created_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+            AND created_at &lt; #{endExclusive}
+        </if>
     </sql>
 
     <select id="countAftersales" resultType="long">
@@ -374,6 +528,12 @@
         <if test="logisticsStatus != null">
             AND logistics_status = #{logisticsStatus}
         </if>
+        <if test="startAt != null">
+            AND updated_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+            AND updated_at &lt; #{endExclusive}
+        </if>
     </sql>
 
     <select id="countLogistics" resultType="long">
@@ -440,6 +600,12 @@
         <if test="reviewStatus != null">
             AND review_status = #{reviewStatus}
         </if>
+        <if test="startAt != null">
+            AND created_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+            AND created_at &lt; #{endExclusive}
+        </if>
     </sql>
 
     <select id="countReviews" resultType="long">
@@ -489,6 +655,781 @@
          WHERE review_id = #{reviewId}
            AND deleted = FALSE
     </update>
+
+    <select id="workbenchSummary" resultMap="WorkbenchSummaryRowMap">
+        SELECT COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PENDING_PAYMENT', 'PAYING')
+                      <if test="businessType != null">
+                        AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND o.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND o.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS pending_payment_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM admin_order_aftersale a
+                     LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+                    WHERE a.deleted = FALSE
+                      AND a.aftersale_status = 'pendingReview'
+                      <if test="businessType != null">
+                        AND a.business_type = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND a.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND a.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS aftersale_pending_review_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED')
+                      <if test="businessType != null">
+                        AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND o.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND o.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS fulfillment_pending_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM admin_order_logistics l
+                     LEFT JOIN park_order o ON o.order_no = l.order_no AND o.deleted = FALSE
+                    WHERE l.deleted = FALSE
+                      AND l.logistics_status = 'exception'
+                      <if test="businessType != null">
+                        AND l.business_type = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND l.updated_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND l.updated_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS logistics_exception_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM admin_order_review r
+                     LEFT JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
+                    WHERE r.deleted = FALSE
+                      AND r.review_status = 'pendingReview'
+                      <if test="businessType != null">
+                        AND r.business_type = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND r.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND r.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS review_pending_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND (
+                          o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CLOSED')
+                          OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED')
+                          OR EXISTS (
+                              SELECT 1
+                                FROM admin_order_logistics l
+                               WHERE l.order_no = o.order_no
+                                 AND l.deleted = FALSE
+                                 AND l.logistics_status = 'exception'
+                          )
+                      )
+                      <if test="businessType != null">
+                        AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND o.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND o.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS risk_order_count,
+               COALESCE((
+                   SELECT SUM(o.payable_amount_cent)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                      <if test="businessType != null">
+                        AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+                      </if>
+               ), 0) AS paid_amount_cent,
+               COALESCE((
+                   SELECT SUM(r.refund_amount_cent)
+                     FROM park_order_refund r
+                     JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
+                    WHERE r.refund_status NOT IN ('FAILED', 'REJECTED')
+                      <if test="businessType != null">
+                        AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                      </if>
+                      <if test="channel != null">
+                        AND <include refid="FrontendChannelExpression"/> = #{channel}
+                      </if>
+                      <if test="startAt != null">
+                        AND r.created_at &gt;= #{startAt}
+                      </if>
+                      <if test="endExclusive != null">
+                        AND r.created_at &lt; #{endExclusive}
+                      </if>
+               ), 0) AS refund_amount_cent
+    </select>
+
+    <select id="findWorkbenchTodos" resultMap="WorkbenchTodoRowMap">
+        SELECT todo_type,
+               priority,
+               order_no,
+               biz_no,
+               business_type,
+               title,
+               status,
+               amount_cent,
+               created_at,
+               route_path
+          FROM (
+              SELECT 'payment' AS todo_type,
+                     'normal' AS priority,
+                     20 AS priority_rank,
+                     o.order_no,
+                     o.order_no AS biz_no,
+                     <include refid="BusinessTypeExpression"/> AS business_type,
+                     '待支付跟进' AS title,
+                     'pendingPayment' AS status,
+                     o.payable_amount_cent AS amount_cent,
+                     o.created_at,
+                     '/trade/order/list' AS route_path
+                FROM park_order o
+               WHERE o.deleted = FALSE
+                 AND o.order_status IN ('PENDING_PAYMENT', 'PAYING')
+                 <if test="businessType != null">
+                   AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                 </if>
+                 <if test="channel != null">
+                   AND <include refid="FrontendChannelExpression"/> = #{channel}
+                 </if>
+                 <if test="startAt != null">
+                   AND o.created_at &gt;= #{startAt}
+                 </if>
+                 <if test="endExclusive != null">
+                   AND o.created_at &lt; #{endExclusive}
+                 </if>
+              UNION ALL
+              SELECT 'aftersale' AS todo_type,
+                     CASE WHEN a.aftersale_status = 'pendingReview' THEN 'high' ELSE 'normal' END AS priority,
+                     CASE WHEN a.aftersale_status = 'pendingReview' THEN 1 ELSE 30 END AS priority_rank,
+                     a.order_no,
+                     a.record_id AS biz_no,
+                     a.business_type,
+                     CASE a.aftersale_type
+                         WHEN 'cancel' THEN '取消申请'
+                         WHEN 'return' THEN '退货申请'
+                         WHEN 'exchange' THEN '换货申请'
+                         WHEN 'complaint' THEN '客诉处理'
+                         ELSE '退款申请'
+                     END AS title,
+                     a.aftersale_status AS status,
+                     CASE
+                         WHEN COALESCE(a.payload-&gt;&gt;'requestedAmount', '') ~ '^[0-9]+$'
+                             THEN (a.payload-&gt;&gt;'requestedAmount')::bigint
+                         ELSE 0
+                     END AS amount_cent,
+                     a.created_at,
+                     '/trade/order/aftersales' AS route_path
+                FROM admin_order_aftersale a
+                LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+               WHERE a.deleted = FALSE
+                 AND a.aftersale_status IN ('pendingReview', 'processing')
+                 <if test="businessType != null">
+                   AND a.business_type = #{businessType}
+                 </if>
+                 <if test="channel != null">
+                   AND <include refid="FrontendChannelExpression"/> = #{channel}
+                 </if>
+                 <if test="startAt != null">
+                   AND a.created_at &gt;= #{startAt}
+                 </if>
+                 <if test="endExclusive != null">
+                   AND a.created_at &lt; #{endExclusive}
+                 </if>
+              UNION ALL
+              SELECT 'fulfillment' AS todo_type,
+                     CASE WHEN l.logistics_status = 'exception' THEN 'high' ELSE 'normal' END AS priority,
+                     CASE WHEN l.logistics_status = 'exception' THEN 2 ELSE 40 END AS priority_rank,
+                     l.order_no,
+                     l.logistics_id AS biz_no,
+                     l.business_type,
+                     CASE WHEN l.logistics_status = 'exception' THEN '物流异常' ELSE '待发货' END AS title,
+                     l.logistics_status AS status,
+                     0 AS amount_cent,
+                     l.updated_at AS created_at,
+                     '/trade/order/fulfillment' AS route_path
+                FROM admin_order_logistics l
+                LEFT JOIN park_order o ON o.order_no = l.order_no AND o.deleted = FALSE
+               WHERE l.deleted = FALSE
+                 AND l.logistics_status IN ('pendingShipment', 'exception')
+                 <if test="businessType != null">
+                   AND l.business_type = #{businessType}
+                 </if>
+                 <if test="channel != null">
+                   AND <include refid="FrontendChannelExpression"/> = #{channel}
+                 </if>
+                 <if test="startAt != null">
+                   AND l.updated_at &gt;= #{startAt}
+                 </if>
+                 <if test="endExclusive != null">
+                   AND l.updated_at &lt; #{endExclusive}
+                 </if>
+              UNION ALL
+              SELECT 'review' AS todo_type,
+                     CASE
+                         WHEN COALESCE(r.payload-&gt;&gt;'rating', '') ~ '^[0-9]+$' AND (r.payload-&gt;&gt;'rating')::int &lt;= 2
+                             THEN 'high'
+                         ELSE 'normal'
+                     END AS priority,
+                     CASE
+                         WHEN COALESCE(r.payload-&gt;&gt;'rating', '') ~ '^[0-9]+$' AND (r.payload-&gt;&gt;'rating')::int &lt;= 2
+                             THEN 3
+                         ELSE 50
+                     END AS priority_rank,
+                     r.order_no,
+                     r.review_id AS biz_no,
+                     r.business_type,
+                     '评价待审核' AS title,
+                     r.review_status AS status,
+                     0 AS amount_cent,
+                     r.created_at,
+                     '/trade/order/risk' AS route_path
+                FROM admin_order_review r
+                LEFT JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
+               WHERE r.deleted = FALSE
+                 AND r.review_status = 'pendingReview'
+                 <if test="businessType != null">
+                   AND r.business_type = #{businessType}
+                 </if>
+                 <if test="channel != null">
+                   AND <include refid="FrontendChannelExpression"/> = #{channel}
+                 </if>
+                 <if test="startAt != null">
+                   AND r.created_at &gt;= #{startAt}
+                 </if>
+                 <if test="endExclusive != null">
+                   AND r.created_at &lt; #{endExclusive}
+                 </if>
+              UNION ALL
+              SELECT 'risk' AS todo_type,
+                     'high' AS priority,
+                     4 AS priority_rank,
+                     o.order_no,
+                     o.order_no AS biz_no,
+                     <include refid="BusinessTypeExpression"/> AS business_type,
+                     CASE
+                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE') THEN '退款风险'
+                         WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN '关闭订单'
+                         WHEN o.order_status = 'REFUNDED' THEN '已退款订单'
+                         ELSE '风险订单'
+                     END AS title,
+                     CASE
+                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE') THEN 'refunding'
+                         WHEN o.order_status = 'REFUNDED' THEN 'refunded'
+                         WHEN o.order_status = 'CANCELED' THEN 'cancelled'
+                         WHEN o.order_status = 'CLOSED' THEN 'closed'
+                         ELSE 'risk'
+                     END AS status,
+                     o.payable_amount_cent AS amount_cent,
+                     o.updated_at AS created_at,
+                     '/trade/order/risk' AS route_path
+                FROM park_order o
+               WHERE o.deleted = FALSE
+                 AND (
+                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CLOSED')
+                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED')
+                 )
+                 <if test="businessType != null">
+                   AND <include refid="BusinessTypeExpression"/> = #{businessType}
+                 </if>
+                 <if test="channel != null">
+                   AND <include refid="FrontendChannelExpression"/> = #{channel}
+                 </if>
+                 <if test="startAt != null">
+                   AND o.created_at &gt;= #{startAt}
+                 </if>
+                 <if test="endExclusive != null">
+                   AND o.created_at &lt; #{endExclusive}
+                 </if>
+          ) todo
+         ORDER BY priority_rank ASC, created_at DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findOrderTimelineEvents" resultMap="TimelineEventRowMap">
+        SELECT event_id,
+               event_type,
+               event_name,
+               event_status,
+               occurred_at,
+               operator_type,
+               operator_name,
+               biz_no,
+               amount_cent,
+               remark
+          FROM (
+              SELECT CONCAT('status_', e.id::text) AS event_id,
+                     LOWER(e.event_type) AS event_type,
+                     COALESCE(NULLIF(e.event_payload-&gt;&gt;'eventName', ''), '订单状态变更') AS event_name,
+                     COALESCE(e.to_status, e.from_status, 'SUCCESS') AS event_status,
+                     e.created_at AS occurred_at,
+                     LOWER(e.operator_type) AS operator_type,
+                     COALESCE(NULLIF(e.operator_id, ''), NULLIF(e.event_payload-&gt;&gt;'operatorName', ''), '系统') AS operator_name,
+                     e.order_no AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     COALESCE(NULLIF(e.event_payload-&gt;&gt;'remark', ''), NULLIF(e.event_payload-&gt;&gt;'message', '')) AS remark
+                FROM park_order_status_event e
+               WHERE e.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('refund_', r.id::text) AS event_id,
+                     'refund' AS event_type,
+                     '退款处理' AS event_name,
+                     r.refund_status AS event_status,
+                     COALESCE(r.completed_at, r.updated_at, r.created_at) AS occurred_at,
+                     'system' AS operator_type,
+                     '退款系统' AS operator_name,
+                     r.refund_no AS biz_no,
+                     r.refund_amount_cent AS amount_cent,
+                     COALESCE(NULLIF(r.reason, ''), NULLIF(r.error_message, '')) AS remark
+                FROM park_order_refund r
+               WHERE r.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('aftersale_', a.id::text) AS event_id,
+                     'aftersale' AS event_type,
+                     CASE a.aftersale_type
+                         WHEN 'cancel' THEN '取消申请'
+                         WHEN 'return' THEN '退货售后'
+                         WHEN 'exchange' THEN '换货售后'
+                         WHEN 'complaint' THEN '客诉处理'
+                         ELSE '退款售后'
+                     END AS event_name,
+                     a.aftersale_status AS event_status,
+                     a.updated_at AS occurred_at,
+                     'operator' AS operator_type,
+                     a.operator_name AS operator_name,
+                     a.record_id AS biz_no,
+                     CASE
+                         WHEN COALESCE(a.payload-&gt;&gt;'approvedAmount', '') ~ '^[0-9]+$'
+                             THEN (a.payload-&gt;&gt;'approvedAmount')::bigint
+                         WHEN COALESCE(a.payload-&gt;&gt;'requestedAmount', '') ~ '^[0-9]+$'
+                             THEN (a.payload-&gt;&gt;'requestedAmount')::bigint
+                         ELSE NULL
+                     END AS amount_cent,
+                     COALESCE(NULLIF(a.payload-&gt;&gt;'remark', ''), NULLIF(a.payload-&gt;&gt;'reason', '')) AS remark
+                FROM admin_order_aftersale a
+               WHERE a.deleted = FALSE
+                 AND a.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('logistics_', l.id::text) AS event_id,
+                     'fulfillment' AS event_type,
+                     l.status_text AS event_name,
+                     l.logistics_status AS event_status,
+                     l.updated_at AS occurred_at,
+                     'operator' AS operator_type,
+                     l.operator_name AS operator_name,
+                     l.logistics_id AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     COALESCE(NULLIF(l.payload-&gt;&gt;'remark', ''), NULLIF(l.payload-&gt;&gt;'exceptionReason', '')) AS remark
+                FROM admin_order_logistics l
+               WHERE l.deleted = FALSE
+                 AND l.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('review_', r.id::text) AS event_id,
+                     'review' AS event_type,
+                     '评价审核' AS event_name,
+                     r.review_status AS event_status,
+                     r.updated_at AS occurred_at,
+                     'operator' AS operator_type,
+                     r.operator_name AS operator_name,
+                     r.review_id AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     COALESCE(NULLIF(r.payload-&gt;&gt;'blockedReason', ''), NULLIF(r.payload-&gt;&gt;'content', '')) AS remark
+                FROM admin_order_review r
+               WHERE r.deleted = FALSE
+                 AND r.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('fulfillment_', f.id::text) AS event_id,
+                     'fulfillment' AS event_type,
+                     COALESCE(NULLIF(f.fulfillment_type, ''), '订单履约') AS event_name,
+                     f.fulfillment_status AS event_status,
+                     COALESCE(f.fulfilled_at, f.updated_at, f.created_at) AS occurred_at,
+                     'thirdparty' AS operator_type,
+                     COALESCE(NULLIF(f.vendor, ''), '履约系统') AS operator_name,
+                     f.fulfillment_no AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     COALESCE(NULLIF(f.error_message, ''), NULLIF(f.voucher_payload-&gt;&gt;'message', '')) AS remark
+                FROM park_order_fulfillment f
+               WHERE f.order_no = #{orderNo}
+          ) events
+         ORDER BY occurred_at DESC, event_id DESC
+    </select>
+
+    <update id="updateOrderRemark">
+        UPDATE park_order
+           SET remark = #{remark},
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="ReconciliationBaseCte">
+        WITH base AS (
+            SELECT o.id::text AS row_id,
+                   o.order_no,
+                   <include refid="BusinessTypeExpression"/> AS business_type,
+                   <include refid="FrontendChannelExpression"/> AS channel,
+                   o.pay_no AS payment_trade_no,
+                   COALESCE(refund_summary.pay_refund_no, refund_summary.refund_no) AS refund_trade_no,
+                   o.payable_amount_cent,
+                   o.discount_amount_cent,
+                   <include refid="FrontendPaymentStatusExpression"/> AS payment_status,
+                   <include refid="FrontendRefundStatusExpression"/> AS refund_status,
+                   COALESCE(refund_summary.refund_amount_cent, 0) AS refund_amount_cent,
+                   refund_summary.error_message AS refund_error_message,
+                   o.paid_at,
+                   refund_summary.refunded_at,
+                   o.contact_name,
+                   o.contact_phone
+              FROM park_order o
+              LEFT JOIN LATERAL (
+                  SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
+                         (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,
+                         (ARRAY_AGG(r.pay_refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS pay_refund_no,
+                         (ARRAY_AGG(r.refund_status ORDER BY r.updated_at DESC, r.id DESC))[1] AS latest_refund_status,
+                         (ARRAY_AGG(r.error_message ORDER BY r.updated_at DESC, r.id DESC))[1] AS error_message,
+                         MAX(COALESCE(r.completed_at, r.updated_at, r.created_at)) AS refunded_at
+                    FROM park_order_refund r
+                   WHERE r.order_no = o.order_no
+              ) refund_summary ON TRUE
+             WHERE o.deleted = FALSE
+               <if test="keyword != null">
+                 AND (
+                     o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                     OR o.pay_no ILIKE CONCAT('%', #{keyword}, '%')
+                     OR o.contact_name ILIKE CONCAT('%', #{keyword}, '%')
+                     OR o.contact_phone ILIKE CONCAT('%', #{keyword}, '%')
+                 )
+               </if>
+               <if test="businessType != null">
+                 AND <include refid="BusinessTypeExpression"/> = #{businessType}
+               </if>
+               <if test="channel != null">
+                 AND <include refid="FrontendChannelExpression"/> = #{channel}
+               </if>
+               <if test="startAt != null">
+                 AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+               </if>
+               <if test="endExclusive != null">
+                 AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+               </if>
+        ),
+        rows AS (
+            SELECT row_id,
+                   order_no,
+                   business_type,
+                   channel,
+                   payment_trade_no,
+                   refund_trade_no,
+                   CASE WHEN payment_status = 'unpaid' THEN 0 ELSE payable_amount_cent END AS paid_amount_cent,
+                   refund_amount_cent,
+                   CASE WHEN payment_status = 'unpaid' THEN 0 ELSE payable_amount_cent END - refund_amount_cent AS net_amount_cent,
+                   0 AS fee_cent,
+                   discount_amount_cent AS coupon_amount_cent,
+                   payment_status,
+                   refund_status,
+                   CASE
+                       WHEN refund_status = 'failed' OR payment_status = 'unpaid' THEN 'exception'
+                       WHEN refund_amount_cent &gt; 0 THEN 'refund'
+                       WHEN payment_status IN ('paid', 'refunding', 'refunded') THEN 'matched'
+                       ELSE 'pending'
+                   END AS reconciliation_status,
+                   CASE
+                       WHEN refund_status = 'failed' THEN COALESCE(NULLIF(refund_error_message, ''), '退款失败')
+                       WHEN payment_status = 'unpaid' THEN '订单未支付'
+                       ELSE NULL
+                   END AS exception_reason,
+                   paid_at,
+                   refunded_at
+              FROM base
+        )
+    </sql>
+
+    <select id="countReconciliationRows" resultType="long">
+        <include refid="ReconciliationBaseCte"/>
+        SELECT COUNT(1)
+          FROM rows
+         WHERE 1 = 1
+           <if test="paymentStatus != null">
+             AND payment_status = #{paymentStatus}
+           </if>
+           <if test="refundStatus != null">
+             AND refund_status = #{refundStatus}
+           </if>
+           <if test="reconciliationStatus != null">
+             AND reconciliation_status = #{reconciliationStatus}
+           </if>
+    </select>
+
+    <select id="findReconciliationRows" resultMap="ReconciliationRowMap">
+        <include refid="ReconciliationBaseCte"/>
+        SELECT row_id,
+               order_no,
+               business_type,
+               channel,
+               payment_trade_no,
+               refund_trade_no,
+               paid_amount_cent,
+               refund_amount_cent,
+               net_amount_cent,
+               fee_cent,
+               coupon_amount_cent,
+               payment_status,
+               refund_status,
+               reconciliation_status,
+               exception_reason,
+               paid_at,
+               refunded_at
+          FROM rows
+         WHERE 1 = 1
+           <if test="paymentStatus != null">
+             AND payment_status = #{paymentStatus}
+           </if>
+           <if test="refundStatus != null">
+             AND refund_status = #{refundStatus}
+           </if>
+           <if test="reconciliationStatus != null">
+             AND reconciliation_status = #{reconciliationStatus}
+           </if>
+         ORDER BY COALESCE(paid_at, refunded_at) DESC NULLS LAST, order_no DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="TicketVerificationBase">
+        FROM park_order_fulfillment f
+        JOIN park_order o ON o.order_no = f.order_no AND o.deleted = FALSE
+        LEFT JOIN park_order_item i ON i.order_no = f.order_no AND i.line_no = f.line_no
+        LEFT JOIN LATERAL (
+            SELECT r.refund_status
+              FROM park_order_refund r
+             WHERE r.order_no = f.order_no
+             ORDER BY r.updated_at DESC, r.id DESC
+             LIMIT 1
+        ) refund_summary ON TRUE
+       WHERE f.scene_type = 'TICKET'
+         <if test="keyword != null">
+           AND (
+               f.fulfillment_no ILIKE CONCAT('%', #{keyword}, '%')
+               OR f.voucher_code ILIKE CONCAT('%', #{keyword}, '%')
+               OR f.vendor_order_no ILIKE CONCAT('%', #{keyword}, '%')
+               OR o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+               OR o.contact_name ILIKE CONCAT('%', #{keyword}, '%')
+               OR o.contact_phone ILIKE CONCAT('%', #{keyword}, '%')
+           )
+         </if>
+         <if test="status != null">
+           AND CASE
+                   WHEN COALESCE(refund_summary.refund_status, 'NONE') IN ('SUCCESS', 'REFUNDED') THEN 'refunded'
+                   WHEN f.fulfillment_status = 'SUCCESS' THEN 'verified'
+                   WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN 'exception'
+                   ELSE 'pending'
+               END = #{status}
+         </if>
+         <if test="startAt != null">
+           AND COALESCE(f.fulfilled_at, f.updated_at, f.created_at) &gt;= #{startAt}
+         </if>
+         <if test="endExclusive != null">
+           AND COALESCE(f.fulfilled_at, f.updated_at, f.created_at) &lt; #{endExclusive}
+         </if>
+    </sql>
+
+    <select id="countTicketVerifications" resultType="long">
+        SELECT COUNT(1)
+        <include refid="TicketVerificationBase"/>
+    </select>
+
+    <select id="findTicketVerifications" resultMap="TicketVerificationRowMap">
+        SELECT f.fulfillment_no AS verification_id,
+               o.order_no,
+               COALESCE(f.voucher_code, '') AS ticket_code,
+               COALESCE(i.item_name, f.fulfillment_type, '票务履约') AS item_name,
+               o.contact_name AS holder_name,
+               o.contact_phone AS holder_mobile,
+               CASE
+                   WHEN COALESCE(refund_summary.refund_status, 'NONE') IN ('SUCCESS', 'REFUNDED') THEN 'refunded'
+                   WHEN f.fulfillment_status = 'SUCCESS' THEN 'verified'
+                   WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN 'exception'
+                   ELSE 'pending'
+               END AS verification_status,
+               COALESCE(NULLIF(f.vendor, ''), '票务履约') AS gate_name,
+               COALESCE(f.fulfilled_at, f.updated_at, f.created_at) AS verified_at,
+               CASE
+                   WHEN COALESCE(refund_summary.refund_status, 'NONE') = 'SUCCESS' THEN 'succeeded'
+                   WHEN COALESCE(refund_summary.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING') THEN 'processing'
+                   WHEN COALESCE(refund_summary.refund_status, 'NONE') IN ('FAILED', 'REJECTED') THEN 'failed'
+                   ELSE 'none'
+               END AS refund_status
+        <include refid="TicketVerificationBase"/>
+         ORDER BY COALESCE(f.fulfilled_at, f.updated_at, f.created_at) DESC, f.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="HotelStayRowsCte">
+        WITH base AS (
+            SELECT CONCAT(o.order_no, '_', i.line_no) AS stay_record_id,
+                   o.order_no,
+                   COALESCE(NULLIF(i.attributes-&gt;&gt;'hotelName', ''), NULLIF(i.attributes-&gt;&gt;'hotelTitle', ''), 'Hello Kitty 乐园酒店') AS hotel_name,
+                   i.item_name AS room_name,
+                   o.contact_name AS guest_name,
+                   o.contact_phone AS guest_mobile,
+                   CASE
+                       WHEN COALESCE(i.attributes-&gt;&gt;'checkInDate', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                           THEN i.attributes-&gt;&gt;'checkInDate'
+                       ELSE NULL
+                   END AS check_in_date,
+                   CASE
+                       WHEN COALESCE(i.attributes-&gt;&gt;'checkOutDate', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                           THEN i.attributes-&gt;&gt;'checkOutDate'
+                       ELSE NULL
+                   END AS check_out_date,
+                   o.order_status,
+                   o.refund_status,
+                   o.payable_amount_cent AS paid_amount_cent
+              FROM park_order o
+              JOIN park_order_item i ON i.order_no = o.order_no
+             WHERE o.deleted = FALSE
+               AND o.scene_type = 'HOTEL'
+               AND i.item_type = 'HOTEL_ROOM'
+               <if test="keyword != null">
+                 AND (
+                     o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                     OR o.contact_name ILIKE CONCAT('%', #{keyword}, '%')
+                     OR o.contact_phone ILIKE CONCAT('%', #{keyword}, '%')
+                     OR i.item_name ILIKE CONCAT('%', #{keyword}, '%')
+                     OR i.attributes::text ILIKE CONCAT('%', #{keyword}, '%')
+                 )
+               </if>
+        ),
+        rows AS (
+            SELECT stay_record_id,
+                   order_no,
+                   hotel_name,
+                   room_name,
+                   guest_name,
+                   guest_mobile,
+                   check_in_date,
+                   check_out_date,
+                   CASE
+                       WHEN order_status IN ('CANCELED', 'CLOSED') THEN 'cancelled'
+                       WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
+                           OR COALESCE(refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED') THEN 'exception'
+                       WHEN check_in_date IS NOT NULL AND CURRENT_DATE &lt; check_in_date::date THEN 'pending'
+                       WHEN check_in_date IS NOT NULL AND check_out_date IS NOT NULL
+                           AND CURRENT_DATE &gt;= check_in_date::date
+                           AND CURRENT_DATE &lt; check_out_date::date THEN 'inHouse'
+                       WHEN check_out_date IS NOT NULL AND CURRENT_DATE &gt;= check_out_date::date THEN 'checkedOut'
+                       ELSE 'pending'
+                   END AS stay_status,
+                   paid_amount_cent,
+                   CASE
+                       WHEN COALESCE(refund_status, 'NONE') = 'REFUNDED' THEN 'succeeded'
+                       WHEN COALESCE(refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'processing'
+                       WHEN COALESCE(refund_status, 'NONE') = 'REJECTED' THEN 'failed'
+                       ELSE 'none'
+                   END AS refund_status
+              FROM base
+        )
+    </sql>
+
+    <select id="countHotelStays" resultType="long">
+        <include refid="HotelStayRowsCte"/>
+        SELECT COUNT(1)
+          FROM rows
+         WHERE 1 = 1
+           <if test="stayStatus != null">
+             AND stay_status = #{stayStatus}
+           </if>
+           <if test="checkInDate != null">
+             AND check_in_date = #{checkInDate}
+           </if>
+           <if test="checkOutDate != null">
+             AND check_out_date = #{checkOutDate}
+           </if>
+    </select>
+
+    <select id="findHotelStays" resultMap="HotelStayRowMap">
+        <include refid="HotelStayRowsCte"/>
+        SELECT stay_record_id,
+               order_no,
+               hotel_name,
+               room_name,
+               guest_name,
+               guest_mobile,
+               check_in_date,
+               check_out_date,
+               stay_status,
+               paid_amount_cent,
+               refund_status
+          FROM rows
+         WHERE 1 = 1
+           <if test="stayStatus != null">
+             AND stay_status = #{stayStatus}
+           </if>
+           <if test="checkInDate != null">
+             AND check_in_date = #{checkInDate}
+           </if>
+           <if test="checkOutDate != null">
+             AND check_out_date = #{checkOutDate}
+           </if>
+         ORDER BY check_in_date DESC NULLS LAST, order_no DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
 
     <select id="analyticsSummary" resultMap="AnalyticsSummaryRowMap">
         SELECT COALESCE((SELECT COUNT(1) FROM park_order WHERE deleted = FALSE), 0) AS total_orders,

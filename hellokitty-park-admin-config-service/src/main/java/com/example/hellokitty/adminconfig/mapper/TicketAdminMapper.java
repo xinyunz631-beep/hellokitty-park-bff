@@ -111,6 +111,18 @@ public interface TicketAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateExistingInventoryDay(
+            @Param("inventoryNo") String inventoryNo,
+            @Param("price") long price,
+            @Param("totalStock") int totalStock,
+            @Param("safetyStock") int safetyStock,
+            @Param("publishStatus") String publishStatus,
+            @Param("saleStatus") String saleStatus,
+            @Param("restrictionReason") String restrictionReason,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     record TicketProductRow(
             String id,
             String productCode,

@@ -60,7 +60,8 @@ public class AdminConsoleSecurityConfiguration {
                 path = path.substring(contextPath.length());
             }
         }
-        return path.equals("/api/admin-config/crm/entries/items/active")
-                || path.startsWith("/api/admin-config/crm/entries/items/");
+        String permissionPath = AdminConsolePermissionService.normalizePermissionPath(path);
+        return permissionPath.equals("/api/admin-config/crm/entries/items/active")
+                || permissionPath.startsWith("/api/admin-config/crm/entries/items/");
     }
 }

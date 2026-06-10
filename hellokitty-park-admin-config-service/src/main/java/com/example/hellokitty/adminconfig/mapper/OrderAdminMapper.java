@@ -16,7 +16,9 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("orderStatus") String orderStatus,
-            @Param("channel") String channel
+            @Param("channel") String channel,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     List<OrderRow> findOrders(
@@ -24,6 +26,8 @@ public interface OrderAdminMapper {
             @Param("businessType") String businessType,
             @Param("orderStatus") String orderStatus,
             @Param("channel") String channel,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -36,7 +40,9 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("aftersaleType") String aftersaleType,
-            @Param("aftersaleStatus") String aftersaleStatus
+            @Param("aftersaleStatus") String aftersaleStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     List<AftersaleRow> findAftersales(
@@ -44,6 +50,8 @@ public interface OrderAdminMapper {
             @Param("businessType") String businessType,
             @Param("aftersaleType") String aftersaleType,
             @Param("aftersaleStatus") String aftersaleStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -62,7 +70,9 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("statusText") String statusText,
-            @Param("logisticsStatus") String logisticsStatus
+            @Param("logisticsStatus") String logisticsStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     List<LogisticsRow> findLogistics(
@@ -70,6 +80,8 @@ public interface OrderAdminMapper {
             @Param("businessType") String businessType,
             @Param("statusText") String statusText,
             @Param("logisticsStatus") String logisticsStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -89,13 +101,17 @@ public interface OrderAdminMapper {
     long countReviews(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
-            @Param("reviewStatus") String reviewStatus
+            @Param("reviewStatus") String reviewStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     List<ReviewRow> findReviews(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("reviewStatus") String reviewStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -111,6 +127,85 @@ public interface OrderAdminMapper {
     );
 
     AnalyticsSummaryRow analyticsSummary();
+
+    WorkbenchSummaryRow workbenchSummary(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("businessType") String businessType,
+            @Param("channel") String channel
+    );
+
+    List<WorkbenchTodoRow> findWorkbenchTodos(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("businessType") String businessType,
+            @Param("channel") String channel,
+            @Param("limit") int limit
+    );
+
+    List<TimelineEventRow> findOrderTimelineEvents(@Param("orderNo") String orderNo);
+
+    int updateOrderRemark(
+            @Param("orderNo") String orderNo,
+            @Param("remark") String remark,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countReconciliationRows(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("channel") String channel,
+            @Param("paymentStatus") String paymentStatus,
+            @Param("refundStatus") String refundStatus,
+            @Param("reconciliationStatus") String reconciliationStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<ReconciliationRow> findReconciliationRows(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("channel") String channel,
+            @Param("paymentStatus") String paymentStatus,
+            @Param("refundStatus") String refundStatus,
+            @Param("reconciliationStatus") String reconciliationStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    long countTicketVerifications(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<TicketVerificationRow> findTicketVerifications(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    long countHotelStays(
+            @Param("keyword") String keyword,
+            @Param("stayStatus") String stayStatus,
+            @Param("checkInDate") String checkInDate,
+            @Param("checkOutDate") String checkOutDate
+    );
+
+    List<HotelStayRow> findHotelStays(
+            @Param("keyword") String keyword,
+            @Param("stayStatus") String stayStatus,
+            @Param("checkInDate") String checkInDate,
+            @Param("checkOutDate") String checkOutDate,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     record OrderRow(
             String id,
@@ -211,6 +306,96 @@ public interface OrderAdminMapper {
             long pendingAftersales,
             long pendingLogistics,
             long pendingReviews
+    ) {
+    }
+
+    record WorkbenchSummaryRow(
+            long pendingPaymentCount,
+            long aftersalePendingReviewCount,
+            long fulfillmentPendingCount,
+            long logisticsExceptionCount,
+            long reviewPendingCount,
+            long riskOrderCount,
+            long paidAmountCent,
+            long refundAmountCent
+    ) {
+    }
+
+    record WorkbenchTodoRow(
+            String todoType,
+            String priority,
+            String orderNo,
+            String bizNo,
+            String businessType,
+            String title,
+            String status,
+            long amountCent,
+            OffsetDateTime createdAt,
+            String routePath
+    ) {
+    }
+
+    record TimelineEventRow(
+            String eventId,
+            String eventType,
+            String eventName,
+            String eventStatus,
+            OffsetDateTime occurredAt,
+            String operatorType,
+            String operatorName,
+            String bizNo,
+            Long amountCent,
+            String remark
+    ) {
+    }
+
+    record ReconciliationRow(
+            String rowId,
+            String orderNo,
+            String businessType,
+            String channel,
+            String paymentTradeNo,
+            String refundTradeNo,
+            long paidAmountCent,
+            long refundAmountCent,
+            long netAmountCent,
+            long feeCent,
+            long couponAmountCent,
+            String paymentStatus,
+            String refundStatus,
+            String reconciliationStatus,
+            String exceptionReason,
+            OffsetDateTime paidAt,
+            OffsetDateTime refundedAt
+    ) {
+    }
+
+    record TicketVerificationRow(
+            String verificationId,
+            String orderNo,
+            String ticketCode,
+            String itemName,
+            String holderName,
+            String holderMobile,
+            String verificationStatus,
+            String gateName,
+            OffsetDateTime verifiedAt,
+            String refundStatus
+    ) {
+    }
+
+    record HotelStayRow(
+            String stayRecordId,
+            String orderNo,
+            String hotelName,
+            String roomName,
+            String guestName,
+            String guestMobile,
+            String checkInDate,
+            String checkOutDate,
+            String stayStatus,
+            long paidAmountCent,
+            String refundStatus
     ) {
     }
 }

@@ -8,7 +8,6 @@ import java.util.List;
  * 票务商品新增或编辑请求。
  */
 public record TicketProductUpsertRequest(
-        @NotBlank(message = "productCode 不能为空")
         String productCode,
         @NotBlank(message = "title 不能为空")
         String title,
