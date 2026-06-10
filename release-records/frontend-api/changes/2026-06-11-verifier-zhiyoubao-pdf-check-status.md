@@ -30,4 +30,6 @@ payload = <orderRequest><order><orderCode>${couponCode}</orderCode></order></ord
 - PDF 已确认包含 `CHECK_STATUS_QUERY_REQ` 检票状态查询和 `QUERY_SUB_ORDER_CHECK_RECORD_REQ` 检票记录查询，未包含独立主动核销交易示例。
 - 本地定向单测通过：`~/.local/bin/mvn -q -pl hellokitty-park-thirdparty-service -Dtest=ZhiyoubaoGatewayClientVerificationTest test`。
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-thirdparty-service -am compile`。
-- 待发布 UAT 后复测 BFF 核销入口，确认错误不再停在“智游宝核销交易名未配置”。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `thirdparty`，提交 `41d8c30`；该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- UAT 复测 BFF 核销入口，thirdparty 日志已不再报“智游宝核销交易名未配置”，已进入 `envelope/send` 配置校验。
+- 当前 UAT 阻塞：`ZHIYOUBAO_GATEWAY_URL`、`ZHIYOUBAO_CORP_CODE`、`ZHIYOUBAO_USERNAME`、`ZHIYOUBAO_PRIVATE_KEY` 均未配置，最新错误为“智游宝网关地址未配置”。需要在 Nacos 或服务环境配置真实智游宝网关地址、企业码、用户名和私钥后才能完成真实券联调。
