@@ -50,8 +50,9 @@
 
 ## 发布状态
 
-本次不部署。UAT 发布后建议重点验证：
-
-- 四个列表接口 `startAt/endAt` 分钟级过滤边界。
-- 新增接口空态均返回 `total=0,list=[]` 或业务错误，不返回 500。
-- 有真实票务履约、酒店订单、退款订单数据时回读字段是否满足 hkp-admin 页面展示。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，提交 `9568edc`，模块 `admin-config,bff`。该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- 服务器侧构建：`hellokitty-park-admin-config-service` 和 `hellokitty-park-bff-service` Maven `BUILD SUCCESS`。
+- 进程状态：`hellokitty-admin-config`、`hellokitty-bff` 已重启并处于 `RUNNING`，内网 health 均返回 `status=UP`。
+- UAT 外部健康检查：`GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 OK`、`data.status=UP`，traceId=`e4b61e5539af4a5f8de3216334f14893`。
+- UAT 鉴权边界：匿名 `GET /api/admin-config/orders/workbench` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`c3d4462ed45d42ceb15b6fd2457ac36b`。
+- 受保护订单接口未使用控制台登录态做 200 回读；后续测试验证攻城狮需用管理端 token 覆盖四个列表 `startAt/endAt`、工作台、时间线、对账和履约空态/有数据。

@@ -34,5 +34,9 @@
 
 - 本地通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile`。
 - 本地 SQL 泄漏扫描通过：票务 repository/mapper/controller/BFF controller 未出现 Java 业务 SQL。
-- 本地联编尝试：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service -am compile` 未通过，阻塞在订单中心并行改动：`OrderAdminMapper` 方法已增加 `OffsetDateTime startAt/endAt` 参数，但 `OrderAdminRepository` 仍按旧签名调用。失败不在本次票务范围。
-- 本次按要求未部署。
+- 本地联编通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service -am compile`。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，提交 `9568edc`，模块 `admin-config,bff`。该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- 服务器侧构建：`hellokitty-park-admin-config-service` 和 `hellokitty-park-bff-service` Maven `BUILD SUCCESS`。
+- UAT 健康检查：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 OK`、`status=UP`，traceId=`30a4c46d6ad54124b628690906a5d73a`。
+- UAT BFF 鉴权边界：匿名 `GET /api/bff/tickets/products` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`0167940512c646a98416b0729eff4a9e`。
+- UAT 管理端内部票务商品链路：`GET /api/admin-config/mini-program/tickets/products` 返回 `200 OK`、`total=3`，traceId=`7c53c337ec1d4a54b84a23b460d0dc15`。

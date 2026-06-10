@@ -26,4 +26,5 @@
 
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`
 - 相关单测通过：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -Dtest=AdminConsolePermissionServiceTest,AdminConsoleSecurityPropertiesTest test`
-- 本次不部署。
+- UAT 已发布：服务器侧 Jenkins job shell fallback，分支 `uat`，提交 `9568edc`，模块 `admin-config,bff`。该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- UAT 兼容路径验证：`GET https://hellokitty-uat.yoursite.xin/api/admin-config/crm/p1/items/active` 返回 `200 OK`，当前返回 5 条启用服务入口，traceId=`ceb57369598140fcbe8c481fb83f52b8`。

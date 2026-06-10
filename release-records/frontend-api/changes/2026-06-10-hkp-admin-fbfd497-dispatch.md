@@ -169,11 +169,13 @@
 
 ## 【侍从室】总协调跟进
 
-- 当前状态：已派单，后端接口差距侦察已完成；订单中心 P0、票务中心 P0、CRM P1 兼容路径均已完成后端实现和 API 记录更新，待提交、发布 UAT 和测试复验。
+- 当前状态：已派单，后端接口差距侦察已完成；订单中心 P0、票务中心 P0、CRM P1 兼容路径均已完成后端实现、API 记录更新、提交推送和 UAT 发布，待测试验证攻城狮做登录态业务复验。
 - CRM P1 路径兼容已完成：`/api/admin-config/crm/p1/items/**` 复用 `/api/admin-config/crm/entries/items/**`，`admin-config` 编译和权限相关测试通过，待随 `admin-config` 发布 UAT。
 - 票务 P0 已完成：服务端生成 `productCode/variantCode`、扩展 `monthPass/activityPass/multiUseCard`、新增 `POST /api/admin-config/ticket/inventory/batch`、新增小程序 BFF `GET /api/bff/tickets/products`、`GET /api/bff/tickets/products/{productCode}`、`GET /api/bff/tickets/products/{productCode}/calendar`、`POST /api/bff/tickets/quote`；`hellokitty-park-bff-service -am compile` 通过，联编暂被订单中心并行改动的 Mapper 签名对齐阻塞。
 - 票务待接力：执行 `V26__extend_admin_ticket_p0_contract.sql` 后才能写入新票型；批量库存只更新已持久化库存行，运营需准备真实库存数据；票码实例、渠道映射、发布审核和支付后票码生成仍需后续 P0/P1 数据结构和订单链路实现。
 - 订单中心 P0 已完成：四个列表接口支持并真实过滤 `startAt/endAt`；新增 `workbench`、`timeline`、`remark`、`reconciliation`、`ticket-verifications`、`hotel-stays`；风险处理、对账导出、备注标签不伪造成功，分别返回需要持久化能力的业务错误；`OrderAdminRepositoryTest`、Mapper XML 校验和 `admin-config` 编译通过。
 - 联合验证：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service -am compile` 通过；`git diff --check` 通过；本次触达 Java 文件未发现业务 SQL 写在 Java 中。
+- UAT 发布：服务器侧 Jenkins job shell fallback 已发布 `admin-config,bff`，分支 `uat`，提交 `9568edc`；服务器侧 Maven `BUILD SUCCESS`，`hellokitty-admin-config` 和 `hellokitty-bff` 均已重启且 health `UP`。该 fallback 使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- UAT smoke：`/api/admin-config/status` 返回 `200 UP`；匿名 `/api/admin-config/orders/workbench` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`；`/api/admin-config/crm/p1/items/active` 返回 `200` 且当前 5 条；`/api/admin-config/mini-program/tickets/products` 返回 `200` 且 `total=3`；匿名 `/api/bff/tickets/products` 返回 `401 AUTH_TOKEN_MISSING`；`/bff/actuator/health` 返回 `200 UP`。
 - 不允许停留在检测或飞书通知。
 - 若后端判断某接口暂不实现，必须在本目录 release 文档明确差异原因、替代接口和前端适配口径。
