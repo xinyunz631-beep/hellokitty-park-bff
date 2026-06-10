@@ -11,7 +11,7 @@ import static org.mockito.Mockito.mock;
 class ZhiyoubaoGatewayClientVerificationTest {
 
     @Test
-    void verifyCouponRequiresVendorTransactionConfiguration() {
+    void verifyCouponDefaultsToPdfCheckStatusTransaction() {
         ZhiyoubaoApiProperties properties = new ZhiyoubaoApiProperties();
         ZhiyoubaoGatewayClient client = new ZhiyoubaoGatewayClient(
                 properties,
@@ -19,29 +19,29 @@ class ZhiyoubaoGatewayClientVerificationTest {
         );
 
         assertThatThrownBy(() -> client.verifyCoupon(new ZhiyoubaoVerifyCouponRequest("CODE-1", "SUNMI-T2")))
-                .hasMessage("智游宝核销交易名未配置");
+                .hasMessage("智游宝接口未启用");
     }
 
     @Test
-    void verifyCouponRequiresBothTemplatePlaceholders() {
+    void verifyCouponRequiresCouponPlaceholderForCustomTemplate() {
         ZhiyoubaoApiProperties properties = new ZhiyoubaoApiProperties();
         properties.getVerification().setTransactionName("VERIFY_REQ");
-        properties.getVerification().setPayloadTemplate("<verify><code>${couponCode}</code></verify>");
+        properties.getVerification().setPayloadTemplate("<verify><device>${deviceCode}</device></verify>");
         ZhiyoubaoGatewayClient client = new ZhiyoubaoGatewayClient(
                 properties,
                 mock(ThirdPartyApiCallLogRepository.class)
         );
 
         assertThatThrownBy(() -> client.verifyCoupon(new ZhiyoubaoVerifyCouponRequest("CODE-1", "SUNMI-T2")))
-                .hasMessage("智游宝核销 XML 模板必须包含设备占位符：${deviceNo} 或 ${deviceCode} 或 ${terminalNo}");
+                .hasMessage("智游宝核销 XML 模板必须包含 ${couponCode}");
     }
 
     @Test
-    void verifyCouponAcceptsAnyDevicePlaceholder() {
+    void verifyCouponFallsBackWhenNacosTemplateIsBlank() {
         ZhiyoubaoApiProperties properties = new ZhiyoubaoApiProperties();
         properties.setEnabled(true);
-        properties.getVerification().setTransactionName("VERIFY_REQ");
-        properties.getVerification().setPayloadTemplate("<verify><code>${couponCode}</code><device>${deviceCode}</device></verify>");
+        properties.getVerification().setTransactionName("");
+        properties.getVerification().setPayloadTemplate("");
         ZhiyoubaoGatewayClient client = new ZhiyoubaoGatewayClient(
                 properties,
                 mock(ThirdPartyApiCallLogRepository.class)

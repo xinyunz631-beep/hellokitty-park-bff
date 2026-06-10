@@ -58,6 +58,9 @@ public class ZhiyoubaoGatewayClient {
 
     public static final String CHECK_STATUS_QUERY_REQ = "CHECK_STATUS_QUERY_REQ";
 
+    private static final String DEFAULT_VERIFY_PAYLOAD_TEMPLATE =
+            "<orderRequest><order><orderCode>${couponCode}</orderCode></order></orderRequest>";
+
     public static final String SEND_CODE_CANCEL_NEW_REQ = "SEND_CODE_CANCEL_NEW_REQ";
 
     public static final String SEND_CODE_IMG_REQ = "SEND_CODE_IMG_REQ";
@@ -308,15 +311,15 @@ public class ZhiyoubaoGatewayClient {
     }
 
     /**
-     * 使用供应商分配的智游宝核销交易和 XML 模板核销电子券。
+     * 使用智游宝发码验码指南中的交易模板验证电子券。
      */
     public ZhiyoubaoGatewayResponse verifyCoupon(ZhiyoubaoVerifyCouponRequest request) {
         String transactionName = requireText(
-                properties.getVerification().getTransactionName(),
+                defaultText(properties.getVerification().getTransactionName(), CHECK_STATUS_QUERY_REQ),
                 "智游宝核销交易名未配置"
         );
         String template = requireText(
-                properties.getVerification().getPayloadTemplate(),
+                defaultText(properties.getVerification().getPayloadTemplate(), DEFAULT_VERIFY_PAYLOAD_TEMPLATE),
                 "智游宝核销 XML 模板未配置"
         );
         if (!template.contains("${couponCode}")) {
@@ -325,19 +328,14 @@ public class ZhiyoubaoGatewayClient {
                     "智游宝核销 XML 模板必须包含 ${couponCode}"
             );
         }
-        if (!template.contains("${deviceNo}") && !template.contains("${deviceCode}") && !template.contains("${terminalNo}")) {
-            throw new BizException(
-                    "ZHIYOUBAO_VERIFY_TEMPLATE_INVALID",
-                    "智游宝核销 XML 模板必须包含设备占位符：${deviceNo} 或 ${deviceCode} 或 ${terminalNo}"
-            );
-        }
         String deviceNo = requireText(request.deviceNo(), "智游宝核销设备编号不能为空");
         String payload = template
                 .replace("${couponCode}", escape(requireText(request.couponCode(), "智游宝核销券码不能为空")))
                 .replace("${deviceNo}", escape(deviceNo))
                 .replace("${deviceCode}", escape(deviceNo))
                 .replace("${terminalNo}", escape(deviceNo));
-        return send(new ZhiyoubaoGatewayRequest(transactionName, payload));
+        ZhiyoubaoGatewayResponse response = send(new ZhiyoubaoGatewayRequest(transactionName, payload));
+        return normalizeVerificationResponse(response);
     }
 
     public String signXmlMessage(String xmlMsg) {
@@ -449,6 +447,41 @@ public class ZhiyoubaoGatewayClient {
         }
     }
 
+    private ZhiyoubaoGatewayResponse normalizeVerificationResponse(ZhiyoubaoGatewayResponse response) {
+        if (response == null || !response.success()) {
+            return response;
+        }
+        Map<String, String> fields = response.fields() == null ? Map.of() : response.fields();
+        String checkStatus = blankToEmpty(fields.get("checkStatus")).trim();
+        if ("checked".equalsIgnoreCase(checkStatus) || checkQuantityCompleted(fields)) {
+            return new ZhiyoubaoGatewayResponse(
+                    response.transactionName(),
+                    "ZHIYOUBAO_COUPON_ALREADY_CHECKED",
+                    "该券已在智游宝完成核销",
+                    response.rawXml(),
+                    fields
+            );
+        }
+        return response;
+    }
+
+    private boolean checkQuantityCompleted(Map<String, String> fields) {
+        int needCheckNum = parseNonNegativeInt(fields.get("needCheckNum"));
+        int alreadyCheckNum = parseNonNegativeInt(fields.get("alreadyCheckNum"));
+        return needCheckNum > 0 && alreadyCheckNum >= needCheckNum;
+    }
+
+    private int parseNonNegativeInt(String value) {
+        if (!StringUtils.hasText(value)) {
+            return -1;
+        }
+        try {
+            return Math.max(Integer.parseInt(value.trim()), 0);
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
+
     private void collectLeafFields(Node node, Map<String, String> fields) {
         if (node.getNodeType() == Node.ELEMENT_NODE && leaf(node)) {
             fields.put(node.getNodeName(), node.getTextContent());
@@ -525,6 +558,10 @@ public class ZhiyoubaoGatewayClient {
             throw new BizException("ZHIYOUBAO_REQUEST_INVALID", message);
         }
         return value;
+    }
+
+    private static String defaultText(String value, String defaultValue) {
+        return StringUtils.hasText(value) ? value : defaultValue;
     }
 
     private static String blankToEmpty(String value) {

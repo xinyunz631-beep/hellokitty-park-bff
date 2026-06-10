@@ -31,7 +31,10 @@ hellokitty:
       connect-timeout: ${ZHIYOUBAO_CONNECT_TIMEOUT:3s}
       read-timeout: ${ZHIYOUBAO_READ_TIMEOUT:10s}
       verification:
-        # 由智游宝提供，禁止用核销状态查询交易替代主动核销交易。
-        transaction-name: ${ZHIYOUBAO_VERIFY_TRANSACTION_NAME:}
-        # 需包含 ${couponCode} 和至少一个设备占位符（${deviceNo}/${deviceCode}/${terminalNo}）。
+        # 按《智游宝平台发码验码接口开发指南》默认使用检票状态查询验码。
+        # 如供应商另行提供主动核销交易，可在 Nacos 覆盖为对应交易名。
+        transaction-name: ${ZHIYOUBAO_VERIFY_TRANSACTION_NAME:CHECK_STATUS_QUERY_REQ}
+        # 默认用扫码券码作为 orderCode 查询；如主动核销交易需要设备字段，可在模板中加入
+        # ${deviceNo}/${deviceCode}/${terminalNo} 占位符。
+        # 未配置时服务内置模板：<orderRequest><order><orderCode>${couponCode}</orderCode></order></orderRequest>
         payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}

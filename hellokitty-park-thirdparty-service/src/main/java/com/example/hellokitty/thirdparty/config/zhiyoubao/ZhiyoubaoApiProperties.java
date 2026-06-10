@@ -104,9 +104,10 @@ public class ZhiyoubaoApiProperties {
 
     public static class Verification {
 
-        private String transactionName = "";
+        private String transactionName = "CHECK_STATUS_QUERY_REQ";
 
-        private String payloadTemplate = "";
+        private String payloadTemplate =
+                "<orderRequest><order><orderCode>${couponCode}</orderCode></order></orderRequest>";
 
         public String getTransactionName() {
             return transactionName;
