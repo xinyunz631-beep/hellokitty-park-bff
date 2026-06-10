@@ -6,11 +6,9 @@ import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationRespons
 import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.mapper.CouponVerificationMapper;
 import com.example.hellokitty.adminconfig.repository.model.CouponVerificationRecord;
-import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
 
@@ -31,18 +29,9 @@ class CouponVerificationServiceTest {
 
     private final CouponVerificationService service = new CouponVerificationService(mapper, client);
 
-    private final AdminConsoleUser user = new AdminConsoleUser(
-            "ACC-1",
-            "operator",
-            "核销员",
-            "token-id",
-            Instant.now().plusSeconds(600),
-            false
-    );
-
     @Test
     void verifyPersistsSuccessfulZhiyoubaoResult() {
-        when(mapper.insertProcessing(anyString(), eq("Ticket-AbC"), eq("ACC-1"), eq("核销员"),
+        when(mapper.insertProcessing(anyString(), eq("Ticket-AbC"), eq("SUNMI-T2"), eq("设备-SUNMI-T2"),
                 eq("SUNMI-T2"), any())).thenReturn(1);
         when(client.verify("Ticket-AbC", "SUNMI-T2")).thenReturn(new ZhiyoubaoVerificationResult(
                 "VERIFY_REQ",
@@ -58,8 +47,8 @@ class CouponVerificationServiceTest {
                 "Ticket-AbC",
                 "乐园门票",
                 "SUCCESS",
-                "ACC-1",
-                "核销员",
+                "SUNMI-T2",
+                "设备-SUNMI-T2",
                 "SUNMI-T2",
                 "0",
                 "核销成功",
@@ -70,8 +59,7 @@ class CouponVerificationServiceTest {
         ));
 
         CouponVerificationResponse response = service.verify(
-                new VerifyCouponRequest(" Ticket-AbC ", " SUNMI-T2 "),
-                user
+                new VerifyCouponRequest(" Ticket-AbC ", " SUNMI-T2 ")
         );
 
         assertThat(response.status()).isEqualTo("SUCCESS");
@@ -81,11 +69,11 @@ class CouponVerificationServiceTest {
 
     @Test
     void verifyRejectsAlreadySuccessfulCouponWithoutCallingVendor() {
-        when(mapper.insertProcessing(anyString(), eq("USED-1"), eq("ACC-1"), eq("核销员"),
+        when(mapper.insertProcessing(anyString(), eq("USED-1"), eq("SUNMI-T2"), eq("设备-SUNMI-T2"),
                 eq("SUNMI-T2"), any())).thenReturn(0);
         when(mapper.findByCouponCode("USED-1")).thenReturn(record("USED-1", "SUCCESS"));
 
-        assertThatThrownBy(() -> service.verify(new VerifyCouponRequest("USED-1", "SUNMI-T2"), user))
+        assertThatThrownBy(() -> service.verify(new VerifyCouponRequest("USED-1", "SUNMI-T2")))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_COUPON_ALREADY_VERIFIED");
@@ -93,7 +81,7 @@ class CouponVerificationServiceTest {
 
     @Test
     void verifyPersistsVendorRejection() {
-        when(mapper.insertProcessing(anyString(), eq("INVALID-1"), eq("ACC-1"), eq("核销员"),
+        when(mapper.insertProcessing(anyString(), eq("INVALID-1"), eq("SUNMI-T2"), eq("设备-SUNMI-T2"),
                 eq("SUNMI-T2"), any())).thenReturn(1);
         when(client.verify("INVALID-1", "SUNMI-T2")).thenReturn(new ZhiyoubaoVerificationResult(
                 "VERIFY_REQ",
@@ -103,7 +91,7 @@ class CouponVerificationServiceTest {
                 Map.of()
         ));
 
-        assertThatThrownBy(() -> service.verify(new VerifyCouponRequest("INVALID-1", "SUNMI-T2"), user))
+        assertThatThrownBy(() -> service.verify(new VerifyCouponRequest("INVALID-1", "SUNMI-T2")))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_COUPON_VERIFICATION_REJECTED");
@@ -118,8 +106,8 @@ class CouponVerificationServiceTest {
                 couponCode,
                 "智游宝电子券",
                 status,
-                "ACC-1",
-                "核销员",
+                "SUNMI-T2",
+                "设备-SUNMI-T2",
                 "SUNMI-T2",
                 "",
                 "",

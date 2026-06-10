@@ -33,6 +33,21 @@ class ZhiyoubaoGatewayClientVerificationTest {
         );
 
         assertThatThrownBy(() -> client.verifyCoupon(new ZhiyoubaoVerifyCouponRequest("CODE-1", "SUNMI-T2")))
-                .hasMessage("智游宝核销 XML 模板必须包含 ${couponCode} 和 ${deviceNo}");
+                .hasMessage("智游宝核销 XML 模板必须包含设备占位符：${deviceNo} 或 ${deviceCode} 或 ${terminalNo}");
+    }
+
+    @Test
+    void verifyCouponAcceptsAnyDevicePlaceholder() {
+        ZhiyoubaoApiProperties properties = new ZhiyoubaoApiProperties();
+        properties.setEnabled(true);
+        properties.getVerification().setTransactionName("VERIFY_REQ");
+        properties.getVerification().setPayloadTemplate("<verify><code>${couponCode}</code><device>${deviceCode}</device></verify>");
+        ZhiyoubaoGatewayClient client = new ZhiyoubaoGatewayClient(
+                properties,
+                mock(ThirdPartyApiCallLogRepository.class)
+        );
+
+        assertThatThrownBy(() -> client.verifyCoupon(new ZhiyoubaoVerifyCouponRequest("CODE-1", "SUNMI-T2")))
+                .hasMessage("智游宝网关地址未配置");
     }
 }

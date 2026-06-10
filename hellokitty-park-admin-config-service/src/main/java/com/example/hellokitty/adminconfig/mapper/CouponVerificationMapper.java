@@ -60,4 +60,10 @@ public interface CouponVerificationMapper {
             @Param("offset") int offset,
             @Param("limit") int limit
     );
+
+    List<CouponVerificationRecord> findByDevice(
+            @Param("deviceNo") String deviceNo,
+            @Param("offset") int offset,
+            @Param("limit") int limit
+    );
 }

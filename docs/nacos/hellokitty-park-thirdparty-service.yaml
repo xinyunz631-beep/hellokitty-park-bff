@@ -33,5 +33,5 @@ hellokitty:
       verification:
         # 由智游宝提供，禁止用核销状态查询交易替代主动核销交易。
         transaction-name: ${ZHIYOUBAO_VERIFY_TRANSACTION_NAME:}
-        # 必须包含 ${couponCode} 和 ${deviceNo} 两个占位符。
+        # 需包含 ${couponCode} 和至少一个设备占位符（${deviceNo}/${deviceCode}/${terminalNo}）。
         payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}

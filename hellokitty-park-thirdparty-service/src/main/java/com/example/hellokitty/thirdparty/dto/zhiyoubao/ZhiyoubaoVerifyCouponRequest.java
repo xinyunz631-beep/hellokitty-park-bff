@@ -1,5 +1,6 @@
 package com.example.hellokitty.thirdparty.dto.zhiyoubao;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -10,9 +11,11 @@ import jakarta.validation.constraints.NotBlank;
  */
 public record ZhiyoubaoVerifyCouponRequest(
         @NotBlank(message = "券码不能为空")
+        @JsonAlias("couponNo")
         String couponCode,
 
         @NotBlank(message = "设备编号不能为空")
+        @JsonAlias({"deviceCode", "terminalNo"})
         String deviceNo
 ) {
 }

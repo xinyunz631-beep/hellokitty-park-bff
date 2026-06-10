@@ -137,4 +137,14 @@
         OFFSET #{offset}
         LIMIT #{limit}
     </select>
+
+    <select id="findByDevice" resultMap="couponVerificationRecordMap">
+        SELECT
+            <include refid="recordColumns"/>
+        FROM admin_coupon_verification
+        WHERE device_no = #{deviceNo}
+        ORDER BY COALESCE(verified_at, updated_at) DESC, id DESC
+        OFFSET #{offset}
+        LIMIT #{limit}
+    </select>
 </mapper>

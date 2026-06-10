@@ -6,7 +6,6 @@ import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationRespons
 import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.mapper.CouponVerificationMapper;
 import com.example.hellokitty.adminconfig.repository.model.CouponVerificationRecord;
-import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,16 +38,18 @@ public class CouponVerificationService {
         this.verificationClient = verificationClient;
     }
 
-    public CouponVerificationResponse verify(VerifyCouponRequest request, AdminConsoleUser user) {
+    public CouponVerificationResponse verify(VerifyCouponRequest request) {
         String couponCode = request.couponCode().trim();
         String deviceNo = request.deviceNo().trim();
-        String verificationNo = claim(couponCode, deviceNo, user);
+        String operatorAccountNo = operatorAccountNoByDevice(deviceNo);
+        String operatorName = operatorNameByDevice(deviceNo);
+        String verificationNo = claim(couponCode, deviceNo, operatorAccountNo, operatorName);
         log.info(
                 "admin.coupon.verify.start verificationNo={} coupon={} deviceNo={} operator={}",
                 verificationNo,
                 maskedCoupon(couponCode),
                 deviceNo,
-                user.username()
+                operatorName
         );
 
         ZhiyoubaoVerificationResult vendorResult;
@@ -115,24 +116,28 @@ public class CouponVerificationService {
         return toResponse(requireRecord(verificationNo));
     }
 
-    public List<CouponVerificationResponse> records(AdminConsoleUser user, int page, int pageSize) {
+    public List<CouponVerificationResponse> records(String deviceNo, int page, int pageSize) {
+        String normalizedDeviceNo = StringUtils.hasText(deviceNo) ? deviceNo.trim() : "";
+        if (!StringUtils.hasText(normalizedDeviceNo)) {
+            throw new BizException("ADMIN_COUPON_DEVICE_NO_MISSING", "设备编号不能为空");
+        }
         int normalizedPage = Math.max(page, 1);
         int normalizedSize = Math.min(Math.max(pageSize, 1), 100);
         int offset = (normalizedPage - 1) * normalizedSize;
-        return mapper.findByOperator(user.accountNo(), offset, normalizedSize)
+        return mapper.findByDevice(normalizedDeviceNo, offset, normalizedSize)
                 .stream()
                 .map(this::toResponse)
                 .toList();
     }
 
-    private String claim(String couponCode, String deviceNo, AdminConsoleUser user) {
+    private String claim(String couponCode, String deviceNo, String operatorAccountNo, String operatorName) {
         String verificationNo = nextVerificationNo();
         OffsetDateTime now = OffsetDateTime.now();
         int inserted = mapper.insertProcessing(
                 verificationNo,
                 couponCode,
-                user.accountNo(),
-                operatorName(user),
+                operatorAccountNo,
+                operatorName,
                 deviceNo,
                 now
         );
@@ -154,8 +159,8 @@ public class CouponVerificationService {
         int retried = mapper.retryFailed(
                 verificationNo,
                 couponCode,
-                user.accountNo(),
-                operatorName(user),
+                operatorAccountNo,
+                operatorName,
                 deviceNo,
                 now
         );
@@ -202,8 +207,12 @@ public class CouponVerificationService {
         );
     }
 
-    private String operatorName(AdminConsoleUser user) {
-        return firstNonBlank(user.displayName(), user.username());
+    private String operatorAccountNoByDevice(String deviceNo) {
+        return limited(deviceNo, 64);
+    }
+
+    private String operatorNameByDevice(String deviceNo) {
+        return "设备-" + limited(deviceNo, 122);
     }
 
     private String nextVerificationNo() {

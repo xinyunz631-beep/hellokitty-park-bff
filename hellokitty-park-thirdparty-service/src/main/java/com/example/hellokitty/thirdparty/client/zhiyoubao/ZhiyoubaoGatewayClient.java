@@ -319,15 +319,24 @@ public class ZhiyoubaoGatewayClient {
                 properties.getVerification().getPayloadTemplate(),
                 "智游宝核销 XML 模板未配置"
         );
-        if (!template.contains("${couponCode}") || !template.contains("${deviceNo}")) {
+        if (!template.contains("${couponCode}")) {
             throw new BizException(
                     "ZHIYOUBAO_VERIFY_TEMPLATE_INVALID",
-                    "智游宝核销 XML 模板必须包含 ${couponCode} 和 ${deviceNo}"
+                    "智游宝核销 XML 模板必须包含 ${couponCode}"
             );
         }
+        if (!template.contains("${deviceNo}") && !template.contains("${deviceCode}") && !template.contains("${terminalNo}")) {
+            throw new BizException(
+                    "ZHIYOUBAO_VERIFY_TEMPLATE_INVALID",
+                    "智游宝核销 XML 模板必须包含设备占位符：${deviceNo} 或 ${deviceCode} 或 ${terminalNo}"
+            );
+        }
+        String deviceNo = requireText(request.deviceNo(), "智游宝核销设备编号不能为空");
         String payload = template
                 .replace("${couponCode}", escape(requireText(request.couponCode(), "智游宝核销券码不能为空")))
-                .replace("${deviceNo}", escape(requireText(request.deviceNo(), "智游宝核销设备编号不能为空")));
+                .replace("${deviceNo}", escape(deviceNo))
+                .replace("${deviceCode}", escape(deviceNo))
+                .replace("${terminalNo}", escape(deviceNo));
         return send(new ZhiyoubaoGatewayRequest(transactionName, payload));
     }
 

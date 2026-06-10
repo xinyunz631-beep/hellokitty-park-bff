@@ -158,12 +158,12 @@
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 核销 | POST | `/api/admin-config/coupon-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 抢占券码处理权后，通过 `thirdparty-service` 调用智游宝核销并持久化结果 |
-| 核销记录 | GET | `/api/admin-config/coupon-verifications` | query `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询当前登录核销操作员本人的核销记录，单页最大 100 条 |
+| 核销记录 | GET | `/api/admin-config/coupon-verifications` | query `deviceNo`, `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询指定设备号的核销记录，单页最大 100 条 |
 
 核销规则：
 
-- 必须携带核销登录返回的 `Authorization: Bearer <accessToken>`。
-- 账号需拥有 `VERIFIER_OPERATOR` 角色及 `API_ADMIN_COUPON_VERIFY`、`API_ADMIN_COUPON_RECORD_READ` 权限。
+- 核销和记录接口是设备直连公开接口，不要求 `Authorization`。
+- APK 必须提交设备编号；记录接口缺少 `deviceNo` 返回 `ADMIN_COUPON_DEVICE_NO_MISSING`。
 - 同一券码仅允许一条成功记录；成功后再次提交返回 `ADMIN_COUPON_ALREADY_VERIFIED`。
 - 正在处理的券码返回 `ADMIN_COUPON_VERIFICATION_BUSY`；失败记录允许再次提交重试。
 - APK 只提交券码和设备编号，智游宝网关地址、账号、私钥、交易名及 XML 模板只保存在服务端配置。
@@ -603,8 +603,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `couponCode` | 是 | 商米设备扫描或手工录入的智游宝电子券码，最长 256 字符 |
-| `deviceNo` | 是 | 商米设备唯一标识，APK 使用厂商、型号和 Android ID 哈希生成，最长 128 字符 |
+| `couponCode` | 是 | 商米设备扫描或手工录入的智游宝电子券码，最长 256 字符；兼容别名 `couponNo` |
+| `deviceNo` | 是 | 商米设备唯一标识，APK 使用厂商、型号和 Android ID 哈希生成，最长 128 字符；兼容别名 `deviceCode`、`terminalNo` |
 
 ### `CouponVerificationResponse`
 
