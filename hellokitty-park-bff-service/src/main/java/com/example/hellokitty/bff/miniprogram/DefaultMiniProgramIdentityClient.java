@@ -6,12 +6,14 @@ import com.alipay.api.internal.util.AlipaySignature;
 import com.example.hellokitty.bff.security.MiniProgramSecurityProperties;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -162,12 +164,16 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
                 .build()
                 .toUri();
 
-        String responseBody = restClient.post()
-                .uri(uri)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("code", code))
-                .retrieve()
-                .body(String.class);
+        String responseBody = postWechatJson(
+                uri,
+                jsonBody(
+                        Map.of("code", code),
+                        "MINI_PROGRAM_WECHAT_PHONE_REQUEST_INVALID",
+                        "微信手机号接口请求报文生成失败"
+                ),
+                "MINI_PROGRAM_WECHAT_PHONE_HTTP_ERROR",
+                "微信手机号接口请求失败"
+        );
 
         if (!StringUtils.hasText(responseBody)) {
             throw new BizException("MINI_PROGRAM_WECHAT_PHONE_EMPTY_RESPONSE", "微信手机号接口返回为空");
@@ -211,17 +217,21 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
                 return cached.token();
             }
 
-            String responseBody = restClient.post()
-                    .uri(wechat.getStableAccessTokenUrl())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "grant_type", "client_credential",
-                            "appid", appId,
-                            "secret", wechat.getAppSecret(),
-                            "force_refresh", false
-                    ))
-                    .retrieve()
-                    .body(String.class);
+            String responseBody = postWechatJson(
+                    URI.create(wechat.getStableAccessTokenUrl()),
+                    jsonBody(
+                            Map.of(
+                                    "grant_type", "client_credential",
+                                    "appid", appId,
+                                    "secret", wechat.getAppSecret(),
+                                    "force_refresh", false
+                            ),
+                            "MINI_PROGRAM_WECHAT_TOKEN_REQUEST_INVALID",
+                            "微信 stable_token 请求报文生成失败"
+                    ),
+                    "MINI_PROGRAM_WECHAT_TOKEN_HTTP_ERROR",
+                    "微信 stable_token 请求失败"
+            );
 
             if (!StringUtils.hasText(responseBody)) {
                 throw new BizException("MINI_PROGRAM_WECHAT_TOKEN_EMPTY_RESPONSE", "微信 stable_token 接口返回为空");
@@ -436,6 +446,53 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         } catch (JacksonException exception) {
             throw new BizException(errorCode, errorMessage);
         }
+    }
+
+    private String jsonBody(Map<String, Object> payload, String errorCode, String errorMessage) {
+        try {
+            return objectMapper.writeValueAsString(payload);
+        } catch (JacksonException exception) {
+            throw new BizException(errorCode, errorMessage);
+        }
+    }
+
+    private String postWechatJson(URI uri, String requestBody, String errorCode, String errorMessage) {
+        byte[] bodyBytes = requestBody.getBytes(StandardCharsets.UTF_8);
+        try {
+            return restClient.post()
+                    .uri(uri)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(bodyBytes.length))
+                    .body(requestBody)
+                    .retrieve()
+                    .body(String.class);
+        } catch (RestClientResponseException exception) {
+            throw new BizException(
+                    errorCode,
+                    errorMessage + ": HTTP " + exception.getStatusCode().value()
+                            + upstreamErrorMessage(exception.getResponseBodyAsString(StandardCharsets.UTF_8))
+            );
+        }
+    }
+
+    private String upstreamErrorMessage(String responseBody) {
+        if (!StringUtils.hasText(responseBody)) {
+            return "";
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(responseBody, JSON_MAP_TYPE);
+            String errmsg = firstText(asString(response.get("errmsg")), asString(response.get("errcode")));
+            return StringUtils.hasText(errmsg) ? ": " + errmsg : "";
+        } catch (JacksonException exception) {
+            return ": " + abbreviated(responseBody.trim(), 200);
+        }
+    }
+
+    private String abbreviated(String value, int maxLength) {
+        if (value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength) + "...";
     }
 
     private MiniProgramIdentity mockOrFail(MiniProgramPlatform platform, String appId, String code, String message) {

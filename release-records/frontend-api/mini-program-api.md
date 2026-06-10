@@ -232,6 +232,17 @@ X-Body-Sha256
 - 本接口是 `POST` 写接口，需要 `Authorization: Bearer <accessToken>` 和 BFF 签名头。
 - 调用手机号授权前，建议先调用 `GET /api/bff/auth/member/status`；如果返回了 `memberInfo.phone`，前端不要再次拉起手机号授权。
 
+微信错误码补充：
+
+| 错误码 | 场景 | 前端处理 |
+| --- | --- | --- |
+| `MINI_PROGRAM_WECHAT_PHONE_CODE_REQUIRED` | 未提交微信 `getPhoneNumber` 返回的动态 `code` | 重新拉起手机号授权并提交新的 `event.detail.code` |
+| `MINI_PROGRAM_WECHAT_TOKEN_HTTP_ERROR` | BFF 请求微信 `stable_token` 发生 HTTP 错误 | 展示授权失败并允许重试；不要求前端改请求头 |
+| `MINI_PROGRAM_WECHAT_PHONE_HTTP_ERROR` | BFF 请求微信手机号接口发生 HTTP 错误 | 展示授权失败并允许重试；确认 `code` 来自手机号授权事件而不是 `wx.login` |
+| `MINI_PROGRAM_WECHAT_TOKEN_FAILED` | 微信 `stable_token` 返回业务错误码 | 展示授权失败并允许重试 |
+| `MINI_PROGRAM_WECHAT_PHONE_FAILED` | 微信手机号接口返回业务错误码 | 重新拉起手机号授权并提交新的动态 `code` |
+| `MINI_PROGRAM_WECHAT_PHONE_MISSING` | 微信响应成功但未返回手机号 | 提示用户重新授权或联系客服 |
+
 ### `MiniProgramMemberStatusResponse`
 
 用 `Authorization: Bearer <accessToken>` 调用。服务端会用 token 内部关联的小程序身份查询会员资料，不接受前端传 openId、memberNo 或 memberId。
