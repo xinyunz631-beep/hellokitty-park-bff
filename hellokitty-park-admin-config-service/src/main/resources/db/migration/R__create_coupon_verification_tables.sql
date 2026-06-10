@@ -27,6 +27,9 @@ COMMENT ON COLUMN admin_coupon_verification.device_no IS '商米核销设备编�
 CREATE INDEX IF NOT EXISTS idx_admin_coupon_verification_operator_time
     ON admin_coupon_verification (operator_account_no, updated_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_admin_coupon_verification_device_time
+    ON admin_coupon_verification (device_no, updated_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_admin_coupon_verification_status_time
     ON admin_coupon_verification (status, updated_at DESC);
 
@@ -68,7 +71,7 @@ INSERT INTO admin_access_permission (
     90,
     FALSE,
     'ENABLED',
-    '商米核销应用查询当前操作员核销记录',
+    '商米核销应用按设备号查询核销记录',
     'system',
     'system'
 )

@@ -24,6 +24,7 @@
 - 字段兼容：`couponCode` 兼容别名 `couponNo`；`deviceNo` 兼容别名 `deviceCode`、`terminalNo`。
 - 记录查询：新增必填 query `deviceNo`；缺失返回 `ADMIN_COUPON_DEVICE_NO_MISSING`。
 - 服务端归属：`operatorAccountNo` 写入设备号截断值，`operatorName` 写入 `设备-<deviceNo>`，不再依赖登录账号。
+- 数据库：新增版本化兜底迁移 `V27__create_coupon_verification_tables.sql`，确保 UAT 存在 `admin_coupon_verification` 表和设备号查询索引。
 
 ## 智游宝配置
 
