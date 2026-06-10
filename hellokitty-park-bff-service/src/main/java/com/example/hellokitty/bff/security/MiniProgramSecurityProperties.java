@@ -18,6 +18,8 @@ public class MiniProgramSecurityProperties {
     private List<String> publicPaths = new ArrayList<>(List.of(
             "/api/bff/auth/mini-program/login",
             "/api/bff/auth/refresh",
+            "/api/bff/verifier/coupon-verifications",
+            "/api/bff/verifier/coupon-verifications/**",
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",

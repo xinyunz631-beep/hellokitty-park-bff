@@ -7,6 +7,8 @@ import com.example.hellokitty.bff.hotel.BffHotelInventoryDayView;
 import com.example.hellokitty.bff.hotel.BffHotelProfileView;
 import com.example.hellokitty.bff.hotel.BffHotelRoomView;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
+import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
@@ -14,6 +16,8 @@ import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
@@ -149,5 +153,21 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @RequestParam(value = "endDate", required = false) String endDate,
             @RequestParam("page") int page,
             @RequestParam("size") int size
+    );
+
+    /**
+     * 通过后台核销服务调用智游宝核销电子券，并保留设备核销记录。
+     */
+    @PostMapping("/coupon-verifications/verify")
+    ApiResponse<BffCouponVerificationResponse> verifyCoupon(@RequestBody BffVerifyCouponRequest request);
+
+    /**
+     * 按设备号查询后台保存的核销记录。
+     */
+    @GetMapping("/coupon-verifications")
+    ApiResponse<List<BffCouponVerificationResponse>> couponVerificationRecords(
+            @RequestParam("page") int page,
+            @RequestParam("pageSize") int pageSize,
+            @RequestParam("deviceNo") String deviceNo
     );
 }

@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-10 | [商米核销 App BFF 免登录设备接口](changes/2026-06-10-verifier-bff-device-api.md) | 商米核销 App | 接口路径调整/鉴权调整/设备号交易员 | `/api/bff/verifier/coupon-verifications/**` | APK 不再登录；以 `deviceNo` 作为交易员；核销和记录查询统一调用 BFF 入口 | BFF 编译通过，APK 构建通过；待发布 BFF 后验证 UAT 匿名核销和记录查询 |
 | 2026-06-10 | [票务中心 UAT mock 图片修正](changes/2026-06-10-ticket-mock-images.md) | 小程序、后端管理平台 | 业务 mock 数据修正 | `/api/admin-config/mini-program/tickets/products`、`/api/bff/tickets/**`、`/api/admin-config/ticket/products/**` | 票务商品不再引用旧 404 图片，UAT 图片已换成票务/乐园场景图片 | 静态图片 URL 已验证 200；UAT 票务商品回读已全部切到新图 |
 | 2026-06-10 | [酒店 UAT mock 图片修正](changes/2026-06-10-hotel-mock-images.md) | 小程序、后端管理平台 | 业务 mock 数据修正 | `/api/admin-config/mini-program/hotels/**`、`/api/bff/hotels/**` | 酒店资料和房型不再全部显示同一张旧图，UAT 图片已换成酒店/客房/公共区真实风格图片 | 静态图片 URL 已验证 200；UAT 酒店资料和房型回读已全部切到新图 |
 | 2026-06-10 | [商米核销设备直连智游宝](changes/2026-06-10-verifier-device-direct-zhiyoubao.md) | 商米核销 App | 鉴权变化/字段兼容/查询口径调整 | `/api/admin-config/coupon-verifications/**` | 核销 App 可不登录直接按设备号核销和查询记录；请求兼容 `couponNo/deviceCode/terminalNo` 旧字段；记录接口必须传 `deviceNo` | 已发布 UAT；缺 `deviceNo` 匿名 400，带 `deviceNo` 匿名 200，真实核销待智游宝测试券 |
