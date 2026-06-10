@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-10 | [酒店 UAT mock 图片修正](changes/2026-06-10-hotel-mock-images.md) | 小程序、后端管理平台 | 业务 mock 数据修正 | `/api/admin-config/mini-program/hotels/**`、`/api/bff/hotels/**` | 酒店资料和房型不再全部显示同一张旧图，UAT 图片已换成酒店/客房/公共区真实风格图片 | 静态图片 URL 已验证 200；UAT 酒店资料和房型回读已全部切到新图 |
 | 2026-06-10 | [商米核销设备直连智游宝](changes/2026-06-10-verifier-device-direct-zhiyoubao.md) | 商米核销 App | 鉴权变化/字段兼容/查询口径调整 | `/api/admin-config/coupon-verifications/**` | 核销 App 可不登录直接按设备号核销和查询记录；请求兼容 `couponNo/deviceCode/terminalNo` 旧字段；记录接口必须传 `deviceNo` | 已发布 UAT；缺 `deviceNo` 匿名 400，带 `deviceNo` 匿名 200，真实核销待智游宝测试券 |
 | 2026-06-10 | [管理后台订单中心 P0 接口补齐](changes/2026-06-10-admin-order-p0.md) | 后端管理平台 | 新增接口/查询过滤/明确业务错误 | `/api/admin-config/orders/**` | 订单列表、售后、物流、评价支持真实分钟级 `startAt/endAt`；新增工作台、时间线、备注、对账、票务履约、酒店入住读取；风险处理和对账导出返回明确业务错误等待数据库接力 | 已发布 UAT；admin-config 外部 status 200，匿名 workbench 401，待测试用管理端 token 验证业务数据 |
 | 2026-06-10 | [票务中心 P0 管理端和 BFF 接口补齐](changes/2026-06-10-ticket-p0-admin-bff.md) | 后端管理平台、小程序 | 字段兼容/新增接口/数据库迁移 | `/api/admin-config/ticket/products`、`/api/admin-config/ticket/inventory/batch`、`/api/bff/tickets/**` | 管理端新增商品可省略 `productCode` 和 `skuRules[].variantCode`；库存批量接口真实更新已存在记录；小程序可读取票务商品、详情、日历并做下单前报价 | 已发布 UAT；BFF health 200，新 BFF 票务接口匿名 401，admin-config 内部票务商品接口 200 且 total=3 |
