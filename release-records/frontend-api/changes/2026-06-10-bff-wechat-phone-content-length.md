@@ -4,8 +4,8 @@
 
 - 日期：2026-06-10
 - 分支：`uat`
-- 提交：本次 BFF 微信请求体修复提交
-- 发布环境：UAT 待发布验证
+- 运行提交：`00015e6 fix(bff): 修复微信手机号授权请求体`
+- 发布环境：UAT 已发布
 - 影响端：小程序
 - 变更类型：错误码变更 / 行为修复
 
@@ -50,4 +50,12 @@
 - 结果：通过，覆盖 BFF 请求微信 `stable_token` 和手机号接口时会发送非空 JSON body，并显式设置 `Content-Length`。
 - 请求：`mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile`
 - 结果：通过。
-- 备注：UAT 完整成功授权需要前端提供新的微信手机号一次性 code 和有效 BFF 登录态；后端可验证匿名 401、健康检查和上游请求修复单测。
+- 环境：UAT。
+- 发布：服务器侧 Jenkins job shell fallback，分支 `uat`，模块 `bff`，运行提交 `00015e6`。本地 Jenkins Web/API 凭据缺失，fallback 执行 Jenkins job 配置内维护的 shell 脚本；该方式没有正常 Jenkins Web build number/build URL。
+- 请求：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+- 结果：`200 UP`，`X-Trace-Id=a9bdb678547543d8859091e021065e9d`。
+- 请求：匿名 `POST https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/phone/authorize`，body `{"code":"codex-invalid-phone-code"}`
+- 结果：`401 AUTH_TOKEN_MISSING`，证明 UAT 新路由仍受登录态保护，`X-Trace-Id=9abb5d796c9e4b398bc80c7c0573904f`。
+- 请求：`POST https://hellokitty-uat.yoursite.xin/api/bff/auth/refresh`，body `{"refreshToken":"definitely-invalid-refresh-token"}`
+- 结果：`400 AUTH_REFRESH_TOKEN_INVALID`，证明 BFF 和登录态读取路径正常，`X-Trace-Id=5c585a3590594a06ae3b4b47561811ef`。
+- 备注：UAT 完整成功授权需要前端提供新的微信手机号一次性 code、有效 BFF 登录态和写接口签名；后端已通过单测覆盖微信上游请求 `Content-Length` 修复。
