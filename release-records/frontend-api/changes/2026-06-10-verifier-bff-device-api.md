@@ -45,5 +45,6 @@ BFF 入口为公开设备接口，不要求小程序 JWT 和签名；后端继�
 
 - BFF 本地编译通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile`。
 - APK 本地构建通过：`./gradlew testDebugUnitTest assembleDebug`。
-- 待发布 BFF 后验证匿名 `POST /api/bff/verifier/coupon-verifications/verify` 进入真实核销链路。
-- 待发布 BFF 后验证匿名 `GET /api/bff/verifier/coupon-verifications?deviceNo=...` 返回当前设备核销记录。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 BFF，并启动 `hellokitty-park-thirdparty-service`；两个服务 health 均为 `UP`。
+- UAT 匿名 `GET /api/bff/verifier/coupon-verifications?page=1&pageSize=3&deviceNo=SUNMI-TEST-DEVICE` 返回 200，按设备号返回当前设备核销记录。
+- UAT 匿名 `POST /api/bff/verifier/coupon-verifications/verify` 已进入 `BFF -> admin-config -> thirdparty-service -> 智游宝` 链路；当前返回 `ADMIN_COUPON_THIRDPARTY_UNAVAILABLE`，服务端日志显示缺少智游宝核销交易名配置。
