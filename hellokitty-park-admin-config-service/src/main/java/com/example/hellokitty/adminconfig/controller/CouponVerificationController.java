@@ -45,7 +45,7 @@ public class CouponVerificationController {
     public ApiResponse<List<CouponVerificationResponse>> records(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "100") int pageSize,
-            @RequestParam String deviceNo
+            @RequestParam(required = false) String deviceNo
     ) {
         return ApiResponse.ok(verificationService.records(deviceNo, page, pageSize));
     }
