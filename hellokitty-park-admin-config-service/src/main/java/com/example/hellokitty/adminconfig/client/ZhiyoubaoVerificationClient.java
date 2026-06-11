@@ -3,6 +3,8 @@ package com.example.hellokitty.adminconfig.client;
 import com.example.hellokitty.adminconfig.config.VerifierThirdPartyProperties;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.tracing.TraceIdConstants;
+import org.slf4j.MDC;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,13 @@ public class ZhiyoubaoVerificationClient {
         this.restClient = RestClient.builder()
                 .baseUrl(properties.getBaseUrl())
                 .requestFactory(requestFactory)
+                .requestInterceptor((request, body, execution) -> {
+                    String traceId = MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY);
+                    if (traceId != null && !traceId.isBlank()) {
+                        request.getHeaders().set(TraceIdConstants.TRACE_ID_HEADER, traceId);
+                    }
+                    return execution.execute(request, body);
+                })
                 .build();
     }
 

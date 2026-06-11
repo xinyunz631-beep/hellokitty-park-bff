@@ -206,7 +206,7 @@ public class ThirdPartyOrderController {
                     operation, data == null ? "null" : data.getClass().getSimpleName());
             return ApiResponse.ok(data);
         } catch (RuntimeException exception) {
-            log.warn("thirdparty.order.call.failed operation={} error={}",
+            log.error("thirdparty.order.call.failed operation={} error={}",
                     operation, exception.getMessage(), exception);
             throw exception;
         }

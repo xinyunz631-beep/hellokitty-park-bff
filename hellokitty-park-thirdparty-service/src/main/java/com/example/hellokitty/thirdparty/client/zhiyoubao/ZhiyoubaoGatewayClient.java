@@ -174,7 +174,7 @@ public class ZhiyoubaoGatewayClient {
                     exception.getMessage(),
                     elapsedMs
             ));
-            log.warn("thirdparty.zhiyoubao.http.failed transaction={} elapsedMs={} error={}",
+            log.error("thirdparty.zhiyoubao.http.failed transaction={} elapsedMs={} error={}",
                     transactionName,
                     elapsedMs,
                     exception.getMessage(),
@@ -212,7 +212,7 @@ public class ZhiyoubaoGatewayClient {
             return xml;
         }
         return xml.replaceAll(
-                "(?s)<(certificateNo|linkName|linkMobile|tel|userName|couponCode|ticketCode|checkCode)>.*?</\\1>",
+                "(?s)<(certificateNo|linkName|linkMobile|tel|userName|corpCode|couponCode|ticketCode|checkCode|orderCode)>.*?</\\1>",
                 "<$1>***</$1>"
         );
     }

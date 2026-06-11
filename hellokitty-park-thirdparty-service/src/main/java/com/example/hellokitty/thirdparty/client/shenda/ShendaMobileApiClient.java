@@ -134,7 +134,7 @@ public class ShendaMobileApiClient {
                     exception.getMessage(),
                     elapsedMs
             ));
-            log.warn("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
+            log.error("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
                     path, elapsedMs, exception.getMessage(), exception);
             throw exception;
         }
