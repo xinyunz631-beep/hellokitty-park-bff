@@ -117,11 +117,12 @@ public class ZhiyoubaoGatewayClient {
         form.add("sign", signXmlMessage(xml));
 
         Instant start = Instant.now();
-        // 只记录交易名、报文长度、耗时和返回码，
-        // 避免日志泄露身份证、手机号、私钥和 XML 原文。
+        // 文件日志只记录脱敏后的请求/返回摘要，避免泄露身份证、手机号、私钥和 XML 原文。
         log.info("thirdparty.zhiyoubao.http.start transaction={} xmlSize={}", transactionName, xml.length());
         String responseBody = null;
         Map<String, Object> requestPayload = zhiyoubaoRequestPayload(transactionName, xml);
+        log.info("thirdparty.zhiyoubao.http.request transaction={} requestPayload={}",
+                transactionName, requestPayload);
         try {
             responseBody = restClient.post()
                     .uri(URI.create(requireText(properties.getGatewayUrl(), "智游宝网关地址未配置")))
@@ -139,6 +140,8 @@ public class ZhiyoubaoGatewayClient {
                     });
             ZhiyoubaoGatewayResponse response = parseResponse(responseBody);
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            Map<String, Object> responsePayload = sanitizeFields(response.fields());
+            String redactedResponseBody = redactXml(response.rawXml());
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "ZHIYOUBAO",
                     transactionName,
@@ -146,8 +149,8 @@ public class ZhiyoubaoGatewayClient {
                     "POST",
                     businessOrderNo(xml),
                     requestPayload,
-                    sanitizeFields(response.fields()),
-                    redactXml(response.rawXml()),
+                    responsePayload,
+                    redactedResponseBody,
                     "SUCCESS",
                     response.code(),
                     null,
@@ -156,9 +159,12 @@ public class ZhiyoubaoGatewayClient {
             ));
             log.info("thirdparty.zhiyoubao.http.success transaction={} code={} elapsedMs={}",
                     transactionName, response.code(), elapsedMs);
+            log.info("thirdparty.zhiyoubao.http.response transaction={} responsePayload={} responseBody={}",
+                    transactionName, responsePayload, redactedResponseBody);
             return response;
         } catch (RuntimeException exception) {
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            String redactedResponseBody = redactXml(responseBody);
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "ZHIYOUBAO",
                     transactionName,
@@ -167,7 +173,7 @@ public class ZhiyoubaoGatewayClient {
                     businessOrderNo(xml),
                     requestPayload,
                     null,
-                    redactXml(responseBody),
+                    redactedResponseBody,
                     "FAILED",
                     null,
                     exception.getClass().getSimpleName(),
@@ -179,6 +185,8 @@ public class ZhiyoubaoGatewayClient {
                     elapsedMs,
                     exception.getMessage(),
                     exception);
+            log.info("thirdparty.zhiyoubao.http.failed.payload transaction={} requestPayload={} responseBody={}",
+                    transactionName, requestPayload, redactedResponseBody);
             throw exception;
         }
     }

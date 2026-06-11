@@ -88,8 +88,10 @@ public class ShendaMobileApiClient {
         ensureEnabled();
         URI uri = endpoint(path);
         Instant start = Instant.now();
-        // 只记录字段和值的脱敏摘要，避免日志泄露账号、token、手机号、证件号和完整业务敏感数据。
+        // 文件日志只记录字段和值的脱敏摘要，避免泄露账号、token、手机号、证件号和完整业务敏感数据。
         log.info("thirdparty.shenda.http.start path={} jsonKeys={}", path, payload.keySet());
+        Map<String, Object> sanitizedRequestPayload = sanitizeMap(payload);
+        log.info("thirdparty.shenda.http.request path={} requestPayload={}", path, sanitizedRequestPayload);
         try {
             String responseBody = restClient.post()
                     .uri(uri)
@@ -99,14 +101,15 @@ public class ShendaMobileApiClient {
                     .body(String.class);
             Map<String, Object> fields = parseJsonObject(responseBody);
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
+            Map<String, Object> sanitizedResponsePayload = sanitizeMap(fields);
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "SHENDA",
                     operation,
                     path,
                     "POST",
                     businessOrderNo,
-                    sanitizeMap(payload),
-                    sanitizeMap(fields),
+                    sanitizedRequestPayload,
+                    sanitizedResponsePayload,
                     null,
                     "SUCCESS",
                     firstText(asText(fields.get("errCode")), asText(fields.get("code"))),
@@ -116,6 +119,8 @@ public class ShendaMobileApiClient {
             ));
             log.info("thirdparty.shenda.http.success path={} elapsedMs={} responseKeys={}",
                     path, elapsedMs, fields.keySet());
+            log.info("thirdparty.shenda.http.response path={} responsePayload={}",
+                    path, sanitizedResponsePayload);
             return fields;
         } catch (RuntimeException exception) {
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
@@ -125,7 +130,7 @@ public class ShendaMobileApiClient {
                     path,
                     "POST",
                     businessOrderNo,
-                    sanitizeMap(payload),
+                    sanitizedRequestPayload,
                     null,
                     null,
                     "FAILED",
@@ -136,6 +141,8 @@ public class ShendaMobileApiClient {
             ));
             log.error("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
                     path, elapsedMs, exception.getMessage(), exception);
+            log.info("thirdparty.shenda.http.failed.payload path={} requestPayload={}",
+                    path, sanitizedRequestPayload);
             throw exception;
         }
     }
@@ -177,7 +184,20 @@ public class ShendaMobileApiClient {
                 || normalizedKey.contains("token")
                 || normalizedKey.contains("login")
                 || normalizedKey.contains("key")
-                || normalizedKey.contains("sign");
+                || normalizedKey.contains("sign")
+                || normalizedKey.contains("mobile")
+                || normalizedKey.contains("phone")
+                || normalizedKey.contains("tel")
+                || normalizedKey.contains("certificate")
+                || normalizedKey.contains("idcard")
+                || normalizedKey.contains("identity")
+                || normalizedKey.contains("cardno")
+                || normalizedKey.contains("card_no")
+                || normalizedKey.contains("linkname")
+                || normalizedKey.contains("username")
+                || normalizedKey.contains("realname")
+                || normalizedKey.contains("customername")
+                || normalizedKey.contains("corpcode");
     }
 
     private Map<String, Object> methodPayload(ShendaMethodCallRequest request) {
