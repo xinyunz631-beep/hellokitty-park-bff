@@ -123,6 +123,54 @@ public interface TicketAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    long countTicketInstances(
+            @Param("ticketNo") String ticketNo,
+            @Param("orderNo") String orderNo,
+            @Param("productId") String productId,
+            @Param("status") String status
+    );
+
+    List<TicketInstanceRow> findTicketInstances(
+            @Param("ticketNo") String ticketNo,
+            @Param("orderNo") String orderNo,
+            @Param("productId") String productId,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    TicketInstanceRow findTicketInstanceByNo(@Param("ticketNo") String ticketNo);
+
+    int updateTicketInstanceVoided(
+            @Param("ticketNo") String ticketNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateTicketInstanceResent(
+            @Param("ticketNo") String ticketNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int insertTicketInstanceOperationLog(
+            @Param("logId") String logId,
+            @Param("ticketNo") String ticketNo,
+            @Param("orderNo") String orderNo,
+            @Param("operationType") String operationType,
+            @Param("operatorName") String operatorName,
+            @Param("verifyPoint") String verifyPoint,
+            @Param("beforeStatus") String beforeStatus,
+            @Param("afterStatus") String afterStatus,
+            @Param("reason") String reason,
+            @Param("remark") String remark,
+            @Param("requestSnapshot") String requestSnapshot,
+            @Param("responseSnapshot") String responseSnapshot,
+            @Param("operatedAt") OffsetDateTime operatedAt
+    );
+
+    List<TicketInstanceOperationLogRow> findTicketInstanceOperationLogs(@Param("ticketNo") String ticketNo);
+
     record TicketProductRow(
             String id,
             String productCode,
@@ -184,6 +232,59 @@ public interface TicketAdminMapper {
             String restrictionReason,
             String operator,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record TicketInstanceRow(
+            String ticketNo,
+            String orderNo,
+            String orderItemId,
+            String productId,
+            String productCode,
+            String productName,
+            String skuId,
+            String skuName,
+            String memberNo,
+            String memberNameMasked,
+            String holderNameMasked,
+            String holderMobileMasked,
+            String holderIdCardMasked,
+            LocalDate visitDate,
+            OffsetDateTime validStartAt,
+            OffsetDateTime validEndAt,
+            String status,
+            int totalUseTimes,
+            int remainingUseTimes,
+            int usedTimes,
+            String refundStatus,
+            String channel,
+            String verifyPoint,
+            OffsetDateTime lastVerifiedAt,
+            OffsetDateTime issuedAt,
+            OffsetDateTime voidedAt,
+            OffsetDateTime refundedAt,
+            OffsetDateTime expiredAt,
+            OffsetDateTime lastResendAt,
+            int resendCount,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record TicketInstanceOperationLogRow(
+            String logId,
+            String ticketNo,
+            String orderNo,
+            String operationType,
+            String operationStatus,
+            String operatorType,
+            String operatorName,
+            String verifyPoint,
+            String beforeStatus,
+            String afterStatus,
+            String reason,
+            String remark,
+            OffsetDateTime operatedAt
     ) {
     }
 }

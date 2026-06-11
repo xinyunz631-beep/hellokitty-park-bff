@@ -244,9 +244,9 @@
 | 订单工作台 | GET | `/api/admin-config/orders/workbench` | query `startAt?`, `endAt?`, `businessType?`, `channel?` | `summary`、`todoItems[]` | 聚合待支付、售后、履约、评价、风险待办和收退款汇总 |
 | 订单时间线 | GET | `/api/admin-config/orders/{id}/timeline` | path `id=orderNo/dbId` | `events[]` | 聚合订单、支付、退款、售后、物流、评价和履约事件 |
 | 订单备注 | POST | `/api/admin-config/orders/{id}/remark` | `remark`, `visibility?` | `OrderOperationLog` | 写入 `park_order.remark` 最新运营备注；非空 `tags` 暂返回业务错误 |
-| 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason` | 业务错误 | 当前缺少风险落库表，返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`，不伪造成功 |
-| 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 当前缺少风险落库表，返回 `PageResult(total=0,list=[])`，避免前端 404/500 |
-| 订单风险 | PATCH | `/api/admin-config/orders/risks/{riskId}` | `riskStatus`, `handleRemark` | 业务错误 | 当前缺少风险落库表，返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`，不伪造处理成功 |
+| 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason` | 业务错误 | 旧订单维度风险标签路径未接入 V32 风险记录表，仍返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`，不伪造成功 |
+| 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 读取 `admin_order_risk`，时间按风险关联订单时间或创建时间过滤 |
+| 订单风险 | PATCH | `/api/admin-config/orders/risks/{riskId}` | `riskStatus`, `handleRemark`, `operator?` | `OrderRiskRecord` | 更新 `admin_order_risk` 的处理状态、处理人和处理说明 |
 | 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后审核记录，时间按售后创建时间过滤 |
 | 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请 |
 | 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `logisticsStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录，时间按物流更新时间过滤 |
@@ -254,9 +254,9 @@
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录，时间按评价创建时间过滤 |
 | 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
 | 对账列表 | GET | `/api/admin-config/orders/reconciliation` | query `keyword?`, `businessType?`, `channel?`, `paymentStatus?`, `refundStatus?`, `reconciliationStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReconciliationRow>` | 基于 `park_order` 和 `park_order_refund` 返回收退款对账行 |
-| 对账导出 | POST | `/api/admin-config/orders/reconciliation/export` | `filters`, `columns?`, `exportFormat` | 业务错误 | 当前缺少导出任务和文件存储表，返回 `ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED` |
-| 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderExportTask>` | 当前缺少导出任务表，返回 `PageResult(total=0,list=[])`，避免前端 404/500 |
-| 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/download` | path `taskId` | 业务错误 | 当前缺少导出任务表和文件存储链路，返回 `ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED` |
+| 对账导出 | POST | `/api/admin-config/orders/reconciliation/export` | `{ filters, columns?, exportFormat }`，`filters.startAt/endAt` 必填 | `OrderExportTask` | 创建 `admin_order_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
+| 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderExportTask>` | 读取 `admin_order_export_task`，时间按任务创建时间过滤 |
+| 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY` |
 | 票务履约 | GET | `/api/admin-config/orders/fulfillment/ticket-verifications` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<TicketVerificationRow>` | 基于 `park_order_fulfillment` 返回票务券码和履约状态；无数据返回空页 |
 | 酒店入住 | GET | `/api/admin-config/orders/fulfillment/hotel-stays` | query `keyword?`, `stayStatus?`, `checkInDate?`, `checkOutDate?`, `page=1`, `size=20` | `PageResult<HotelStayRow>` | 基于酒店订单明细属性返回住离店履约记录；无数据返回空页 |
 
@@ -267,7 +267,8 @@
 - 工作台从订单、售后、物流、评价、退款表实时聚合；`todoItems[].routePath` 返回建议后台路由，当前不写入工作台快照表。
 - 统一时间线聚合 `park_order`、`park_order_status_event`、`park_order_refund`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review`、`park_order_fulfillment`。
 - 订单备注当前只真实写入 `park_order.remark` 最新备注；非空 `tags` 需要后续订单备注标签表，返回 `ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED`。
-- 风险列表、对账导出任务列表当前没有可复用落库表，返回 `PageResult(total=0,list=[])`；风险处理、对账导出创建和导出下载分别返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`、`ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED`，不会返回假成功。
+- 风险列表和风险处理读取/更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
+- 对账导出创建写入 `admin_order_export_task`，状态固定为 `queued`；`filters_snapshot` 保存原始 nested `filters`，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件。
 - 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性。没有对应记录时返回 `PageResult(total=0,list=[])`。
 - 订单状态按真实生命周期映射为 `pendingPayment/paid/fulfilling/fulfilled/cancelled/refunding/refunded/closed`；`paymentStatus` 会根据 `refund_status` 返回 `refunding/refunded`，不再把退款中订单兜底成 `paid`。
 - `paymentSnapshot.paymentNo` 读取 `park_order.pay_no`；`amount.refundAmount`、`paymentSnapshot.refundNo/refundStatus` 读取 `park_order.refund_status` 和 `park_order_refund` 汇总，`refundStatus` 输出 `none/pending/processing/succeeded/failed`。
@@ -275,8 +276,9 @@
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
 - 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。
 - 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。
-- 契约错误码包含：`ADMIN_ORDER_TIME_RANGE_INVALID`、`ADMIN_ORDER_AMOUNT_INVALID`、`ADMIN_ORDER_REMARK_REQUIRED`、`ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED`、`ADMIN_ORDER_RISK_STORAGE_REQUIRED`、`ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED`、`ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED`、`ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED`、`ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED`、`ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED`。
-- UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。
+- 契约错误码包含：`ADMIN_ORDER_TIME_RANGE_INVALID`、`ADMIN_ORDER_AMOUNT_INVALID`、`ADMIN_ORDER_REMARK_REQUIRED`、`ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED`、`ADMIN_ORDER_RISK_NOT_FOUND`、`ADMIN_ORDER_RISK_STATUS_INVALID`、`ADMIN_ORDER_RISK_REMARK_REQUIRED`、`ADMIN_ORDER_EXPORT_FORMAT_REQUIRED`、`ADMIN_ORDER_EXPORT_TIME_RANGE_REQUIRED`、`ADMIN_ORDER_EXPORT_TASK_NOT_FOUND`、`ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED`、`ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED`、`ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED`、`ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED`。
+- 2026-06-12 本地收尾已对齐 V32，风险和导出任务存储接口通过 admin-config compile 与 `OrderAdminRepositoryTest` 定向测试；待发布 UAT 后复验登录态读写和 V32 表存在性。
+- 历史 UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。
 
 ### 数据分析
 
@@ -380,10 +382,10 @@
 | 库存日历 | GET | `/api/admin-config/ticket/inventory` | query `productId?`, `skuId?`, `startDate?`, `endDate?`, `publishStatus?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInventoryDayView>` | 查询库存和价格日历；未持久化日期会按商品票种合成默认日历行 |
 | 库存日历 | PUT | `/api/admin-config/ticket/inventory/{id}` | `TicketInventoryDayUpdateRequest` | `TicketInventoryDayView` | 编辑单日票价、总库存、安全线、发布状态和售卖状态 |
 | 库存日历 | POST | `/api/admin-config/ticket/inventory/batch` | `TicketInventoryBatchUpdateRequest` | `{ updatedCount, skippedCount, failedItems[] }` | 批量更新已存在库存日历记录；不存在或无更新字段的项计入 skipped，不做假成功 |
-| 票码实例 | GET | `/api/admin-config/ticket/instances` | query `ticketNo?`, `orderNo?`, `productId?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInstance>` | 当前缺少完整票码生命周期表，返回 `PageResult(total=0,list=[])`，避免前端 404/500 |
-| 票码实例 | GET | `/api/admin-config/ticket/instances/{ticketNo}` | path `ticketNo` | 业务错误 | 当前缺少完整票码生命周期表，返回 `ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED` |
-| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/void` | `reason?` | 业务错误 | 当前缺少完整票码生命周期表，返回 `ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED`，不伪造作废成功 |
-| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/resend` | 无 | 业务错误 | 当前缺少完整票码生命周期表，返回 `ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED`，不伪造补发成功 |
+| 票码实例 | GET | `/api/admin-config/ticket/instances` | query `ticketNo?`, `orderNo?`, `productId?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInstance>` | 读取 `admin_ticket_instance`，支持票码、订单、商品和状态筛选 |
+| 票码实例 | GET | `/api/admin-config/ticket/instances/{ticketNo}` | path `ticketNo` | `TicketInstance` | 返回票码详情，并附带 `operationLogs[]` 操作流水 |
+| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/void` | `reason`, `operator?` | `TicketInstance` | 将票码置为 `voided`、清零剩余次数，并写入 `admin_ticket_instance_operation_log` |
+| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/resend` | 无 | `TicketInstance` | 记录最近补发时间和补发次数，并写入操作流水；不伪造三方触达结果 |
 
 字段和枚举：
 
@@ -395,7 +397,10 @@
 - `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`。
 - `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
 - `TicketInventoryBatchUpdateRequest.items[]` 支持用 `id`/`inventoryNo` 定位库存行，也支持用 `productCode/productId + skuId + date/inventoryDate + timeSlot?` 组装库存 ID；仅更新已持久化的库存记录，返回 `updatedCount/skippedCount/failedItems[]`。
-- 票码实例接口已补真实路径和鉴权权限记录；完整票码实例、作废、补发仍需要后续票码生命周期表，不会返回假成功。
+- 票码实例接口读取 `admin_ticket_instance`；`status` 支持 `unused/used/partiallyUsed/refunded/voided/expired`，列表和详情默认只返回脱敏会员、持有人手机号和证件展示字段。
+- 票码作废必须提交 `reason`，后端写入操作流水，`operationType=void`；补发写入 `operationType=resend`，只记录补发动作，不伪造三方短信、模板消息或文件触达成功。
+- 票码作废仅允许 `unused/partiallyUsed`，其他状态返回 `ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID`；票码不存在返回 `ADMIN_TICKET_INSTANCE_NOT_FOUND`。
+- 本轮 P1 不做：票务审核流 `submit-review/audits/approve/reject`、原生票务核销流水 `/ticket/verifications`、票务商品结构化字段深度落库。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
 
 ### 商城中心

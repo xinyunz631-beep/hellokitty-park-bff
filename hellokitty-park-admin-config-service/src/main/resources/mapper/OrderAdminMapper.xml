@@ -155,6 +155,25 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="OrderRiskRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$OrderRiskRow">
+        <constructor>
+            <arg column="risk_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="risk_level" javaType="java.lang.String"/>
+            <arg column="risk_status" javaType="java.lang.String"/>
+            <arg column="risk_title" javaType="java.lang.String"/>
+            <arg column="risk_reason" javaType="java.lang.String"/>
+            <arg column="member_text" javaType="java.lang.String"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="order_created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="processor" javaType="java.lang.String"/>
+            <arg column="handle_remark" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="ReconciliationRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReconciliationRow">
         <constructor>
             <arg column="row_id" javaType="java.lang.String"/>
@@ -174,6 +193,23 @@
             <arg column="exception_reason" javaType="java.lang.String"/>
             <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
             <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ReconciliationExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReconciliationExportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="task_name" javaType="java.lang.String"/>
+            <arg column="export_type" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="failure_reason" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
@@ -1119,6 +1155,85 @@
            AND deleted = FALSE
     </update>
 
+    <sql id="OrderRiskColumns">
+        r.risk_id,
+        r.order_no,
+        r.business_type,
+        r.risk_level,
+        r.risk_status,
+        r.risk_title,
+        r.risk_reason,
+        r.member_text,
+        r.amount_cent,
+        r.order_created_at,
+        r.processor,
+        r.handle_remark,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="OrderRiskFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+           AND (
+               r.risk_id ILIKE CONCAT('%', #{keyword}, '%')
+               OR r.order_no ILIKE CONCAT('%', #{keyword}, '%')
+               OR r.risk_title ILIKE CONCAT('%', #{keyword}, '%')
+               OR r.risk_reason ILIKE CONCAT('%', #{keyword}, '%')
+               OR r.member_text ILIKE CONCAT('%', #{keyword}, '%')
+           )
+        </if>
+        <if test="businessType != null">
+           AND r.business_type = #{businessType}
+        </if>
+        <if test="riskLevel != null">
+           AND r.risk_level = #{riskLevel}
+        </if>
+        <if test="riskStatus != null">
+           AND r.risk_status = #{riskStatus}
+        </if>
+        <if test="startAt != null">
+           AND COALESCE(r.order_created_at, r.created_at) &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+           AND COALESCE(r.order_created_at, r.created_at) &lt; #{endExclusive}
+        </if>
+    </sql>
+
+    <select id="countOrderRisks" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_risk r
+        <include refid="OrderRiskFilters"/>
+    </select>
+
+    <select id="findOrderRisks" resultMap="OrderRiskRowMap">
+        SELECT <include refid="OrderRiskColumns"/>
+          FROM admin_order_risk r
+        <include refid="OrderRiskFilters"/>
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findOrderRiskByIdentity" resultMap="OrderRiskRowMap">
+        SELECT <include refid="OrderRiskColumns"/>
+          FROM admin_order_risk r
+         WHERE (r.risk_id = #{identity} OR r.id::text = #{identity})
+           AND r.deleted = FALSE
+    </select>
+
+    <update id="updateOrderRisk">
+        UPDATE admin_order_risk
+           SET risk_status = #{riskStatus},
+               processor = #{processor},
+               handle_remark = #{handleRemark},
+               handled_at = #{now},
+               updated_by = #{processor},
+               updated_at = #{now},
+               version = version + 1
+         WHERE risk_id = #{riskId}
+           AND deleted = FALSE
+    </update>
+
     <sql id="ReconciliationBaseCte">
         WITH base AS (
             SELECT o.id::text AS row_id,
@@ -1249,6 +1364,104 @@
            </if>
          ORDER BY COALESCE(paid_at, refunded_at) DESC NULLS LAST, order_no DESC
          LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <insert id="insertReconciliationExportTask">
+        INSERT INTO admin_order_export_task (
+            task_id,
+            task_name,
+            export_type,
+            export_format,
+            status,
+            time_range_start_at,
+            time_range_end_at,
+            operator_name,
+            download_url,
+            file_path,
+            filters_snapshot,
+            columns_snapshot,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            'reconciliation',
+            #{exportFormat},
+            #{status},
+            #{timeRangeStartAt},
+            #{timeRangeEndAt},
+            #{operator},
+            #{downloadUrl},
+            #{filePath},
+            CAST(#{filtersSnapshot} AS jsonb),
+            CAST(#{columnsSnapshot} AS jsonb),
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+    </insert>
+
+    <sql id="ReconciliationExportTaskColumns">
+        t.task_id,
+        t.task_name,
+        t.export_type,
+        t.export_format,
+        t.status,
+        t.time_range_start_at,
+        t.time_range_end_at,
+        t.operator_name,
+        t.download_url,
+        t.failure_reason,
+        t.created_at,
+        t.finished_at
+    </sql>
+
+    <sql id="ReconciliationExportTaskFilters">
+        WHERE t.deleted = FALSE
+        <if test="keyword != null">
+           AND (
+               t.task_id ILIKE CONCAT('%', #{keyword}, '%')
+               OR t.task_name ILIKE CONCAT('%', #{keyword}, '%')
+               OR t.operator_name ILIKE CONCAT('%', #{keyword}, '%')
+           )
+        </if>
+        <if test="status != null">
+           AND t.status = #{status}
+        </if>
+        <if test="startAt != null">
+           AND t.created_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+           AND t.created_at &lt; #{endExclusive}
+        </if>
+    </sql>
+
+    <select id="countReconciliationExportTasks" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_export_task t
+        <include refid="ReconciliationExportTaskFilters"/>
+    </select>
+
+    <select id="findReconciliationExportTasks" resultMap="ReconciliationExportTaskRowMap">
+        SELECT <include refid="ReconciliationExportTaskColumns"/>
+          FROM admin_order_export_task t
+        <include refid="ReconciliationExportTaskFilters"/>
+         ORDER BY t.created_at DESC, t.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findReconciliationExportTaskByIdentity" resultMap="ReconciliationExportTaskRowMap">
+        SELECT <include refid="ReconciliationExportTaskColumns"/>
+          FROM admin_order_export_task t
+         WHERE (t.task_id = #{identity} OR t.id::text = #{identity})
+           AND t.deleted = FALSE
     </select>
 
     <sql id="TicketVerificationBase">

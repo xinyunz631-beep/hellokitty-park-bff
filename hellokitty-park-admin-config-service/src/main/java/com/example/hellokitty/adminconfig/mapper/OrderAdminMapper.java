@@ -151,6 +151,36 @@ public interface OrderAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    long countOrderRisks(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("riskLevel") String riskLevel,
+            @Param("riskStatus") String riskStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<OrderRiskRow> findOrderRisks(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("riskLevel") String riskLevel,
+            @Param("riskStatus") String riskStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    OrderRiskRow findOrderRiskByIdentity(@Param("identity") String identity);
+
+    int updateOrderRisk(
+            @Param("riskId") String riskId,
+            @Param("riskStatus") String riskStatus,
+            @Param("processor") String processor,
+            @Param("handleRemark") String handleRemark,
+            @Param("now") OffsetDateTime now
+    );
+
     long countReconciliationRows(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
@@ -174,6 +204,39 @@ public interface OrderAdminMapper {
             @Param("limit") int limit,
             @Param("offset") int offset
     );
+
+    int insertReconciliationExportTask(
+            @Param("taskId") String taskId,
+            @Param("taskName") String taskName,
+            @Param("exportFormat") String exportFormat,
+            @Param("status") String status,
+            @Param("timeRangeStartAt") OffsetDateTime timeRangeStartAt,
+            @Param("timeRangeEndAt") OffsetDateTime timeRangeEndAt,
+            @Param("operator") String operator,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("filtersSnapshot") String filtersSnapshot,
+            @Param("columnsSnapshot") String columnsSnapshot,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countReconciliationExportTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<ReconciliationExportTaskRow> findReconciliationExportTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    ReconciliationExportTaskRow findReconciliationExportTaskByIdentity(@Param("identity") String identity);
 
     long countTicketVerifications(
             @Param("keyword") String keyword,
@@ -349,6 +412,24 @@ public interface OrderAdminMapper {
     ) {
     }
 
+    record OrderRiskRow(
+            String riskId,
+            String orderNo,
+            String businessType,
+            String riskLevel,
+            String riskStatus,
+            String riskTitle,
+            String riskReason,
+            String memberText,
+            long amountCent,
+            OffsetDateTime orderCreatedAt,
+            String processor,
+            String handleRemark,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
     record ReconciliationRow(
             String rowId,
             String orderNo,
@@ -367,6 +448,22 @@ public interface OrderAdminMapper {
             String exceptionReason,
             OffsetDateTime paidAt,
             OffsetDateTime refundedAt
+    ) {
+    }
+
+    record ReconciliationExportTaskRow(
+            String taskId,
+            String taskName,
+            String exportType,
+            String exportFormat,
+            String status,
+            OffsetDateTime timeRangeStartAt,
+            OffsetDateTime timeRangeEndAt,
+            String operator,
+            String downloadUrl,
+            String failureReason,
+            OffsetDateTime createdAt,
+            OffsetDateTime finishedAt
     ) {
     }
 

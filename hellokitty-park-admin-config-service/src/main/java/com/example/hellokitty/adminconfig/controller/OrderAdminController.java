@@ -224,13 +224,15 @@ public class OrderAdminController {
     }
 
     @GetMapping("/orders/risks")
-    @Operation(summary = "分页查询订单风险记录", description = "当前无订单风险落库表，返回空分页避免前端 404 或 500。")
+    @Operation(summary = "分页查询订单风险记录", description = "读取 admin_order_risk，支持风险等级、处理状态和时间范围筛选。")
     @RateLimited(resource = "admin-config-http-order-risk-list")
     public ApiResponse<PageResult<Map<String, Object>>> risks(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String businessType,
             @RequestParam(required = false) String riskLevel,
             @RequestParam(required = false) String riskStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -245,13 +247,15 @@ public class OrderAdminController {
                 businessType,
                 riskLevel,
                 riskStatus,
+                startAt,
+                endAt,
                 resolvedPage,
                 resolvedSize
         ));
     }
 
     @PatchMapping("/orders/risks/{riskId}")
-    @Operation(summary = "处理订单风险记录", description = "当前无订单风险落库表，接口返回明确业务错误避免伪造处理成功。")
+    @Operation(summary = "处理订单风险记录", description = "更新 admin_order_risk 的处理状态、处理人和处理说明，并返回更新后记录。")
     @RateLimited(resource = "admin-config-http-order-risk-update")
     public ApiResponse<Map<String, Object>> updateRiskRecord(
             @PathVariable String riskId,
@@ -297,7 +301,7 @@ public class OrderAdminController {
     }
 
     @PostMapping("/orders/reconciliation/export")
-    @Operation(summary = "创建订单对账导出任务", description = "当前无导出任务落库表，接口返回明确业务错误避免伪造任务。")
+    @Operation(summary = "创建订单对账导出任务", description = "接收 filters、columns 和 exportFormat，创建 queued 导出任务记录。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export")
     public ApiResponse<Map<String, Object>> createReconciliationExport(
             @RequestBody(required = false) Map<String, Object> request
@@ -307,11 +311,13 @@ public class OrderAdminController {
     }
 
     @GetMapping("/orders/reconciliation/export-tasks")
-    @Operation(summary = "分页查询订单对账导出任务", description = "当前无导出任务落库表，返回空分页避免前端 404 或 500。")
+    @Operation(summary = "分页查询订单对账导出任务", description = "读取 admin_order_export_task，支持任务状态和创建时间范围筛选。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-list")
     public ApiResponse<PageResult<Map<String, Object>>> reconciliationExportTasks(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -320,11 +326,11 @@ public class OrderAdminController {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("查询订单对账导出任务 keyword={} status={}", keyword, status);
-        return ApiResponse.ok(orderAdminService.reconciliationExportTasks(keyword, status, resolvedPage, resolvedSize));
+        return ApiResponse.ok(orderAdminService.reconciliationExportTasks(keyword, status, startAt, endAt, resolvedPage, resolvedSize));
     }
 
     @GetMapping("/orders/reconciliation/export-tasks/{taskId}/download")
-    @Operation(summary = "下载订单对账导出任务", description = "当前无导出任务落库表，返回明确业务错误。")
+    @Operation(summary = "下载订单对账导出任务", description = "查询导出任务下载地址；任务未生成下载地址时返回可读业务错误。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-download")
     public ApiResponse<Map<String, Object>> downloadReconciliationExportTask(@PathVariable String taskId) {
         log.info("下载订单对账导出任务 taskId={}", taskId);

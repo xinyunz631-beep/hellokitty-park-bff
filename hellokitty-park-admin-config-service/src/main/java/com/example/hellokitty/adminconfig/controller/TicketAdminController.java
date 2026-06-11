@@ -155,7 +155,7 @@ public class TicketAdminController {
     }
 
     @GetMapping("/instances")
-    @Operation(summary = "分页查询票码实例", description = "当前无完整票码实例落库表，返回空分页避免前端 404 或 500。")
+    @Operation(summary = "分页查询票码实例", description = "读取 admin_ticket_instance，支持票码、订单、商品和状态筛选。")
     @RateLimited(resource = "admin-config-http-ticket-instance-list")
     public ApiResponse<PageResult<Map<String, Object>>> instances(
             @RequestParam(required = false) String ticketNo,
@@ -174,7 +174,7 @@ public class TicketAdminController {
     }
 
     @GetMapping("/instances/{ticketNo}")
-    @Operation(summary = "查询票码实例详情", description = "当前无完整票码实例落库表，返回明确业务错误。")
+    @Operation(summary = "查询票码实例详情", description = "读取票码实例详情和操作流水。")
     @RateLimited(resource = "admin-config-http-ticket-instance-detail")
     public ApiResponse<Map<String, Object>> instance(@PathVariable String ticketNo) {
         log.info("查询票码实例详情 ticketNo={}", ticketNo);
@@ -182,7 +182,7 @@ public class TicketAdminController {
     }
 
     @PostMapping("/instances/{ticketNo}/void")
-    @Operation(summary = "作废票码实例", description = "当前无完整票码实例落库表，返回明确业务错误避免伪造作废成功。")
+    @Operation(summary = "作废票码实例", description = "更新票码为 voided，清零剩余次数，并写入票码操作流水。")
     @RateLimited(resource = "admin-config-http-ticket-instance-void")
     public ApiResponse<Map<String, Object>> voidInstance(
             @PathVariable String ticketNo,
@@ -193,7 +193,7 @@ public class TicketAdminController {
     }
 
     @PostMapping("/instances/{ticketNo}/resend")
-    @Operation(summary = "补发票码实例", description = "当前无完整票码实例落库表，返回明确业务错误避免伪造补发成功。")
+    @Operation(summary = "补发票码实例", description = "记录补发时间和次数，并写入票码操作流水；不伪造三方文件或核销结果。")
     @RateLimited(resource = "admin-config-http-ticket-instance-resend")
     public ApiResponse<Map<String, Object>> resendInstance(@PathVariable String ticketNo) {
         log.info("补发票码实例 ticketNo={}", ticketNo);

@@ -4,6 +4,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
@@ -232,12 +233,84 @@ class OrderAdminRepositoryTest {
         assertThatThrownBy(() -> repository.updateRisk("ORD-1", Map.of(
                 "riskFlags", List.of("人工关注"),
                 "riskLevel", "low",
-                "riskStatus", "observing",
+                "riskStatus", "processing",
                 "reason", "客服关注"
         )))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_RISK_STORAGE_REQUIRED");
+    }
+
+    @Test
+    void updateRiskRecordPersistsAllowedStatusAndRemark() {
+        when(mapper.findOrderRiskByIdentity("RISK-1"))
+                .thenReturn(orderRiskRow("pending"))
+                .thenReturn(orderRiskRow("resolved"));
+        when(mapper.updateOrderRisk(eq("RISK-1"), eq("resolved"), eq("财务A"), eq("已核实无风险"), any()))
+                .thenReturn(1);
+
+        Map<String, Object> response = repository.updateRiskRecord("RISK-1", Map.of(
+                "riskStatus", "resolved",
+                "handleRemark", "已核实无风险",
+                "operator", "财务A"
+        ));
+
+        verify(mapper).updateOrderRisk(eq("RISK-1"), eq("resolved"), eq("财务A"), eq("已核实无风险"), any());
+        assertThat(response.get("riskStatus")).isEqualTo("resolved");
+        assertThat(response.get("handleRemark")).isEqualTo("已核实无风险");
+    }
+
+    @Test
+    void risksAppliesStartAndEndAtToMapper() {
+        when(mapper.countOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"), any(), any())).thenReturn(0L);
+        when(mapper.findOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"), any(), any(), eq(20), eq(0)))
+                .thenReturn(List.of());
+
+        repository.risks(" ORD ", "ticket", "high", "pending", "2026-06-12 09:00", "2026-06-12 09:30", 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"),
+                startCaptor.capture(), endCaptor.capture());
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:31:00+08:00"));
+    }
+
+    @Test
+    void createReconciliationExportQueuesTaskWithoutFakeFile() {
+        repository.createReconciliationExport(Map.of(
+                "filters", Map.of(
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket"
+                ),
+                "columns", List.of("orderNo", "paidAmountCent"),
+                "exportFormat", "xlsx",
+                "operator", "财务A"
+        ));
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<String> filtersCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> columnsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertReconciliationExportTask(
+                anyString(),
+                anyString(),
+                eq("xlsx"),
+                eq("queued"),
+                startCaptor.capture(),
+                endCaptor.capture(),
+                eq("财务A"),
+                isNull(),
+                isNull(),
+                filtersCaptor.capture(),
+                columnsCaptor.capture(),
+                any()
+        );
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T00:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T23:59:00+08:00"));
+        assertThat(filtersCaptor.getValue()).contains("businessType").contains("ticket");
+        assertThat(columnsCaptor.getValue()).contains("orderNo").contains("paidAmountCent");
     }
 
     private OrderRow orderRow(
@@ -284,6 +357,26 @@ class OrderAdminRepositoryTest {
                 now,
                 now.minusHours(23),
                 null
+        );
+    }
+
+    private OrderRiskRow orderRiskRow(String status) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
+        return new OrderRiskRow(
+                "RISK-1",
+                "ORD-1",
+                "ticket",
+                "high",
+                status,
+                "高额退款风险",
+                "同订单短时间多次退款",
+                "张* / 138****8000",
+                8800L,
+                now.minusHours(2),
+                "财务A",
+                "resolved".equals(status) ? "已核实无风险" : "",
+                now.minusHours(1),
+                now
         );
     }
 

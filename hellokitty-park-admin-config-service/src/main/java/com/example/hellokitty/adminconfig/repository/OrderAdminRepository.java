@@ -8,6 +8,8 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketVerificationRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TimelineEventRow;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 管理后台订单中心仓库。
@@ -77,9 +80,7 @@ public class OrderAdminRepository {
 
     private static final Set<String> ORDER_RISK_LEVELS = Set.of("low", "medium", "high");
 
-    private static final Set<String> ORDER_RISK_STATUSES = Set.of(
-            "pending", "processing", "resolved", "ignored", "observing", "released", "blocked"
-    );
+    private static final Set<String> ORDER_RISK_STATUSES = Set.of("pending", "processing", "resolved", "ignored");
 
     private static final Set<String> EXPORT_TASK_STATUSES = Set.of("queued", "processing", "finished", "failed");
 
@@ -470,11 +471,26 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> updateRiskRecord(String riskId, Map<String, Object> request) {
-        requireIdentity(riskId);
+        String identity = requireIdentity(riskId);
         Map<String, Object> payload = mutable(request);
-        normalizeOptional(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
+        String status = normalizeRequired(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
                 "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
-        throw new BizException("ADMIN_ORDER_RISK_STORAGE_REQUIRED", "风险处理需要订单风险表支持，当前不能伪造风险处理成功");
+        String handleRemark = requireText(payload.get("handleRemark"),
+                "ADMIN_ORDER_RISK_REMARK_REQUIRED", "风险处理说明不能为空");
+        if (handleRemark.length() > 512) {
+            throw new BizException("ADMIN_ORDER_RISK_REMARK_TOO_LONG", "风险处理说明不能超过 512 个字符");
+        }
+        OrderRiskRow row = orderAdminMapper.findOrderRiskByIdentity(identity);
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_RISK_NOT_FOUND", "订单风险记录不存在");
+        }
+        String processor = operator(payload);
+        int affected = orderAdminMapper.updateOrderRisk(row.riskId(), status, processor, handleRemark, OffsetDateTime.now(DEFAULT_ZONE));
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_RISK_NOT_FOUND", "订单风险记录不存在");
+        }
+        OrderRiskRow updated = orderAdminMapper.findOrderRiskByIdentity(row.riskId());
+        return toOrderRisk(updated == null ? row : updated);
     }
 
     public PageResult<Map<String, Object>> risks(
@@ -482,15 +498,42 @@ public class OrderAdminRepository {
             String businessType,
             String riskLevel,
             String riskStatus,
+            String startAt,
+            String endAt,
             int page,
             int size
     ) {
-        pageWindow(page, size);
-        trimToNull(keyword);
-        normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
-        normalizeOptional(riskLevel, ORDER_RISK_LEVELS, "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
-        normalizeOptional(riskStatus, ORDER_RISK_STATUSES, "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
-        return new PageResult<>(0, List.of());
+        PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        String normalizedKeyword = trimToNull(keyword);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES,
+                "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedRiskLevel = normalizeOptional(riskLevel, ORDER_RISK_LEVELS,
+                "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
+        String normalizedRiskStatus = normalizeOptional(riskStatus, ORDER_RISK_STATUSES,
+                "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
+        long total = orderAdminMapper.countOrderRisks(
+                normalizedKeyword,
+                normalizedBusinessType,
+                normalizedRiskLevel,
+                normalizedRiskStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findOrderRisks(
+                        normalizedKeyword,
+                        normalizedBusinessType,
+                        normalizedRiskLevel,
+                        normalizedRiskStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toOrderRisk)
+                .toList();
+        return new PageResult<>(total, list);
     }
 
     public PageResult<Map<String, Object>> reconciliation(
@@ -544,24 +587,96 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
-        String exportFormat = normalizeOptional(text(mutable(request).get("exportFormat")), Set.of("xlsx", "csv"),
+        Map<String, Object> payload = mutable(request);
+        String exportFormat = normalizeOptional(text(payload.get("exportFormat")), Set.of("xlsx", "csv"),
                 "ADMIN_ORDER_EXPORT_FORMAT_INVALID", "导出格式不合法");
         if (exportFormat == null) {
             throw new BizException("ADMIN_ORDER_EXPORT_FORMAT_REQUIRED", "导出格式不能为空");
         }
-        throw new BizException("ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED", "对账导出任务需要导出任务表和文件存储支持，当前不能伪造导出任务");
+        Map<String, Object> filters = nestedMap(payload.get("filters"), "ADMIN_ORDER_EXPORT_FILTERS_REQUIRED", "导出筛选条件不能为空");
+        TimeWindow timeWindow = timeWindow(
+                text(filters.get("startAt")),
+                text(filters.get("endAt"))
+        );
+        if (timeWindow.startAt() == null || timeWindow.endAt() == null) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TIME_RANGE_REQUIRED", "导出任务必须选择开始和结束时间");
+        }
+        if (!timeWindow.startAt().isBefore(timeWindow.endAt())) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TIME_RANGE_INVALID", "导出任务结束时间必须晚于开始时间");
+        }
+        Object columns = payload.get("columns") instanceof List<?> ? payload.get("columns") : List.of();
+        String operator = operator(payload);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String taskId = "REC-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        String taskName = "订单对账导出-" + now.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        orderAdminMapper.insertReconciliationExportTask(
+                taskId,
+                taskName,
+                exportFormat,
+                "queued",
+                timeWindow.startAt(),
+                timeWindow.endAt(),
+                operator,
+                null,
+                null,
+                writeJson(filters),
+                writeJson(columns),
+                now
+        );
+        ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
+        Map<String, Object> view = toExportTask(row == null
+                ? new ReconciliationExportTaskRow(taskId, taskName, "reconciliation", exportFormat, "queued",
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, now, null)
+                : row);
+        view.put("exportTaskNo", taskId);
+        return view;
     }
 
-    public PageResult<Map<String, Object>> reconciliationExportTasks(String keyword, String status, int page, int size) {
-        pageWindow(page, size);
-        trimToNull(keyword);
-        normalizeOptional(status, EXPORT_TASK_STATUSES, "ADMIN_ORDER_EXPORT_TASK_STATUS_INVALID", "导出任务状态不合法");
-        return new PageResult<>(0, List.of());
+    public PageResult<Map<String, Object>> reconciliationExportTasks(
+            String keyword,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        String normalizedKeyword = trimToNull(keyword);
+        String normalizedStatus = normalizeOptional(status, EXPORT_TASK_STATUSES,
+                "ADMIN_ORDER_EXPORT_TASK_STATUS_INVALID", "导出任务状态不合法");
+        long total = orderAdminMapper.countReconciliationExportTasks(
+                normalizedKeyword,
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findReconciliationExportTasks(
+                        normalizedKeyword,
+                        normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toExportTask)
+                .toList();
+        return new PageResult<>(total, list);
     }
 
     public Map<String, Object> downloadReconciliationExportTask(String taskId) {
-        requireIdentity(taskId);
-        throw new BizException("ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED", "对账导出任务需要导出任务表和文件存储支持，当前不能下载任务文件");
+        ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(requireIdentity(taskId));
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_NOT_FOUND", "导出任务不存在");
+        }
+        if (!StringUtils.hasText(row.downloadUrl())) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY", "导出任务尚未生成下载文件，请稍后重试");
+        }
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("downloadUrl", row.downloadUrl());
+        return view;
     }
 
     public PageResult<Map<String, Object>> ticketVerifications(String keyword, String status, String startAt, String endAt, int page, int size) {
@@ -686,6 +801,45 @@ public class OrderAdminRepository {
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
         view.put("remark", firstText(remark, ""));
+        return view;
+    }
+
+    private Map<String, Object> toOrderRisk(OrderRiskRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("riskId", row.riskId());
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("riskLevel", row.riskLevel());
+        view.put("riskStatus", row.riskStatus());
+        view.put("riskTitle", row.riskTitle());
+        view.put("riskReason", row.riskReason());
+        view.put("memberText", row.memberText());
+        view.put("amountCent", row.amountCent());
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        view.put("processor", row.processor());
+        view.put("handleRemark", row.handleRemark());
+        return view;
+    }
+
+    private Map<String, Object> toExportTask(ReconciliationExportTaskRow row) {
+        LinkedHashMap<String, Object> timeRange = new LinkedHashMap<>();
+        timeRange.put("startAt", formatTime(row.timeRangeStartAt()));
+        timeRange.put("endAt", formatTime(row.timeRangeEndAt()));
+
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("taskId", row.taskId());
+        view.put("exportTaskNo", row.taskId());
+        view.put("taskName", row.taskName());
+        view.put("exportType", row.exportType());
+        view.put("exportFormat", row.exportFormat());
+        view.put("status", row.status());
+        view.put("timeRange", timeRange);
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("finishedAt", formatTime(row.finishedAt()));
+        view.put("operator", row.operator());
+        view.put("downloadUrl", row.downloadUrl());
+        view.put("failureReason", row.failureReason());
         return view;
     }
 
@@ -1081,6 +1235,19 @@ public class OrderAdminRepository {
 
     private Map<String, Object> mutable(Map<String, Object> request) {
         return request == null ? Map.of() : request;
+    }
+
+    private Map<String, Object> nestedMap(Object value, String code, String message) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            throw new BizException(code, message);
+        }
+        LinkedHashMap<String, Object> normalized = new LinkedHashMap<>();
+        raw.forEach((key, item) -> {
+            if (key != null) {
+                normalized.put(String.valueOf(key), item);
+            }
+        });
+        return normalized;
     }
 
     private Map<String, Object> labelValue(String label, String value) {

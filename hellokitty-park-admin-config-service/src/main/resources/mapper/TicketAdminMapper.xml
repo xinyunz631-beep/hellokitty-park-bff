@@ -70,6 +70,61 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="TicketInstanceRowMap" type="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper$TicketInstanceRow">
+        <constructor>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="order_item_id" javaType="java.lang.String"/>
+            <arg column="product_id" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="sku_name" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name_masked" javaType="java.lang.String"/>
+            <arg column="holder_name_masked" javaType="java.lang.String"/>
+            <arg column="holder_mobile_masked" javaType="java.lang.String"/>
+            <arg column="holder_id_card_masked" javaType="java.lang.String"/>
+            <arg column="visit_date" javaType="java.time.LocalDate"/>
+            <arg column="valid_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_use_times" javaType="_int"/>
+            <arg column="remaining_use_times" javaType="_int"/>
+            <arg column="used_times" javaType="_int"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="last_verified_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="voided_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_resend_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="resend_count" javaType="_int"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInstanceOperationLogRowMap" type="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper$TicketInstanceOperationLogRow">
+        <constructor>
+            <arg column="log_id" javaType="java.lang.String"/>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="operation_type" javaType="java.lang.String"/>
+            <arg column="operation_status" javaType="java.lang.String"/>
+            <arg column="operator_type" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="before_status" javaType="java.lang.String"/>
+            <arg column="after_status" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <sql id="TicketProductColumns">
         p.id::text AS id,
         p.product_code,
@@ -435,4 +490,156 @@
          WHERE inventory_no = #{inventoryNo}
            AND deleted = FALSE
     </update>
+
+    <sql id="TicketInstanceColumns">
+        t.ticket_no,
+        t.order_no,
+        t.order_item_id,
+        t.product_id,
+        t.product_code,
+        t.product_name,
+        t.sku_id,
+        t.sku_name,
+        t.member_no,
+        t.member_name_masked,
+        t.holder_name_masked,
+        t.holder_mobile_masked,
+        t.holder_id_card_masked,
+        t.visit_date,
+        t.valid_start_at,
+        t.valid_end_at,
+        t.status,
+        t.total_use_times,
+        t.remaining_use_times,
+        t.used_times,
+        t.refund_status,
+        t.channel,
+        t.verify_point,
+        t.last_verified_at,
+        t.issued_at,
+        t.voided_at,
+        t.refunded_at,
+        t.expired_at,
+        t.last_resend_at,
+        t.resend_count,
+        t.created_at,
+        t.updated_at
+    </sql>
+
+    <sql id="TicketInstanceFilters">
+        WHERE t.deleted = FALSE
+        <if test="ticketNo != null">
+           AND t.ticket_no ILIKE CONCAT('%', #{ticketNo}, '%')
+        </if>
+        <if test="orderNo != null">
+           AND t.order_no ILIKE CONCAT('%', #{orderNo}, '%')
+        </if>
+        <if test="productId != null">
+           AND (t.product_id = #{productId} OR t.product_code = #{productId})
+        </if>
+        <if test="status != null">
+           AND t.status = #{status}
+        </if>
+    </sql>
+
+    <select id="countTicketInstances" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_ticket_instance t
+        <include refid="TicketInstanceFilters"/>
+    </select>
+
+    <select id="findTicketInstances" resultMap="TicketInstanceRowMap">
+        SELECT <include refid="TicketInstanceColumns"/>
+          FROM admin_ticket_instance t
+        <include refid="TicketInstanceFilters"/>
+         ORDER BY t.updated_at DESC, t.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findTicketInstanceByNo" resultMap="TicketInstanceRowMap">
+        SELECT <include refid="TicketInstanceColumns"/>
+          FROM admin_ticket_instance t
+         WHERE t.ticket_no = #{ticketNo}
+           AND t.deleted = FALSE
+    </select>
+
+    <update id="updateTicketInstanceVoided">
+        UPDATE admin_ticket_instance
+           SET status = 'voided',
+               remaining_use_times = 0,
+               voided_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateTicketInstanceResent">
+        UPDATE admin_ticket_instance
+           SET last_resend_at = #{now},
+               resend_count = resend_count + 1,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertTicketInstanceOperationLog">
+        INSERT INTO admin_ticket_instance_operation_log (
+            log_id,
+            ticket_no,
+            order_no,
+            operation_type,
+            operation_status,
+            operator_type,
+            operator_name,
+            verify_point,
+            before_status,
+            after_status,
+            reason,
+            remark,
+            request_snapshot,
+            response_snapshot,
+            operated_at,
+            created_at
+        ) VALUES (
+            #{logId},
+            #{ticketNo},
+            #{orderNo},
+            #{operationType},
+            'success',
+            'admin',
+            #{operatorName},
+            #{verifyPoint},
+            #{beforeStatus},
+            #{afterStatus},
+            #{reason},
+            #{remark},
+            CAST(#{requestSnapshot} AS jsonb),
+            CAST(#{responseSnapshot} AS jsonb),
+            #{operatedAt},
+            #{operatedAt}
+        )
+    </insert>
+
+    <select id="findTicketInstanceOperationLogs" resultMap="TicketInstanceOperationLogRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               l.operation_type,
+               l.operation_status,
+               l.operator_type,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+         WHERE l.ticket_no = #{ticketNo}
+         ORDER BY l.operated_at DESC, l.id DESC
+    </select>
 </mapper>

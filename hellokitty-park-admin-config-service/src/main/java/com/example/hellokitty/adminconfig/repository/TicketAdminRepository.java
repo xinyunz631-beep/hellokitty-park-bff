@@ -9,6 +9,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInventoryRow;
+import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceOperationLogRow;
+import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketProductRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -63,6 +65,8 @@ public class TicketAdminRepository {
     private static final Set<String> SALE_STATUSES = Set.of("onSale", "soldOut", "closed", "restricted");
 
     private static final Set<String> TICKET_INSTANCE_STATUSES = Set.of("unused", "used", "partiallyUsed", "refunded", "voided", "expired");
+
+    private static final Set<String> TICKET_INSTANCE_VOIDABLE_STATUSES = Set.of("unused", "partiallyUsed");
 
     private static final TypeReference<List<TicketProductView.ImageAsset>> IMAGE_LIST_TYPE = new TypeReference<>() {
     };
@@ -355,30 +359,86 @@ public class TicketAdminRepository {
             int page,
             int size
     ) {
-        pageWindow(page, size);
-        trimToNull(ticketNo);
-        trimToNull(orderNo);
-        trimToNull(productId);
-        normalizeOptionalTicketInstanceStatus(status);
-        return new PageResult<>(0, List.of());
+        PageWindow window = pageWindow(page, size);
+        String normalizedTicketNo = trimToNull(ticketNo);
+        String normalizedOrderNo = trimToNull(orderNo);
+        String normalizedProductId = trimToNull(productId);
+        String normalizedStatus = normalizeOptionalTicketInstanceStatus(status);
+        long total = ticketAdminMapper.countTicketInstances(
+                normalizedTicketNo,
+                normalizedOrderNo,
+                normalizedProductId,
+                normalizedStatus
+        );
+        List<Map<String, Object>> list = ticketAdminMapper.findTicketInstances(
+                        normalizedTicketNo,
+                        normalizedOrderNo,
+                        normalizedProductId,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(row -> toTicketInstance(row, false))
+                .toList();
+        return new PageResult<>(total, list);
     }
 
     public Map<String, Object> instance(String ticketNo) {
-        requireText(ticketNo, "ticketNo");
-        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前无法查询单票详情");
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        return toTicketInstance(row, true);
     }
 
     public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
-        requireText(ticketNo, "ticketNo");
-        if (request != null) {
-            trimToNull(String.valueOf(request.getOrDefault("reason", "")));
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        Map<String, Object> payload = mutable(request);
+        String reason = requireText(text(payload.get("reason")), "reason");
+        if (reason.length() > 512) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VOID_REASON_TOO_LONG", "作废原因不能超过 512 个字符");
         }
-        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前不能伪造作废成功");
+        if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID", "当前票码状态不允许作废");
+        }
+        String operator = normalizeOperator(text(payload.get("operator")));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = ticketAdminMapper.updateTicketInstanceVoided(row.ticketNo(), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "void",
+                operator,
+                row.status(),
+                "voided",
+                reason,
+                reason,
+                Map.of("reason", reason),
+                now
+        );
+        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
     }
 
     public Map<String, Object> resendInstance(String ticketNo) {
-        requireText(ticketNo, "ticketNo");
-        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前不能伪造补发成功");
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        String operator = "当前用户";
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = ticketAdminMapper.updateTicketInstanceResent(row.ticketNo(), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "resend",
+                operator,
+                row.status(),
+                row.status(),
+                "补发票码",
+                "补发票码",
+                Map.of("ticketNo", row.ticketNo()),
+                now
+        );
+        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
     }
 
     private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
@@ -529,6 +589,68 @@ public class TicketAdminRepository {
         );
     }
 
+    private Map<String, Object> toTicketInstance(TicketInstanceRow row, boolean withOperationLogs) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("orderItemId", row.orderItemId());
+        view.put("productId", firstText(row.productId(), row.productCode()));
+        view.put("productCode", row.productCode());
+        view.put("productName", row.productName());
+        view.put("skuId", row.skuId());
+        view.put("skuName", row.skuName());
+        view.put("memberNo", row.memberNo());
+        view.put("memberNameMasked", row.memberNameMasked());
+        view.put("holderNameMasked", row.holderNameMasked());
+        view.put("holderMobileMasked", row.holderMobileMasked());
+        view.put("holderIdCardMasked", row.holderIdCardMasked());
+        view.put("visitDate", formatDate(row.visitDate()));
+        view.put("validStartAt", formatTime(row.validStartAt()));
+        view.put("validEndAt", formatTime(row.validEndAt()));
+        view.put("status", row.status());
+        view.put("totalUseTimes", row.totalUseTimes());
+        view.put("remainingUseTimes", row.remainingUseTimes());
+        view.put("usedTimes", row.usedTimes());
+        view.put("refundStatus", row.refundStatus());
+        view.put("channel", row.channel());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("lastVerifiedAt", formatTime(row.lastVerifiedAt()));
+        view.put("issuedAt", formatTime(row.issuedAt()));
+        view.put("voidedAt", formatTime(row.voidedAt()));
+        view.put("refundedAt", formatTime(row.refundedAt()));
+        view.put("expiredAt", formatTime(row.expiredAt()));
+        view.put("lastResendAt", formatTime(row.lastResendAt()));
+        view.put("resendCount", row.resendCount());
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        if (withOperationLogs) {
+            List<Map<String, Object>> logs = ticketAdminMapper.findTicketInstanceOperationLogs(row.ticketNo())
+                    .stream()
+                    .map(this::toTicketInstanceOperationLog)
+                    .toList();
+            view.put("operationLogs", logs);
+        }
+        return view;
+    }
+
+    private Map<String, Object> toTicketInstanceOperationLog(TicketInstanceOperationLogRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("logId", row.logId());
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("operationType", row.operationType());
+        view.put("operationStatus", row.operationStatus());
+        view.put("operatorType", row.operatorType());
+        view.put("operatorName", row.operatorName());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("beforeStatus", row.beforeStatus());
+        view.put("afterStatus", row.afterStatus());
+        view.put("reason", row.reason());
+        view.put("remark", row.remark());
+        view.put("operatedAt", formatTime(row.operatedAt()));
+        return view;
+    }
+
     private TicketInventoryDayView synthesizeInventoryDay(
             TicketProductRow product,
             TicketProductView.SkuRule skuRule,
@@ -571,6 +693,48 @@ public class TicketAdminRepository {
             throw new BizException("ADMIN_TICKET_PRODUCT_NOT_FOUND", "票务商品不存在");
         }
         return row;
+    }
+
+    private TicketInstanceRow resolveTicketInstance(String ticketNo) {
+        TicketInstanceRow row = ticketAdminMapper.findTicketInstanceByNo(requireText(ticketNo, "ticketNo"));
+        if (row == null) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        return row;
+    }
+
+    private void insertTicketInstanceOperationLog(
+            TicketInstanceRow row,
+            String operationType,
+            String operator,
+            String beforeStatus,
+            String afterStatus,
+            String reason,
+            String remark,
+            Map<String, ?> requestSnapshot,
+            OffsetDateTime now
+    ) {
+        String logId = "TICKET_OP_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        Map<String, Object> responseSnapshot = Map.of(
+                "ticketNo", row.ticketNo(),
+                "status", afterStatus,
+                "operationType", operationType
+        );
+        ticketAdminMapper.insertTicketInstanceOperationLog(
+                logId,
+                row.ticketNo(),
+                row.orderNo(),
+                operationType,
+                operator,
+                row.verifyPoint(),
+                beforeStatus,
+                afterStatus,
+                reason,
+                remark,
+                writeJson(requestSnapshot, Map.of()),
+                writeJson(responseSnapshot, Map.of()),
+                now
+        );
     }
 
     private TicketProductView.SkuRule findSku(TicketProductRow product, String skuId) {
@@ -768,6 +932,14 @@ public class TicketAdminRepository {
             throw new BizException("ADMIN_TICKET_INSTANCE_STATUS_INVALID", "票码实例状态不合法");
         }
         return normalized;
+    }
+
+    private Map<String, Object> mutable(Map<String, Object> request) {
+        return request == null ? Map.of() : request;
+    }
+
+    private String text(Object value) {
+        return value == null || !StringUtils.hasText(String.valueOf(value)) ? null : String.valueOf(value).trim();
     }
 
     private OffsetDateTime parseApiTime(String value) {

@@ -137,10 +137,12 @@ public class OrderAdminService {
             String businessType,
             String riskLevel,
             String riskStatus,
+            String startAt,
+            String endAt,
             int page,
             int size
     ) {
-        return orderAdminRepository.risks(keyword, businessType, riskLevel, riskStatus, page, size);
+        return orderAdminRepository.risks(keyword, businessType, riskLevel, riskStatus, startAt, endAt, page, size);
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-list")
@@ -176,8 +178,15 @@ public class OrderAdminService {
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")
-    public PageResult<Map<String, Object>> reconciliationExportTasks(String keyword, String status, int page, int size) {
-        return orderAdminRepository.reconciliationExportTasks(keyword, status, page, size);
+    public PageResult<Map<String, Object>> reconciliationExportTasks(
+            String keyword,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.reconciliationExportTasks(keyword, status, startAt, endAt, page, size);
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-download")
