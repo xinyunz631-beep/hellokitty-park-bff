@@ -82,4 +82,13 @@ POST /api/xxl-job/shenda/mall-inventory/sync?methodName=MALL_GOODS_STOCK_QUERY
 - 本地静态检查：`git diff --check` 通过；新增触达 Java 文件 SQL 泄漏扫描通过。
 - 本地定向测试：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-thirdparty-service -am -Dtest=CouponVerificationServiceTest,ZhiyoubaoGatewayClientVerificationTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
 - 本地编译：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-order-service,hellokitty-park-admin-config-service,hellokitty-park-xxl-job-service,hellokitty-park-thirdparty-service -am compile` 通过。
-- UAT 发布：待执行。
+- 后端提交：`5170adb feat(multi): 落地深大智游宝订单链路`。
+- 推送分支：`uat`。
+- UAT 发布：服务器侧 Jenkins job shell fallback 发布 `admin-config`、`order`、`thirdparty`、`xxl-job`。该路径执行 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- 服务器侧构建：`hellokitty-park-admin-config-service`、`hellokitty-park-order-service`、`hellokitty-park-thirdparty-service`、`hellokitty-park-xxl-job-service` Maven `BUILD SUCCESS`。
+- 进程状态：`hellokitty-admin-config`、`hellokitty-order`、`hellokitty-thirdparty`、`hellokitty-xxl-job` 已重启并处于 `RUNNING`。
+- UAT health：四个触达服务内网 `/actuator/health` 均返回 `status=UP`；公网 `/bff/actuator/health` 返回 `status=UP`。
+- UAT DB：发布脚本未自动跑 Flyway；已按同源迁移 `V4__create_order_thirdparty_compensation.sql` 在 UAT 手工执行幂等 DDL，`park_order_thirdparty_compensation` 表和 5 个索引复查存在。
+- UAT smoke：公网 `POST /api/bff/verifier/coupon-verifications/verify` 使用假 CRM 券码返回 `ADMIN_COUPON_NOT_FOUND/CRM券码不存在`，证明 APK BFF 链路已进入新 CRM 券核销逻辑，不再调用旧智游宝核销。
+- UAT smoke：公网 `GET /api/bff/verifier/coupon-verifications?deviceNo=SUNMI-TEST-DEVICE&page=1&pageSize=1` 返回 `200 OK`，设备记录查询链路可用。
+- UAT smoke：内网 `GET /api/xxl-job/status` 返回 `module=hellokitty-park-xxl-job-service,status=READY`。
