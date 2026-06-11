@@ -46,4 +46,24 @@
 
 ## 发布状态
 
-- 待提交、推送、发布 UAT 后回填。
+- 后端提交：`7b00345 feat(admin-config): 补齐订单票务工单路径`。
+- 推送分支：`uat`。
+- UAT 发布：服务器侧 Jenkins job shell fallback 发布 `admin-config`。该路径使用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web build 记录。
+- 服务器侧构建：`hellokitty-park-admin-config-service` Maven `BUILD SUCCESS`。
+- 进程状态：`hellokitty-admin-config` 已重启并处于 `RUNNING`，health 返回 `status=UP`。
+- UAT DB：发布脚本未自动跑 Flyway；已按本迁移文件在 UAT 手动执行幂等 V30，结果为建表/索引成功、8 个 API 权限和 8 个 SUPER_ADMIN 授权写入成功。
+- DB 复查：`park_order_fulfillment` 表存在；关键列 `fulfillment_no/order_no/line_no/scene_type/fulfillment_status/voucher_code` 存在；新增 API 权限记录数为 8。
+
+## UAT 回测
+
+- `GET /api/admin-config/status`：`200 OK`，`data.status=UP`，traceId=`dc32d31423034042a0e37f35bc1ba517`。
+- 匿名 `GET /api/admin-config/orders/risks?page=1&pageSize=20`：`401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`bfce6a69c8f2462b89b8c6f0b9c2c066`。
+- 登录态内网 `GET /api/admin-config/orders/risks?page=1&pageSize=20`：`200 OK`，`PageResult(total=0,list=[])`。
+- 登录态内网 `GET /api/admin-config/orders/reconciliation/export-tasks?page=1&pageSize=20`：`200 OK`，`PageResult(total=0,list=[])`。
+- 登录态内网 `GET /api/admin-config/orders/fulfillment/ticket-verifications?page=1&pageSize=20`：`200 OK`，`PageResult(total=0,list=[])`。
+- 登录态内网 `GET /api/admin-config/ticket/instances?page=1&pageSize=20`：`200 OK`，`PageResult(total=0,list=[])`。
+- 登录态内网 `PATCH /api/admin-config/orders/risks/RISK-TEST`：`400 ADMIN_ORDER_RISK_STORAGE_REQUIRED`。
+- 登录态内网 `GET /api/admin-config/orders/reconciliation/export-tasks/TASK-TEST/download`：`400 ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED`。
+- 登录态内网 `GET /api/admin-config/ticket/instances/TICKET-TEST`：`400 ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED`。
+- 登录态内网 `POST /api/admin-config/ticket/instances/TICKET-TEST/void`：`400 ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED`。
+- 登录态内网 `POST /api/admin-config/ticket/instances/TICKET-TEST/resend`：`400 ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED`。
