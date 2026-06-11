@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-11 | [hkp-admin aac4978 订单和票务工单处理闭环](changes/2026-06-11-hkp-admin-aac4978-order-ticket-closure.md) | 后端管理平台 | 前端正式提交闭环/新增路径/空态和业务错误 | `/api/admin-config/orders/risks/**`、`/api/admin-config/orders/reconciliation/export-tasks/**`、`/api/admin-config/orders/fulfillment/ticket-verifications`、`/api/admin-config/ticket/instances/**`、`/api/admin-config/ticket/products/{id}` | 前端新增正式调用路径不再 404；风险、导出任务、票码实例列表返回标准空分页；未落库写动作返回稳定业务错误；已发布票务商品正文编辑被锁定 | 待提交、推送、发布 UAT 后回填 |
 | 2026-06-11 | [商米核销智游宝 UAT 网关联通](changes/2026-06-11-verifier-zhiyoubao-uat-gateway.md) | 商米核销 App | 三方配置生效/供应商响应兼容 | `/api/bff/verifier/coupon-verifications/verify` | 前端入参不变；后端已配置智游宝 UAT 网关凭据并兼容供应商非标准 `xml;charset=utf-8` 响应头 | 已发布 UAT；测试券码返回 `ADMIN_COUPON_VERIFICATION_REJECTED/外部订单号不存在`，证明已到智游宝业务返回 |
 | 2026-06-11 | [商米核销智游宝 PDF 验码交易修复](changes/2026-06-11-verifier-zhiyoubao-pdf-check-status.md) | 商米核销 App | 三方交易映射修复/错误码修复 | `/api/bff/verifier/coupon-verifications/verify` | 前端入参不变；后端按智游宝接口指南默认使用 `CHECK_STATUS_QUERY_REQ` 验码，不再因为空核销交易名直接失败 | 已发布 UAT；复测不再报核销交易名未配置，网关凭据配置和联通结果见 2026-06-11 后续记录 |
 | 2026-06-10 | [商米核销 App BFF 免登录设备接口](changes/2026-06-10-verifier-bff-device-api.md) | 商米核销 App | 接口路径调整/鉴权调整/设备号交易员 | `/api/bff/verifier/coupon-verifications/**` | APK 不再登录；以 `deviceNo` 作为交易员；核销和记录查询统一调用 BFF 入口 | 已发布 UAT；BFF/thirdparty health UP；匿名记录查询 200，匿名核销已进入 thirdparty，发布时发现缺智游宝核销交易名配置 |

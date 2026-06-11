@@ -75,6 +75,14 @@ public class OrderAdminRepository {
 
     private static final Set<String> REMARK_VISIBILITIES = Set.of("internal", "customer_service");
 
+    private static final Set<String> ORDER_RISK_LEVELS = Set.of("low", "medium", "high");
+
+    private static final Set<String> ORDER_RISK_STATUSES = Set.of(
+            "pending", "processing", "resolved", "ignored", "observing", "released", "blocked"
+    );
+
+    private static final Set<String> EXPORT_TASK_STATUSES = Set.of("queued", "processing", "finished", "failed");
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -453,7 +461,36 @@ public class OrderAdminRepository {
 
     public Map<String, Object> updateRisk(String identity, Map<String, Object> request) {
         resolveOrder(identity);
+        Map<String, Object> payload = mutable(request);
+        normalizeOptional(text(payload.get("riskLevel")), ORDER_RISK_LEVELS,
+                "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
+        normalizeOptional(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
+                "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
         throw new BizException("ADMIN_ORDER_RISK_STORAGE_REQUIRED", "风险标签、等级和处理状态需要订单风险表支持，当前不能伪造风险处理成功");
+    }
+
+    public Map<String, Object> updateRiskRecord(String riskId, Map<String, Object> request) {
+        requireIdentity(riskId);
+        Map<String, Object> payload = mutable(request);
+        normalizeOptional(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
+                "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
+        throw new BizException("ADMIN_ORDER_RISK_STORAGE_REQUIRED", "风险处理需要订单风险表支持，当前不能伪造风险处理成功");
+    }
+
+    public PageResult<Map<String, Object>> risks(
+            String keyword,
+            String businessType,
+            String riskLevel,
+            String riskStatus,
+            int page,
+            int size
+    ) {
+        pageWindow(page, size);
+        trimToNull(keyword);
+        normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        normalizeOptional(riskLevel, ORDER_RISK_LEVELS, "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
+        normalizeOptional(riskStatus, ORDER_RISK_STATUSES, "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
+        return new PageResult<>(0, List.of());
     }
 
     public PageResult<Map<String, Object>> reconciliation(
@@ -513,6 +550,18 @@ public class OrderAdminRepository {
             throw new BizException("ADMIN_ORDER_EXPORT_FORMAT_REQUIRED", "导出格式不能为空");
         }
         throw new BizException("ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED", "对账导出任务需要导出任务表和文件存储支持，当前不能伪造导出任务");
+    }
+
+    public PageResult<Map<String, Object>> reconciliationExportTasks(String keyword, String status, int page, int size) {
+        pageWindow(page, size);
+        trimToNull(keyword);
+        normalizeOptional(status, EXPORT_TASK_STATUSES, "ADMIN_ORDER_EXPORT_TASK_STATUS_INVALID", "导出任务状态不合法");
+        return new PageResult<>(0, List.of());
+    }
+
+    public Map<String, Object> downloadReconciliationExportTask(String taskId) {
+        requireIdentity(taskId);
+        throw new BizException("ADMIN_ORDER_EXPORT_TASK_STORAGE_REQUIRED", "对账导出任务需要导出任务表和文件存储支持，当前不能下载任务文件");
     }
 
     public PageResult<Map<String, Object>> ticketVerifications(String keyword, String status, String startAt, String endAt, int page, int size) {

@@ -13,6 +13,8 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
+
 /**
  * 管理后台票务商品和库存业务入口。
  */
@@ -84,5 +86,34 @@ public class TicketAdminService {
     @RateLimited(resource = "admin-config-ticket-inventory-batch-update")
     public TicketInventoryBatchUpdateResponse updateInventoryBatch(TicketInventoryBatchUpdateRequest request) {
         return ticketAdminRepository.updateInventoryBatch(request);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-instance-list")
+    public PageResult<Map<String, Object>> instances(
+            String ticketNo,
+            String orderNo,
+            String productId,
+            String status,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.instances(ticketNo, orderNo, productId, status, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-instance-detail")
+    public Map<String, Object> instance(String ticketNo) {
+        return ticketAdminRepository.instance(ticketNo);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-instance-void")
+    public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
+        return ticketAdminRepository.voidInstance(ticketNo, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-instance-resend")
+    public Map<String, Object> resendInstance(String ticketNo) {
+        return ticketAdminRepository.resendInstance(ticketNo);
     }
 }

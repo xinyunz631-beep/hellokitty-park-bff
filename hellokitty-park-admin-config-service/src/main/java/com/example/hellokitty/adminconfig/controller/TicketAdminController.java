@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
  * 管理平台票务中心接口。
  */
@@ -150,5 +152,51 @@ public class TicketAdminController {
     ) {
         log.info("批量更新票务库存 itemCount={}", request == null ? 0 : request.safeItems().size());
         return ApiResponse.ok(ticketAdminService.updateInventoryBatch(request));
+    }
+
+    @GetMapping("/instances")
+    @Operation(summary = "分页查询票码实例", description = "当前无完整票码实例落库表，返回空分页避免前端 404 或 500。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-list")
+    public ApiResponse<PageResult<Map<String, Object>>> instances(
+            @RequestParam(required = false) String ticketNo,
+            @RequestParam(required = false) String orderNo,
+            @RequestParam(required = false) String productId,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票码实例 ticketNo={} orderNo={} productId={} status={}", ticketNo, orderNo, productId, status);
+        return ApiResponse.ok(ticketAdminService.instances(ticketNo, orderNo, productId, status, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/instances/{ticketNo}")
+    @Operation(summary = "查询票码实例详情", description = "当前无完整票码实例落库表，返回明确业务错误。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-detail")
+    public ApiResponse<Map<String, Object>> instance(@PathVariable String ticketNo) {
+        log.info("查询票码实例详情 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.instance(ticketNo));
+    }
+
+    @PostMapping("/instances/{ticketNo}/void")
+    @Operation(summary = "作废票码实例", description = "当前无完整票码实例落库表，返回明确业务错误避免伪造作废成功。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-void")
+    public ApiResponse<Map<String, Object>> voidInstance(
+            @PathVariable String ticketNo,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("作废票码实例 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.voidInstance(ticketNo, request));
+    }
+
+    @PostMapping("/instances/{ticketNo}/resend")
+    @Operation(summary = "补发票码实例", description = "当前无完整票码实例落库表，返回明确业务错误避免伪造补发成功。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-resend")
+    public ApiResponse<Map<String, Object>> resendInstance(@PathVariable String ticketNo) {
+        log.info("补发票码实例 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.resendInstance(ticketNo));
     }
 }

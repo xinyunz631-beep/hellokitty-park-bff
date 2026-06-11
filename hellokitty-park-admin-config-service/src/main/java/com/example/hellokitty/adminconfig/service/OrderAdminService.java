@@ -125,6 +125,24 @@ public class OrderAdminService {
         return orderAdminRepository.updateRisk(id, request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-order-risk-update")
+    public Map<String, Object> updateRiskRecord(String riskId, Map<String, Object> request) {
+        return orderAdminRepository.updateRiskRecord(riskId, request);
+    }
+
+    @RateLimited(resource = "admin-config-order-risk-list")
+    public PageResult<Map<String, Object>> risks(
+            String keyword,
+            String businessType,
+            String riskLevel,
+            String riskStatus,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.risks(keyword, businessType, riskLevel, riskStatus, page, size);
+    }
+
     @RateLimited(resource = "admin-config-order-reconciliation-list")
     public PageResult<Map<String, Object>> reconciliation(
             String keyword,
@@ -155,6 +173,16 @@ public class OrderAdminService {
     @RateLimited(resource = "admin-config-order-reconciliation-export")
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
         return orderAdminRepository.createReconciliationExport(request);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")
+    public PageResult<Map<String, Object>> reconciliationExportTasks(String keyword, String status, int page, int size) {
+        return orderAdminRepository.reconciliationExportTasks(keyword, status, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export-task-download")
+    public Map<String, Object> downloadReconciliationExportTask(String taskId) {
+        return orderAdminRepository.downloadReconciliationExportTask(taskId);
     }
 
     @RateLimited(resource = "admin-config-order-ticket-verification-list")

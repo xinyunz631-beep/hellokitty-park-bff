@@ -62,6 +62,8 @@ public class TicketAdminRepository {
 
     private static final Set<String> SALE_STATUSES = Set.of("onSale", "soldOut", "closed", "restricted");
 
+    private static final Set<String> TICKET_INSTANCE_STATUSES = Set.of("unused", "used", "partiallyUsed", "refunded", "voided", "expired");
+
     private static final TypeReference<List<TicketProductView.ImageAsset>> IMAGE_LIST_TYPE = new TypeReference<>() {
     };
 
@@ -129,6 +131,9 @@ public class TicketAdminRepository {
 
     public TicketProductView upsertProduct(String identity, TicketProductUpsertRequest request) {
         TicketProductRow existing = StringUtils.hasText(identity) ? resolveProduct(identity) : null;
+        if (existing != null && "published".equals(existing.publishStatus())) {
+            throw new BizException("TICKET_PRODUCT_PUBLISHED_LOCKED", "已发布票务商品不允许编辑商品正文，请先下线后再调整；价格库存请走库存接口维护");
+        }
         String requestedProductCode = trimToNull(request.productCode());
         String productCode = firstText(requestedProductCode, existing == null ? null : existing.productCode());
         if (!StringUtils.hasText(productCode)) {
@@ -138,6 +143,9 @@ public class TicketAdminRepository {
         OffsetDateTime now = OffsetDateTime.now();
         if (existing == null) {
             existing = ticketAdminMapper.findProductRowByIdentity(productCode);
+        }
+        if (existing != null && "published".equals(existing.publishStatus())) {
+            throw new BizException("TICKET_PRODUCT_PUBLISHED_LOCKED", "已发布票务商品不允许编辑商品正文，请先下线后再调整；价格库存请走库存接口维护");
         }
         List<TicketProductView.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
@@ -337,6 +345,40 @@ public class TicketAdminRepository {
             }
         }
         return new TicketInventoryBatchUpdateResponse(updatedCount, skippedCount, failedItems);
+    }
+
+    public PageResult<Map<String, Object>> instances(
+            String ticketNo,
+            String orderNo,
+            String productId,
+            String status,
+            int page,
+            int size
+    ) {
+        pageWindow(page, size);
+        trimToNull(ticketNo);
+        trimToNull(orderNo);
+        trimToNull(productId);
+        normalizeOptionalTicketInstanceStatus(status);
+        return new PageResult<>(0, List.of());
+    }
+
+    public Map<String, Object> instance(String ticketNo) {
+        requireText(ticketNo, "ticketNo");
+        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前无法查询单票详情");
+    }
+
+    public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
+        requireText(ticketNo, "ticketNo");
+        if (request != null) {
+            trimToNull(String.valueOf(request.getOrDefault("reason", "")));
+        }
+        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前不能伪造作废成功");
+    }
+
+    public Map<String, Object> resendInstance(String ticketNo) {
+        requireText(ticketNo, "ticketNo");
+        throw new BizException("ADMIN_TICKET_INSTANCE_STORAGE_REQUIRED", "票码实例需要票码生命周期表支持，当前不能伪造补发成功");
     }
 
     private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
@@ -715,6 +757,17 @@ public class TicketAdminRepository {
             return null;
         }
         return normalizeSaleStatus(value);
+    }
+
+    private String normalizeOptionalTicketInstanceStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!TICKET_INSTANCE_STATUSES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_STATUS_INVALID", "票码实例状态不合法");
+        }
+        return normalized;
     }
 
     private OffsetDateTime parseApiTime(String value) {

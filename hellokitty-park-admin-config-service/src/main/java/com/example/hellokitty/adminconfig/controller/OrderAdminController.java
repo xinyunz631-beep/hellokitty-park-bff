@@ -223,6 +223,44 @@ public class OrderAdminController {
         return ApiResponse.ok(orderAdminService.updateRisk(id, request));
     }
 
+    @GetMapping("/orders/risks")
+    @Operation(summary = "分页查询订单风险记录", description = "当前无订单风险落库表，返回空分页避免前端 404 或 500。")
+    @RateLimited(resource = "admin-config-http-order-risk-list")
+    public ApiResponse<PageResult<Map<String, Object>>> risks(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String riskLevel,
+            @RequestParam(required = false) String riskStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询订单风险 keyword={} businessType={} riskLevel={} riskStatus={}",
+                keyword, businessType, riskLevel, riskStatus);
+        return ApiResponse.ok(orderAdminService.risks(
+                keyword,
+                businessType,
+                riskLevel,
+                riskStatus,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PatchMapping("/orders/risks/{riskId}")
+    @Operation(summary = "处理订单风险记录", description = "当前无订单风险落库表，接口返回明确业务错误避免伪造处理成功。")
+    @RateLimited(resource = "admin-config-http-order-risk-update")
+    public ApiResponse<Map<String, Object>> updateRiskRecord(
+            @PathVariable String riskId,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("处理订单风险记录 riskId={}", riskId);
+        return ApiResponse.ok(orderAdminService.updateRiskRecord(riskId, request));
+    }
+
     @GetMapping("/orders/reconciliation")
     @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-list")
@@ -266,6 +304,31 @@ public class OrderAdminController {
     ) {
         log.info("创建订单对账导出任务");
         return ApiResponse.ok(orderAdminService.createReconciliationExport(request));
+    }
+
+    @GetMapping("/orders/reconciliation/export-tasks")
+    @Operation(summary = "分页查询订单对账导出任务", description = "当前无导出任务落库表，返回空分页避免前端 404 或 500。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-list")
+    public ApiResponse<PageResult<Map<String, Object>>> reconciliationExportTasks(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询订单对账导出任务 keyword={} status={}", keyword, status);
+        return ApiResponse.ok(orderAdminService.reconciliationExportTasks(keyword, status, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/orders/reconciliation/export-tasks/{taskId}/download")
+    @Operation(summary = "下载订单对账导出任务", description = "当前无导出任务落库表，返回明确业务错误。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-download")
+    public ApiResponse<Map<String, Object>> downloadReconciliationExportTask(@PathVariable String taskId) {
+        log.info("下载订单对账导出任务 taskId={}", taskId);
+        return ApiResponse.ok(orderAdminService.downloadReconciliationExportTask(taskId));
     }
 
     @GetMapping("/orders/fulfillment/ticket-verifications")
