@@ -159,7 +159,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 核销 | POST | `/api/admin-config/coupon-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 抢占券码处理权后，通过 `thirdparty-service` 调用智游宝核销并持久化结果 |
+| 核销 | POST | `/api/admin-config/coupon-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 抢占 CRM 券码处理权后，本地标记券码已使用，并通过 `thirdparty-service` 上报深大券订单 |
 | 核销记录 | GET | `/api/admin-config/coupon-verifications` | query `deviceNo`, `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询指定设备号的核销记录，单页最大 100 条 |
 
 核销规则：
@@ -168,8 +168,22 @@
 - APK 必须提交设备编号；记录接口缺少 `deviceNo` 返回 `ADMIN_COUPON_DEVICE_NO_MISSING`。
 - 同一券码仅允许一条成功记录；成功后再次提交返回 `ADMIN_COUPON_ALREADY_VERIFIED`。
 - 正在处理的券码返回 `ADMIN_COUPON_VERIFICATION_BUSY`；失败记录允许再次提交重试。
-- APK 只提交券码和设备编号，智游宝网关地址、账号、私钥、交易名及 XML 模板只保存在服务端配置。
-- UAT 已配置智游宝网关和凭据；假券码复测已进入智游宝 `CHECK_STATUS_QUERY_REQ` 业务返回，拒绝码为 `ADMIN_COUPON_VERIFICATION_REJECTED`，消息为“外部订单号不存在”。
+- APK 只提交券码和设备编号；设备号即交易员展示名，不再要求商米核销登录。
+- APK 只核销小程序 CRM 券：后端从 `admin_marketing_coupon_code` 读取券金额，按实际抵扣金额生成深大券订单；不调用智游宝。
+- 深大券订单上报失败时，核销记录仍按 CRM 本地核销成功返回，`message` 会包含“深大券订单待补偿”；后台补偿链路继续处理三方失败。
+
+### 深大商城库存同步
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 库存同步 | POST | `/api/xxl-job/shenda/mall-inventory/sync` | query `methodName?` | `ShendaMallInventorySyncResult` | 手动触发深大商城商品库存同步；默认方法名 `MALL_GOODS_STOCK_QUERY`，仅更新本地已匹配商品的库存字段 |
+
+同步规则：
+
+- 生产调度建议每天凌晨触发，接口也可手动调用做 UAT 验证。
+- 只更新库存字段，不覆盖商品标题、图片、价格、上下架、渠道和运营配置。
+- 仅匹配本地已存在商品或库存行；无法匹配的深大商品计入 `skippedCount`，不自动创建商品。
+- 返回 `methodName/fetchedCount/matchedCount/updatedCount/skippedCount`，前端或运维可用于判断本次同步效果。
 
 ### 账号权限管理
 
@@ -616,7 +630,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `couponCode` | 是 | 商米设备扫描或手工录入的智游宝电子券码，最长 256 字符；兼容别名 `couponNo` |
+| `couponCode` | 是 | 商米设备扫描或手工录入的小程序 CRM 券码，最长 256 字符；兼容别名 `couponNo` |
 | `deviceNo` | 是 | 商米设备唯一标识，APK 使用厂商、型号和 Android ID 哈希生成，最长 128 字符；兼容别名 `deviceCode`、`terminalNo` |
 
 ### `CouponVerificationResponse`
@@ -625,11 +639,11 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | --- | --- |
 | `verificationNo` | 我方核销流水号 |
 | `couponCode` | 原始券码 |
-| `couponName` | 智游宝返回的票券或商品名称 |
+| `couponName` | CRM 券名称 |
 | `status` | `SUCCESS`、`FAILED` 或 `PROCESSING` |
 | `operatorName` | 核销操作员展示名称 |
 | `verifiedAt` | 核销记录时间，Unix 毫秒 |
-| `message` | 核销结果说明 |
+| `message` | 核销结果说明；深大上报失败但 CRM 本地核销成功时返回补偿提示 |
 
 ### `AdminConsoleRefreshRequest`
 

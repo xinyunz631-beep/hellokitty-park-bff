@@ -20,7 +20,7 @@ import java.util.List;
 /**
  * 商米核销应用券码核销接口。
  */
-@Tag(name = "券码核销", description = "商米设备调用智游宝核销券码并查询记录")
+@Tag(name = "券码核销", description = "商米设备核销 CRM 券码、上报深大券订单并查询记录")
 @RestController
 @RequestMapping("/api/admin-config/coupon-verifications")
 public class CouponVerificationController {
@@ -32,7 +32,7 @@ public class CouponVerificationController {
     }
 
     @PostMapping("/verify")
-    @Operation(summary = "核销智游宝电子券", description = "扫描券码后由服务端调用智游宝核销，并持久化核销结果。")
+    @Operation(summary = "核销 CRM 券", description = "扫描券码后由服务端核销本地 CRM 券，并按实际抵扣金额上报深大券订单。")
     @RateLimited(resource = "admin-config-coupon-verify")
     public ApiResponse<CouponVerificationResponse> verify(
             @Valid @RequestBody VerifyCouponRequest request

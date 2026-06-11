@@ -262,4 +262,16 @@
                version = version + 1
          WHERE refund_no = #{refundNo}
     </update>
+
+    <insert id="insertThirdPartyCompensation">
+        INSERT INTO park_order_thirdparty_compensation (
+            compensation_no, order_no, scene_type, vendor, operation, business_no,
+            request_payload, response_payload, error_message, next_retry_at,
+            compensation_status, created_at, updated_at, version
+        ) VALUES (
+            #{compensationNo}, #{orderNo}, #{sceneType}, #{vendor}, #{operation}, #{businessNo},
+            CAST(#{requestPayload} AS jsonb), CAST(#{responsePayload} AS jsonb), #{errorMessage}, #{nextRetryAt},
+            'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
 </mapper>

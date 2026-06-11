@@ -1,7 +1,8 @@
 package com.example.hellokitty.adminconfig.service;
 
-import com.example.hellokitty.adminconfig.client.ZhiyoubaoVerificationClient;
-import com.example.hellokitty.adminconfig.client.ZhiyoubaoVerificationResult;
+import com.example.hellokitty.adminconfig.client.ShendaBillClient;
+import com.example.hellokitty.adminconfig.client.ShendaBillUploadRequest;
+import com.example.hellokitty.adminconfig.client.ShendaMobileApiResponse;
 import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationResponse;
 import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.mapper.CouponVerificationMapper;
@@ -10,39 +11,49 @@ import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * 商米核销应用券码核销和记录查询服务。
+ * 商米核销应用 CRM 券码核销和记录查询服务。
  */
 @Service
 public class CouponVerificationService {
 
     private static final Logger log = LoggerFactory.getLogger(CouponVerificationService.class);
 
+    private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final CouponVerificationMapper mapper;
 
-    private final ZhiyoubaoVerificationClient verificationClient;
+    private final ShendaBillClient shendaBillClient;
 
     public CouponVerificationService(
             CouponVerificationMapper mapper,
-            ZhiyoubaoVerificationClient verificationClient
+            ShendaBillClient shendaBillClient
     ) {
         this.mapper = mapper;
-        this.verificationClient = verificationClient;
+        this.shendaBillClient = shendaBillClient;
     }
 
+    @Transactional
     public CouponVerificationResponse verify(VerifyCouponRequest request) {
         String couponCode = request.couponCode().trim();
         String deviceNo = request.deviceNo().trim();
         String operatorAccountNo = operatorAccountNoByDevice(deviceNo);
         String operatorName = operatorNameByDevice(deviceNo);
+        CouponVerificationMapper.CrmCouponCodeRow coupon = requireCrmCoupon(couponCode);
+        ensureCouponUsable(coupon);
         String verificationNo = claim(couponCode, deviceNo, operatorAccountNo, operatorName);
         log.info(
                 "admin.coupon.verify.start verificationNo={} coupon={} deviceNo={} operator={}",
@@ -52,55 +63,36 @@ public class CouponVerificationService {
                 operatorName
         );
 
-        ZhiyoubaoVerificationResult vendorResult;
+        OffsetDateTime verifiedAt = OffsetDateTime.now();
+        int used = mapper.markCrmCouponCodeUsed(coupon.recordId(), verificationNo, deviceNo, verifiedAt);
+        if (used != 1) {
+            markFailed(verificationNo, "CRM_STATE_CONFLICT", "券码状态已变化", "CRM", "券码状态已变化，请刷新后重试");
+            throw new BizException("ADMIN_COUPON_VERIFICATION_STATE_CONFLICT", "券码状态已变化，请刷新后重试");
+        }
+
+        ShendaMobileApiResponse shendaResponse = null;
+        String shendaMessage = "深大券订单上报成功";
         try {
-            vendorResult = verificationClient.verify(couponCode, deviceNo);
+            shendaResponse = shendaBillClient.uploadBill(shendaCouponBill(verificationNo, coupon, deviceNo, verifiedAt));
         } catch (RuntimeException exception) {
-            markFailed(verificationNo, "", exception.getMessage(), "", exception.getMessage());
-            log.warn(
-                    "admin.coupon.verify.failed verificationNo={} coupon={} error={}",
+            shendaMessage = "深大券订单待补偿：" + firstNonBlank(exception.getMessage(), "上报失败");
+            log.error(
+                    "admin.coupon.verify.shenda.compensation.required verificationNo={} coupon={} error={}",
                     verificationNo,
                     maskedCoupon(couponCode),
-                    exception.getMessage()
+                    firstNonBlank(exception.getMessage(), "上报失败"),
+                    exception
             );
-            throw exception;
         }
 
-        if (!vendorResult.success()) {
-            String message = firstNonBlank(vendorResult.description(), "智游宝拒绝核销");
-            markFailed(
-                    verificationNo,
-                    vendorResult.code(),
-                    vendorResult.description(),
-                    vendorResult.transactionName(),
-                    message
-            );
-            throw new BizException("ADMIN_COUPON_VERIFICATION_REJECTED", message);
-        }
-
-        OffsetDateTime verifiedAt = OffsetDateTime.now();
-        Map<String, String> fields = vendorResult.fields() == null ? Map.of() : vendorResult.fields();
-        String couponName = firstNonBlank(
-                fields.get("goodsName"),
-                fields.get("ticketName"),
-                fields.get("productName"),
-                "智游宝电子券"
-        );
-        String vendorReference = firstNonBlank(
-                fields.get("subOrderCode"),
-                fields.get("orderCode"),
-                fields.get("checkNo"),
-                fields.get("verificationNo"),
-                ""
-        );
-        String message = firstNonBlank(vendorResult.description(), "核销成功");
+        String message = firstNonBlank(shendaMessage, "核销成功");
         int updated = mapper.markSuccess(
                 verificationNo,
-                limited(couponName, 255),
-                limited(vendorResult.code(), 64),
-                limited(vendorResult.description(), 512),
-                limited(vendorResult.transactionName(), 128),
-                limited(vendorReference, 128),
+                limited(coupon.couponName(), 255),
+                limited(shendaResponse == null ? "PENDING_COMPENSATION" : "SUCCESS", 64),
+                limited(shendaMessage, 512),
+                "SHENDA_COUPON_BILL",
+                limited(verificationNo, 128),
                 limited(message, 512),
                 verifiedAt
         );
@@ -111,7 +103,7 @@ public class CouponVerificationService {
                 "admin.coupon.verify.success verificationNo={} coupon={} vendorCode={}",
                 verificationNo,
                 maskedCoupon(couponCode),
-                vendorResult.code()
+                shendaResponse == null ? "PENDING_COMPENSATION" : "SUCCESS"
         );
         return toResponse(requireRecord(verificationNo));
     }
@@ -128,6 +120,21 @@ public class CouponVerificationService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private CouponVerificationMapper.CrmCouponCodeRow requireCrmCoupon(String couponCode) {
+        CouponVerificationMapper.CrmCouponCodeRow coupon = mapper.findCrmCouponCodeForVerify(couponCode);
+        if (coupon == null) {
+            throw new BizException("ADMIN_COUPON_NOT_FOUND", "CRM券码不存在");
+        }
+        return coupon;
+    }
+
+    private void ensureCouponUsable(CouponVerificationMapper.CrmCouponCodeRow coupon) {
+        String status = firstNonBlank(coupon.codeStatus(), "").toLowerCase();
+        if (List.of("used", "redeemed", "void", "disabled", "expired").contains(status)) {
+            throw new BizException("ADMIN_COUPON_NOT_USABLE", "CRM券码不可核销，当前状态：" + coupon.codeStatus());
+        }
     }
 
     private String claim(String couponCode, String deviceNo, String operatorAccountNo, String operatorName) {
@@ -170,6 +177,57 @@ public class CouponVerificationService {
         return verificationNo;
     }
 
+    private ShendaBillUploadRequest shendaCouponBill(
+            String verificationNo,
+            CouponVerificationMapper.CrmCouponCodeRow coupon,
+            String deviceNo,
+            OffsetDateTime verifiedAt
+    ) {
+        String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
+        return new ShendaBillUploadRequest(
+                timestamp,
+                verificationNo,
+                timestamp,
+                "PARK",
+                "CRM",
+                List.of(shendaCouponGoods(coupon, deviceNo, verificationNo)),
+                List.of(shendaCouponPay(coupon, verificationNo, verifiedAt))
+        );
+    }
+
+    private Map<String, Object> shendaCouponGoods(
+            CouponVerificationMapper.CrmCouponCodeRow coupon,
+            String deviceNo,
+            String verificationNo
+    ) {
+        Map<String, Object> goods = new LinkedHashMap<>();
+        goods.put("lineNo", "1");
+        goods.put("goodsCode", coupon.couponNo());
+        goods.put("goodsName", coupon.couponName());
+        goods.put("goodsType", "CRM_COUPON");
+        goods.put("quantity", 1);
+        goods.put("price", yuan(coupon.discountAmountCent()));
+        goods.put("amount", yuan(coupon.discountAmountCent()));
+        goods.put("discountAmount", yuan(coupon.discountAmountCent()));
+        goods.put("deviceNo", deviceNo);
+        goods.put("verificationNo", verificationNo);
+        return goods;
+    }
+
+    private Map<String, Object> shendaCouponPay(
+            CouponVerificationMapper.CrmCouponCodeRow coupon,
+            String verificationNo,
+            OffsetDateTime verifiedAt
+    ) {
+        Map<String, Object> pay = new LinkedHashMap<>();
+        pay.put("payNo", verificationNo);
+        pay.put("payType", "CRM_COUPON");
+        pay.put("amount", BigDecimal.ZERO);
+        pay.put("discountAmount", yuan(coupon.discountAmountCent()));
+        pay.put("verifiedAt", verifiedAt.toString());
+        return pay;
+    }
+
     private void markFailed(
             String verificationNo,
             String vendorCode,
@@ -199,7 +257,7 @@ public class CouponVerificationService {
         return new CouponVerificationResponse(
                 record.verificationNo(),
                 record.couponCode(),
-                firstNonBlank(record.couponName(), "智游宝电子券"),
+                firstNonBlank(record.couponName(), "CRM优惠券"),
                 record.status(),
                 record.operatorName(),
                 record.recordedAt().toInstant().toEpochMilli(),
@@ -240,5 +298,9 @@ public class CouponVerificationService {
             }
         }
         return "";
+    }
+
+    private BigDecimal yuan(long amountCent) {
+        return BigDecimal.valueOf(amountCent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
     }
 }

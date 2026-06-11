@@ -45,6 +45,12 @@ management:
       exposure:
         include: health,info,metrics,prometheus
 
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -76,3 +82,11 @@ holiday:
     makeup-workday-promotion-available: true
     connect-timeout: 5s
     request-timeout: 15s
+
+shenda:
+  mall-inventory-sync:
+    # XXL-JOB Admin 推荐 cron：0 10 3 * * ?，每天凌晨 03:10 同步深大商城库存。
+    thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+    method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
+    connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
+    read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}

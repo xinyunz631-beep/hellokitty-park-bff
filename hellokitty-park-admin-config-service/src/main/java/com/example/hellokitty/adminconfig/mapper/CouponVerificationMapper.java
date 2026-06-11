@@ -24,6 +24,15 @@ public interface CouponVerificationMapper {
 
     CouponVerificationRecord findByCouponCode(@Param("couponCode") String couponCode);
 
+    CrmCouponCodeRow findCrmCouponCodeForVerify(@Param("couponCode") String couponCode);
+
+    int markCrmCouponCodeUsed(
+            @Param("recordId") String recordId,
+            @Param("verificationNo") String verificationNo,
+            @Param("deviceNo") String deviceNo,
+            @Param("usedAt") OffsetDateTime usedAt
+    );
+
     int retryFailed(
             @Param("verificationNo") String verificationNo,
             @Param("couponCode") String couponCode,
@@ -66,4 +75,15 @@ public interface CouponVerificationMapper {
             @Param("offset") int offset,
             @Param("limit") int limit
     );
+
+    record CrmCouponCodeRow(
+            String recordId,
+            String couponNo,
+            String couponName,
+            String couponType,
+            long discountAmountCent,
+            String codeStatus,
+            String payload
+    ) {
+    }
 }

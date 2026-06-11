@@ -17,6 +17,8 @@ import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
@@ -35,6 +37,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -57,6 +60,8 @@ public class UnifiedOrderService {
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
+
+    private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final OrderCatalogMapper catalogMapper;
 
@@ -252,7 +257,7 @@ public class UnifiedOrderService {
         }
         String refundNo = nextBusinessNo("RF");
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
-        Map<String, Object> thirdpartyPayload = refundThirdParty(row, items, refundNo);
+        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePay(row, items, refundNo);
         lifecycleMapper.insertRefund(
                 refundNo,
                 row.orderNo(),
@@ -277,7 +282,11 @@ public class UnifiedOrderService {
                 refundNo,
                 "SUCCESS",
                 textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                toJson(Map.of(
+                        "thirdparty", thirdpartyPayload,
+                        "pay", payRefund,
+                        "shenda", refundShendaAfterPay(row, items, refundNo, refundAmount)
+                )),
                 null
         );
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(request.reason()));
@@ -550,7 +559,7 @@ public class UnifiedOrderService {
                     "reason", reason
             ));
         } catch (RuntimeException exception) {
-            log.warn("order.promotion.release.failed orderNo={} snapshotNo={} error={}",
+            log.error("order.promotion.release.failed orderNo={} snapshotNo={} error={}",
                     orderNo, promotionSnapshotNo, exception.getMessage(), exception);
         }
     }
@@ -628,6 +637,7 @@ public class UnifiedOrderService {
                 default -> lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "SUCCESS", null, null);
             }
         } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "订单履约失败");
             lifecycleMapper.updateStatus(orderNo, List.of("PAID", "FULFILLING"), "FULFILLING", "FAILED", null, null);
             lifecycleMapper.insertStatusEvent(
                     orderNo,
@@ -636,10 +646,10 @@ public class UnifiedOrderService {
                     "FULFILLING",
                     "SYSTEM",
                     "order-service",
-                    toJson(jsonPayload("error", exception.getMessage()))
+                    toJson(jsonPayload("error", errorMessage))
             );
-            log.warn("order.fulfillment.failed orderNo={} sceneType={} error={}",
-                    orderNo, sceneType, exception.getMessage(), exception);
+            log.error("order.fulfillment.failed orderNo={} sceneType={} error={}",
+                    orderNo, sceneType, errorMessage, exception);
         }
     }
 
@@ -660,15 +670,28 @@ public class UnifiedOrderService {
                 toJson(Map.of("orderNo", orderNo)),
                 null
         );
-        ZhiyoubaoGatewayResponse response = thirdPartyService.sendZhiyoubaoCode(ticketSendCodeRequest(row, items));
+        ZhiyoubaoGatewayResponse response;
+        try {
+            response = thirdPartyService.sendZhiyoubaoCode(ticketSendCodeRequest(row, items));
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "智游宝出票失败");
+            markTicketIssueFailed(row, fulfillmentNo, null, errorMessage);
+            refundAfterTicketIssueFailure(row, errorMessage);
+            return;
+        }
         String voucherCode = response.field("voucherCode")
                 .or(() -> response.field("couponCode"))
                 .or(() -> response.field("ticketCode"))
                 .or(() -> response.field("orderCode"))
                 .orElse(orderNo);
+        if (!response.success()) {
+            markTicketIssueFailed(row, fulfillmentNo, response, response.description());
+            refundAfterTicketIssueFailure(row, response.description());
+            return;
+        }
         lifecycleMapper.updateFulfillment(
                 fulfillmentNo,
-                response.success() ? "SUCCESS" : "FAILED",
+                "SUCCESS",
                 orderNo,
                 voucherCode,
                 toJson(jsonPayload(
@@ -676,13 +699,13 @@ public class UnifiedOrderService {
                         "description", response.description(),
                         "fields", response.fields() == null ? Map.of() : response.fields()
                 )),
-                response.success() ? null : response.description()
+                null
         );
         lifecycleMapper.updateStatus(
                 orderNo,
                 List.of("PAID", "FULFILLING"),
-                response.success() ? "WAIT_USE" : "FULFILLING",
-                response.success() ? "WAIT_USE" : "FAILED",
+                "WAIT_USE",
+                "WAIT_USE",
                 null,
                 null
         );
@@ -690,14 +713,17 @@ public class UnifiedOrderService {
                 orderNo,
                 "FULFILLMENT",
                 "PAID",
-                response.success() ? "WAIT_USE" : "FULFILLING",
+                "WAIT_USE",
                 "SYSTEM",
                 "thirdparty-service",
-                toJson(Map.of("vendor", "ZHIYOUBAO", "success", response.success()))
+                toJson(Map.of("vendor", "ZHIYOUBAO", "success", true))
         );
+        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
     }
 
     private void fulfillHotel(String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
         String fulfillmentNo = nextBusinessNo("FF");
         lifecycleMapper.insertFulfillment(
                 fulfillmentNo,
@@ -722,9 +748,12 @@ public class UnifiedOrderService {
                 "order-service",
                 toJson(Map.of("fulfillmentType", "HOTEL_BOOKING"))
         );
+        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
     }
 
     private void fulfillMall(String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
         String fulfillmentNo = nextBusinessNo("FF");
         lifecycleMapper.insertFulfillment(
                 fulfillmentNo,
@@ -749,6 +778,7 @@ public class UnifiedOrderService {
                 "order-service",
                 toJson(Map.of("fulfillmentType", "MALL_DELIVERY"))
         );
+        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
     }
 
     private ZhiyoubaoSendCodeRequest ticketSendCodeRequest(
@@ -783,13 +813,13 @@ public class UnifiedOrderService {
         );
     }
 
-    private Map<String, Object> refundThirdParty(
+    private Map<String, Object> refundZhiyoubaoBeforePay(
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
             String refundNo
     ) {
         if (!"TICKET".equals(row.sceneType())) {
-            return Map.of("vendor", "INTERNAL", "status", "SKIPPED");
+            return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         ZhiyoubaoGatewayResponse response = thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
@@ -797,12 +827,354 @@ public class UnifiedOrderService {
                 totalQuantity,
                 refundNo
         ));
+        if (!response.success()) {
+            throw new BizException("ORDER_ZHIYOUBAO_RETURN_REJECTED",
+                    firstNonBlank(response.description(), "智游宝退票失败"));
+        }
         return jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "success", response.success(),
                 "code", response.code(),
                 "description", response.description(),
                 "fields", response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private Map<String, Object> refundShendaAfterPay(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String refundNo,
+            long refundAmountCent
+    ) {
+        return uploadShendaBillOrCompensate(row, items, "shenda.refundBill", refundNo, refundAmountCent, true);
+    }
+
+    private Map<String, Object> uploadShendaBillOrCompensate(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String operation,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        ShendaBillUploadRequest request = shendaBillRequest(row, items, billNo, amountCent, refund);
+        try {
+            ShendaMobileApiResponse response = thirdPartyService.uploadShendaBill(request);
+            if (!shendaAccepted(response)) {
+                throw new BizException("ORDER_SHENDA_BILL_REJECTED",
+                        response == null ? "深大单据上报失败" : response.errorMessage().orElse("深大单据上报失败"));
+            }
+            Map<String, Object> payload = shendaPayload(response);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    refund ? "SHENDA_REFUND_UPLOADED" : "SHENDA_ORDER_UPLOADED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(payload)
+            );
+            return payload;
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "深大单据上报失败");
+            Map<String, Object> requestPayload = shendaRequestPayload(request);
+            recordThirdPartyCompensation(row, "SHENDA", operation, billNo, requestPayload, null, errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    refund ? "SHENDA_REFUND_COMPENSATION_REQUIRED" : "SHENDA_ORDER_COMPENSATION_REQUIRED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload(
+                            "vendor", "SHENDA",
+                            "operation", operation,
+                            "billNo", billNo,
+                            "error", errorMessage
+                    ))
+            );
+            log.error("order.shenda.compensation.required orderNo={} operation={} billNo={} error={}",
+                    row.orderNo(), operation, billNo, errorMessage, exception);
+            return jsonPayload(
+                    "vendor", "SHENDA",
+                    "operation", operation,
+                    "status", "PENDING_COMPENSATION",
+                    "billNo", billNo,
+                    "error", errorMessage
+            );
+        }
+    }
+
+    private void markTicketIssueFailed(
+            OrderLifecycleMapper.OrderRow row,
+            String fulfillmentNo,
+            ZhiyoubaoGatewayResponse response,
+            String errorMessage
+    ) {
+        lifecycleMapper.updateFulfillment(
+                fulfillmentNo,
+                "FAILED",
+                row.orderNo(),
+                null,
+                toJson(jsonPayload(
+                        "code", response == null ? "" : response.code(),
+                        "description", response == null ? errorMessage : response.description(),
+                        "fields", response == null || response.fields() == null ? Map.of() : response.fields()
+                )),
+                firstNonBlank(errorMessage, "智游宝出票失败")
+        );
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "FULFILLING",
+                "FAILED",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "ZHIYOUBAO_TICKET_ISSUE_FAILED",
+                "PAID",
+                "FULFILLING",
+                "SYSTEM",
+                "thirdparty-service",
+                toJson(jsonPayload(
+                        "vendor", "ZHIYOUBAO",
+                        "success", false,
+                        "error", firstNonBlank(errorMessage, "智游宝出票失败")
+                ))
+        );
+    }
+
+    private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
+        String refundNo = nextBusinessNo("RF");
+        Map<String, Object> thirdpartyPayload = jsonPayload(
+                "vendor", "ZHIYOUBAO",
+                "status", "ISSUE_FAILED",
+                "error", firstNonBlank(issueError, "智游宝出票失败")
+        );
+        lifecycleMapper.insertRefund(
+                refundNo,
+                row.orderNo(),
+                row.payNo(),
+                row.sceneType(),
+                row.payableAmountCent(),
+                "PROCESSING",
+                "ZHIYOUBAO_ISSUE_FAILED",
+                toJson(List.of()),
+                toJson(thirdpartyPayload)
+        );
+        try {
+            Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", required(row.payNo(), "payNo"),
+                    "amountCent", row.payableAmountCent(),
+                    "reason", "ZHIYOUBAO_ISSUE_FAILED"
+            )), "PAY_REFUND_FAILED");
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    "SUCCESS",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                    null
+            );
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
+                    "ZHIYOUBAO_ISSUE_FAILED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of("PAID", "FULFILLING"),
+                    "REFUNDED",
+                    "FAILED",
+                    "REFUNDED",
+                    null
+            );
+            releasePromotionQuietly(row.userId(), row.promotionSnapshotNo(), row.orderNo(), "ZHIYOUBAO_ISSUE_FAILED");
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
+                    "FULFILLING",
+                    "REFUNDED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
+            );
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
+            lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "PAY_REFUND_COMPENSATION_REQUIRED",
+                    "FULFILLING",
+                    "FULFILLING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "error", errorMessage))
+            );
+            log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
+                    row.orderNo(), refundNo, errorMessage, exception);
+        }
+    }
+
+    private ShendaBillUploadRequest shendaBillRequest(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
+        return new ShendaBillUploadRequest(
+                timestamp,
+                billNo,
+                timestamp,
+                shendaLocationCode(row),
+                shendaStorageCode(row, items),
+                shendaGoodsInfo(row, items, refund),
+                shendaPayInfo(row, billNo, amountCent, refund)
+        );
+    }
+
+    private List<Map<String, Object>> shendaGoodsInfo(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            boolean refund
+    ) {
+        long allocated = 0;
+        List<Map<String, Object>> goods = new ArrayList<>();
+        long totalAmount = Math.max(1, items.stream().mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent).sum());
+        for (int index = 0; index < items.size(); index++) {
+            OrderLifecycleMapper.OrderItemRow item = items.get(index);
+            Map<String, String> attributes = attributesOf(item.attributes());
+            long lineDiscount = index == items.size() - 1
+                    ? Math.max(0, row.discountAmountCent() - allocated)
+                    : Math.round((double) row.discountAmountCent() * item.amountCent() / totalAmount);
+            allocated += lineDiscount;
+            long signedQuantity = refund ? -item.quantity() : item.quantity();
+            long signedAmount = refund ? -item.amountCent() : item.amountCent();
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("lineNo", item.lineNo());
+            line.put("goodsCode", firstNonBlank(
+                    attributes.get("shendaGoodsCode"),
+                    attributes.get("productCode"),
+                    attributes.get("skuId"),
+                    item.itemId()
+            ));
+            line.put("goodsName", item.itemName());
+            line.put("goodsType", item.itemType());
+            line.put("quantity", signedQuantity);
+            line.put("price", yuan(item.unitPriceCent()));
+            line.put("amount", yuan(signedAmount));
+            line.put("discountAmount", yuan(refund ? -lineDiscount : lineDiscount));
+            line.put("sceneType", row.sceneType());
+            line.put("orderNo", row.orderNo());
+            goods.add(line);
+        }
+        return goods;
+    }
+
+    private List<Map<String, Object>> shendaPayInfo(
+            OrderLifecycleMapper.OrderRow row,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        Map<String, Object> pay = new LinkedHashMap<>();
+        pay.put("payNo", firstNonBlank(row.payNo(), billNo));
+        pay.put("payType", normalizeDefault(row.paymentChannel(), "WECHAT"));
+        pay.put("amount", yuan(refund ? -amountCent : amountCent));
+        pay.put("billType", refund ? "REFUND" : "SALE");
+        pay.put("discountAmount", yuan(refund ? -row.discountAmountCent() : row.discountAmountCent()));
+        return List.of(pay);
+    }
+
+    private String shendaLocationCode(OrderLifecycleMapper.OrderRow row) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        return firstNonBlank(
+                context.get("shendaLocationCode"),
+                context.get("locationCode"),
+                context.get("storeCode"),
+                context.get("merchantId"),
+                "PARK"
+        );
+    }
+
+    private String shendaStorageCode(OrderLifecycleMapper.OrderRow row, List<OrderLifecycleMapper.OrderItemRow> items) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        String itemStorage = items.stream()
+                .map(item -> attributesOf(item.attributes()))
+                .map(attributes -> firstNonBlank(
+                        attributes.get("shendaStorageCode"),
+                        attributes.get("storageCode"),
+                        attributes.get("warehouseId"),
+                        ""
+                ))
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse("");
+        return firstNonBlank(
+                context.get("shendaStorageCode"),
+                context.get("storageCode"),
+                context.get("warehouseId"),
+                itemStorage,
+                "PARK"
+        );
+    }
+
+    private Map<String, Object> shendaRequestPayload(ShendaBillUploadRequest request) {
+        return jsonPayload(
+                "timeStamp", request.timeStamp(),
+                "billNo", request.billNo(),
+                "tradeDate", request.tradeDate(),
+                "locationCode", request.locationCode(),
+                "storageCode", request.storageCode(),
+                "goodsInfo", request.goodsInfo(),
+                "payInfo", request.payInfo()
+        );
+    }
+
+    private Map<String, Object> shendaPayload(ShendaMobileApiResponse response) {
+        return jsonPayload(
+                "vendor", "SHENDA",
+                "status", "SUCCESS",
+                "fields", response == null || response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private boolean shendaAccepted(ShendaMobileApiResponse response) {
+        if (response == null) {
+            return false;
+        }
+        if (response.errorMessage().filter(StringUtils::hasText).isPresent()) {
+            return false;
+        }
+        return response.text("success")
+                .map(value -> !"false".equalsIgnoreCase(value))
+                .orElseGet(() -> response.text("errCode")
+                        .map(value -> List.of("0", "0000", "SUCCESS").contains(value.toUpperCase(Locale.ROOT)))
+                        .orElse(true));
+    }
+
+    private void recordThirdPartyCompensation(
+            OrderLifecycleMapper.OrderRow row,
+            String vendor,
+            String operation,
+            String businessNo,
+            Map<String, Object> requestPayload,
+            Map<String, Object> responsePayload,
+            String errorMessage
+    ) {
+        lifecycleMapper.insertThirdPartyCompensation(
+                nextBusinessNo("CP"),
+                row.orderNo(),
+                row.sceneType(),
+                vendor,
+                operation,
+                businessNo,
+                toJson(requestPayload == null ? Map.of() : requestPayload),
+                toJson(responsePayload == null ? Map.of() : responsePayload),
+                limited(firstNonBlank(errorMessage, "三方调用失败"), 512),
+                OffsetDateTime.now().plusMinutes(5)
         );
     }
 
@@ -947,8 +1319,18 @@ public class UnifiedOrderService {
                 .orElse(defaultValue);
     }
 
-    private String firstNonBlank(String value, String fallback) {
-        return StringUtils.hasText(value) ? value : fallback;
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private String limited(String value, int maxLength) {
+        String text = value == null ? "" : value;
+        return text.length() <= maxLength ? text : text.substring(0, maxLength);
     }
 
     private BigDecimal yuan(long amountCent) {

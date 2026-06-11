@@ -116,7 +116,7 @@ public class OrderThirdPartyService {
                     operation, data == null ? "null" : data.getClass().getSimpleName());
             return data;
         } catch (RuntimeException exception) {
-            log.warn("order.thirdparty.call.failed operation={} error={}",
+            log.error("order.thirdparty.call.failed operation={} error={}",
                     operation, exception.getMessage(), exception);
             throw exception;
         }

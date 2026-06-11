@@ -60,7 +60,7 @@
             #{operatorAccountNo},
             #{operatorName},
             #{deviceNo},
-            '正在调用智游宝核销',
+            '正在核销 CRM 券并上报深大',
             1,
             #{recordedAt},
             #{recordedAt}
@@ -75,6 +75,69 @@
         WHERE coupon_code = #{couponCode}
     </select>
 
+    <resultMap id="crmCouponCodeRowMap"
+               type="com.example.hellokitty.adminconfig.mapper.CouponVerificationMapper$CrmCouponCodeRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="coupon_type" javaType="java.lang.String"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="code_status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findCrmCouponCodeForVerify" resultMap="crmCouponCodeRowMap">
+        SELECT
+            record_id,
+            COALESCE(payload ->> 'couponNo', record_id) AS coupon_no,
+            COALESCE(payload ->> 'couponTemplateName', title, 'CRM优惠券') AS coupon_name,
+            COALESCE(payload ->> 'couponType', 'amount') AS coupon_type,
+            CASE
+                WHEN COALESCE(payload ->> 'discountAmountCent', '') ~ '^[0-9]+$'
+                    THEN (payload ->> 'discountAmountCent')::BIGINT
+                WHEN COALESCE(payload ->> 'faceValueCent', '') ~ '^[0-9]+$'
+                    THEN (payload ->> 'faceValueCent')::BIGINT
+                WHEN COALESCE(payload ->> 'amountCent', '') ~ '^[0-9]+$'
+                    THEN (payload ->> 'amountCent')::BIGINT
+                WHEN COALESCE(payload ->> 'amount', '') ~ '^[0-9]+(\.[0-9]+)?$'
+                    THEN ROUND((payload ->> 'amount')::NUMERIC * 100)::BIGINT
+                ELSE 0
+            END AS discount_amount_cent,
+            COALESCE(payload ->> 'codeStatus', status, '') AS code_status,
+            payload::text AS payload
+        FROM admin_marketing_coupon_code
+        WHERE deleted = FALSE
+          AND (
+              payload ->> 'couponNo' = #{couponCode}
+              OR payload ->> 'externalCouponNo' = #{couponCode}
+              OR record_id = #{couponCode}
+          )
+        ORDER BY updated_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <update id="markCrmCouponCodeUsed">
+        UPDATE admin_marketing_coupon_code
+        SET status = 'used',
+            payload = jsonb_set(
+                jsonb_set(
+                    jsonb_set(
+                        jsonb_set(payload, '{codeStatus}', to_jsonb('used'::text), true),
+                        '{verificationNo}', to_jsonb(#{verificationNo}::text), true
+                    ),
+                    '{deviceNo}', to_jsonb(#{deviceNo}::text), true
+                ),
+                '{usedAt}', to_jsonb(#{usedAt}::text), true
+            ),
+            updated_at = #{usedAt},
+            version = version + 1
+        WHERE record_id = #{recordId}
+          AND COALESCE(payload ->> 'codeStatus', status, '') NOT IN ('used', 'redeemed', 'void', 'disabled', 'expired')
+          AND deleted = FALSE
+    </update>
+
     <update id="retryFailed">
         UPDATE admin_coupon_verification
         SET verification_no = #{verificationNo},
@@ -86,7 +149,7 @@
             vendor_message = '',
             vendor_transaction = '',
             vendor_reference = '',
-            message = '正在重试智游宝核销',
+            message = '正在重试 CRM 券核销',
             verified_at = NULL,
             attempt_count = attempt_count + 1,
             updated_at = #{recordedAt}

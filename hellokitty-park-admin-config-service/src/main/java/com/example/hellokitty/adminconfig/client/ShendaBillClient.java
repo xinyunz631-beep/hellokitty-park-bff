@@ -12,18 +12,18 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * 核销应用到 thirdparty-service 的内部客户端。
+ * 核销应用到 thirdparty-service 的深大单据客户端。
  */
 @Component
-public class ZhiyoubaoVerificationClient {
+public class ShendaBillClient {
 
-    private static final ParameterizedTypeReference<ApiResponse<ZhiyoubaoVerificationResult>> RESPONSE_TYPE =
+    private static final ParameterizedTypeReference<ApiResponse<ShendaMobileApiResponse>> RESPONSE_TYPE =
             new ParameterizedTypeReference<>() {
             };
 
     private final RestClient restClient;
 
-    public ZhiyoubaoVerificationClient(VerifierThirdPartyProperties properties) {
+    public ShendaBillClient(VerifierThirdPartyProperties properties) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(properties.getConnectTimeout());
         requestFactory.setReadTimeout(properties.getReadTimeout());
@@ -40,24 +40,24 @@ public class ZhiyoubaoVerificationClient {
                 .build();
     }
 
-    public ZhiyoubaoVerificationResult verify(String couponCode, String deviceNo) {
+    public ShendaMobileApiResponse uploadBill(ShendaBillUploadRequest request) {
         try {
-            ApiResponse<ZhiyoubaoVerificationResult> response = restClient.post()
-                    .uri("/api/thirdparty/order/zhiyoubao/coupons/verify")
-                    .body(new ZhiyoubaoVerificationRequest(couponCode, deviceNo))
+            ApiResponse<ShendaMobileApiResponse> response = restClient.post()
+                    .uri("/api/thirdparty/order/shenda/bills/upload")
+                    .body(request)
                     .retrieve()
                     .body(RESPONSE_TYPE);
             if (response == null || !response.success() || response.data() == null) {
                 throw new BizException(
-                        "ADMIN_COUPON_THIRDPARTY_FAILED",
-                        response == null ? "智游宝核销服务无响应" : response.message()
+                        "ADMIN_COUPON_SHENDA_FAILED",
+                        response == null ? "深大单据服务无响应" : response.message()
                 );
             }
             return response.data();
         } catch (BizException exception) {
             throw exception;
         } catch (RestClientException exception) {
-            throw new BizException("ADMIN_COUPON_THIRDPARTY_UNAVAILABLE", "智游宝核销服务暂不可用");
+            throw new BizException("ADMIN_COUPON_SHENDA_UNAVAILABLE", "深大单据服务暂不可用");
         }
     }
 }

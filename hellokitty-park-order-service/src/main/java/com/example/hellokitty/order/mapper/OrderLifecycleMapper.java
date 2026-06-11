@@ -160,6 +160,19 @@ public interface OrderLifecycleMapper {
             @Param("errorMessage") String errorMessage
     );
 
+    int insertThirdPartyCompensation(
+            @Param("compensationNo") String compensationNo,
+            @Param("orderNo") String orderNo,
+            @Param("sceneType") String sceneType,
+            @Param("vendor") String vendor,
+            @Param("operation") String operation,
+            @Param("businessNo") String businessNo,
+            @Param("requestPayload") String requestPayload,
+            @Param("responsePayload") String responsePayload,
+            @Param("errorMessage") String errorMessage,
+            @Param("nextRetryAt") OffsetDateTime nextRetryAt
+    );
+
     record OrderRow(
             String orderNo,
             String userId,

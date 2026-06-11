@@ -18,9 +18,9 @@ CREATE TABLE IF NOT EXISTS admin_coupon_verification (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE admin_coupon_verification IS '商米核销应用智游宝券码核销记录';
+COMMENT ON TABLE admin_coupon_verification IS '商米核销应用 CRM 券码核销记录';
 COMMENT ON COLUMN admin_coupon_verification.verification_no IS '我方核销流水号';
-COMMENT ON COLUMN admin_coupon_verification.coupon_code IS '扫描到的智游宝电子券码';
+COMMENT ON COLUMN admin_coupon_verification.coupon_code IS '扫描到的 CRM 券码';
 COMMENT ON COLUMN admin_coupon_verification.status IS 'PROCESSING、SUCCESS、FAILED';
 COMMENT ON COLUMN admin_coupon_verification.device_no IS '商米核销设备编号';
 
@@ -54,7 +54,7 @@ INSERT INTO admin_access_permission (
     100,
     FALSE,
     'ENABLED',
-    '商米核销应用调用智游宝核销电子券',
+    '商米核销应用核销 CRM 券并上报深大券订单',
     'system',
     'system'
 ),
