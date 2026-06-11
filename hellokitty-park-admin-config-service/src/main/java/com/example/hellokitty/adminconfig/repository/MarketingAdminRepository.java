@@ -2,7 +2,10 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.IssueRecipientRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -17,9 +20,14 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -36,9 +44,15 @@ public class MarketingAdminRepository {
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+    private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private static final int MAX_CODE_BATCH_SIZE = 500;
 
+    private static final int SMALL_SYNC_LIMIT = 500;
+
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
+
+    private static final Set<String> SYNC_ISSUE_MODES = Set.of("SINGLE", "IMPORT", "SEGMENT", "TARGETED");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -89,7 +103,11 @@ public class MarketingAdminRepository {
         OffsetDateTime now = OffsetDateTime.now();
         Map<String, Object> next = mutablePayload(payload);
         String recordId = firstText(text(next.get(type.idKey())), type.prefix() + UUID.randomUUID().toString().replace("-", ""));
-        return persist(type, recordId, next, now, true);
+        MarketingAdminRecords.MarketingRecord record = persist(type, recordId, next, now, true);
+        if (type == RecordType.ISSUE_TASK) {
+            upsertCrmIssueTask(recordId, record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
+        }
+        return record;
     }
 
     public MarketingAdminRecords.MarketingRecord update(RecordType type, String identity, Map<String, Object> payload) {
@@ -100,6 +118,9 @@ public class MarketingAdminRepository {
     }
 
     public MarketingAdminRecords.MarketingRecord patchStatus(RecordType type, String identity, Map<String, Object> payload) {
+        if (type == RecordType.ISSUE_TASK) {
+            return operateIssueTask(identity, payload);
+        }
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
         next.putAll(mutablePayload(payload));
@@ -134,17 +155,212 @@ public class MarketingAdminRepository {
         RecordType type = RecordType.COUPON_PACKAGE;
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
-        int sendNumber = Math.max(1, intValue(payload.get("sendNumber"), 1));
+        Map<String, Object> request = mutablePayload(payload);
+        int sendNumber = Math.max(1, intValue(request.get("sendNumber"), 1));
+        OffsetDateTime now = OffsetDateTime.now();
+        String phone = requirePhone(request);
+        MemberProfileRow member = marketingAdminMapper.findMemberProfileByPhone(phone);
+        if (member == null) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "手机号未匹配到可用会员");
+        }
+        List<CouponIssueItem> items = couponIssueItems(next, request, sendNumber);
+        int instanceCount = totalIssueQuantity(items);
+        if (instanceCount > SMALL_SYNC_LIMIT) {
+            throw new BizException("ADMIN_MARKETING_PACKAGE_GRANT_TOO_LARGE", "券包赠送数量超过 P0 同步发放上限");
+        }
+        String taskId = "task_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> taskPayload = packageGrantTaskPayload(taskId, row.recordId(), next, request, member, instanceCount, now);
+        MarketingAdminRecords.MarketingRecord taskRecord = persist(RecordType.ISSUE_TASK, taskId, taskPayload, now, true);
+        upsertCrmIssueTask(taskId, taskRecord, now, "PACKAGE_GRANT");
+        IssueExecutionResult result = issueCouponInstances(taskId, "PACKAGE_GRANT", List.of(member), items, taskRecord, now);
+        Map<String, Object> completedTask = new LinkedHashMap<>(taskRecord);
+        completedTask.put("taskStatus", "completed");
+        completedTask.put("syncStatus", "COMPLETED");
+        completedTask.put("successCount", result.successCount());
+        completedTask.put("failCount", result.failCount());
+        completedTask.put("skippedCount", result.skippedCount());
+        completedTask.put("executedAt", formatTime(now));
+        MarketingAdminRecords.MarketingRecord completedRecord = persist(RecordType.ISSUE_TASK, taskId, completedTask, now, false);
+        upsertCrmIssueTask(taskId, completedRecord, now, "PACKAGE_GRANT");
+
         next.put("issuedPackageCount", intValue(next.get("issuedPackageCount"), 0) + sendNumber);
-        next.put("instanceCount", intValue(next.get("instanceCount"), 0) + sendNumber);
+        next.put("instanceCount", intValue(next.get("instanceCount"), 0) + result.successCount());
         if ("finite".equals(text(next.get("packageStockMode")))) {
-            next.put("availableStock", Math.max(0, intValue(next.get("availableStock"), 0) - sendNumber));
+            next.put("availableStock", Math.max(0, intValue(next.get("availableStock"), 0) - result.successCount()));
         }
         List<Object> memberRecords = listValue(next.get("memberRecords"));
-        memberRecords.add(packageGrantRecord(row.recordId(), payload, sendNumber));
+        memberRecords.add(packageGrantRecord(row.recordId(), taskId, request, member, result.successCount(), now));
         next.put("memberRecords", memberRecords);
-        appendOperation(type, next, "赠送券包", text(payload.get("remark")));
-        return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
+        appendOperation(type, next, "赠送券包", text(request.get("remark")));
+        return persist(type, row.recordId(), next, now, false);
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> recipients(String identity, Map<String, String> query) {
+        MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery);
+        String status = crmRecipientStatusQuery(safeQuery.get("status"));
+        String keyword = trimToNull(safeQuery.get("keyword"));
+        Integer chunkNo = optionalInt(safeQuery.get("chunkNo"));
+        long total = marketingAdminMapper.countIssueRecipients(row.recordId(), status, keyword, chunkNo);
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findIssueRecipients(
+                        row.recordId(),
+                        status,
+                        keyword,
+                        chunkNo,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toRecipientRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery);
+        String status = crmCouponStatusQuery(firstNonBlank(safeQuery.get("couponStatus"), safeQuery.get("status")));
+        String keyword = trimToNull(safeQuery.get("keyword"));
+        String memberNo = trimToNull(safeQuery.get("memberNo"));
+        String couponTemplateId = trimToNull(safeQuery.get("couponTemplateId"));
+        String batchId = trimToNull(safeQuery.get("batchId"));
+        String issueTaskId = trimToNull(safeQuery.get("issueTaskId"));
+        String source = trimToNull(safeQuery.get("source"));
+        long total = marketingAdminMapper.countCouponInstances(
+                status,
+                keyword,
+                memberNo,
+                couponTemplateId,
+                batchId,
+                issueTaskId,
+                source
+        );
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findCouponInstances(
+                        status,
+                        keyword,
+                        memberNo,
+                        couponTemplateId,
+                        batchId,
+                        issueTaskId,
+                        source,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toCouponInstanceRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public MarketingAdminRecords.MarketingRecord couponInstance(String couponNo) {
+        CouponInstanceRow row = marketingAdminMapper.findCouponInstanceByCouponNo(couponNo);
+        if (row == null) {
+            throw new BizException("ADMIN_MARKETING_COUPON_INSTANCE_NOT_FOUND", "会员券实例不存在");
+        }
+        return toCouponInstanceRecord(row);
+    }
+
+    private MarketingAdminRecords.MarketingRecord operateIssueTask(String identity, Map<String, Object> payload) {
+        MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
+        Map<String, Object> next = readPayload(row.payload());
+        Map<String, Object> request = mutablePayload(payload);
+        String operation = normalizeOperation(request);
+        next.putAll(request);
+        if (StringUtils.hasText(operation)) {
+            next.put("operationType", operation);
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if ("execute".equals(operation) || "retry".equals(operation)) {
+            return executeIssueTask(row.recordId(), next, now, operation);
+        }
+        applyOperationDefaults(RecordType.ISSUE_TASK, next);
+        appendOperation(RecordType.ISSUE_TASK, next, operationDescription(operation), text(next.get("remark")));
+        MarketingAdminRecords.MarketingRecord record = persist(RecordType.ISSUE_TASK, row.recordId(), next, now, false);
+        upsertCrmIssueTask(row.recordId(), record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
+        return record;
+    }
+
+    private MarketingAdminRecords.MarketingRecord executeIssueTask(
+            String taskId,
+            Map<String, Object> payload,
+            OffsetDateTime now,
+            String operation
+    ) {
+        upsertCrmIssueTask(taskId, payload, now, firstText(text(payload.get("source")), "ISSUE_TASK"));
+        List<String> phones = recipientPhones(payload);
+        String issueMode = normalizedIssueMode(payload, phones.size());
+        int estimatedMembers = estimatedMembers(payload, phones.size());
+        if (requiresWorker(issueMode, phones, estimatedMembers)) {
+            payload.put("issueMode", issueMode);
+            payload.put("taskStatus", "ready");
+            payload.put("syncStatus", "READY");
+            payload.put("workerRequired", true);
+            payload.put("readyReason", "P0 仅同步处理 SINGLE 或小批量 IMPORT/SEGMENT，当前任务等待异步 worker");
+            payload.put("successCount", 0);
+            payload.put("failCount", 0);
+            payload.put("skippedCount", 0);
+            payload.put("estimatedMembers", estimatedMembers);
+            appendOperation(RecordType.ISSUE_TASK, payload, operationDescription(operation), text(payload.get("readyReason")));
+            MarketingAdminRecords.MarketingRecord record = persist(RecordType.ISSUE_TASK, taskId, payload, now, false);
+            upsertCrmIssueTask(taskId, record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
+            if (estimatedMembers > 0) {
+                marketingAdminMapper.upsertIssueShard(
+                        taskId,
+                        0,
+                        "PENDING",
+                        estimatedMembers,
+                        0,
+                        0,
+                        now
+                );
+            }
+            marketingAdminMapper.insertIssueFlowLog(
+                    newFlowNo(),
+                    taskId,
+                    null,
+                    null,
+                    "TASK_READY",
+                    "READY",
+                    text(record.get("readyReason")),
+                    writeCrmJson(record),
+                    normalizeOperator(text(record.get("operator"))),
+                    now
+            );
+            return record;
+        }
+        if (phones.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_RECIPIENT_REQUIRED", "SINGLE 发券任务必须提供会员手机号");
+        }
+        payload.put("issueMode", issueMode);
+        payload.put("taskStatus", "running");
+        payload.put("syncStatus", "RUNNING");
+        MarketingAdminRecords.MarketingRecord runningRecord = persist(RecordType.ISSUE_TASK, taskId, payload, now, false);
+        upsertCrmIssueTask(taskId, runningRecord, now, firstText(text(runningRecord.get("source")), "ISSUE_TASK"));
+        List<MemberProfileRow> members = resolveMembersForPhones(phones);
+        List<CouponIssueItem> items = couponIssueItems(payload, Map.of(), 1);
+        IssueExecutionResult result = issueCouponInstances(
+                taskId,
+                firstText(text(payload.get("source")), "ISSUE_TASK"),
+                members,
+                items,
+                runningRecord,
+                now
+        );
+        int missingCount = Math.max(0, phones.size() - members.size());
+        if (missingCount > 0) {
+            insertMissingMemberRecipients(taskId, phones, members, firstText(text(payload.get("source")), "ISSUE_TASK"), runningRecord, now);
+        }
+        payload.put("taskStatus", result.failCount() + missingCount > 0 ? "partiallyCompleted" : "completed");
+        payload.put("syncStatus", result.failCount() + missingCount > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED");
+        payload.put("successCount", result.successCount());
+        payload.put("failCount", result.failCount() + missingCount);
+        payload.put("skippedCount", result.skippedCount());
+        payload.put("executedAt", formatTime(now));
+        appendOperation(RecordType.ISSUE_TASK, payload, operationDescription(operation), text(payload.get("remark")));
+        MarketingAdminRecords.MarketingRecord completed = persist(RecordType.ISSUE_TASK, taskId, payload, now, false);
+        upsertCrmIssueTask(taskId, completed, now, firstText(text(completed.get("source")), "ISSUE_TASK"));
+        return completed;
     }
 
     private List<MarketingAdminRecords.MarketingRecord> createCouponCodes(
@@ -212,6 +428,273 @@ public class MarketingAdminRepository {
             throw new BizException("ADMIN_MARKETING_SAVE_FAILED", "保存营销配置失败");
         }
         return detail(type, recordId);
+    }
+
+    private void upsertCrmIssueTask(String taskId, Map<String, Object> payload, OffsetDateTime now, String source) {
+        String issueMode = normalizedIssueMode(payload, recipientPhones(payload).size());
+        int affected = marketingAdminMapper.upsertIssueTask(
+            taskId,
+            title(RecordType.ISSUE_TASK, payload),
+            crmIssueType(issueMode, source),
+            crmTargetScope(issueMode),
+            firstText(text(payload.get("couponTemplateId")), text(payload.get("templateId")), firstListText(payload.get("couponTemplateIds")), ""),
+            Math.max(0, intValue(payload.get("estimatedMembers"), intValue(payload.get("targetMemberCount"), 0))),
+            Math.max(0, intValue(payload.get("successCount"), 0)),
+            Math.max(0, intValue(payload.get("failCount"), 0)),
+            Math.max(0, intValue(payload.get("skippedCount"), 0)),
+            crmTaskStatus(text(payload.get("taskStatus"))),
+            crmIssueChannel(source),
+            writeCrmJson(payload),
+                normalizeOperator(text(payload.get("operator"))),
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_TASK_SAVE_FAILED", "保存 CRM 发券任务失败");
+        }
+    }
+
+    private IssueExecutionResult issueCouponInstances(
+            String taskId,
+            String source,
+            List<MemberProfileRow> members,
+            List<CouponIssueItem> items,
+            Map<String, Object> taskPayload,
+            OffsetDateTime now
+    ) {
+        int successCount = 0;
+        int failCount = 0;
+        int skippedCount = 0;
+        String operator = normalizeOperator(text(taskPayload.get("operator")));
+        OffsetDateTime expiredAt = parseApiTime(firstNonBlank(
+                text(taskPayload.get("expiredAt")),
+                text(taskPayload.get("validUntil")),
+                text(taskPayload.get("endAt"))
+        ));
+        for (MemberProfileRow member : members) {
+            for (CouponIssueItem item : items) {
+                for (int index = 0; index < item.quantity(); index++) {
+                    String couponNo = newCouponNo();
+                    String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
+                    Map<String, Object> payload = new LinkedHashMap<>(item.payload());
+                    payload.put("taskId", taskId);
+                    payload.put("recipientId", recipientId);
+                    payload.put("couponNo", couponNo);
+                    payload.put("memberNo", member.memberNo());
+                    payload.put("source", source);
+                    int inserted = marketingAdminMapper.insertCouponInstance(
+                            couponNo,
+                            recipientId,
+                            member.memberNo(),
+                            item.couponTemplateId(),
+                            taskId,
+                            "AVAILABLE",
+                            now,
+                            expiredAt,
+                            source,
+                            writeCrmJson(payload),
+                            now
+                    );
+                    if (inserted <= 0) {
+                        skippedCount++;
+                        continue;
+                    }
+                    marketingAdminMapper.insertIssueRecipient(
+                            recipientId,
+                            taskId,
+                            0,
+                            member.memberNo(),
+                            member.memberPhone(),
+                            couponNo,
+                            item.couponTemplateId(),
+                            "SUCCESS",
+                            null,
+                            writeCrmJson(payload),
+                            now
+                    );
+                    marketingAdminMapper.insertIssueFlowLog(
+                            newFlowNo(),
+                            taskId,
+                            recipientId,
+                            couponNo,
+                            "COUPON_ISSUED",
+                            "SUCCESS",
+                            "会员券实例已生成",
+                            writeCrmJson(payload),
+                            operator,
+                            now
+                    );
+                    successCount++;
+                }
+            }
+        }
+        return new IssueExecutionResult(successCount, failCount, skippedCount);
+    }
+
+    private void insertMissingMemberRecipients(
+            String taskId,
+            List<String> phones,
+            List<MemberProfileRow> members,
+            String source,
+            Map<String, Object> taskPayload,
+            OffsetDateTime now
+    ) {
+        Set<String> resolvedPhones = new LinkedHashSet<>();
+        for (MemberProfileRow member : members) {
+            String phone = normalizePhone(member.memberPhone());
+            if (StringUtils.hasText(phone)) {
+                resolvedPhones.add(phone);
+            }
+        }
+        for (String phone : phones) {
+            if (resolvedPhones.contains(phone)) {
+                continue;
+            }
+            String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("taskId", taskId);
+            payload.put("maskedPhone", maskPhone(phone));
+            payload.put("source", source);
+            String couponTemplateId = firstText(
+                    text(taskPayload.get("couponTemplateId")),
+                    text(taskPayload.get("templateId")),
+                    firstListText(taskPayload.get("couponTemplateIds")),
+                    "coupon_template"
+            );
+            marketingAdminMapper.insertIssueRecipient(
+                    recipientId,
+                    taskId,
+                    0,
+                    null,
+                    phone,
+                    null,
+                    couponTemplateId,
+                    "FAILED",
+                    "手机号未匹配到可用会员",
+                    writeCrmJson(payload),
+                    now
+            );
+            marketingAdminMapper.insertIssueFlowLog(
+                    newFlowNo(),
+                    taskId,
+                    recipientId,
+                    null,
+                    "COUPON_ISSUE_FAILED",
+                    "FAILED",
+                    "手机号未匹配到可用会员",
+                    writeCrmJson(payload),
+                    normalizeOperator(text(taskPayload.get("operator"))),
+                    now
+            );
+        }
+    }
+
+    private List<MemberProfileRow> resolveMembersForPhones(List<String> phones) {
+        if (phones.isEmpty()) {
+            return List.of();
+        }
+        List<MemberProfileRow> rows = marketingAdminMapper.findMemberProfilesByPhones(phones);
+        Map<String, MemberProfileRow> byPhone = new HashMap<>();
+        for (MemberProfileRow row : rows) {
+            String phone = normalizePhone(row.memberPhone());
+            if (StringUtils.hasText(phone) && !byPhone.containsKey(phone)) {
+                byPhone.put(phone, row);
+            }
+        }
+        List<MemberProfileRow> ordered = new ArrayList<>();
+        for (String phone : phones) {
+            MemberProfileRow row = byPhone.get(phone);
+            if (row != null) {
+                ordered.add(row);
+            }
+        }
+        return ordered;
+    }
+
+    private Map<String, Object> packageGrantTaskPayload(
+            String taskId,
+            String packageId,
+            Map<String, Object> packagePayload,
+            Map<String, Object> request,
+            MemberProfileRow member,
+            int instanceCount,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("taskId", taskId);
+        task.put("taskName", "券包赠送-" + firstText(member.memberName(), member.memberNo()));
+        task.put("taskType", "PACKAGE_GRANT");
+        task.put("issueMode", "SINGLE");
+        task.put("source", "PACKAGE_GRANT");
+        task.put("packageId", packageId);
+        task.put("packageName", title(RecordType.COUPON_PACKAGE, packagePayload));
+        task.put("memberNo", member.memberNo());
+        task.put("memberName", member.memberName());
+        task.put("memberPhone", member.memberPhone());
+        task.put("couponTemplateId", firstText(text(request.get("couponTemplateId")), text(packagePayload.get("couponTemplateId")), ""));
+        task.put("batchId", firstText(text(request.get("batchId")), text(packagePayload.get("batchId")), ""));
+        task.put("estimatedMembers", 1);
+        task.put("estimatedCoupons", instanceCount);
+        task.put("approvalStatus", "approved");
+        task.put("taskStatus", "running");
+        task.put("syncStatus", "RUNNING");
+        task.put("successCount", 0);
+        task.put("failCount", 0);
+        task.put("skippedCount", 0);
+        task.put("operator", firstText(text(request.get("operator")), "当前用户"));
+        task.put("remark", text(request.get("remark")));
+        task.put("createdAt", formatTime(now));
+        task.put("operationRecords", List.of(operationRecord("grantPackage", "赠送券包创建发券任务")));
+        return task;
+    }
+
+    private List<CouponIssueItem> couponIssueItems(Map<String, Object> payload, Map<String, Object> request, int copies) {
+        List<Object> itemValues = firstList(
+                payload.get("packageItems"),
+                payload.get("couponItems"),
+                payload.get("items"),
+                request.get("packageItems"),
+                request.get("couponItems"),
+                request.get("items")
+        );
+        List<CouponIssueItem> items = new ArrayList<>();
+        if (!itemValues.isEmpty()) {
+            for (Object value : itemValues) {
+                if (value instanceof Map<?, ?> rawMap) {
+                    Map<String, Object> itemPayload = stringMap(rawMap);
+                    int quantity = Math.max(1, intValue(firstNonNull(
+                            itemPayload.get("quantity"),
+                            itemPayload.get("count"),
+                            itemPayload.get("sendNumber")
+                    ), 1)) * copies;
+                    items.add(new CouponIssueItem(
+                            firstText(text(itemPayload.get("couponTemplateId")), text(itemPayload.get("templateId")), text(payload.get("couponTemplateId")), "coupon_template"),
+                            firstText(text(itemPayload.get("batchId")), text(payload.get("batchId")), "batch_default"),
+                            quantity,
+                            itemPayload
+                    ));
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Map<String, Object> itemPayload = new LinkedHashMap<>();
+            itemPayload.put("couponTemplateId", firstText(text(request.get("couponTemplateId")), text(payload.get("couponTemplateId")), text(payload.get("templateId")), "coupon_template"));
+            itemPayload.put("batchId", firstText(text(request.get("batchId")), text(payload.get("batchId")), "batch_default"));
+            items.add(new CouponIssueItem(
+                    text(itemPayload.get("couponTemplateId")),
+                    text(itemPayload.get("batchId")),
+                    Math.max(1, copies),
+                    itemPayload
+            ));
+        }
+        return items;
+    }
+
+    private int totalIssueQuantity(List<CouponIssueItem> items) {
+        int total = 0;
+        for (CouponIssueItem item : items) {
+            total += Math.max(0, item.quantity());
+        }
+        return total;
     }
 
     private void applyDefaults(RecordType type, Map<String, Object> payload, OffsetDateTime now, boolean create) {
@@ -386,10 +869,11 @@ public class MarketingAdminRepository {
     }
 
     private void applyOperationDefaults(RecordType type, Map<String, Object> payload) {
-        String operationType = text(payload.get("operationType"));
+        String operationType = normalizeOperation(payload);
         if (!StringUtils.hasText(operationType)) {
             return;
         }
+        payload.put("operationType", operationType);
         if (type == RecordType.CLAIM_ACTIVITY) {
             switch (operationType) {
                 case "publish" -> {
@@ -406,13 +890,17 @@ public class MarketingAdminRepository {
         if (type == RecordType.ISSUE_TASK) {
             switch (operationType) {
                 case "submitReview" -> {
-                    payload.putIfAbsent("approvalStatus", "pendingReview");
+                    payload.put("approvalStatus", "pendingReview");
+                    payload.put("taskStatus", "waiting");
+                }
+                case "approve" -> {
+                    payload.put("approvalStatus", "approved");
                     payload.putIfAbsent("taskStatus", "waiting");
                 }
-                case "approve" -> payload.putIfAbsent("approvalStatus", "approved");
-                case "execute", "retry" -> payload.putIfAbsent("taskStatus", "running");
-                case "pause" -> payload.putIfAbsent("taskStatus", "paused");
-                case "cancel" -> payload.putIfAbsent("taskStatus", "failed");
+                case "execute", "retry" -> payload.put("taskStatus", "running");
+                case "pause" -> payload.put("taskStatus", "paused");
+                case "resume" -> payload.put("taskStatus", "waiting");
+                case "cancel" -> payload.put("taskStatus", "canceled");
                 default -> {
                 }
             }
@@ -429,7 +917,7 @@ public class MarketingAdminRepository {
         payload.putIfAbsent("operator", row.operator());
         payload.putIfAbsent("createdAt", formatTime(row.createdAt()));
         payload.put("updatedAt", formatTime(row.updatedAt()));
-        return new MarketingAdminRecords.MarketingRecord(payload);
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(payload));
     }
 
     private MarketingRow resolve(RecordType type, String identity) {
@@ -465,18 +953,113 @@ public class MarketingAdminRepository {
         return payload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(payload);
     }
 
-    private Map<String, Object> packageGrantRecord(String packageId, Map<String, Object> payload, int sendNumber) {
-        String now = formatTime(OffsetDateTime.now());
+    private Map<String, Object> sanitizeMarketingResponse(Map<String, Object> payload) {
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : payload.entrySet()) {
+            String key = entry.getKey();
+            if (isInternalMemberIdentifier(key)) {
+                continue;
+            }
+            sanitized.put(key, sanitizeMarketingResponseValue(key, entry.getValue()));
+        }
+        return sanitized;
+    }
+
+    private Object sanitizeMarketingResponseValue(String key, Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return sanitizeMarketingResponse(stringMap(map));
+        }
+        if (value instanceof Collection<?> collection) {
+            List<Object> sanitized = new ArrayList<>();
+            for (Object item : collection) {
+                sanitized.add(sanitizeMarketingResponseValue(key, item));
+            }
+            return sanitized;
+        }
+        if (isPhoneField(key)) {
+            return maskPhone(text(value));
+        }
+        return value;
+    }
+
+    private boolean isInternalMemberIdentifier(String key) {
+        String normalized = normalizeFieldName(key);
+        return "openid".equals(normalized)
+                || "externaluserid".equals(normalized)
+                || "memberid".equals(normalized);
+    }
+
+    private boolean isPhoneField(String key) {
+        String normalized = normalizeFieldName(key);
+        return "phone".equals(normalized)
+                || "mobile".equals(normalized)
+                || "memberphone".equals(normalized)
+                || "phonenumber".equals(normalized)
+                || normalized.endsWith("phone")
+                || normalized.endsWith("mobile");
+    }
+
+    private String normalizeFieldName(String key) {
+        return key == null ? "" : key.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT);
+    }
+
+    private MarketingAdminRecords.MarketingRecord toRecipientRecord(IssueRecipientRow row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("recipientId", row.recipientId());
+        view.put("taskId", row.taskId());
+        view.put("chunkNo", row.chunkNo());
+        view.put("memberNo", row.memberNo());
+        view.put("memberName", row.memberName());
+        view.put("memberPhone", maskPhone(row.memberPhone()));
+        view.put("couponNo", row.couponNo());
+        view.put("status", row.status());
+        view.put("failReason", row.failReason());
+        view.put("source", row.source());
+        view.put("createdAt", nullableTime(row.createdAt()));
+        view.put("updatedAt", nullableTime(row.updatedAt()));
+        return new MarketingAdminRecords.MarketingRecord(view);
+    }
+
+    private MarketingAdminRecords.MarketingRecord toCouponInstanceRecord(CouponInstanceRow row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("couponNo", row.couponNo());
+        view.put("memberNo", row.memberNo());
+        view.put("memberName", row.memberName());
+        view.put("memberPhone", maskPhone(row.memberPhone()));
+        view.put("couponTemplateId", row.couponTemplateId());
+        view.put("batchId", row.batchId());
+        view.put("issueTaskId", row.issueTaskId());
+        view.put("couponStatus", row.couponStatus());
+        view.put("claimAt", nullableTime(row.claimAt()));
+        view.put("lockedAt", nullableTime(row.lockedAt()));
+        view.put("redeemedAt", nullableTime(row.redeemedAt()));
+        view.put("expiredAt", nullableTime(row.expiredAt()));
+        view.put("source", row.source());
+        return new MarketingAdminRecords.MarketingRecord(view);
+    }
+
+    private Map<String, Object> packageGrantRecord(
+            String packageId,
+            String taskId,
+            Map<String, Object> payload,
+            MemberProfileRow member,
+            int instanceCount,
+            OffsetDateTime now
+    ) {
+        String nowText = formatTime(now);
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("packageRecordId", "pkg_record_" + UUID.randomUUID().toString().replace("-", ""));
         record.put("packageNo", packageId + "_" + System.currentTimeMillis());
-        record.put("memberPhone", text(payload.get("mobile")));
+        record.put("issueTaskId", taskId);
+        record.put("memberNo", member.memberNo());
+        record.put("memberName", member.memberName());
+        record.put("memberPhone", firstText(text(payload.get("mobile")), text(payload.get("phone")), text(payload.get("memberPhone")), member.memberPhone()));
         record.put("sourceType", "manual");
         record.put("sourceName", "后台赠送券包");
         record.put("packageStatus", "claimed");
-        record.put("couponInstanceCount", sendNumber);
+        record.put("couponInstanceCount", instanceCount);
         record.put("redeemedCouponCount", 0);
-        record.put("claimedAt", now);
+        record.put("claimedAt", nowText);
         return record;
     }
 
@@ -611,6 +1194,344 @@ public class MarketingAdminRepository {
             }
         }
         return null;
+    }
+
+    private Object firstNonNull(Object... values) {
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private Integer optionalInt(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private String nullableTime(OffsetDateTime value) {
+        return value == null ? null : formatTime(value);
+    }
+
+    private OffsetDateTime parseApiTime(String value) {
+        String text = trimToNull(value);
+        if (!StringUtils.hasText(text)) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text);
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_SECOND_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            throw new BizException("ADMIN_MARKETING_TIME_INVALID", "时间字段格式不合法");
+        }
+    }
+
+    private String normalizeOperation(Map<String, Object> payload) {
+        String value = firstNonBlank(
+                text(payload.get("operationType")),
+                text(payload.get("operation")),
+                text(payload.get("action")),
+                text(payload.get("operateType"))
+        );
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        return switch (normalized.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "")) {
+            case "submitreview" -> "submitReview";
+            case "approve" -> "approve";
+            case "execute" -> "execute";
+            case "pause" -> "pause";
+            case "resume" -> "resume";
+            case "retry" -> "retry";
+            case "cancel" -> "cancel";
+            default -> normalized;
+        };
+    }
+
+    private String operationDescription(String operation) {
+        return switch (firstText(operation)) {
+            case "submitReview" -> "提交审批";
+            case "approve" -> "审批通过";
+            case "execute" -> "执行发券";
+            case "pause" -> "暂停发券";
+            case "resume" -> "恢复发券";
+            case "retry" -> "重试发券";
+            case "cancel" -> "取消发券";
+            default -> "状态调整";
+        };
+    }
+
+    private String normalizedIssueMode(Map<String, Object> payload, int recipientCount) {
+        String value = firstNonBlank(
+                text(payload.get("issueMode")),
+                text(payload.get("taskMode")),
+                text(payload.get("targetType")),
+                text(payload.get("sourceType"))
+        );
+        if (!StringUtils.hasText(value)) {
+            return recipientCount > 1 ? "IMPORT" : "SINGLE";
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT).replace("-", "_");
+        return switch (normalized) {
+            case "SINGLE", "SINGLE_MEMBER", "MEMBER", "PHONE" -> "SINGLE";
+            case "IMPORT", "IMPORT_FILE", "FILE" -> "IMPORT";
+            case "SEGMENT", "GROUP", "TAG", "TARGET_GROUP" -> "SEGMENT";
+            case "TARGETED" -> recipientCount > 1 ? "IMPORT" : "SINGLE";
+            default -> normalized;
+        };
+    }
+
+    private String crmIssueType(String issueMode, String source) {
+        if ("PACKAGE_GRANT".equalsIgnoreCase(firstText(source))) {
+            return "MANUAL";
+        }
+        return switch (issueMode) {
+            case "IMPORT" -> "IMPORT";
+            case "SEGMENT" -> "SEGMENT";
+            default -> "MANUAL";
+        };
+    }
+
+    private String crmTargetScope(String issueMode) {
+        return switch (issueMode) {
+            case "IMPORT" -> "IMPORT";
+            case "SEGMENT" -> "SEGMENT";
+            default -> "MEMBER";
+        };
+    }
+
+    private String crmTaskStatus(String value) {
+        String normalized = firstText(value).toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "ready" -> "READY";
+            case "running" -> "RUNNING";
+            case "paused" -> "PAUSED";
+            case "completed", "partiallycompleted" -> "COMPLETED";
+            case "failed" -> "FAILED";
+            case "canceled", "cancelled" -> "CANCELED";
+            default -> "DRAFT";
+        };
+    }
+
+    private String crmRecipientStatusQuery(String value) {
+        String normalized = trimToNull(value);
+        return normalized == null ? null : normalized.toUpperCase(Locale.ROOT);
+    }
+
+    private String crmCouponStatusQuery(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        return switch (normalized.toLowerCase(Locale.ROOT)) {
+            case "claimed", "available" -> "AVAILABLE";
+            case "locked" -> "LOCKED";
+            case "redeemed", "used" -> "USED";
+            case "expired" -> "EXPIRED";
+            case "voided", "void" -> "VOIDED";
+            default -> normalized.toUpperCase(Locale.ROOT);
+        };
+    }
+
+    private String crmIssueChannel(String source) {
+        String normalized = firstText(source).toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "API" -> "API";
+            case "AUTO" -> "AUTO";
+            case "PACKAGE_GRANT", "MANUAL" -> "MANUAL";
+            default -> "CRM_TASK";
+        };
+    }
+
+    private boolean requiresWorker(String issueMode, List<String> phones, int estimatedMembers) {
+        if (!SYNC_ISSUE_MODES.contains(issueMode)) {
+            return true;
+        }
+        if (estimatedMembers > SMALL_SYNC_LIMIT || phones.size() > SMALL_SYNC_LIMIT) {
+            return true;
+        }
+        return phones.isEmpty() && ("IMPORT".equals(issueMode) || "SEGMENT".equals(issueMode));
+    }
+
+    private int estimatedMembers(Map<String, Object> payload, int fallback) {
+        int estimated = intValue(firstNonNull(
+                payload.get("estimatedMembers"),
+                payload.get("targetMemberCount"),
+                payload.get("memberCount"),
+                payload.get("importTotal"),
+                payload.get("totalCount")
+        ), fallback);
+        return Math.max(estimated, fallback);
+    }
+
+    private List<String> recipientPhones(Map<String, Object> payload) {
+        LinkedHashSet<String> phones = new LinkedHashSet<>();
+        addPhone(phones, payload.get("mobile"));
+        addPhone(phones, payload.get("phone"));
+        addPhone(phones, payload.get("memberPhone"));
+        addPhone(phones, payload.get("phoneNumber"));
+        addPhoneValues(phones, payload.get("mobiles"));
+        addPhoneValues(phones, payload.get("phones"));
+        addPhoneValues(phones, payload.get("memberPhones"));
+        addPhoneValues(phones, payload.get("phoneList"));
+        addPhoneValues(phones, payload.get("recipientPhones"));
+        addRecipientValues(phones, payload.get("recipients"));
+        addRecipientValues(phones, payload.get("recipientList"));
+        return new ArrayList<>(phones);
+    }
+
+    private String requirePhone(Map<String, Object> payload) {
+        List<String> phones = recipientPhones(payload);
+        if (phones.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_PHONE_REQUIRED", "请提交会员手机号");
+        }
+        if (phones.size() > 1) {
+            throw new BizException("ADMIN_MARKETING_SINGLE_PHONE_REQUIRED", "券包赠送只支持单个会员手机号");
+        }
+        return phones.get(0);
+    }
+
+    private void addRecipientValues(Set<String> phones, Object value) {
+        if (!(value instanceof Collection<?> collection)) {
+            return;
+        }
+        for (Object item : collection) {
+            if (item instanceof Map<?, ?> map) {
+                addPhone(phones, map.get("mobile"));
+                addPhone(phones, map.get("phone"));
+                addPhone(phones, map.get("memberPhone"));
+                addPhone(phones, map.get("phoneNumber"));
+            } else {
+                addPhone(phones, item);
+            }
+        }
+    }
+
+    private void addPhoneValues(Set<String> phones, Object value) {
+        if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                addPhone(phones, item);
+            }
+            return;
+        }
+        addPhone(phones, value);
+    }
+
+    private void addPhone(Set<String> phones, Object value) {
+        String phone = normalizePhone(text(value));
+        if (StringUtils.hasText(phone)) {
+            phones.add(phone);
+        }
+    }
+
+    private String normalizePhone(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String digits = value.replaceAll("\\D", "");
+        return digits.length() >= 7 ? digits : null;
+    }
+
+    private String maskPhone(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String digits = value.replaceAll("\\D", "");
+        if (digits.length() < 7) {
+            return value;
+        }
+        return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+    }
+
+    private List<Object> firstList(Object... values) {
+        for (Object value : values) {
+            if (value instanceof List<?> list && !list.isEmpty()) {
+                return new ArrayList<>(list);
+            }
+        }
+        return List.of();
+    }
+
+    private String firstListText(Object value) {
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                String text = text(item);
+                if (StringUtils.hasText(text)) {
+                    return text.trim();
+                }
+            }
+        }
+        return "";
+    }
+
+    private Map<String, Object> stringMap(Map<?, ?> source) {
+        Map<String, Object> target = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (entry.getKey() != null) {
+                target.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return target;
+    }
+
+    private String writeCrmJson(Map<String, Object> value) {
+        return writeJson(sanitizeCrmPayload(value));
+    }
+
+    private Map<String, Object> sanitizeCrmPayload(Map<String, Object> value) {
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        if (value == null) {
+            return sanitized;
+        }
+        for (Map.Entry<String, Object> entry : value.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) {
+                continue;
+            }
+            String normalized = key.toLowerCase(Locale.ROOT);
+            if (normalized.equals("phone") || normalized.equals("mobile") || normalized.equals("memberphone")
+                    || normalized.equals("phonenumber") || normalized.equals("phones")
+                    || normalized.equals("mobiles") || normalized.equals("memberphones")
+                    || normalized.equals("phonelist") || normalized.equals("recipientphones")
+                    || normalized.equals("recipients") || normalized.equals("recipientlist")) {
+                continue;
+            }
+            sanitized.put(key, entry.getValue());
+        }
+        List<String> phones = recipientPhones(value);
+        if (!phones.isEmpty()) {
+            sanitized.put("maskedPhone", maskPhone(phones.get(0)));
+        }
+        return sanitized;
+    }
+
+    private String newCouponNo() {
+        return "CP" + System.currentTimeMillis() + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+    }
+
+    private String newFlowNo() {
+        return "flow_" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private record CouponIssueItem(String couponTemplateId, String batchId, int quantity, Map<String, Object> payload) {
+    }
+
+    private record IssueExecutionResult(int successCount, int failCount, int skippedCount) {
     }
 
     public enum RecordType {

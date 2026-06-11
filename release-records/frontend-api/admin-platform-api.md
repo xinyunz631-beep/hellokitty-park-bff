@@ -449,7 +449,9 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券包 | GET | `/api/admin-config/marketing/coupon-packages` | query `keyword?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券包模板和会员券包记录 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages` | `MarketingCouponPackagePayload` | `MarketingRecord` | 新增券包 |
 | 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包 |
-| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回 `memberId/openId` |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回会员内部标识 |
+| 券实例 | GET | `/api/admin-config/marketing/coupon-instances` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `couponTemplateId?`, `batchId?`, `issueTaskId?`, `source?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询会员券实例，`memberPhone` 已脱敏 |
+| 券实例 | GET | `/api/admin-config/marketing/coupon-instances/{couponNo}` | path `couponNo` | `MarketingRecord` | 查询单张会员券实例详情，返回前端可读字段，不暴露会员内部标识 |
 | 券批次 | GET | `/api/admin-config/marketing/coupon-batches` | query `keyword?`, `batchStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询发券批次、库存、预算和活动占用 |
 | 券批次 | POST | `/api/admin-config/marketing/coupon-batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 新增券批次 |
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/status` | `MarketingCouponBatchStatusPayload` | `MarketingRecord` | 暂停、恢复、终止和作废类状态调整 |
@@ -464,6 +466,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks` | query `keyword?`, `taskStatus?`, `approvalStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询定向、分群、导入和自动化发券任务 |
 | 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务 |
 | 发券任务 | PATCH | `/api/admin-config/marketing/issue-tasks/{id}/operation` | `MarketingIssueTaskOperationPayload` | `MarketingRecord` | 提交审批、审批通过、执行、暂停、重试和取消 |
+| 发券任务 | GET | `/api/admin-config/marketing/issue-tasks/{id}/recipients` | query `page/current=1`, `size/pageSize=20`, `status?`, `keyword?`, `chunkNo?` | `PageResult<MarketingRecord>` | 分页查询发券任务收件人，响应 `{ total, list }` |
 | 人群分组 | GET | `/api/admin-config/marketing/segments` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询动态、静态和导入人群分组 |
 | 人群分组 | POST | `/api/admin-config/marketing/segments` | `MarketingSegmentPayload` | `MarketingRecord` | 新增人群分组 |
 | 预算与核销 | GET | `/api/admin-config/marketing/budgets` | query `keyword?`, `reconcileStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询预算使用、券实例和核销流水汇总 |
@@ -476,9 +479,12 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 - `MarketingRecord` 会按前端 `Marketing*` 类型字段原样展开，后端同时保留 `recordId/title/publishStatus/status/payload` 管理索引。
 - 列表统一支持 `page/current`、`size/pageSize`，默认 `1/20`，最大 `200`。
-- 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；后续接真实发券/核销履约时再从该配置快照驱动同步。
+- 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；`POST /issue-tasks` 同时写 `admin_marketing_issue_task` 快照和真实 `crm_coupon_issue_task`。
+- `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；大批量或无显式小批量收件人的任务返回 `taskStatus=ready`、`syncStatus=READY`，等待后续 worker，不伪造成成功。
+- `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
+- 券实例字段为 `couponNo/memberNo/memberName/memberPhone/couponTemplateId/batchId/issueTaskId/couponStatus/claimAt/lockedAt/redeemedAt/expiredAt/source`，其中 `memberPhone` 脱敏。
 - 该接口是管理后台配置接口，必须携带后台控制台 `Authorization: Bearer <accessToken>`；不使用小程序 BFF token，也不要求小程序签名。
-- 小程序会员相关当前用户身份仍只能由 BFF token 服务端转换；营销管理端不得要求前端提交或读取 `openId/externalUserId/memberId`。
+- 小程序会员相关当前用户身份仍只能由 BFF token 服务端转换；营销管理端不得要求前端提交或读取会员内部标识。
 
 ### 酒店中心
 

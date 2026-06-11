@@ -74,4 +74,19 @@ public class MarketingAdminService {
     public MarketingAdminRecords.MarketingRecord grantPackage(String id, Map<String, Object> payload) {
         return marketingAdminRepository.grantPackage(id, payload);
     }
+
+    @RateLimited(resource = "admin-config-marketing-task-recipient-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> recipients(String id, Map<String, String> query) {
+        return marketingAdminRepository.recipients(id, query);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
+        return marketingAdminRepository.couponInstances(query);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-detail")
+    public MarketingAdminRecords.MarketingRecord couponInstance(String couponNo) {
+        return marketingAdminRepository.couponInstance(couponNo);
+    }
 }

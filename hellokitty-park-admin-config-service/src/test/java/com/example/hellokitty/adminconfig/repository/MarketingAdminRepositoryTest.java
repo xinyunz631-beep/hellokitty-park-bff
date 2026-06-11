@@ -1,0 +1,188 @@
+package com.example.hellokitty.adminconfig.repository;
+
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class MarketingAdminRepositoryTest {
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final MarketingAdminMapper mapper = mock(MarketingAdminMapper.class);
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private final MarketingAdminRepository repository = new MarketingAdminRepository(mapper, objectMapper);
+
+    @Test
+    void grantPackageCreatesPackageGrantTaskAndMemberCouponInstance() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStockMode", "finite",
+                        "availableStock", 10,
+                        "issuedPackageCount", 0,
+                        "instanceCount", 0,
+                        "packageItems", List.of(Map.of(
+                                "couponTemplateId", "coupon_tpl_1",
+                                "batchId", "batch_1",
+                                "quantity", 1
+                        ))
+                ))
+        ));
+        when(mapper.findMemberProfileByPhone("13800138000"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000"));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), eq("PACKAGE_GRANT"), anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), anyString(), anyString(), anyString(), eq("COUPON_ISSUED"),
+                eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.grantPackage("package_1", Map.of(
+                "mobile", "13800138000",
+                "sendNumber", 1,
+                "remark", "客服补发"
+        ));
+
+        verify(mapper).findMemberProfileByPhone("13800138000");
+        verify(mapper).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), eq("PACKAGE_GRANT"), anyString(), any());
+        verify(mapper).insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
+                anyString(), any());
+        assertThat(response.get("availableStock")).isEqualTo(9);
+        assertThat(response.get("instanceCount")).isEqualTo(1);
+        assertThat(response).doesNotContainKeys("openId", "externalUserId", "memberId");
+    }
+
+    @Test
+    void executeLargeIssueTaskMovesToReadyWithoutSyncInstances() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_issue_task", "task_large"),
+                new LinkedHashMap<>(Map.of(
+                        "taskId", "task_large",
+                        "taskName", "千万会员发券",
+                        "issueMode", "IMPORT",
+                        "estimatedMembers", 10_000_000,
+                        "estimatedCoupons", 10_000_000,
+                        "couponTemplateId", "coupon_tpl_1",
+                        "batchId", "batch_1",
+                        "taskStatus", "waiting",
+                        "approvalStatus", "approved"
+                ))
+        ));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
+                eq(10_000_000), eq(0), eq(0), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), eq("task_large"), any(), any(), eq("TASK_READY"),
+                eq("READY"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.patchStatus(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                "task_large",
+                Map.of("operation", "execute")
+        );
+
+        assertThat(response.get("taskStatus")).isEqualTo("ready");
+        assertThat(response.get("syncStatus")).isEqualTo("READY");
+        assertThat(response.get("workerRequired")).isEqualTo(true);
+        verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), anyString(), anyString(), any());
+        verify(mapper).upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
+                eq(10_000_000), eq(0), eq(0), any());
+    }
+
+    private void installRecordStore(Map<String, Map<String, Object>> seed) throws Exception {
+        Map<String, String> payloadStore = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, Object>> entry : seed.entrySet()) {
+            payloadStore.put(entry.getKey(), objectMapper.writeValueAsString(entry.getValue()));
+        }
+        when(mapper.upsertRecord(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any())).thenAnswer(invocation -> {
+            payloadStore.put(
+                    key(invocation.getArgument(0), invocation.getArgument(1)),
+                    invocation.getArgument(5)
+            );
+            return 1;
+        });
+        when(mapper.findRecordByIdentity(anyString(), anyString())).thenAnswer(invocation -> {
+            String tableName = invocation.getArgument(0);
+            String identity = invocation.getArgument(1);
+            String payload = payloadStore.get(key(tableName, identity));
+            if (payload == null) {
+                return null;
+            }
+            return row(tableName, identity, payload);
+        });
+    }
+
+    private MarketingRow row(String tableName, String recordId, String payload) throws JacksonException {
+        Map<String, Object> fields = objectMapper.readValue(payload, MAP_TYPE);
+        OffsetDateTime now = OffsetDateTime.now();
+        return new MarketingRow(
+                "1",
+                recordId,
+                title(fields),
+                String.valueOf(fields.getOrDefault("publishStatus", "draft")),
+                status(tableName, fields),
+                payload,
+                String.valueOf(fields.getOrDefault("operator", "当前用户")),
+                now,
+                now
+        );
+    }
+
+    private String title(Map<String, Object> fields) {
+        for (String key : List.of("taskName", "packageName", "title")) {
+            Object value = fields.get(key);
+            if (value != null && !String.valueOf(value).isBlank()) {
+                return String.valueOf(value);
+            }
+        }
+        return "营销记录";
+    }
+
+    private String status(String tableName, Map<String, Object> fields) {
+        if (tableName.contains("issue_task")) {
+            return String.valueOf(fields.getOrDefault("taskStatus", "waiting"));
+        }
+        if (tableName.contains("coupon_package")) {
+            return String.valueOf(fields.getOrDefault("packageStatus", "draft"));
+        }
+        return "";
+    }
+
+    private String key(String tableName, String recordId) {
+        return tableName + "|" + recordId;
+    }
+}

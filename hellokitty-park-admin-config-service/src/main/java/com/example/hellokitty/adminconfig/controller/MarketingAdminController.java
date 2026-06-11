@@ -128,13 +128,27 @@ public class MarketingAdminController {
     }
 
     @PostMapping("/coupon-packages/{id}/grant")
-    @Operation(summary = "赠送券包给会员", description = "后台只接收手机号和发放参数，不暴露 memberId、openId 等会员内部标识。")
+    @Operation(summary = "赠送券包给会员", description = "后台只接收手机号和发放参数，不暴露会员内部标识。")
     @RateLimited(resource = "admin-config-http-marketing-package-grant")
     public ApiResponse<MarketingAdminRecords.MarketingRecord> grantCouponPackage(
             @PathVariable String id,
             @RequestBody(required = false) Map<String, Object> payload
     ) {
         return ApiResponse.ok(marketingAdminService.grantPackage(id, payload));
+    }
+
+    @GetMapping("/coupon-instances")
+    @Operation(summary = "分页查询会员券实例", description = "返回 couponNo、会员编号、脱敏手机号、券模板、批次、发券任务、状态和领取/锁定/核销/过期时间。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponInstances(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.couponInstances(query));
+    }
+
+    @GetMapping("/coupon-instances/{couponNo}")
+    @Operation(summary = "查询会员券实例详情", description = "按 couponNo 查询单张会员券实例，不返回会员内部标识。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> couponInstance(@PathVariable String couponNo) {
+        return ApiResponse.ok(marketingAdminService.couponInstance(couponNo));
     }
 
     @GetMapping("/coupon-batches")
@@ -252,6 +266,16 @@ public class MarketingAdminController {
             @RequestBody(required = false) Map<String, Object> payload
     ) {
         return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.ISSUE_TASK, id, payload));
+    }
+
+    @GetMapping("/issue-tasks/{id}/recipients")
+    @Operation(summary = "分页查询发券任务收件人", description = "支持 page/pageSize/status/keyword/chunkNo，返回 total 和 list。")
+    @RateLimited(resource = "admin-config-http-marketing-task-recipient-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> issueTaskRecipients(
+            @PathVariable String id,
+            @RequestParam Map<String, String> query
+    ) {
+        return ApiResponse.ok(marketingAdminService.recipients(id, query));
     }
 
     @GetMapping("/segments")
