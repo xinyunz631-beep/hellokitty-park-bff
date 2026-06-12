@@ -55,7 +55,11 @@
 - `git pull --ff-only` 走 SSH 失败，改用 HTTPS fetch 同步前端远端分支；本地分支已是最新。
 - 全量接口比对结果：`FRONTEND_UNIQUE=217`、`BACKEND_UNIQUE=385`、`MISSING_TOTAL=0`。
 - `mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
+- UAT `/api/admin-config/status` 返回 200，`hellokitty-park-admin-config-service` 为 `UP`。
+- UAT OpenAPI 精确校验本次 18 个新增/兼容路径全部存在，`MISSING_TOTAL=0`。
 
 ## 发布
 
-- 待提交、推送并发布 UAT。
+- 已提交 `5dc8430 feat(admin-config): 补齐前端全量接口` 并推送 `uat`。
+- 标准 Jenkins API 缺本机凭据，按项目既有 fallback 执行服务器侧 `hellokitty-park-deploy` job shell；分支 `uat`，模块 `admin-config`。
+- fallback 不创建 Jenkins Web 队列/build 记录；运行时已完成 stop/start，`hellokitty-admin-config` 进程 `RUNNING`。
