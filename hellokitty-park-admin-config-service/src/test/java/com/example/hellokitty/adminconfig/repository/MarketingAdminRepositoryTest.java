@@ -59,7 +59,7 @@ class MarketingAdminRepositoryTest {
                 anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
                 anyString(), any())).thenReturn(1);
         when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
-                anyString(), eq("AVAILABLE"), any(), any(), eq("PACKAGE_GRANT"), anyString(), any())).thenReturn(1);
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("PACKAGE_GRANT"), anyString(), any())).thenReturn(1);
         when(mapper.insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
                 eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
                 anyString(), any())).thenReturn(1);
@@ -74,7 +74,7 @@ class MarketingAdminRepositoryTest {
 
         verify(mapper).findMemberProfileByPhone("13800138000");
         verify(mapper).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
-                anyString(), eq("AVAILABLE"), any(), any(), eq("PACKAGE_GRANT"), anyString(), any());
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("PACKAGE_GRANT"), anyString(), any());
         verify(mapper).insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
                 eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
                 anyString(), any());
@@ -117,7 +117,7 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("syncStatus")).isEqualTo("READY");
         assertThat(response.get("workerRequired")).isEqualTo(true);
         verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), any(), any(), anyString(), anyString(), any());
+                anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
         verify(mapper).upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
                 eq(10_000_000), eq(0), eq(0), any());
     }
