@@ -27,6 +27,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
@@ -85,6 +87,14 @@ public class MemberAdminController {
                 pageRequest.page(),
                 pageRequest.size()
         ));
+    }
+
+    @GetMapping("/profiles/{memberNo}")
+    @Operation(summary = "查询会员档案详情", description = "memberNo 使用会员编号；返回字段与会员档案列表一致，不返回真实 openId 或 externalUserId。")
+    @RateLimited(resource = "admin-config-http-member-profile-detail")
+    public ApiResponse<ProfileView> profile(@PathVariable String memberNo) {
+        log.info("查询会员档案详情 memberNo={}", memberNo);
+        return ApiResponse.ok(memberAdminService.profile(memberNo));
     }
 
     @PostMapping("/profiles/export")
@@ -178,12 +188,31 @@ public class MemberAdminController {
         return ApiResponse.ok(memberAdminService.downloadExportTask(exportId));
     }
 
-    @PostMapping("/imports/upload")
+    @PostMapping(value = "/imports/upload", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "创建会员批量导入上传任务", description = "登记导入文件和列映射快照，返回 uploaded 任务。")
     @RateLimited(resource = "admin-config-http-member-import-upload")
     public ApiResponse<Map<String, Object>> uploadImport(@RequestBody(required = false) Map<String, Object> request) {
         log.info("创建会员导入上传任务");
         return ApiResponse.ok(memberAdminService.uploadImport(request));
+    }
+
+    @PostMapping(value = "/imports/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "创建会员批量导入上传任务", description = "兼容 multipart/form-data，登记 importType 和文件名，不同步写会员资料。")
+    @RateLimited(resource = "admin-config-http-member-import-upload-multipart")
+    public ApiResponse<Map<String, Object>> uploadImportMultipart(
+            @RequestParam(required = false) String importType,
+            @RequestParam(required = false) String operator,
+            @RequestParam(required = false) MultipartFile file
+    ) {
+        String fileName = file == null ? null : file.getOriginalFilename();
+        log.info("创建会员导入上传任务 multipart importType={} fileName={}", importType, fileName);
+        return ApiResponse.ok(memberAdminService.uploadImport(
+                importType,
+                fileName,
+                file == null ? null : file.getContentType(),
+                file == null ? null : file.getSize(),
+                operator
+        ));
     }
 
     @PostMapping("/imports/{taskId}/submit")

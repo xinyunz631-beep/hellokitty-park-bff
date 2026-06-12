@@ -509,6 +509,12 @@
 
     <sql id="ProfileExportTaskFilters">
         WHERE deleted = FALSE
+        <if test="exportType != null and exportType == 'profile'">
+           AND export_type IN ('profile', 'profiles')
+        </if>
+        <if test="exportType != null and exportType != 'profile'">
+           AND export_type = #{exportType}
+        </if>
         <if test="keyword != null">
            AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
                 OR task_name ILIKE CONCAT('%', #{keyword}, '%')
@@ -532,7 +538,7 @@
             filters_snapshot, columns_snapshot, created_by, updated_by, created_at, updated_at,
             deleted, version
         ) VALUES (
-            #{taskId}, #{taskName}, 'profiles', #{exportFormat}, #{status},
+            #{taskId}, #{taskName}, #{exportType}, #{exportFormat}, #{status},
             #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
             CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb),
             #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0

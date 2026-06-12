@@ -543,13 +543,14 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；黑名单页用 `riskFlag=blacklist` |
+| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；返回字段与列表项一致，会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
-| 会员导出记录 | POST | `/api/admin-config/members/exports` | `{ exportObject?, exportFormat, filters?, columns?, operator? }`，`exportObject` 当前支持 `profile/profiles` | `MemberExportTask` | 通用导出入口，当前复用会员档案导出任务存储；unsupported exportObject 返回 `ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED` |
-| 会员导出记录 | GET | `/api/admin-config/members/exports` | query `exportObject?`, `keyword?`, `status/taskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 通用导出列表，当前返回 profile 导出；unsupported exportObject 返回空分页 |
+| 会员导出记录 | POST | `/api/admin-config/members/exports` | `{ exportObject, exportFormat?, keyword?, filters?, columns?, operator?, remark? }`，`exportObject=profile/address/code/change/blacklist/asset`，`exportFormat` 默认 `xlsx` | `MemberExportTask` | 通用导出入口，登记 queued 任务，不同步生成文件，不伪造下载地址 |
+| 会员导出记录 | GET | `/api/admin-config/members/exports` | query `exportObject?`, `keyword?`, `status/taskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 通用导出列表，可按 `exportObject=profile/address/code/change/blacklist/asset` 过滤；`profile` 兼容历史 `profiles` |
 | 会员导出记录 | GET | `/api/admin-config/members/exports/{exportId}/download` | path `exportId` | `{ downloadUrl }` / 业务错误 | 复用 profile 导出下载；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
-| 会员批量导入 | POST | `/api/admin-config/members/imports/upload` | `{ fileName, fileUrl?, columns?, operator? }` | `MemberImportTask` | 登记 uploaded 导入任务，不同步写会员资料 |
+| 会员批量导入 | POST | `/api/admin-config/members/imports/upload` | `multipart/form-data`: `importType=profile/tag/legacyBind`, `file`; 或 JSON `{ importType?, fileName, fileUrl?, columns?, operator? }` | `MemberImportTask` | 登记 uploaded 导入任务，不同步写会员资料；multipart 当前登记文件名、大小、Content-Type 和 importType，不保存文件内容 |
 | 会员批量导入 | POST | `/api/admin-config/members/imports/{taskId}/submit` | `{ operator?, ...submitOptions }` | `MemberImportTask` | 将 uploaded 任务提交为 queued；真实导入由后续 worker 承接 |
 | 会员批量导入 | GET | `/api/admin-config/members/imports` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberImportTask>` | 查询导入任务状态、上传文件、统计和错误文件 |
 | 会员批量导入 | GET | `/api/admin-config/members/imports/{taskId}/errors` | query `page/current=1`, `size/pageSize=20` | `PageResult<Map>` | 查询导入错误行；任务未执行时返回空分页 |
@@ -591,16 +592,16 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
-- 会员档案导出创建写入 `admin_member_export_task`，状态固定为 `queued`；`filters_snapshot` 保存 `filters` 快照，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件。
-- 通用 `/members/exports/**` 当前是会员档案导出的兼容入口，响应额外带 `exportId/exportObject/taskStatus/fileName/filterSummary/failedReason`；除 `profile/profiles` 外的创建请求返回 `ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED`。
+- 会员档案导出创建写入 `admin_member_export_task`，状态固定为 `queued`；`filters_snapshot` 保存 `filters` 快照，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件；档案导出任务列表仅返回 `profile/profiles`。
+- 通用 `/members/exports/**` 使用同一导出任务表登记 `profile/address/code/change/blacklist/asset` queued 任务，响应额外带 `exportId/exportObject/taskStatus/fileName/filterSummary/failedReason`；`exportObject=profile` 兼容历史存储值 `profiles`。
 - 会员变更记录来自 `admin_member_profile_operation_log`。历史无操作日志时返回空分页；`beforeValue` 当前为空，`afterValue` 返回操作 payload 快照，避免伪造不存在的变更前值。
 - 会员黑名单列表由会员档案 `blacklist_flag` 派生，`POST/PATCH remove` 走已有档案运营动作并真实更新会员档案，不做无存储假写入；`status=removed` 当前无独立移出历史表，返回空分页。
 - 会员批量导入写入 `admin_member_import_task`，`upload` 返回 `uploaded`，`submit` 返回 `queued`；本轮不做真实文件解析、会员资料写入和失败文件生成 worker。
 - 会员方案写入 `admin_member_scheme`，`growthPolicy/pointsPolicy` 为对象快照，`schemeStatus` 支持 `enabled/disabled`，`effectiveAt` 必填。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MEMBER_*` 对应 API 权限。导出任务新增 `API_ADMIN_MEMBER_EXPORT_CREATE`、`API_ADMIN_MEMBER_EXPORT_TASK_READ`、`API_ADMIN_MEMBER_EXPORT_TASK_DOWNLOAD` 并授权 `SUPER_ADMIN`。导入与会员方案新增 `API_ADMIN_MEMBER_IMPORT_UPLOAD`、`API_ADMIN_MEMBER_IMPORT_SUBMIT`、`API_ADMIN_MEMBER_IMPORT_READ`、`API_ADMIN_MEMBER_SCHEME_READ`、`API_ADMIN_MEMBER_SCHEME_WRITE`、`API_ADMIN_MEMBER_SCHEME_UPDATE` 并授权 `SUPER_ADMIN`。
 - 会员导出契约错误码包含：`ADMIN_MEMBER_EXPORT_FORMAT_REQUIRED`、`ADMIN_MEMBER_EXPORT_FORMAT_INVALID`、`ADMIN_MEMBER_EXPORT_FILTERS_INVALID`、`ADMIN_MEMBER_EXPORT_COLUMNS_INVALID`、`ADMIN_MEMBER_EXPORT_TIME_RANGE_INVALID`、`ADMIN_MEMBER_EXPORT_TASK_STATUS_INVALID`、`ADMIN_MEMBER_EXPORT_TASK_NOT_FOUND`、`ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY`。
-- 通用导出、变更记录和黑名单新增错误码包含：`ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED`、`ADMIN_MEMBER_CHANGE_TYPE_INVALID`、`ADMIN_MEMBER_BLACKLIST_STATUS_INVALID`；黑名单写动作复用 `ADMIN_MEMBER_PROFILE_NOT_FOUND`、`ADMIN_MEMBER_OPERATION_INVALID`、`ADMIN_MEMBER_PARAM_INVALID`。
-- 会员导入和会员方案新增错误码包含：`ADMIN_MEMBER_IMPORT_TASK_NOT_FOUND`、`ADMIN_MEMBER_IMPORT_TASK_STATUS_INVALID`、`ADMIN_MEMBER_SCHEME_NOT_FOUND`、`ADMIN_MEMBER_SCHEME_EFFECTIVE_AT_REQUIRED`、`ADMIN_MEMBER_SCHEME_TIME_RANGE_INVALID`、`ADMIN_MEMBER_TYPE_INVALID`、`ADMIN_MEMBER_STATUS_INVALID`。
+- 通用导出、变更记录和黑名单新增错误码包含：`ADMIN_MEMBER_EXPORT_OBJECT_INVALID`、`ADMIN_MEMBER_CHANGE_TYPE_INVALID`、`ADMIN_MEMBER_BLACKLIST_STATUS_INVALID`；黑名单写动作复用 `ADMIN_MEMBER_PROFILE_NOT_FOUND`、`ADMIN_MEMBER_OPERATION_INVALID`、`ADMIN_MEMBER_PARAM_INVALID`。
+- 会员导入和会员方案新增错误码包含：`ADMIN_MEMBER_IMPORT_TYPE_INVALID`、`ADMIN_MEMBER_IMPORT_TASK_NOT_FOUND`、`ADMIN_MEMBER_IMPORT_TASK_STATUS_INVALID`、`ADMIN_MEMBER_SCHEME_NOT_FOUND`、`ADMIN_MEMBER_SCHEME_EFFECTIVE_AT_REQUIRED`、`ADMIN_MEMBER_SCHEME_TIME_RANGE_INVALID`、`ADMIN_MEMBER_TYPE_INVALID`、`ADMIN_MEMBER_STATUS_INVALID`。
 
 ### CRM 会员等级配置
 

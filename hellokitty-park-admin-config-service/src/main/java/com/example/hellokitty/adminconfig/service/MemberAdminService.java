@@ -53,6 +53,11 @@ public class MemberAdminService {
         return memberAdminRepository.findProfiles(keyword, levelCode, memberType, sourceChannel, legacyBound, riskFlag, status, page, size);
     }
 
+    @RateLimited(resource = "admin-config-member-profile-detail")
+    public ProfileView profile(String memberNo) {
+        return memberAdminRepository.findProfile(memberNo);
+    }
+
     @Transactional
     @RateLimited(resource = "admin-config-member-profile-export-create")
     public Map<String, Object> createProfileExport(Map<String, Object> request) {
@@ -104,6 +109,12 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-import-upload")
     public Map<String, Object> uploadImport(Map<String, Object> request) {
         return memberAdminRepository.uploadImport(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-import-upload-multipart")
+    public Map<String, Object> uploadImport(String importType, String fileName, String contentType, Long fileSize, String operator) {
+        return memberAdminRepository.uploadImport(importType, fileName, contentType, fileSize, operator);
     }
 
     @Transactional

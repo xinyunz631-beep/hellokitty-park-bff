@@ -40,6 +40,7 @@ public interface MemberAdminMapper {
     int insertProfileExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
+            @Param("exportType") String exportType,
             @Param("exportFormat") String exportFormat,
             @Param("status") String status,
             @Param("timeRangeStartAt") OffsetDateTime timeRangeStartAt,
@@ -53,6 +54,7 @@ public interface MemberAdminMapper {
     );
 
     long countProfileExportTasks(
+            @Param("exportType") String exportType,
             @Param("keyword") String keyword,
             @Param("status") String status,
             @Param("startAt") OffsetDateTime startAt,
@@ -60,6 +62,7 @@ public interface MemberAdminMapper {
     );
 
     List<MemberExportTaskRow> findProfileExportTasks(
+            @Param("exportType") String exportType,
             @Param("keyword") String keyword,
             @Param("status") String status,
             @Param("startAt") OffsetDateTime startAt,

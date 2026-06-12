@@ -90,7 +90,7 @@ public class MemberAdminRepository {
 
     private static final Set<String> IMPORT_TASK_STATUSES = Set.of("uploaded", "queued", "processing", "finished", "failed");
 
-    private static final Set<String> EXPORT_OBJECTS = Set.of("profile", "profiles");
+    private static final Set<String> EXPORT_OBJECTS = Set.of("profile", "profiles", "address", "code", "change", "blacklist", "asset");
 
     private static final Set<String> CHANGE_TYPES = Set.of("phone", "level", "points", "asset", "freeze", "blacklist", "status");
 
@@ -166,9 +166,18 @@ public class MemberAdminRepository {
         return new PageResult<>(total, list);
     }
 
+    public ProfileView findProfile(String memberNo) {
+        return toProfileView(resolveProfile(memberNo));
+    }
+
     public Map<String, Object> createProfileExport(Map<String, Object> request) {
+        return createExportTask("profiles", request);
+    }
+
+    private Map<String, Object> createExportTask(String exportObject, Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
-        String exportFormat = normalizeExportFormat(text(payload.get("exportFormat")));
+        String normalizedExportObject = normalizeExportObject(exportObject);
+        String exportFormat = normalizeExportFormat(defaultText(text(payload.get("exportFormat")), "xlsx"));
         Map<String, Object> filters = nestedMap(payload.get("filters"));
         String keyword = trimToNull(text(filters.get("keyword")));
         String memberStatus = normalizeOptionalMemberStatus(text(filters.get("status")));
@@ -191,10 +200,11 @@ public class MemberAdminRepository {
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String taskId = "MEM-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
-        String taskName = "会员档案导出-" + now.toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String taskName = exportObjectTitle(normalizedExportObject) + "导出-" + now.toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         memberAdminMapper.insertProfileExportTask(
                 taskId,
                 taskName,
+                normalizedExportObject,
                 exportFormat,
                 "queued",
                 timeWindow.startAt(),
@@ -208,7 +218,7 @@ public class MemberAdminRepository {
         );
         MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
         return toProfileExportTask(row == null
-                ? new MemberExportTaskRow(taskId, taskName, "profiles", exportFormat, "queued",
+                ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
                 timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null,
                 writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
                 null, null, null, now, now)
@@ -227,12 +237,14 @@ public class MemberAdminRepository {
         String normalizedStatus = normalizeOptionalExportTaskStatus(status);
         TimeWindow timeWindow = timeWindow(startAt, endAt);
         long total = memberAdminMapper.countProfileExportTasks(
+                "profile",
                 trimToNull(keyword),
                 normalizedStatus,
                 timeWindow.startAt(),
                 timeWindow.endAt()
         );
         List<Map<String, Object>> list = memberAdminMapper.findProfileExportTasks(
+                        "profile",
                         trimToNull(keyword),
                         normalizedStatus,
                         timeWindow.startAt(),
@@ -262,11 +274,8 @@ public class MemberAdminRepository {
     public Map<String, Object> createExport(Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
         String exportObject = normalizeExportObject(text(payload.get("exportObject")));
-        if (!EXPORT_OBJECTS.contains(exportObject)) {
-            throw new BizException("ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED", "当前仅支持会员档案 profile 导出");
-        }
-        payload.put("exportObject", "profile");
-        return createProfileExport(payload);
+        payload.put("exportObject", toApiExportObject(exportObject));
+        return createExportTask(exportObject, payload);
     }
 
     public PageResult<Map<String, Object>> exportTasks(
@@ -279,10 +288,29 @@ public class MemberAdminRepository {
             int size
     ) {
         String normalizedExportObject = normalizeOptionalExportObject(exportObject);
-        if (normalizedExportObject != null && !EXPORT_OBJECTS.contains(normalizedExportObject)) {
-            return new PageResult<>(0, List.of());
-        }
-        return profileExportTasks(keyword, status, startAt, endAt, page, size);
+        PageWindow window = pageWindow(page, size);
+        String normalizedStatus = normalizeOptionalExportTaskStatus(status);
+        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        long total = memberAdminMapper.countProfileExportTasks(
+                normalizedExportObject,
+                trimToNull(keyword),
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endAt()
+        );
+        List<Map<String, Object>> list = memberAdminMapper.findProfileExportTasks(
+                        normalizedExportObject,
+                        trimToNull(keyword),
+                        normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endAt(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toProfileExportTask)
+                .toList();
+        return new PageResult<>(total, list);
     }
 
     public Map<String, Object> downloadExportTask(String exportId) {
@@ -291,6 +319,8 @@ public class MemberAdminRepository {
 
     public Map<String, Object> uploadImport(Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
+        String importType = normalizeImportType(text(payload.get("importType")));
+        payload.put("importType", importType);
         String fileName = requireText(text(payload.get("fileName")), "fileName");
         String fileUrl = trimToNull(text(payload.get("fileUrl")));
         Object columns = columns(payload.get("columns"));
@@ -313,6 +343,16 @@ public class MemberAdminRepository {
                 ? new MemberImportTaskRow(taskId, fileName, fileUrl, "uploaded", 0, 0, 0, null,
                 writeJson(columns, List.of()), "[]", writeJson(payload, Map.of()), operator, null, null, now, now)
                 : row);
+    }
+
+    public Map<String, Object> uploadImport(String importType, String fileName, String contentType, Long fileSize, String operator) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("importType", normalizeImportType(importType));
+        payload.put("fileName", requireText(fileName, "fileName"));
+        payload.put("contentType", trimToNull(contentType));
+        payload.put("fileSize", fileSize);
+        payload.put("operator", operator);
+        return uploadImport(payload);
     }
 
     public Map<String, Object> submitImport(String taskId, Map<String, Object> request) {
@@ -1161,17 +1201,20 @@ public class MemberAdminRepository {
     }
 
     private Map<String, Object> toProfileExportTask(MemberExportTaskRow row) {
+        String exportType = normalizeStoredExportType(row.exportType());
+        String exportFormat = defaultText(row.exportFormat(), "xlsx");
+        String taskName = defaultText(row.taskName(), exportObjectTitle(exportType) + "导出-" + row.taskId());
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", row.taskId());
         view.put("exportId", row.taskId());
         view.put("exportTaskNo", row.taskId());
-        view.put("taskName", row.taskName());
-        view.put("exportType", row.exportType());
-        view.put("exportObject", "profile");
-        view.put("exportFormat", row.exportFormat());
+        view.put("taskName", taskName);
+        view.put("exportType", exportType);
+        view.put("exportObject", toApiExportObject(exportType));
+        view.put("exportFormat", exportFormat);
         view.put("status", row.status());
         view.put("taskStatus", row.status());
-        view.put("fileName", row.taskName() + "." + row.exportFormat());
+        view.put("fileName", taskName + "." + exportFormat);
         view.put("timeRangeStartAt", formatTime(row.timeRangeStartAt()));
         view.put("timeRangeEndAt", formatTime(row.timeRangeEndAt()));
         view.put("operatorName", row.operatorName());
@@ -1222,18 +1265,23 @@ public class MemberAdminRepository {
     }
 
     private Map<String, Object> toImportTask(MemberImportTaskRow row) {
+        Map<String, Object> submitPayload = readMap(row.submitPayload());
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", row.taskId());
         view.put("importTaskNo", row.taskId());
+        view.put("importType", defaultText(text(submitPayload.get("importType")), "profile"));
         view.put("fileName", row.fileName());
         view.put("fileUrl", row.fileUrl());
         view.put("status", row.status());
+        view.put("taskStatus", row.status());
         view.put("totalCount", row.totalCount());
         view.put("successCount", row.successCount());
         view.put("failCount", row.failCount());
+        view.put("failedReason", null);
         view.put("errorFileUrl", row.errorFileUrl());
+        view.put("errorRows", readList(row.errorRowsSnapshot(), OBJECT_LIST_TYPE, List.of()));
         view.put("columns", readList(row.columnsSnapshot(), OBJECT_LIST_TYPE, List.of()));
-        view.put("submitPayload", readMap(row.submitPayload()));
+        view.put("submitPayload", submitPayload);
         view.put("operatorName", row.operatorName());
         view.put("submittedAt", formatTime(row.submittedAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
@@ -1411,14 +1459,45 @@ public class MemberAdminRepository {
     }
 
     private String normalizeExportObject(String value) {
-        return StringUtils.hasText(value) ? value.trim() : "profile";
+        String normalized = StringUtils.hasText(value) ? value.trim() : "profile";
+        if (!EXPORT_OBJECTS.contains(normalized)) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_OBJECT_INVALID", "exportObject 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeStoredExportType(String value) {
+        return EXPORT_OBJECTS.contains(value) ? value : "profile";
     }
 
     private String normalizeOptionalExportObject(String value) {
         if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
             return null;
         }
-        return value.trim();
+        return normalizeExportObject(value);
+    }
+
+    private String toApiExportObject(String value) {
+        return "profiles".equals(value) ? "profile" : value;
+    }
+
+    private String exportObjectTitle(String value) {
+        return switch (toApiExportObject(value)) {
+            case "address" -> "会员地址";
+            case "code" -> "会员码";
+            case "change" -> "会员变更记录";
+            case "blacklist" -> "会员黑名单";
+            case "asset" -> "会员资产";
+            default -> "会员档案";
+        };
+    }
+
+    private String normalizeImportType(String value) {
+        String normalized = defaultText(value, "profile");
+        if (!Set.of("profile", "tag", "legacyBind").contains(normalized)) {
+            throw new BizException("ADMIN_MEMBER_IMPORT_TYPE_INVALID", "importType 不合法");
+        }
+        return normalized;
     }
 
     private String normalizeOptionalChangeType(String value) {
