@@ -13,16 +13,92 @@ import java.util.List;
 @Mapper
 public interface MemberAdminMapper {
 
-    long countProfiles(@Param("keyword") String keyword, @Param("status") String status);
+    long countProfiles(
+            @Param("keyword") String keyword,
+            @Param("levelCode") String levelCode,
+            @Param("memberType") String memberType,
+            @Param("sourceChannel") String sourceChannel,
+            @Param("legacyBound") Boolean legacyBound,
+            @Param("riskFlag") String riskFlag,
+            @Param("status") String status
+    );
 
     List<MemberProfileRow> findProfileRows(
             @Param("keyword") String keyword,
+            @Param("levelCode") String levelCode,
+            @Param("memberType") String memberType,
+            @Param("sourceChannel") String sourceChannel,
+            @Param("legacyBound") Boolean legacyBound,
+            @Param("riskFlag") String riskFlag,
             @Param("status") String status,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
 
     MemberProfileRow findProfileRowByMemberNo(@Param("memberNo") String memberNo);
+
+    int insertProfileExportTask(
+            @Param("taskId") String taskId,
+            @Param("taskName") String taskName,
+            @Param("exportFormat") String exportFormat,
+            @Param("status") String status,
+            @Param("timeRangeStartAt") OffsetDateTime timeRangeStartAt,
+            @Param("timeRangeEndAt") OffsetDateTime timeRangeEndAt,
+            @Param("operatorName") String operatorName,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("filtersSnapshot") String filtersSnapshot,
+            @Param("columnsSnapshot") String columnsSnapshot,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countProfileExportTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt
+    );
+
+    List<MemberExportTaskRow> findProfileExportTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    MemberExportTaskRow findProfileExportTaskByIdentity(@Param("taskId") String taskId);
+
+    int insertImportTask(
+            @Param("taskId") String taskId,
+            @Param("fileName") String fileName,
+            @Param("fileUrl") String fileUrl,
+            @Param("status") String status,
+            @Param("columnsSnapshot") String columnsSnapshot,
+            @Param("submitPayload") String submitPayload,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
+    int submitImportTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("submitPayload") String submitPayload,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countImportTasks(@Param("keyword") String keyword, @Param("status") String status);
+
+    List<MemberImportTaskRow> findImportTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    MemberImportTaskRow findImportTaskByIdentity(@Param("taskId") String taskId);
 
     int updateProfileOperation(
             @Param("memberNo") String memberNo,
@@ -49,6 +125,28 @@ public interface MemberAdminMapper {
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
     );
+
+    long countChangeRecords(
+            @Param("memberNo") String memberNo,
+            @Param("keyword") String keyword,
+            @Param("changeType") String changeType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt
+    );
+
+    List<MemberChangeRecordRow> findChangeRecordRows(
+            @Param("memberNo") String memberNo,
+            @Param("keyword") String keyword,
+            @Param("changeType") String changeType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    long countBlacklist(@Param("keyword") String keyword);
+
+    List<MemberBlacklistRow> findBlacklistRows(@Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") int offset);
 
     long countLevels(@Param("keyword") String keyword, @Param("publishStatus") String publishStatus);
 
@@ -192,6 +290,31 @@ public interface MemberAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    long countMemberSchemes(@Param("keyword") String keyword, @Param("schemeStatus") String schemeStatus);
+
+    List<MemberSchemeRow> findMemberSchemes(
+            @Param("keyword") String keyword,
+            @Param("schemeStatus") String schemeStatus,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    MemberSchemeRow findMemberSchemeByIdentity(@Param("schemeId") String schemeId);
+
+    int upsertMemberScheme(
+            @Param("schemeId") String schemeId,
+            @Param("schemeName") String schemeName,
+            @Param("schemeStatus") String schemeStatus,
+            @Param("effectiveAt") OffsetDateTime effectiveAt,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("growthPolicy") String growthPolicy,
+            @Param("pointsPolicy") String pointsPolicy,
+            @Param("downgradePolicy") String downgradePolicy,
+            @Param("benefitGrantPolicy") String benefitGrantPolicy,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
     long countCodes(@Param("keyword") String keyword);
 
     List<MemberCodeRow> findCodeRows(@Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") int offset);
@@ -307,6 +430,72 @@ public interface MemberAdminMapper {
     ) {
     }
 
+    record MemberExportTaskRow(
+            String taskId,
+            String taskName,
+            String exportType,
+            String exportFormat,
+            String status,
+            OffsetDateTime timeRangeStartAt,
+            OffsetDateTime timeRangeEndAt,
+            String operatorName,
+            String downloadUrl,
+            String filePath,
+            String failureReason,
+            String filtersSnapshot,
+            String columnsSnapshot,
+            OffsetDateTime startedAt,
+            OffsetDateTime finishedAt,
+            OffsetDateTime expiresAt,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record MemberImportTaskRow(
+            String taskId,
+            String fileName,
+            String fileUrl,
+            String status,
+            int totalCount,
+            int successCount,
+            int failCount,
+            String errorFileUrl,
+            String columnsSnapshot,
+            String errorRowsSnapshot,
+            String submitPayload,
+            String operatorName,
+            OffsetDateTime submittedAt,
+            OffsetDateTime finishedAt,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record MemberChangeRecordRow(
+            String changeNo,
+            String memberNo,
+            String memberName,
+            String operationType,
+            String payload,
+            String reason,
+            String operatorName,
+            OffsetDateTime changedAt,
+            String remark
+    ) {
+    }
+
+    record MemberBlacklistRow(
+            String memberNo,
+            String memberName,
+            String phone,
+            String riskFlags,
+            String reason,
+            String operatorName,
+            OffsetDateTime joinedAt
+    ) {
+    }
+
     record MemberLevelRow(
             String levelCode,
             String levelName,
@@ -362,6 +551,22 @@ public interface MemberAdminMapper {
     }
 
     record MemberGrowthRecordRow(String recordId, String memberNo, String bizType, String bizNo, String title, long growthValue, Long pointsValue, String changeType, String pointsStatus, Long balanceAfter, OffsetDateTime expireAt, String storeName, String operatorName, String posTerminalId, OffsetDateTime occurredAt, String remark) {
+    }
+
+    record MemberSchemeRow(
+            String schemeId,
+            String schemeName,
+            String schemeStatus,
+            OffsetDateTime effectiveAt,
+            OffsetDateTime expiredAt,
+            String growthPolicy,
+            String pointsPolicy,
+            String downgradePolicy,
+            String benefitGrantPolicy,
+            String operatorName,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
     }
 
     record MemberGrowthSchemeRow(String schemeId, String schemeName, String memberSchemeId, String memberSchemeName, String schemeStatus, String publishStatus, String levelCodes, String transactionTypes, String settlementBase, Long baseAmountCent, long growthValue, boolean pointsLinked, Double pointsMultiplier, String expireMode, Integer expireAfterDays, LocalDate expireAt, Integer maxDailyTimes, Integer memberDailyCap, Integer totalDailyCap, String downgradePolicy, String rules, String channels, OffsetDateTime effectiveAt, OffsetDateTime expiredAt, String description, String operator, OffsetDateTime updatedAt) {

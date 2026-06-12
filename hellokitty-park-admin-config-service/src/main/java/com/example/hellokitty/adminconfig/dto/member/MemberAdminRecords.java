@@ -109,6 +109,43 @@ public final class MemberAdminRecords {
     ) {
     }
 
+    public record ChangeRecordView(
+            String changeNo,
+            String memberNo,
+            String memberName,
+            String changeType,
+            String beforeValue,
+            String afterValue,
+            String reason,
+            String operatorName,
+            String changedAt,
+            String remark
+    ) {
+    }
+
+    public record BlacklistRequest(
+            @NotBlank(message = "memberNo 不能为空")
+            String memberNo,
+            String reason,
+            String remark,
+            String operatorName
+    ) {
+    }
+
+    public record BlacklistView(
+            String memberNo,
+            String memberName,
+            String phone,
+            List<String> riskTags,
+            String reason,
+            String operatorName,
+            String joinedAt,
+            String status,
+            String removedAt,
+            String removeReason
+    ) {
+    }
+
     public record LevelRuleView(
             String levelCode,
             String levelName,

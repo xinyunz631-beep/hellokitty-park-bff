@@ -4,6 +4,9 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.AddressR
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChangeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
@@ -21,6 +24,8 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
+
 /**
  * 管理后台会员中心业务入口。
  */
@@ -34,14 +39,123 @@ public class MemberAdminService {
     }
 
     @RateLimited(resource = "admin-config-member-profile-list")
-    public PageResult<ProfileView> profiles(String keyword, String status, int page, int size) {
-        return memberAdminRepository.findProfiles(keyword, status, page, size);
+    public PageResult<ProfileView> profiles(
+            String keyword,
+            String levelCode,
+            String memberType,
+            String sourceChannel,
+            Boolean legacyBound,
+            String riskFlag,
+            String status,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, sourceChannel, legacyBound, riskFlag, status, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-profile-export-create")
+    public Map<String, Object> createProfileExport(Map<String, Object> request) {
+        return memberAdminRepository.createProfileExport(request);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-export-task-list")
+    public PageResult<Map<String, Object>> profileExportTasks(
+            String keyword,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.profileExportTasks(keyword, status, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-export-task-download")
+    public Map<String, Object> downloadProfileExportTask(String taskId) {
+        return memberAdminRepository.downloadProfileExportTask(taskId);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-export-create")
+    public Map<String, Object> createExport(Map<String, Object> request) {
+        return memberAdminRepository.createExport(request);
+    }
+
+    @RateLimited(resource = "admin-config-member-export-task-list")
+    public PageResult<Map<String, Object>> exportTasks(
+            String exportObject,
+            String keyword,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.exportTasks(exportObject, keyword, status, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-export-task-download")
+    public Map<String, Object> downloadExportTask(String exportId) {
+        return memberAdminRepository.downloadExportTask(exportId);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-import-upload")
+    public Map<String, Object> uploadImport(Map<String, Object> request) {
+        return memberAdminRepository.uploadImport(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-import-submit")
+    public Map<String, Object> submitImport(String taskId, Map<String, Object> request) {
+        return memberAdminRepository.submitImport(taskId, request);
+    }
+
+    @RateLimited(resource = "admin-config-member-import-list")
+    public PageResult<Map<String, Object>> imports(String keyword, String status, int page, int size) {
+        return memberAdminRepository.imports(keyword, status, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-import-errors")
+    public PageResult<Map<String, Object>> importErrors(String taskId, int page, int size) {
+        return memberAdminRepository.importErrors(taskId, page, size);
     }
 
     @Transactional
     @RateLimited(resource = "admin-config-member-profile-operation")
     public ProfileView operateProfile(String memberNo, ProfileOperationRequest request) {
         return memberAdminRepository.operateProfile(memberNo, request);
+    }
+
+    @RateLimited(resource = "admin-config-member-change-record-list")
+    public PageResult<ChangeRecordView> changeRecords(
+            String memberNo,
+            String keyword,
+            String changeType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.changeRecords(memberNo, keyword, changeType, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-blacklist-list")
+    public PageResult<BlacklistView> blacklist(String keyword, String status, int page, int size) {
+        return memberAdminRepository.blacklist(keyword, status, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-blacklist-add")
+    public ProfileView addBlacklist(BlacklistRequest request) {
+        return memberAdminRepository.addBlacklist(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-blacklist-remove")
+    public ProfileView removeBlacklist(String memberNo, BlacklistRequest request) {
+        return memberAdminRepository.removeBlacklist(memberNo, request);
     }
 
     @RateLimited(resource = "admin-config-member-benefit-list")
@@ -131,6 +245,28 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-growth-scheme-status")
     public GrowthSchemeView updateGrowthSchemeStatus(String id, GrowthSchemeStatusRequest request) {
         return memberAdminRepository.updateGrowthSchemeStatus(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-member-scheme-list")
+    public PageResult<Map<String, Object>> schemes(String keyword, String schemeStatus, int page, int size) {
+        return memberAdminRepository.schemes(keyword, schemeStatus, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-scheme-detail")
+    public Map<String, Object> scheme(String id) {
+        return memberAdminRepository.scheme(id);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-scheme-create")
+    public Map<String, Object> createScheme(Map<String, Object> request) {
+        return memberAdminRepository.upsertScheme(null, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-scheme-update")
+    public Map<String, Object> updateScheme(String id, Map<String, Object> request) {
+        return memberAdminRepository.upsertScheme(id, request);
     }
 
     @RateLimited(resource = "admin-config-member-code-list")

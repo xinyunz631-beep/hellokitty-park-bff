@@ -106,10 +106,15 @@
 | 酒店中心 | 房型套餐 | `HOTEL_ROOM` | `HOTEL_ROOM_CREATE`、`HOTEL_ROOM_EDIT`、`HOTEL_ROOM_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
 | 酒店中心 | 房态库存 | `HOTEL_INVENTORY` | `HOTEL_INVENTORY_EDIT` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_UPDATE` |
 | 酒店中心 | 入住规则 | `HOTEL_RULE` | `HOTEL_RULE_CREATE`、`HOTEL_RULE_EDIT`、`HOTEL_RULE_STATUS` | `API_ADMIN_HOTEL_READ`、`API_ADMIN_HOTEL_CREATE`、`API_ADMIN_HOTEL_UPDATE`、`API_ADMIN_HOTEL_STATUS` |
-| 会员中心 | 会员档案 | `MEMBER_PROFILE` | `MEMBER_PROFILE_OPERATION` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_OPERATION` |
+| 会员中心 | 会员档案 | `MEMBER_PROFILE` | `MEMBER_PROFILE_OPERATION` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_OPERATION`、`API_ADMIN_MEMBER_EXPORT_CREATE`、`API_ADMIN_MEMBER_EXPORT_TASK_READ`、`API_ADMIN_MEMBER_EXPORT_TASK_DOWNLOAD` |
+| 会员中心 | 会员批量导入 | `MEMBER_IMPORT` | 无 | `API_ADMIN_MEMBER_IMPORT_UPLOAD`、`API_ADMIN_MEMBER_IMPORT_SUBMIT`、`API_ADMIN_MEMBER_IMPORT_READ` |
+| 会员中心 | 导出记录 | `MEMBER_EXPORT` | 无 | `API_ADMIN_MEMBER_EXPORT_CREATE`、`API_ADMIN_MEMBER_EXPORT_TASK_READ`、`API_ADMIN_MEMBER_EXPORT_TASK_DOWNLOAD` |
+| 会员中心 | 会员黑名单 | `MEMBER_BLACKLIST` | `MEMBER_PROFILE_OPERATION` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_OPERATION` |
+| 会员中心 | 变更记录 | `MEMBER_CHANGE_RECORD` | 无 | `API_ADMIN_MEMBER_READ` |
 | 会员中心 | 会员权益 | `MEMBER_BENEFIT` | `MEMBER_BENEFIT_EDIT`、`MEMBER_BENEFIT_GRANT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
 | 会员中心 | 等级积分 | `MEMBER_LEVEL` | `MEMBER_LEVEL_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
 | 会员中心 | 成长值方案 | `MEMBER_GROWTH` | `MEMBER_GROWTH_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE`、`API_ADMIN_MEMBER_OPERATION` |
+| 会员中心 | 会员方案 | `MEMBER_SCHEME` | 无 | `API_ADMIN_MEMBER_SCHEME_READ`、`API_ADMIN_MEMBER_SCHEME_WRITE`、`API_ADMIN_MEMBER_SCHEME_UPDATE` |
 | 会员中心 | 会员码 | `MEMBER_CODE` | 无 | `API_ADMIN_MEMBER_READ` |
 | 会员中心 | 地址视图 | `MEMBER_ADDRESS` | 无 | `API_ADMIN_MEMBER_READ` |
 | 会员中心 | 会员功能入口 | `MEMBER_ENTRY_ITEM` | `MEMBER_ENTRY_ITEM_EDIT` | `API_ADMIN_MEMBER_READ`、`API_ADMIN_MEMBER_CREATE`、`API_ADMIN_MEMBER_UPDATE` |
@@ -434,6 +439,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `ProductView` 对齐前端 `MallProduct`：包含 `spuId/productCode/title/subtitle/categoryIds/brandName/characterName/merchantId/merchantName/productType/tags/salesText/minPrice/maxPrice/marketMinPrice/marketMaxPrice/saleStatus/saleStartAt/saleEndAt/mainImageUrl/galleryImages/detailImages/detailHtml/shareTitle/shareImageUrl/servicePhone/paramGroups/limitPerOrder/limitPerMember/canRefund/canAfterSale/afterSaleRule/couponIds/promotionText/recommendProductIds/specGroups/skus/shippingRule/auditRecords/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
 - 商城票务联动字段：`ticketProductCodes` 为关联票务商品编码数组；`ticketBundleRules` 为套票、加购票或赠票规则数组。保存时后端校验编码必须存在于 `admin_ticket_product` 且未删除。
 - `productType` 支持 `normal`、`exchange`、`gift`、`virtual`；`saleStatus` 支持 `onSale`、`offSale`、`soldOut`、`preSale`。
+- 商城金额字段单位统一为分：`price/minPrice/maxPrice/marketPrice/costPrice/freightAmount/freeShippingThreshold` 均为整数分；前端不得按元提交。
+- 商城库存字段语义：`stock` 为当前可售库存，`totalStock` 为总库存，`soldStock` 为已售，`lockedStock` 为锁定，`safetyStock` 为安全线。`PUT /mall/inventory/{id}` 会同步库存记录和 SKU 快照，不接受负库存。
 - `shippingRule.shippingMode` 支持 `express`、`pickup`、`none`；`warehouseId` 支持 `centralWarehouse`、`parkStore`、`hotelConcierge`、`pickupPoint`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MALL_*` 对应 API 权限。
 
@@ -535,8 +542,22 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态 |
+| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；黑名单页用 `riskFlag=blacklist` |
+| 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
+| 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
+| 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
+| 会员导出记录 | POST | `/api/admin-config/members/exports` | `{ exportObject?, exportFormat, filters?, columns?, operator? }`，`exportObject` 当前支持 `profile/profiles` | `MemberExportTask` | 通用导出入口，当前复用会员档案导出任务存储；unsupported exportObject 返回 `ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED` |
+| 会员导出记录 | GET | `/api/admin-config/members/exports` | query `exportObject?`, `keyword?`, `status/taskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 通用导出列表，当前返回 profile 导出；unsupported exportObject 返回空分页 |
+| 会员导出记录 | GET | `/api/admin-config/members/exports/{exportId}/download` | path `exportId` | `{ downloadUrl }` / 业务错误 | 复用 profile 导出下载；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
+| 会员批量导入 | POST | `/api/admin-config/members/imports/upload` | `{ fileName, fileUrl?, columns?, operator? }` | `MemberImportTask` | 登记 uploaded 导入任务，不同步写会员资料 |
+| 会员批量导入 | POST | `/api/admin-config/members/imports/{taskId}/submit` | `{ operator?, ...submitOptions }` | `MemberImportTask` | 将 uploaded 任务提交为 queued；真实导入由后续 worker 承接 |
+| 会员批量导入 | GET | `/api/admin-config/members/imports` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberImportTask>` | 查询导入任务状态、上传文件、统计和错误文件 |
+| 会员批量导入 | GET | `/api/admin-config/members/imports/{taskId}/errors` | query `page/current=1`, `size/pageSize=20` | `PageResult<Map>` | 查询导入错误行；任务未执行时返回空分页 |
 | 会员档案 | PATCH | `/api/admin-config/members/profiles/{memberNo}/operation` | `ProfileOperationRequest` | `ProfileView` | 支持 `adjustLevel/adjustAsset/freezeAsset/changePhone/blacklist/removeBlacklist/disableMember` |
+| 会员变更记录 | GET | `/api/admin-config/members/change-records` | query `memberNo?`, `keyword?`, `changeType?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<ChangeRecordView>` | 读取 `admin_member_profile_operation_log`，无日志时返回空分页；`changeType` 支持 `phone/level/points/asset/freeze/blacklist/status` |
+| 会员黑名单 | GET | `/api/admin-config/members/blacklist` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<BlacklistView>` | 由 `crm_member_profile.blacklist_flag=true` 派生当前 active 黑名单；`status=removed` 当前返回空分页 |
+| 会员黑名单 | POST | `/api/admin-config/members/blacklist` | `{ memberNo, reason?, remark?, operatorName? }` | `ProfileView` | 复用 profile operation `blacklist` 写入会员档案和操作日志；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
+| 会员黑名单 | PATCH | `/api/admin-config/members/blacklist/{memberNo}/remove` | `{ reason?, remark?, operatorName? }` | `ProfileView` | 复用 profile operation `removeBlacklist` 写入会员档案和操作日志；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员权益 | GET | `/api/admin-config/members/benefits` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<BenefitView>` | 分页查询会员权益、适用等级、关联券模板和发放批次 |
 | 会员权益 | GET | `/api/admin-config/members/benefits/{id}` | path `id=benefitNo` | `BenefitView` | 查询会员权益详情 |
 | 会员权益 | POST | `/api/admin-config/members/benefits` | `BenefitUpsertRequest` | `BenefitView` | 新增会员权益 |
@@ -552,6 +573,10 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 成长值方案 | POST | `/api/admin-config/members/growth-schemes` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 新增成长值方案 |
 | 成长值方案 | PUT | `/api/admin-config/members/growth-schemes/{id}` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 编辑成长值方案 |
 | 成长值方案 | PATCH | `/api/admin-config/members/growth-schemes/{id}/status` | `{ "schemeStatus": "enabled", "operator": "admin" }` | `GrowthSchemeView` | 启停成长值方案 |
+| 会员方案 | GET | `/api/admin-config/members/schemes` | query `keyword?`, `schemeStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberScheme>` | 分页查询单品牌会员方案 |
+| 会员方案 | GET | `/api/admin-config/members/schemes/{id}` | path `id=schemeId` | `MemberScheme` | 查询会员方案详情 |
+| 会员方案 | POST | `/api/admin-config/members/schemes` | `{ schemeName, schemeStatus, effectiveAt, expiredAt?, growthPolicy, pointsPolicy, downgradePolicy, benefitGrantPolicy, operatorName? }` | `MemberScheme` | 新增会员方案；`schemeId` 可省略由后端生成 |
+| 会员方案 | PUT | `/api/admin-config/members/schemes/{id}` | 同 POST | `MemberScheme` | 编辑会员方案 |
 | 会员码 | GET | `/api/admin-config/members/codes` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<CodeRecordView>` | 查询会员码展示令牌和近 20 条核销流水 |
 | 地址视图 | GET | `/api/admin-config/members/addresses` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<AddressRecordView>` | 查询会员收货联系人和地址 |
 | 会员功能入口 | GET | `/api/admin-config/members/entries` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<EntryItemView>` | 分页查询商城、券、兑换、酒店和服务入口配置 |
@@ -566,7 +591,16 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
-- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MEMBER_*` 对应 API 权限。
+- 会员档案导出创建写入 `admin_member_export_task`，状态固定为 `queued`；`filters_snapshot` 保存 `filters` 快照，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件。
+- 通用 `/members/exports/**` 当前是会员档案导出的兼容入口，响应额外带 `exportId/exportObject/taskStatus/fileName/filterSummary/failedReason`；除 `profile/profiles` 外的创建请求返回 `ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED`。
+- 会员变更记录来自 `admin_member_profile_operation_log`。历史无操作日志时返回空分页；`beforeValue` 当前为空，`afterValue` 返回操作 payload 快照，避免伪造不存在的变更前值。
+- 会员黑名单列表由会员档案 `blacklist_flag` 派生，`POST/PATCH remove` 走已有档案运营动作并真实更新会员档案，不做无存储假写入；`status=removed` 当前无独立移出历史表，返回空分页。
+- 会员批量导入写入 `admin_member_import_task`，`upload` 返回 `uploaded`，`submit` 返回 `queued`；本轮不做真实文件解析、会员资料写入和失败文件生成 worker。
+- 会员方案写入 `admin_member_scheme`，`growthPolicy/pointsPolicy` 为对象快照，`schemeStatus` 支持 `enabled/disabled`，`effectiveAt` 必填。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_MEMBER_*` 对应 API 权限。导出任务新增 `API_ADMIN_MEMBER_EXPORT_CREATE`、`API_ADMIN_MEMBER_EXPORT_TASK_READ`、`API_ADMIN_MEMBER_EXPORT_TASK_DOWNLOAD` 并授权 `SUPER_ADMIN`。导入与会员方案新增 `API_ADMIN_MEMBER_IMPORT_UPLOAD`、`API_ADMIN_MEMBER_IMPORT_SUBMIT`、`API_ADMIN_MEMBER_IMPORT_READ`、`API_ADMIN_MEMBER_SCHEME_READ`、`API_ADMIN_MEMBER_SCHEME_WRITE`、`API_ADMIN_MEMBER_SCHEME_UPDATE` 并授权 `SUPER_ADMIN`。
+- 会员导出契约错误码包含：`ADMIN_MEMBER_EXPORT_FORMAT_REQUIRED`、`ADMIN_MEMBER_EXPORT_FORMAT_INVALID`、`ADMIN_MEMBER_EXPORT_FILTERS_INVALID`、`ADMIN_MEMBER_EXPORT_COLUMNS_INVALID`、`ADMIN_MEMBER_EXPORT_TIME_RANGE_INVALID`、`ADMIN_MEMBER_EXPORT_TASK_STATUS_INVALID`、`ADMIN_MEMBER_EXPORT_TASK_NOT_FOUND`、`ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY`。
+- 通用导出、变更记录和黑名单新增错误码包含：`ADMIN_MEMBER_EXPORT_OBJECT_UNSUPPORTED`、`ADMIN_MEMBER_CHANGE_TYPE_INVALID`、`ADMIN_MEMBER_BLACKLIST_STATUS_INVALID`；黑名单写动作复用 `ADMIN_MEMBER_PROFILE_NOT_FOUND`、`ADMIN_MEMBER_OPERATION_INVALID`、`ADMIN_MEMBER_PARAM_INVALID`。
+- 会员导入和会员方案新增错误码包含：`ADMIN_MEMBER_IMPORT_TASK_NOT_FOUND`、`ADMIN_MEMBER_IMPORT_TASK_STATUS_INVALID`、`ADMIN_MEMBER_SCHEME_NOT_FOUND`、`ADMIN_MEMBER_SCHEME_EFFECTIVE_AT_REQUIRED`、`ADMIN_MEMBER_SCHEME_TIME_RANGE_INVALID`、`ADMIN_MEMBER_TYPE_INVALID`、`ADMIN_MEMBER_STATUS_INVALID`。
 
 ### CRM 会员等级配置
 

@@ -88,6 +88,76 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="MemberExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberExportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="task_name" javaType="java.lang.String"/>
+            <arg column="export_type" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="failure_reason" javaType="java.lang.String"/>
+            <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expires_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberImportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberImportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="file_name" javaType="java.lang.String"/>
+            <arg column="file_url" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_int"/>
+            <arg column="success_count" javaType="_int"/>
+            <arg column="fail_count" javaType="_int"/>
+            <arg column="error_file_url" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="error_rows_snapshot" javaType="java.lang.String"/>
+            <arg column="submit_payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberChangeRecordRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberChangeRecordRow">
+        <constructor>
+            <arg column="change_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="operation_type" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberBlacklistRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberBlacklistRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="phone" javaType="java.lang.String"/>
+            <arg column="risk_flags" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="joined_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="MemberBenefitRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberBenefitRow">
         <constructor>
             <arg column="benefit_no" javaType="java.lang.String"/>
@@ -169,6 +239,23 @@
             <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="description" javaType="java.lang.String"/>
             <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberSchemeRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberSchemeRow">
+        <constructor>
+            <arg column="scheme_id" javaType="java.lang.String"/>
+            <arg column="scheme_name" javaType="java.lang.String"/>
+            <arg column="scheme_status" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="growth_policy" javaType="java.lang.String"/>
+            <arg column="points_policy" javaType="java.lang.String"/>
+            <arg column="downgrade_policy" javaType="java.lang.String"/>
+            <arg column="benefit_grant_policy" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
@@ -343,6 +430,27 @@
                 OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
                 OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
+        <if test="levelCode != null">
+           AND p.level_code = #{levelCode}
+        </if>
+        <if test="memberType != null">
+           AND p.member_type = #{memberType}
+        </if>
+        <if test="sourceChannel != null">
+           AND p.source_channel = #{sourceChannel}
+        </if>
+        <if test="legacyBound != null and legacyBound">
+           AND b.member_no IS NOT NULL
+        </if>
+        <if test="legacyBound != null and !legacyBound">
+           AND b.member_no IS NULL
+        </if>
+        <if test="riskFlag != null and riskFlag == 'blacklist'">
+           AND p.blacklist_flag = TRUE
+        </if>
+        <if test="riskFlag != null and riskFlag != 'blacklist'">
+           AND p.risk_flags @> to_jsonb(ARRAY[#{riskFlag}]::text[])
+        </if>
         <if test="status != null and status == 'disabled'">
            AND p.status = 'DISABLED'
         </if>
@@ -378,6 +486,155 @@
            AND p.deleted = FALSE
     </select>
 
+    <sql id="ProfileExportTaskColumns">
+        task_id,
+        task_name,
+        export_type,
+        export_format,
+        status,
+        time_range_start_at,
+        time_range_end_at,
+        operator_name,
+        download_url,
+        file_path,
+        failure_reason,
+        filters_snapshot::text AS filters_snapshot,
+        columns_snapshot::text AS columns_snapshot,
+        started_at,
+        finished_at,
+        expires_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="ProfileExportTaskFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR task_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+        <if test="startAt != null">
+           AND created_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+           AND created_at &lt; #{endAt}
+        </if>
+    </sql>
+
+    <insert id="insertProfileExportTask">
+        INSERT INTO admin_member_export_task (
+            task_id, task_name, export_type, export_format, status,
+            time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
+            filters_snapshot, columns_snapshot, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{taskId}, #{taskName}, 'profiles', #{exportFormat}, #{status},
+            #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
+            CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb),
+            #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <select id="countProfileExportTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_export_task
+        <include refid="ProfileExportTaskFilters"/>
+    </select>
+
+    <select id="findProfileExportTasks" resultMap="MemberExportTaskRowMap">
+        SELECT <include refid="ProfileExportTaskColumns"/>
+          FROM admin_member_export_task
+        <include refid="ProfileExportTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProfileExportTaskByIdentity" resultMap="MemberExportTaskRowMap">
+        SELECT <include refid="ProfileExportTaskColumns"/>
+          FROM admin_member_export_task
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </select>
+
+    <sql id="ImportTaskColumns">
+        task_id,
+        file_name,
+        file_url,
+        status,
+        total_count,
+        success_count,
+        fail_count,
+        error_file_url,
+        columns_snapshot::text AS columns_snapshot,
+        error_rows_snapshot::text AS error_rows_snapshot,
+        submit_payload::text AS submit_payload,
+        operator_name,
+        submitted_at,
+        finished_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="ImportTaskFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
+
+    <insert id="insertImportTask">
+        INSERT INTO admin_member_import_task (
+            task_id, file_name, file_url, status, columns_snapshot, submit_payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{taskId}, #{fileName}, #{fileUrl}, #{status}, CAST(#{columnsSnapshot} AS jsonb), CAST(#{submitPayload} AS jsonb),
+            #{operatorName}, #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="submitImportTask">
+        UPDATE admin_member_import_task
+           SET status = #{status},
+               submit_payload = CAST(#{submitPayload} AS jsonb),
+               operator_name = #{operatorName},
+               submitted_at = #{now},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countImportTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_import_task
+        <include refid="ImportTaskFilters"/>
+    </select>
+
+    <select id="findImportTasks" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+        <include refid="ImportTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findImportTaskByIdentity" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </select>
+
     <update id="updateProfileOperation">
         UPDATE crm_member_profile
            SET level_code = COALESCE(#{levelCode}, level_code),
@@ -406,6 +663,113 @@
             #{operator}, #{now}
         )
     </insert>
+
+    <sql id="ChangeRecordFilters">
+        WHERE TRUE
+        <if test="memberNo != null">
+           AND l.member_no = #{memberNo}
+        </if>
+        <if test="keyword != null">
+           AND (l.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.operation_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="changeType != null and changeType == 'phone'">
+           AND l.operation_type = 'changePhone'
+        </if>
+        <if test="changeType != null and changeType == 'level'">
+           AND l.operation_type = 'adjustLevel'
+        </if>
+        <if test="changeType != null and changeType == 'points'">
+           AND l.operation_type = 'adjustAsset'
+           AND jsonb_exists(l.payload, 'pointsChange')
+        </if>
+        <if test="changeType != null and changeType == 'asset'">
+           AND l.operation_type = 'adjustAsset'
+        </if>
+        <if test="changeType != null and changeType == 'freeze'">
+           AND l.operation_type = 'freezeAsset'
+        </if>
+        <if test="changeType != null and changeType == 'blacklist'">
+           AND l.operation_type IN ('blacklist', 'removeBlacklist')
+        </if>
+        <if test="changeType != null and changeType == 'status'">
+           AND l.operation_type = 'disableMember'
+        </if>
+        <if test="startAt != null">
+           AND l.created_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+           AND l.created_at &lt; #{endAt}
+        </if>
+    </sql>
+
+    <select id="countChangeRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="ChangeRecordFilters"/>
+    </select>
+
+    <select id="findChangeRecordRows" resultMap="MemberChangeRecordRowMap">
+        SELECT l.operation_no AS change_no,
+               l.member_no,
+               p.nick_name AS member_name,
+               l.operation_type,
+               l.payload::text AS payload,
+               l.reason,
+               l.operator_name,
+               l.created_at AS changed_at,
+               l.remark
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="ChangeRecordFilters"/>
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="BlacklistFrom">
+        FROM crm_member_profile p
+        LEFT JOIN LATERAL (
+            SELECT l.reason, l.operator_name, l.created_at
+              FROM admin_member_profile_operation_log l
+             WHERE l.member_no = p.member_no
+               AND l.operation_type = 'blacklist'
+             ORDER BY l.created_at DESC, l.id DESC
+             LIMIT 1
+        ) bl ON TRUE
+    </sql>
+
+    <sql id="BlacklistFilters">
+        WHERE p.deleted = FALSE
+          AND p.blacklist_flag = TRUE
+        <if test="keyword != null">
+           AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countBlacklist" resultType="long">
+        SELECT COUNT(*)
+        <include refid="BlacklistFrom"/>
+        <include refid="BlacklistFilters"/>
+    </select>
+
+    <select id="findBlacklistRows" resultMap="MemberBlacklistRowMap">
+        SELECT p.member_no,
+               p.nick_name AS member_name,
+               p.phone,
+               p.risk_flags::text AS risk_flags,
+               bl.reason,
+               bl.operator_name,
+               COALESCE(bl.created_at, p.updated_at) AS joined_at
+        <include refid="BlacklistFrom"/>
+        <include refid="BlacklistFilters"/>
+         ORDER BY joined_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
 
     <sql id="LevelColumns">
         level_code,
@@ -736,6 +1100,78 @@
          WHERE scheme_id = #{schemeId}
            AND deleted = FALSE
     </update>
+
+    <sql id="MemberSchemeColumns">
+        scheme_id,
+        scheme_name,
+        scheme_status,
+        effective_at,
+        expired_at,
+        growth_policy::text AS growth_policy,
+        points_policy::text AS points_policy,
+        downgrade_policy,
+        benefit_grant_policy,
+        operator_name,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="MemberSchemeFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (scheme_id ILIKE CONCAT('%', #{keyword}, '%') OR scheme_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="schemeStatus != null">
+           AND scheme_status = #{schemeStatus}
+        </if>
+    </sql>
+
+    <select id="countMemberSchemes" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_scheme
+        <include refid="MemberSchemeFilters"/>
+    </select>
+
+    <select id="findMemberSchemes" resultMap="MemberSchemeRowMap">
+        SELECT <include refid="MemberSchemeColumns"/>
+          FROM admin_member_scheme
+        <include refid="MemberSchemeFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findMemberSchemeByIdentity" resultMap="MemberSchemeRowMap">
+        SELECT <include refid="MemberSchemeColumns"/>
+          FROM admin_member_scheme
+         WHERE scheme_id = #{schemeId}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertMemberScheme">
+        INSERT INTO admin_member_scheme (
+            scheme_id, scheme_name, scheme_status, effective_at, expired_at,
+            growth_policy, points_policy, downgrade_policy, benefit_grant_policy,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{schemeId}, #{schemeName}, #{schemeStatus}, #{effectiveAt}, #{expiredAt},
+            CAST(#{growthPolicy} AS jsonb), CAST(#{pointsPolicy} AS jsonb), #{downgradePolicy}, #{benefitGrantPolicy},
+            #{operatorName}, #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (scheme_id) DO UPDATE SET
+            scheme_name = EXCLUDED.scheme_name,
+            scheme_status = EXCLUDED.scheme_status,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            growth_policy = EXCLUDED.growth_policy,
+            points_policy = EXCLUDED.points_policy,
+            downgrade_policy = EXCLUDED.downgrade_policy,
+            benefit_grant_policy = EXCLUDED.benefit_grant_policy,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_member_scheme.version + 1
+    </insert>
 
     <select id="countCodes" resultType="long">
         SELECT COUNT(*)

@@ -1,0 +1,202 @@
+package com.example.hellokitty.adminconfig.repository;
+
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
+import com.example.hellokitty.common.error.BizException;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class MemberAdminRepositoryTest {
+
+    private final MemberAdminMapper mapper = mock(MemberAdminMapper.class);
+
+    private final MemberAdminRepository repository = new MemberAdminRepository(
+            mapper,
+            new ObjectMapper()
+    );
+
+    @Test
+    void createProfileExportPersistsQueuedTask() {
+        Map<String, Object> response = repository.createProfileExport(Map.of(
+                "exportFormat", "XLSX",
+                "filters", Map.of(
+                        "keyword", "顾悠悠",
+                        "status", "active",
+                        "startAt", "2026-06-12 09:00",
+                        "endAt", "2026-06-12 10:00"
+                ),
+                "columns", List.of("memberNo", "nickName", "phone"),
+                "operator", "客服A"
+        ));
+
+        ArgumentCaptor<String> taskIdCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> taskNameCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> filtersCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> columnsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertProfileExportTask(
+                taskIdCaptor.capture(),
+                taskNameCaptor.capture(),
+                eq("xlsx"),
+                eq("queued"),
+                any(OffsetDateTime.class),
+                any(OffsetDateTime.class),
+                eq("客服A"),
+                isNull(),
+                isNull(),
+                filtersCaptor.capture(),
+                columnsCaptor.capture(),
+                any(OffsetDateTime.class)
+        );
+        verify(mapper).findProfileExportTaskByIdentity(taskIdCaptor.getValue());
+        assertThat(taskIdCaptor.getValue()).startsWith("MEM-");
+        assertThat(taskNameCaptor.getValue()).startsWith("会员档案导出-");
+        assertThat(filtersCaptor.getValue()).contains("\"keyword\":\"顾悠悠\"");
+        assertThat(filtersCaptor.getValue()).contains("\"status\":\"active\"");
+        assertThat(columnsCaptor.getValue()).contains("memberNo", "nickName", "phone");
+        assertThat(response.get("taskId")).isEqualTo(taskIdCaptor.getValue());
+        assertThat(response.get("status")).isEqualTo("queued");
+        assertThat(response.get("downloadUrl")).isNull();
+    }
+
+    @Test
+    void downloadProfileExportTaskRejectsNotReadyFile() {
+        when(mapper.findProfileExportTaskByIdentity("MEM-1")).thenReturn(exportTaskRow(null));
+
+        assertThatThrownBy(() -> repository.downloadProfileExportTask("MEM-1"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY");
+    }
+
+    @Test
+    void uploadImportPersistsUploadedTask() {
+        Map<String, Object> response = repository.uploadImport(Map.of(
+                "fileName", "members.xlsx",
+                "fileUrl", "https://example.test/members.xlsx",
+                "columns", List.of("memberNo", "phone"),
+                "operator", "导入员A"
+        ));
+
+        ArgumentCaptor<String> taskIdCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> columnsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertImportTask(
+                taskIdCaptor.capture(),
+                eq("members.xlsx"),
+                eq("https://example.test/members.xlsx"),
+                eq("uploaded"),
+                columnsCaptor.capture(),
+                any(String.class),
+                eq("导入员A"),
+                any(OffsetDateTime.class)
+        );
+        verify(mapper).findImportTaskByIdentity(taskIdCaptor.getValue());
+        assertThat(taskIdCaptor.getValue()).startsWith("MIMP-");
+        assertThat(columnsCaptor.getValue()).contains("memberNo", "phone");
+        assertThat(response.get("taskId")).isEqualTo(taskIdCaptor.getValue());
+        assertThat(response.get("status")).isEqualTo("uploaded");
+    }
+
+    @Test
+    void upsertSchemePersistsPolicySnapshots() {
+        when(mapper.findMemberSchemeByIdentity("scheme_family"))
+                .thenReturn(memberSchemeRow("scheme_family", "亲子成长方案"));
+        when(mapper.upsertMemberScheme(
+                eq("scheme_family"),
+                eq("亲子成长方案"),
+                eq("enabled"),
+                any(OffsetDateTime.class),
+                isNull(),
+                any(String.class),
+                any(String.class),
+                eq("retain"),
+                eq("autoIssue"),
+                eq("运营A"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+
+        Map<String, Object> response = repository.upsertScheme(null, Map.of(
+                "schemeId", "scheme_family",
+                "schemeName", "亲子成长方案",
+                "schemeStatus", "enabled",
+                "effectiveAt", "2026-06-12 09:00",
+                "growthPolicy", Map.of("linkedGrowthSchemeId", "growth_default_trade"),
+                "pointsPolicy", Map.of("pointsExpireMode", "calendarYear"),
+                "downgradePolicy", "retain",
+                "benefitGrantPolicy", "autoIssue",
+                "operatorName", "运营A"
+        ));
+
+        verify(mapper).upsertMemberScheme(
+                eq("scheme_family"),
+                eq("亲子成长方案"),
+                eq("enabled"),
+                any(OffsetDateTime.class),
+                isNull(),
+                any(String.class),
+                any(String.class),
+                eq("retain"),
+                eq("autoIssue"),
+                eq("运营A"),
+                any(OffsetDateTime.class)
+        );
+        assertThat(response.get("schemeId")).isEqualTo("scheme_family");
+        assertThat(response.get("schemeName")).isEqualTo("亲子成长方案");
+    }
+
+    private MemberExportTaskRow exportTaskRow(String downloadUrl) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberExportTaskRow(
+                "MEM-1",
+                "会员档案导出-20260612160000",
+                "profiles",
+                "xlsx",
+                "queued",
+                null,
+                null,
+                "客服A",
+                downloadUrl,
+                null,
+                null,
+                "{}",
+                "[]",
+                null,
+                null,
+                null,
+                now,
+                now
+        );
+    }
+
+    private MemberSchemeRow memberSchemeRow(String schemeId, String schemeName) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberSchemeRow(
+                schemeId,
+                schemeName,
+                "enabled",
+                now,
+                null,
+                "{\"linkedGrowthSchemeId\":\"growth_default_trade\"}",
+                "{\"pointsExpireMode\":\"calendarYear\"}",
+                "retain",
+                "autoIssue",
+                "运营A",
+                now,
+                now
+        );
+    }
+}

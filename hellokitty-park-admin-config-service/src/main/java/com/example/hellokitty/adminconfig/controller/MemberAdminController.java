@@ -4,6 +4,9 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.AddressR
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChangeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
@@ -34,6 +37,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
  * 管理平台会员中心接口。
  */
@@ -55,6 +60,11 @@ public class MemberAdminController {
     @RateLimited(resource = "admin-config-http-member-profile-list")
     public ApiResponse<PageResult<ProfileView>> profiles(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String levelCode,
+            @RequestParam(required = false) String memberType,
+            @RequestParam(required = false) String sourceChannel,
+            @RequestParam(required = false) Boolean legacyBound,
+            @RequestParam(required = false) String riskFlag,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
@@ -62,8 +72,160 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员档案 keyword={} status={} page={} size={}", keyword, status, pageRequest.page(), pageRequest.size());
-        return ApiResponse.ok(memberAdminService.profiles(keyword, status, pageRequest.page(), pageRequest.size()));
+        log.info("查询会员档案 keyword={} levelCode={} memberType={} sourceChannel={} legacyBound={} riskFlag={} status={} page={} size={}",
+                keyword, levelCode, memberType, sourceChannel, legacyBound, riskFlag, status, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profiles(
+                keyword,
+                levelCode,
+                memberType,
+                sourceChannel,
+                legacyBound,
+                riskFlag,
+                status,
+                pageRequest.page(),
+                pageRequest.size()
+        ));
+    }
+
+    @PostMapping("/profiles/export")
+    @Operation(summary = "创建会员档案导出任务", description = "创建 queued 导出任务，文件由后续异步 worker 生成。")
+    @RateLimited(resource = "admin-config-http-member-profile-export-create")
+    public ApiResponse<Map<String, Object>> createProfileExport(
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("创建会员档案导出任务");
+        return ApiResponse.ok(memberAdminService.createProfileExport(request));
+    }
+
+    @GetMapping("/profiles/export-tasks")
+    @Operation(summary = "分页查询会员档案导出任务", description = "返回会员档案导出任务状态、筛选快照和下载文件状态。")
+    @RateLimited(resource = "admin-config-http-member-profile-export-task-list")
+    public ApiResponse<PageResult<Map<String, Object>>> profileExportTasks(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员档案导出任务 keyword={} status={} startAt={} endAt={} page={} size={}",
+                keyword, status, startAt, endAt, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileExportTasks(
+                keyword,
+                status,
+                startAt,
+                endAt,
+                pageRequest.page(),
+                pageRequest.size()
+        ));
+    }
+
+    @GetMapping("/profiles/export-tasks/{taskId}/download")
+    @Operation(summary = "下载会员档案导出文件", description = "仅任务已有 downloadUrl 时返回；文件未生成时返回业务错误。")
+    @RateLimited(resource = "admin-config-http-member-profile-export-task-download")
+    public ApiResponse<Map<String, Object>> downloadProfileExportTask(@PathVariable String taskId) {
+        log.info("下载会员档案导出文件 taskId={}", taskId);
+        return ApiResponse.ok(memberAdminService.downloadProfileExportTask(taskId));
+    }
+
+    @PostMapping("/exports")
+    @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；当前 profile/profiles 复用会员档案导出任务存储。")
+    @RateLimited(resource = "admin-config-http-member-export-create")
+    public ApiResponse<Map<String, Object>> createExport(
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("创建会员中心导出任务");
+        return ApiResponse.ok(memberAdminService.createExport(request));
+    }
+
+    @GetMapping("/exports")
+    @Operation(summary = "分页查询会员中心导出任务", description = "通用导出任务列表；当前返回会员档案导出任务。")
+    @RateLimited(resource = "admin-config-http-member-export-task-list")
+    public ApiResponse<PageResult<Map<String, Object>>> exportTasks(
+            @RequestParam(required = false) String exportObject,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String taskStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员中心导出任务 exportObject={} keyword={} status={} taskStatus={} startAt={} endAt={} page={} size={}",
+                exportObject, keyword, status, taskStatus, startAt, endAt, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.exportTasks(
+                exportObject,
+                keyword,
+                status == null ? taskStatus : status,
+                startAt,
+                endAt,
+                pageRequest.page(),
+                pageRequest.size()
+        ));
+    }
+
+    @GetMapping("/exports/{exportId}/download")
+    @Operation(summary = "下载会员中心导出文件", description = "仅导出任务已有 downloadUrl 时返回；文件未生成时返回业务错误。")
+    @RateLimited(resource = "admin-config-http-member-export-task-download")
+    public ApiResponse<Map<String, Object>> downloadExportTask(@PathVariable String exportId) {
+        log.info("下载会员中心导出文件 exportId={}", exportId);
+        return ApiResponse.ok(memberAdminService.downloadExportTask(exportId));
+    }
+
+    @PostMapping("/imports/upload")
+    @Operation(summary = "创建会员批量导入上传任务", description = "登记导入文件和列映射快照，返回 uploaded 任务。")
+    @RateLimited(resource = "admin-config-http-member-import-upload")
+    public ApiResponse<Map<String, Object>> uploadImport(@RequestBody(required = false) Map<String, Object> request) {
+        log.info("创建会员导入上传任务");
+        return ApiResponse.ok(memberAdminService.uploadImport(request));
+    }
+
+    @PostMapping("/imports/{taskId}/submit")
+    @Operation(summary = "提交会员批量导入任务", description = "把 uploaded 任务提交为 queued，实际导入由后续 worker 承接。")
+    @RateLimited(resource = "admin-config-http-member-import-submit")
+    public ApiResponse<Map<String, Object>> submitImport(
+            @PathVariable String taskId,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("提交会员导入任务 taskId={}", taskId);
+        return ApiResponse.ok(memberAdminService.submitImport(taskId, request));
+    }
+
+    @GetMapping("/imports")
+    @Operation(summary = "分页查询会员批量导入任务", description = "返回导入任务状态、上传文件、提交参数和执行统计。")
+    @RateLimited(resource = "admin-config-http-member-import-list")
+    public ApiResponse<PageResult<Map<String, Object>>> imports(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员导入任务 keyword={} status={} page={} size={}", keyword, status, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.imports(keyword, status, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/imports/{taskId}/errors")
+    @Operation(summary = "查询会员批量导入错误行", description = "返回导入任务校验失败行；未执行时返回空数组。")
+    @RateLimited(resource = "admin-config-http-member-import-errors")
+    public ApiResponse<PageResult<Map<String, Object>>> importErrors(
+            @PathVariable String taskId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员导入错误行 taskId={} page={} size={}", taskId, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.importErrors(taskId, pageRequest.page(), pageRequest.size()));
     }
 
     @PatchMapping("/profiles/{memberNo}/operation")
@@ -75,6 +237,61 @@ public class MemberAdminController {
     ) {
         log.info("执行会员运营动作 memberNo={} operationType={}", memberNo, request.operationType());
         return ApiResponse.ok(memberAdminService.operateProfile(memberNo, request));
+    }
+
+    @GetMapping("/change-records")
+    @Operation(summary = "分页查询会员变更记录", description = "读取会员档案运营动作日志，不返回渠道身份敏感字段。")
+    @RateLimited(resource = "admin-config-http-member-change-record-list")
+    public ApiResponse<PageResult<ChangeRecordView>> changeRecords(
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String changeType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员变更记录 memberNo={} keyword={} changeType={} startAt={} endAt={} page={} size={}",
+                memberNo, keyword, changeType, startAt, endAt, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.changeRecords(memberNo, keyword, changeType, startAt, endAt, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/blacklist")
+    @Operation(summary = "分页查询会员黑名单", description = "由会员档案 blacklistFlag 和风险标签派生当前黑名单列表。")
+    @RateLimited(resource = "admin-config-http-member-blacklist-list")
+    public ApiResponse<PageResult<BlacklistView>> blacklist(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员黑名单 keyword={} status={} page={} size={}", keyword, status, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.blacklist(keyword, status, pageRequest.page(), pageRequest.size()));
+    }
+
+    @PostMapping("/blacklist")
+    @Operation(summary = "加入会员黑名单", description = "复用会员档案运营动作 blacklist，写入操作日志。")
+    @RateLimited(resource = "admin-config-http-member-blacklist-add")
+    public ApiResponse<ProfileView> addBlacklist(@Valid @RequestBody BlacklistRequest request) {
+        log.info("加入会员黑名单 memberNo={}", request.memberNo());
+        return ApiResponse.ok(memberAdminService.addBlacklist(request));
+    }
+
+    @PatchMapping("/blacklist/{memberNo}/remove")
+    @Operation(summary = "移出会员黑名单", description = "复用会员档案运营动作 removeBlacklist，写入操作日志。")
+    @RateLimited(resource = "admin-config-http-member-blacklist-remove")
+    public ApiResponse<ProfileView> removeBlacklist(
+            @PathVariable String memberNo,
+            @RequestBody(required = false) BlacklistRequest request
+    ) {
+        log.info("移出会员黑名单 memberNo={}", memberNo);
+        return ApiResponse.ok(memberAdminService.removeBlacklist(memberNo, request));
     }
 
     @GetMapping("/benefits")
@@ -249,6 +466,49 @@ public class MemberAdminController {
     ) {
         log.info("启停成长值方案 id={} schemeStatus={}", id, request.schemeStatus());
         return ApiResponse.ok(memberAdminService.updateGrowthSchemeStatus(id, request));
+    }
+
+    @GetMapping("/schemes")
+    @Operation(summary = "分页查询会员方案", description = "返回会员方案总策略，聚合等级、成长值、积分和权益发放策略。")
+    @RateLimited(resource = "admin-config-http-member-scheme-list")
+    public ApiResponse<PageResult<Map<String, Object>>> schemes(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String schemeStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员方案 keyword={} schemeStatus={} page={} size={}", keyword, schemeStatus, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.schemes(keyword, schemeStatus, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/schemes/{id}")
+    @Operation(summary = "查询会员方案详情", description = "id 使用 schemeId。")
+    @RateLimited(resource = "admin-config-http-member-scheme-detail")
+    public ApiResponse<Map<String, Object>> scheme(@PathVariable String id) {
+        log.info("查询会员方案详情 id={}", id);
+        return ApiResponse.ok(memberAdminService.scheme(id));
+    }
+
+    @PostMapping("/schemes")
+    @Operation(summary = "新增会员方案", description = "保存成长值总策略、积分总策略、降级策略和权益发放策略。")
+    @RateLimited(resource = "admin-config-http-member-scheme-create")
+    public ApiResponse<Map<String, Object>> createScheme(@RequestBody(required = false) Map<String, Object> request) {
+        log.info("新增会员方案");
+        return ApiResponse.ok(memberAdminService.createScheme(request));
+    }
+
+    @PutMapping("/schemes/{id}")
+    @Operation(summary = "编辑会员方案", description = "id 使用 schemeId；请求体 schemeId 为空时使用路径 id。")
+    @RateLimited(resource = "admin-config-http-member-scheme-update")
+    public ApiResponse<Map<String, Object>> updateScheme(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("编辑会员方案 id={}", id);
+        return ApiResponse.ok(memberAdminService.updateScheme(id, request));
     }
 
     @GetMapping("/codes")
