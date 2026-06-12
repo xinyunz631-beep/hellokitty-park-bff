@@ -51,6 +51,7 @@ class MemberAdminRepositoryTest {
         verify(mapper).insertProfileExportTask(
                 taskIdCaptor.capture(),
                 taskNameCaptor.capture(),
+                eq("profile"),
                 eq("xlsx"),
                 eq("queued"),
                 any(OffsetDateTime.class),
