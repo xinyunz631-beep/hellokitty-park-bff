@@ -26,6 +26,7 @@ public record OrderView(
         String remark,
         Map<String, String> context,
         List<OrderItemView> items,
+        List<Map<String, Object>> ticketVouchers,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
 ) {

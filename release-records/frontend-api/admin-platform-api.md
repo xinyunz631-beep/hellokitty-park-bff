@@ -543,7 +543,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；黑名单页用 `riskFlag=blacklist` |
-| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；返回字段与列表项一致，会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
+| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产和风险标签；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
@@ -592,6 +592,10 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
+- `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/cardAssets/pointsRecords/levelChangeRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords`。
+- `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
+- `pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
+- `channelUsers/rightsCards/transactionRecords/benefitRecords` 当前没有独立安全数据源，本次仍返回空数组，不伪造。
 - 会员档案导出创建写入 `admin_member_export_task`，状态固定为 `queued`；`filters_snapshot` 保存 `filters` 快照，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件；档案导出任务列表仅返回 `profile/profiles`。
 - 通用 `/members/exports/**` 使用同一导出任务表登记 `profile/address/code/change/blacklist/asset` queued 任务，响应额外带 `exportId/exportObject/taskStatus/fileName/filterSummary/failedReason`；`exportObject=profile` 兼容历史存储值 `profiles`。
 - 会员变更记录来自 `admin_member_profile_operation_log`。历史无操作日志时返回空分页；`beforeValue` 当前为空，`afterValue` 返回操作 payload 快照，避免伪造不存在的变更前值。

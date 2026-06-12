@@ -37,6 +37,10 @@ public interface MemberAdminMapper {
 
     MemberProfileRow findProfileRowByMemberNo(@Param("memberNo") String memberNo);
 
+    List<MemberProfileCouponHoldingRow> findProfileCouponHoldingRows(@Param("memberNo") String memberNo);
+
+    List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(@Param("memberNo") String memberNo);
+
     int insertProfileExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
@@ -240,6 +244,8 @@ public interface MemberAdminMapper {
             @Param("offset") int offset
     );
 
+    List<MemberGrowthRecordRow> findGrowthRecordRowsByMemberNo(@Param("memberNo") String memberNo, @Param("limit") int limit);
+
     long countGrowthSchemes(
             @Param("keyword") String keyword,
             @Param("schemeStatus") String schemeStatus,
@@ -430,6 +436,41 @@ public interface MemberAdminMapper {
             OffsetDateTime registeredAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record MemberProfileCouponHoldingRow(
+            String couponInstanceId,
+            String couponCodeRecordId,
+            String couponNo,
+            String couponPassword,
+            String couponTemplateId,
+            String title,
+            String status,
+            String amountText,
+            String thresholdText,
+            String validityText,
+            OffsetDateTime claimedAt,
+            OffsetDateTime usedAt,
+            OffsetDateTime expiredAt,
+            String batchId,
+            String batchTitle,
+            String issueSource,
+            String issueSceneName,
+            String storeName,
+            String operatorName,
+            String businessType,
+            String businessNo
+    ) {
+    }
+
+    record MemberProfileCouponPackageRow(
+            String packageNo,
+            String packageName,
+            String brandName,
+            OffsetDateTime changedAt,
+            String status,
+            String sourceActivityName
     ) {
     }
 

@@ -2,11 +2,14 @@ package com.example.hellokitty.order.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.order.service.OrderThirdPartyService;
+import com.example.hellokitty.order.service.UnifiedOrderService;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
@@ -35,8 +38,14 @@ public class OrderThirdPartyController {
 
     private final OrderThirdPartyService orderThirdPartyService;
 
-    public OrderThirdPartyController(OrderThirdPartyService orderThirdPartyService) {
+    private final UnifiedOrderService unifiedOrderService;
+
+    public OrderThirdPartyController(
+            OrderThirdPartyService orderThirdPartyService,
+            UnifiedOrderService unifiedOrderService
+    ) {
         this.orderThirdPartyService = orderThirdPartyService;
+        this.unifiedOrderService = unifiedOrderService;
     }
 
     /**
@@ -86,6 +95,19 @@ public class OrderThirdPartyController {
         log.info("order.thirdparty.http.zhiyoubao.send-code orderCode={} ticketCount={}",
                 request.orderCode(), request.ticketOrders() == null ? 0 : request.ticketOrders().size());
         return ApiResponse.ok(orderThirdPartyService.sendZhiyoubaoCode(request));
+    }
+
+    /**
+     * 接收外交部标准化后的智游宝订单状态回调，更新本地票务履约和订单状态。
+     */
+    @PostMapping("/zhiyoubao/callback/order-status")
+    @Operation(summary = "智游宝订单状态回调", description = "接收三方服务标准化后的智游宝订单状态回调，幂等更新本地票务履约状态。")
+    public ApiResponse<OrderOperationResponse> handleZhiyoubaoOrderStatusCallback(
+            @RequestBody ZhiyoubaoOrderStatusCallbackRequest request
+    ) {
+        log.info("order.thirdparty.http.zhiyoubao.callback.order-status orderCode={} subOrderCode={} ticketCode={}",
+                request.orderCode(), request.subOrderCode(), request.ticketCode());
+        return ApiResponse.ok(unifiedOrderService.handleZhiyoubaoOrderStatusCallback(request));
     }
 
     /**

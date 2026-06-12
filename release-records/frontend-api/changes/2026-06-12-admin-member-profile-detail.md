@@ -13,6 +13,8 @@
 - 响应使用现有 `ProfileView`，字段与 `GET /api/admin-config/members/profiles` 列表项一致。
 - 会员不存在返回稳定业务错误 `ADMIN_MEMBER_PROFILE_NOT_FOUND`。
 
+后续补充：同日 `2026-06-12-admin-member-profile-360-detail.md` 已把该详情接口从“列表字段回显”补为会员 360 详情读取，新增已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产和风险标签。
+
 ## 前端影响
 
 - 管理端如果从详情页、弹窗或后续补充 service 直接调用 `/admin-config/members/profiles/{memberNo}`，后端不再 404。

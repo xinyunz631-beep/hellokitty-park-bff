@@ -58,6 +58,8 @@ mybatis-plus:
 
 hellokitty:
   order:
+    zhiyoubao:
+      order-status-callback-url: ${ORDER_ZHIYOUBAO_ORDER_STATUS_CALLBACK_URL:}
     mq:
       exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}

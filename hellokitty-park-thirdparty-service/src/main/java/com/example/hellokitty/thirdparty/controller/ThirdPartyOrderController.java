@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 /**
  * 三方订单链路对内部服务暴露的接口。
  */
-@Tag(name = "Thirdparty 三方订单接口", description = "深大移动平台和智游宝票务网关内部代理")
+@Tag(name = "Thirdparty 三方订单接口", description = "智游宝负责票务订单，深大仅保留商城、酒店、CRM 券等非票务能力")
 @RestController
 @RequestMapping("/api/thirdparty/order")
 public class ThirdPartyOrderController {
@@ -58,10 +58,10 @@ public class ThirdPartyOrderController {
     }
 
     /**
-     * 调用深大基础数据 METHOD 接口，按 METHODNAME 和 INPARAMS 透传查询参数。
+     * 调用深大基础数据 METHOD 接口，按 METHODNAME 和 INPARAMS 透传非票务查询参数。
      */
     @PostMapping("/shenda/methods/call")
-    @Operation(summary = "深大 METHOD 调用", description = "调用深大基础数据 METHOD 接口，返回 OUTPARAMS 和数据明细。")
+    @Operation(summary = "深大 METHOD 调用", description = "调用深大基础数据 METHOD 接口，返回非票务 OUTPARAMS 和数据明细。")
     public ApiResponse<ShendaMobileApiResponse> callShendaMethod(
             @RequestBody ShendaMethodCallRequest request
     ) {
@@ -69,10 +69,10 @@ public class ThirdPartyOrderController {
     }
 
     /**
-     * 调用深大零售消费单据上报接口，将订单单据以 JSON 方式推送给深大。
+     * 调用深大零售消费单据上报接口，将非票务订单单据以 JSON 方式推送给深大。
      */
     @PostMapping("/shenda/bills/upload")
-    @Operation(summary = "深大零售单据上报", description = "调用深大零售消费单据上报接口，将订单单据推送给深大。")
+    @Operation(summary = "深大零售单据上报", description = "调用深大零售消费单据上报接口；深大不再承接票务订单。")
     public ApiResponse<ShendaMobileApiResponse> uploadShendaBill(
             @RequestBody ShendaBillUploadRequest request
     ) {

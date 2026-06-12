@@ -46,6 +46,22 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="FulfillmentRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$FulfillmentRow">
+        <constructor>
+            <arg column="fulfillment_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="line_no" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="vendor" javaType="java.lang.String"/>
+            <arg column="vendor_order_no" javaType="java.lang.String"/>
+            <arg column="voucher_code" javaType="java.lang.String"/>
+            <arg column="voucher_payload" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <sql id="OrderColumns">
         order_no,
         user_id,
@@ -234,7 +250,72 @@
                voucher_code = COALESCE(#{voucherCode}, voucher_code),
                voucher_payload = CAST(#{voucherPayload} AS jsonb),
                error_message = #{errorMessage},
-               fulfilled_at = CASE WHEN #{fulfillmentStatus} = 'SUCCESS' THEN CURRENT_TIMESTAMP ELSE fulfilled_at END,
+               fulfilled_at = CASE
+                   WHEN #{fulfillmentStatus} IN ('SUCCESS', 'WAIT_USE', 'USED', 'FULFILLED') THEN COALESCE(fulfilled_at, CURRENT_TIMESTAMP)
+                   ELSE fulfilled_at
+               END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE fulfillment_no = #{fulfillmentNo}
+    </update>
+
+    <select id="findFulfillments" resultMap="FulfillmentRowMap">
+        SELECT fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+               vendor, vendor_order_no, voucher_code, voucher_payload::text AS voucher_payload, error_message
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="vendor != null and vendor != ''">
+             AND vendor = #{vendor}
+           </if>
+         ORDER BY id ASC
+    </select>
+
+    <select id="findTicketFulfillmentForCallback" resultMap="FulfillmentRowMap">
+        SELECT fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+               vendor, vendor_order_no, voucher_code, voucher_payload::text AS voucher_payload, error_message
+          FROM park_order_fulfillment
+         WHERE scene_type = 'TICKET'
+           AND vendor = 'ZHIYOUBAO'
+           <trim prefix="AND (" suffix=")" prefixOverrides="OR">
+             <if test="orderCode != null and orderCode != ''">
+               OR order_no = #{orderCode}
+               OR vendor_order_no = #{orderCode}
+               OR voucher_payload -&gt;&gt; 'orderCode' = #{orderCode}
+               OR voucher_payload #&gt;&gt; '{fields,orderCode}' = #{orderCode}
+             </if>
+             <if test="subOrderCode != null and subOrderCode != ''">
+               OR line_no = #{subOrderCode}
+               OR vendor_order_no = #{subOrderCode}
+               OR voucher_payload -&gt;&gt; 'subOrderCode' = #{subOrderCode}
+               OR voucher_payload #&gt;&gt; '{fields,subOrderCode}' = #{subOrderCode}
+             </if>
+             <if test="ticketCode != null and ticketCode != ''">
+               OR voucher_code = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'ticketCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'voucherCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'couponCode' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,ticketCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,voucherCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
+             </if>
+           </trim>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <update id="updateFulfillmentFromCallback">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               voucher_code = COALESCE(#{voucherCode}, voucher_code),
+               voucher_payload = CAST(#{voucherPayload} AS jsonb),
+               error_message = #{errorMessage},
+               fulfilled_at = CASE
+                   WHEN #{fulfillmentStatus} IN ('SUCCESS', 'USED', 'FULFILLED') THEN COALESCE(fulfilled_at, CURRENT_TIMESTAMP)
+                   ELSE fulfilled_at
+               END,
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
          WHERE fulfillment_no = #{fulfillmentNo}

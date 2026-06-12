@@ -14,6 +14,7 @@ public record ZhiyoubaoSendCodeRequest(
         BigDecimal orderPrice,
         String groupNo,
         String payMethod,
+        String callbackUrl,
         List<ZhiyoubaoTicketOrder> ticketOrders
 ) {
 }

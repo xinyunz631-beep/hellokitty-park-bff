@@ -404,6 +404,10 @@ public class ZhiyoubaoGatewayClient {
                 + tag("orderPrice", money(request.orderPrice()))
                 + tag("groupNo", request.groupNo())
                 + tag("payMethod", request.payMethod())
+                + tag("callbackUrl", requireText(
+                        defaultText(request.callbackUrl(), properties.getOrderStatusCallbackUrl()),
+                        "智游宝下单缺少订单状态回调地址"
+                ))
                 + tags("ticketOrders", ticketOrders);
         return tags("orderRequest", tags("order", order));
     }

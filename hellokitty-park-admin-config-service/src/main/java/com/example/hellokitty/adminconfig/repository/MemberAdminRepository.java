@@ -5,15 +5,21 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitC
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantBatch;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUsageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CardAsset;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChangeRecordView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChannelUser;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeWriteOffRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponHolding;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponPackageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryRuleItem;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.FreezeRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeRule;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeStatusRequest;
@@ -21,13 +27,21 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSc
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelChangeRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PhoneChangeRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PointLedgerRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.RightsCard;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.RiskRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.TransactionRecord;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberAddressRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberBenefitRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberCodeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberCodeWriteOffRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponHoldingRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponPackageRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberEntryRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberChangeRecordRow;
@@ -161,13 +175,13 @@ public class MemberAdminRepository {
                         window.offset()
                 )
                 .stream()
-                .map(this::toProfileView)
+                .map(this::toProfileListView)
                 .toList();
         return new PageResult<>(total, list);
     }
 
     public ProfileView findProfile(String memberNo) {
-        return toProfileView(resolveProfile(memberNo));
+        return toProfileDetailView(resolveProfile(memberNo));
     }
 
     public Map<String, Object> createProfileExport(Map<String, Object> request) {
@@ -477,7 +491,7 @@ public class MemberAdminRepository {
                 normalizeOperator(request.operator()),
                 now
         );
-        return toProfileView(resolveProfile(row.memberNo()));
+        return toProfileDetailView(resolveProfile(row.memberNo()));
     }
 
     public PageResult<ChangeRecordView> changeRecords(
@@ -922,7 +936,27 @@ public class MemberAdminRepository {
         return findEntry(itemNo);
     }
 
-    private ProfileView toProfileView(MemberProfileRow row) {
+    private ProfileView toProfileListView(MemberProfileRow row) {
+        return toProfileView(row, false);
+    }
+
+    private ProfileView toProfileDetailView(MemberProfileRow row) {
+        return toProfileView(row, true);
+    }
+
+    private ProfileView toProfileView(MemberProfileRow row, boolean includeDetail) {
+        List<CouponHolding> couponHoldings = includeDetail ? couponHoldings(row.memberNo()) : List.of();
+        List<ChannelUser> channelUsers = includeDetail ? channelUsers(row) : List.of();
+        List<CardAsset> cardAssets = includeDetail ? cardAssets(row) : List.of();
+        List<RightsCard> rightsCards = includeDetail ? rightsCards(row) : List.of();
+        List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row.memberNo()) : List.of();
+        List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo()) : List.of();
+        List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row.memberNo()) : List.of();
+        List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row.memberNo()) : List.of();
+        List<FreezeRecord> freezeRecords = includeDetail ? freezeRecords(row.memberNo()) : List.of();
+        List<PhoneChangeRecord> phoneChangeRecords = includeDetail ? phoneChangeRecords(row.memberNo()) : List.of();
+        List<CouponPackageRecord> couponPackages = includeDetail ? couponPackages(row.memberNo()) : List.of();
+        List<RiskRecord> riskRecords = includeDetail ? riskRecords(row) : List.of();
         return new ProfileView(
                 row.memberNo(),
                 defaultText(row.memberType(), "member"),
@@ -980,21 +1014,206 @@ public class MemberAdminRepository {
                 formatTime(row.lastVisitAt()),
                 formatTime(row.lastOrderAt()),
                 formatTime(row.registeredAt()),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
+                couponHoldings,
+                channelUsers,
+                cardAssets,
+                rightsCards,
+                transactionRecords,
+                levelChangeRecords,
+                benefitRecords,
+                pointsRecords,
+                freezeRecords,
+                phoneChangeRecords,
+                couponPackages,
+                riskRecords,
                 formatTime(row.createdAt()),
                 formatTime(row.updatedAt())
         );
+    }
+
+    private List<CouponHolding> couponHoldings(String memberNo) {
+        return memberAdminMapper.findProfileCouponHoldingRows(memberNo)
+                .stream()
+                .map(this::toCouponHolding)
+                .toList();
+    }
+
+    private CouponHolding toCouponHolding(MemberProfileCouponHoldingRow row) {
+        return new CouponHolding(
+                row.couponInstanceId(),
+                row.couponCodeRecordId(),
+                row.couponNo(),
+                row.couponPassword(),
+                row.couponTemplateId(),
+                defaultText(row.title(), "优惠券"),
+                defaultText(row.status(), "available"),
+                defaultText(row.amountText(), "-"),
+                defaultText(row.thresholdText(), "-"),
+                defaultText(row.validityText(), "长期有效"),
+                formatTime(row.claimedAt()),
+                formatTime(row.usedAt()),
+                formatTime(row.expiredAt()),
+                row.batchId(),
+                row.batchTitle(),
+                row.issueSource(),
+                row.issueSceneName(),
+                row.storeName(),
+                row.operatorName(),
+                row.businessType(),
+                row.businessNo()
+        );
+    }
+
+    private List<ChannelUser> channelUsers(MemberProfileRow row) {
+        return List.of();
+    }
+
+    private List<CardAsset> cardAssets(MemberProfileRow row) {
+        long principalBalance = defaultLong(row.principalBalanceCent(), 0);
+        long giftBalance = defaultLong(row.giftBalanceCent(), 0);
+        long frozenBalance = defaultLong(row.frozenBalanceCent(), 0);
+        long balance = defaultLong(row.cardBalanceCent(), principalBalance + giftBalance);
+        if (balance == 0 && principalBalance == 0 && giftBalance == 0 && frozenBalance == 0) {
+            return List.of();
+        }
+        return List.of(new CardAsset(
+                "MEMBER_BALANCE:" + row.memberNo(),
+                row.memberNo(),
+                defaultText(row.firstCardBrandName(), "会员余额资产"),
+                "storedValue",
+                defaultText(row.levelName(), "会员方案"),
+                defaultText(row.firstCardBrandName(), "Hello Kitty Park"),
+                row.levelName(),
+                balance,
+                principalBalance,
+                giftBalance,
+                frozenBalance,
+                "长期有效",
+                "disabled".equals(row.status()) ? "voided" : frozenBalance > 0 ? "frozen" : "active"
+        ));
+    }
+
+    private List<RightsCard> rightsCards(MemberProfileRow row) {
+        return List.of();
+    }
+
+    private List<TransactionRecord> transactionRecords(String memberNo) {
+        return List.of();
+    }
+
+    private List<LevelChangeRecord> levelChangeRecords(String memberNo) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, "level", null, null, 20, 0)
+                .stream()
+                .map(row -> {
+                    Map<String, Object> payload = readMap(row.payload());
+                    String targetLevelName = defaultText(text(payload.get("targetLevelName")), text(payload.get("targetLevelCode")));
+                    return new LevelChangeRecord(
+                            row.changeNo(),
+                            null,
+                            "未记录",
+                            defaultText(targetLevelName, "未记录"),
+                            "会员等级",
+                            "adjustLevel",
+                            defaultText(row.operatorName(), "system"),
+                            formatTime(row.changedAt()),
+                            null,
+                            row.remark()
+                    );
+                })
+                .toList();
+    }
+
+    private List<BenefitUsageRecord> benefitRecords(String memberNo) {
+        return List.of();
+    }
+
+    private List<PointLedgerRecord> pointsRecords(String memberNo) {
+        return memberAdminMapper.findGrowthRecordRowsByMemberNo(memberNo, 20)
+                .stream()
+                .map(row -> new PointLedgerRecord(
+                        row.recordId(),
+                        null,
+                        defaultText(row.title(), "成长值记录"),
+                        formatTime(row.occurredAt()),
+                        defaultText(row.bizType(), "member"),
+                        defaultText(row.changeType(), "increase"),
+                        defaultLong(row.pointsValue(), 0),
+                        defaultLong(row.balanceAfter(), 0),
+                        row.bizNo()
+                ))
+                .toList();
+    }
+
+    private List<FreezeRecord> freezeRecords(String memberNo) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, "freeze", null, null, 20, 0)
+                .stream()
+                .flatMap(row -> {
+                    Map<String, Object> payload = readMap(row.payload());
+                    List<String> assetTypes = readStringList(payload.get("freezeAssetTypes"));
+                    List<String> normalizedAssetTypes = assetTypes.isEmpty() ? List.of("asset") : assetTypes;
+                    return normalizedAssetTypes.stream()
+                            .map(assetType -> new FreezeRecord(
+                                    row.changeNo() + ":" + assetType,
+                                    assetType,
+                                    assetType,
+                                    formatTime(row.changedAt()),
+                                    null,
+                                    defaultText(row.reason(), "资产冻结"),
+                                    "frozen",
+                                    null
+                            ));
+                })
+                .toList();
+    }
+
+    private List<PhoneChangeRecord> phoneChangeRecords(String memberNo) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, "phone", null, null, 20, 0)
+                .stream()
+                .map(row -> {
+                    Map<String, Object> payload = readMap(row.payload());
+                    return new PhoneChangeRecord(
+                            row.changeNo(),
+                            "未记录",
+                            defaultText(text(payload.get("newPhone")), "未记录"),
+                            formatTime(row.changedAt()),
+                            defaultText(text(payload.get("phoneChangeChannel")), "merchantAdmin"),
+                            defaultText(row.operatorName(), "system"),
+                            row.remark()
+                    );
+                })
+                .toList();
+    }
+
+    private List<CouponPackageRecord> couponPackages(String memberNo) {
+        return memberAdminMapper.findProfileCouponPackageRows(memberNo)
+                .stream()
+                .map(row -> new CouponPackageRecord(
+                        row.packageNo(),
+                        defaultText(row.packageName(), "发券任务"),
+                        defaultText(row.brandName(), "Hello Kitty Park"),
+                        formatTime(row.changedAt()),
+                        defaultText(row.status(), "available"),
+                        row.sourceActivityName()
+                ))
+                .toList();
+    }
+
+    private List<RiskRecord> riskRecords(MemberProfileRow row) {
+        List<String> flags = new ArrayList<>(readList(row.riskFlags(), STRING_LIST_TYPE, List.of()));
+        if (row.blacklistFlag() && !flags.contains("黑名单")) {
+            flags.add("黑名单");
+        }
+        return flags.stream()
+                .map(flag -> new RiskRecord(
+                        "RISK:" + row.memberNo() + ":" + Math.abs(flag.hashCode()),
+                        flag,
+                        "当前会员风险标签：" + flag,
+                        formatTime(row.updatedAt()),
+                        row.blacklistFlag() && "黑名单".equals(flag) ? "processing" : "pending",
+                        row.blacklistFlag() && "黑名单".equals(flag) ? "已加入黑名单" : null,
+                        null
+                ))
+                .toList();
     }
 
     private LevelRuleView toLevelView(MemberLevelRow row) {
@@ -1402,6 +1621,20 @@ public class MemberAdminRepository {
             log.warn("解析会员导出任务 JSON 字段失败 message={}", exception.getMessage());
             return Map.of();
         }
+    }
+
+    private List<String> readStringList(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(this::text)
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .toList();
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            return readList(text, STRING_LIST_TYPE, List.of());
+        }
+        return List.of();
     }
 
     private List<String> addFlag(List<String> flags, String flag) {

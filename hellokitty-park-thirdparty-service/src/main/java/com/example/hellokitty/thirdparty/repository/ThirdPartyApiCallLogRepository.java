@@ -60,7 +60,7 @@ public class ThirdPartyApiCallLogRepository {
                     Math.max(record.durationMs(), 0)
             );
         } catch (DataAccessException | JacksonException exception) {
-            log.error("thirdparty.api.call.log.persist.failed vendor={} operation={} error={}",
+            log.warn("thirdparty.api.call.log.persist.failed vendor={} operation={} error={}",
                     record.vendor(), record.operation(), exception.getMessage(), exception);
         }
     }

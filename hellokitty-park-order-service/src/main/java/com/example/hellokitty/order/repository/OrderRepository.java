@@ -220,6 +220,7 @@ public class OrderRepository {
                     row.remark(),
                     readMap(row.contextPayload()),
                     items,
+                    List.of(),
                     row.createdAt(),
                     row.updatedAt()
             ));

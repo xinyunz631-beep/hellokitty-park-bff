@@ -34,6 +34,7 @@ public final class BffOrderViews {
                 view.remark(),
                 view.context(),
                 view.items(),
+                view.ticketVouchers(),
                 view.createdAt(),
                 view.updatedAt()
         );

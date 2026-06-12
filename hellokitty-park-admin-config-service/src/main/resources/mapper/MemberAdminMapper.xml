@@ -64,6 +64,43 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="MemberProfileCouponHoldingRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileCouponHoldingRow">
+        <constructor>
+            <arg column="coupon_instance_id" javaType="java.lang.String"/>
+            <arg column="coupon_code_record_id" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_password" javaType="java.lang.String"/>
+            <arg column="coupon_template_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+            <arg column="amount_text" javaType="java.lang.String"/>
+            <arg column="threshold_text" javaType="java.lang.String"/>
+            <arg column="validity_text" javaType="java.lang.String"/>
+            <arg column="claimed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="used_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="batch_title" javaType="java.lang.String"/>
+            <arg column="issue_source" javaType="java.lang.String"/>
+            <arg column="issue_scene_name" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="business_no" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberProfileCouponPackageRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileCouponPackageRow">
+        <constructor>
+            <arg column="package_no" javaType="java.lang.String"/>
+            <arg column="package_name" javaType="java.lang.String"/>
+            <arg column="brand_name" javaType="java.lang.String"/>
+            <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="package_status" javaType="java.lang.String"/>
+            <arg column="source_activity_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="MemberLevelRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberLevelRow">
         <constructor>
             <arg column="level_code" javaType="java.lang.String"/>
@@ -484,6 +521,114 @@
         <include refid="ProfileFrom"/>
          WHERE p.member_no = #{memberNo}
            AND p.deleted = FALSE
+    </select>
+
+    <select id="findProfileCouponHoldingRows" resultMap="MemberProfileCouponHoldingRowMap">
+        SELECT c.coupon_instance_no AS coupon_instance_id,
+               COALESCE(NULLIF(c.extra_payload ->> 'codeRecordId', ''), c.coupon_instance_no) AS coupon_code_record_id,
+               NULLIF(c.coupon_code, '') AS coupon_no,
+               NULLIF(c.extra_payload ->> 'couponPassword', '') AS coupon_password,
+               c.template_no AS coupon_template_id,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'couponTemplateName', ''),
+                   NULLIF(c.extra_payload ->> 'couponName', ''),
+                   NULLIF(tpl.title, ''),
+                   c.template_no
+               ) AS title,
+               CASE c.coupon_status
+                   WHEN 'AVAILABLE' THEN 'available'
+                   WHEN 'LOCKED' THEN 'frozen'
+                   WHEN 'USED' THEN 'used'
+                   WHEN 'EXPIRED' THEN 'expired'
+                   WHEN 'VOIDED' THEN 'voided'
+                   ELSE LOWER(c.coupon_status)
+               END AS coupon_status,
+               COALESCE(NULLIF(c.extra_payload ->> 'amountText', ''), NULLIF(c.extra_payload ->> 'discountText', ''), '-') AS amount_text,
+               COALESCE(NULLIF(c.extra_payload ->> 'thresholdText', ''), NULLIF(c.extra_payload ->> 'useThresholdText', ''), '-') AS threshold_text,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'validityText', ''),
+                   CASE
+                       WHEN c.valid_start_at IS NOT NULL OR c.valid_end_at IS NOT NULL THEN
+                           CONCAT(
+                               COALESCE(to_char(c.valid_start_at, 'YYYY-MM-DD HH24:MI'), '不限'),
+                               ' - ',
+                               COALESCE(to_char(c.valid_end_at, 'YYYY-MM-DD HH24:MI'), '不限')
+                           )
+                       ELSE '长期有效'
+                   END
+               ) AS validity_text,
+               c.issued_at AS claimed_at,
+               c.used_at,
+               COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+               NULLIF(c.extra_payload ->> 'batchId', '') AS batch_id,
+               COALESCE(NULLIF(c.extra_payload ->> 'batchTitle', ''), NULLIF(t.task_name, '')) AS batch_title,
+               COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS issue_source,
+               COALESCE(NULLIF(c.extra_payload ->> 'issueSceneName', ''), NULLIF(t.task_name, ''), c.issue_channel) AS issue_scene_name,
+               NULLIF(c.extra_payload ->> 'storeName', '') AS store_name,
+               COALESCE(NULLIF(c.extra_payload ->> 'operatorName', ''), NULLIF(t.updated_by, ''), NULLIF(t.created_by, '')) AS operator_name,
+               COALESCE(NULLIF(c.scene_type, ''), NULLIF(c.extra_payload ->> 'businessType', '')) AS business_type,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'businessNo', ''),
+                   NULLIF(c.used_order_no, ''),
+                   NULLIF(c.lock_order_no, '')
+               ) AS business_no
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_coupon_issue_task t
+            ON t.task_no = c.source_task_no
+           AND t.deleted = FALSE
+          LEFT JOIN admin_marketing_coupon_template tpl
+            ON tpl.record_id = c.template_no
+           AND tpl.deleted = FALSE
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+         ORDER BY c.issued_at DESC NULLS LAST, c.created_at DESC, c.id DESC
+         LIMIT 20
+    </select>
+
+    <select id="findProfileCouponPackageRows" resultMap="MemberProfileCouponPackageRowMap">
+        SELECT package_no,
+               package_name,
+               brand_name,
+               MAX(changed_at) AS changed_at,
+               CASE
+                   WHEN COUNT(*) FILTER (WHERE coupon_status IN ('AVAILABLE', 'LOCKED')) &gt; 0 THEN 'available'
+                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'USED') &gt; 0 THEN 'used'
+                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'EXPIRED') &gt; 0 THEN 'expired'
+                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'VOIDED') &gt; 0 THEN 'voided'
+                   ELSE 'available'
+               END AS package_status,
+               MAX(source_activity_name) AS source_activity_name
+          FROM (
+                SELECT COALESCE(
+                           NULLIF(c.extra_payload ->> 'packageNo', ''),
+                           NULLIF(c.extra_payload ->> 'packageId', ''),
+                           NULLIF(c.source_task_no, ''),
+                           c.coupon_instance_no
+                       ) AS package_no,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'packageName', ''),
+                           NULLIF(c.extra_payload ->> 'batchTitle', ''),
+                           NULLIF(t.task_name, ''),
+                           '发券任务'
+                       ) AS package_name,
+                       COALESCE(NULLIF(c.extra_payload ->> 'brandName', ''), 'Hello Kitty Park') AS brand_name,
+                       COALESCE(c.updated_at, c.issued_at, c.created_at) AS changed_at,
+                       c.coupon_status,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceActivityName', ''),
+                           NULLIF(c.extra_payload ->> 'issueSceneName', ''),
+                           NULLIF(t.task_name, '')
+                       ) AS source_activity_name
+                  FROM crm_member_coupon_instance c
+                  LEFT JOIN crm_coupon_issue_task t
+                    ON t.task_no = c.source_task_no
+                   AND t.deleted = FALSE
+                 WHERE c.member_no = #{memberNo}
+                   AND c.deleted = FALSE
+               ) packages
+         GROUP BY package_no, package_name, brand_name
+         ORDER BY MAX(changed_at) DESC
+         LIMIT 20
     </select>
 
     <sql id="ProfileExportTaskColumns">
@@ -1004,6 +1149,17 @@
         </if>
          ORDER BY occurred_at DESC, id DESC
          LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findGrowthRecordRowsByMemberNo" resultMap="MemberGrowthRecordRowMap">
+        SELECT record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
+               change_type, points_status, balance_after, expire_at, store_name,
+               operator_name, pos_terminal_id, occurred_at, remark
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+           AND member_no = #{memberNo}
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT #{limit}
     </select>
 
     <sql id="GrowthSchemeColumns">

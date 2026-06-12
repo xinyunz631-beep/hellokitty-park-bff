@@ -140,6 +140,26 @@ public interface OrderLifecycleMapper {
             @Param("errorMessage") String errorMessage
     );
 
+    List<FulfillmentRow> findFulfillments(
+            @Param("orderNo") String orderNo,
+            @Param("sceneType") String sceneType,
+            @Param("vendor") String vendor
+    );
+
+    FulfillmentRow findTicketFulfillmentForCallback(
+            @Param("orderCode") String orderCode,
+            @Param("subOrderCode") String subOrderCode,
+            @Param("ticketCode") String ticketCode
+    );
+
+    int updateFulfillmentFromCallback(
+            @Param("fulfillmentNo") String fulfillmentNo,
+            @Param("fulfillmentStatus") String fulfillmentStatus,
+            @Param("voucherCode") String voucherCode,
+            @Param("voucherPayload") String voucherPayload,
+            @Param("errorMessage") String errorMessage
+    );
+
     int insertRefund(
             @Param("refundNo") String refundNo,
             @Param("orderNo") String orderNo,
@@ -210,6 +230,21 @@ public interface OrderLifecycleMapper {
             int quantity,
             long amountCent,
             String attributes
+    ) {
+    }
+
+    record FulfillmentRow(
+            String fulfillmentNo,
+            String orderNo,
+            String lineNo,
+            String sceneType,
+            String fulfillmentType,
+            String fulfillmentStatus,
+            String vendor,
+            String vendorOrderNo,
+            String voucherCode,
+            String voucherPayload,
+            String errorMessage
     ) {
     }
 }

@@ -24,6 +24,8 @@ public class ZhiyoubaoApiProperties {
 
     private String application = "SendCode";
 
+    private String orderStatusCallbackUrl = "";
+
     private Duration connectTimeout = Duration.ofSeconds(3);
 
     private Duration readTimeout = Duration.ofSeconds(10);
@@ -76,6 +78,14 @@ public class ZhiyoubaoApiProperties {
 
     public void setApplication(String application) {
         this.application = application;
+    }
+
+    public String getOrderStatusCallbackUrl() {
+        return orderStatusCallbackUrl;
+    }
+
+    public void setOrderStatusCallbackUrl(String orderStatusCallbackUrl) {
+        this.orderStatusCallbackUrl = orderStatusCallbackUrl;
     }
 
     public Duration getConnectTimeout() {
