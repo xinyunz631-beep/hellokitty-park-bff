@@ -301,6 +301,7 @@
             valid_end_at,
             issued_at,
             expired_at,
+            scene_type,
             extra_payload,
             created_at,
             updated_at,
@@ -324,6 +325,7 @@
             #{expiredAt},
             #{claimAt},
             #{expiredAt},
+            COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
             CAST(#{payload} AS jsonb),
             #{now},
             #{now},
@@ -462,6 +464,9 @@
             <arg column="redeemed_at" javaType="java.time.OffsetDateTime"/>
             <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="source" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="lock_order_no" javaType="java.lang.String"/>
+            <arg column="used_order_no" javaType="java.lang.String"/>
             <arg column="payload" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
@@ -482,6 +487,9 @@
         c.used_at AS redeemed_at,
         COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
         COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS source,
+        NULLIF(c.scene_type, '') AS scene_type,
+        NULLIF(c.lock_order_no, '') AS lock_order_no,
+        NULLIF(c.used_order_no, '') AS used_order_no,
         c.extra_payload::text AS payload,
         c.created_at,
         c.updated_at
@@ -502,10 +510,39 @@
           AND (c.extra_payload ->> 'batchId') = #{batchId}
         </if>
         <if test="issueTaskId != null">
-          AND c.source_task_no = #{issueTaskId}
+          AND (
+              c.source_task_no = #{issueTaskId}
+              OR (c.extra_payload ->> 'issueTaskId') = #{issueTaskId}
+              OR (c.extra_payload ->> 'taskId') = #{issueTaskId}
+          )
         </if>
         <if test="source != null">
           AND (c.issue_channel = #{source} OR (c.extra_payload ->> 'source') = #{source})
+        </if>
+        <if test="activityId != null">
+          AND (
+              (c.extra_payload ->> 'activityId') = #{activityId}
+              OR (c.extra_payload ->> 'claimActivityId') = #{activityId}
+          )
+        </if>
+        <if test="packageNo != null">
+          AND (c.extra_payload ->> 'packageNo') = #{packageNo}
+        </if>
+        <if test="orderNo != null">
+          AND (
+              c.lock_order_no = #{orderNo}
+              OR c.used_order_no = #{orderNo}
+              OR (c.extra_payload ->> 'orderNo') = #{orderNo}
+              OR (c.extra_payload ->> 'lockOrderNo') = #{orderNo}
+              OR (c.extra_payload ->> 'usedOrderNo') = #{orderNo}
+          )
+        </if>
+        <if test="businessType != null">
+          AND (
+              c.scene_type = #{businessType}
+              OR (c.extra_payload ->> 'businessType') = #{businessType}
+              OR (c.extra_payload ->> 'sceneType') = #{businessType}
+          )
         </if>
         <if test="keyword != null">
           AND (
@@ -517,7 +554,62 @@
               OR c.template_no ILIKE CONCAT('%', #{keyword}, '%')
               OR (c.extra_payload ->> 'batchId') ILIKE CONCAT('%', #{keyword}, '%')
               OR c.source_task_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'issueTaskId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'taskId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'activityId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.lock_order_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.used_order_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'orderNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.scene_type ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'businessType') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'storeName') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'operatorName') ILIKE CONCAT('%', #{keyword}, '%')
           )
+        </if>
+    </sql>
+
+    <sql id="CouponPackageInstanceFilters">
+        WHERE c.deleted = FALSE
+          AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
+        <if test="memberNo != null">
+          AND c.member_no = #{memberNo}
+        </if>
+        <if test="packageNo != null">
+          AND (c.extra_payload ->> 'packageNo') = #{packageNo}
+        </if>
+        <if test="packageId != null">
+          AND (
+              (c.extra_payload ->> 'packageId') = #{packageId}
+              OR (c.extra_payload ->> 'packageCode') = #{packageId}
+          )
+        </if>
+        <if test="source != null">
+          AND (c.issue_channel = #{source} OR (c.extra_payload ->> 'source') = #{source})
+        </if>
+        <if test="keyword != null">
+          AND (
+              (c.extra_payload ->> 'packageNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageName') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.member_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.coupon_instance_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.source_task_no ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <sql id="CouponPackageInstanceStatusHaving">
+        <if test="packageStatus != null">
+          HAVING CASE
+              WHEN BOOL_AND(c.coupon_status = 'VOIDED') THEN 'voided'
+              WHEN BOOL_AND(c.coupon_status = 'EXPIRED') THEN 'expired'
+              WHEN BOOL_AND(c.coupon_status = 'USED') THEN 'used'
+              WHEN BOOL_OR(c.coupon_status IN ('USED', 'LOCKED')) THEN 'partiallyUsed'
+              ELSE 'available'
+          END = #{packageStatus}
         </if>
     </sql>
 
@@ -549,5 +641,46 @@
            AND p.deleted = FALSE
          WHERE (c.coupon_instance_no = #{couponNo} OR c.coupon_code = #{couponNo})
            AND c.deleted = FALSE
+    </select>
+
+    <select id="countCouponPackageInstances" resultType="long">
+        SELECT COUNT(*)
+          FROM (
+                SELECT c.extra_payload ->> 'packageNo' AS package_no
+                  FROM crm_member_coupon_instance c
+                  LEFT JOIN crm_member_profile p
+                    ON p.member_no = c.member_no
+                   AND p.deleted = FALSE
+                <include refid="CouponPackageInstanceFilters"/>
+                 GROUP BY c.extra_payload ->> 'packageNo'
+                <include refid="CouponPackageInstanceStatusHaving"/>
+          ) package_instances
+    </select>
+
+    <select id="findCouponPackageInstanceNos" resultType="string">
+        SELECT c.extra_payload ->> 'packageNo' AS package_no
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="CouponPackageInstanceFilters"/>
+         GROUP BY c.extra_payload ->> 'packageNo'
+        <include refid="CouponPackageInstanceStatusHaving"/>
+         ORDER BY MAX(c.issued_at) DESC NULLS LAST, MAX(c.created_at) DESC, c.extra_payload ->> 'packageNo' DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCouponInstancesByPackageNos" resultMap="CouponInstanceRowMap">
+        SELECT <include refid="CouponInstanceColumns"/>
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+         WHERE c.deleted = FALSE
+           AND (c.extra_payload ->> 'packageNo') IN
+           <foreach collection="packageNos" item="packageNo" open="(" separator="," close=")">
+             #{packageNo}
+           </foreach>
+         ORDER BY c.extra_payload ->> 'packageNo', c.issued_at DESC NULLS LAST, c.created_at DESC, c.coupon_instance_no DESC
     </select>
 </mapper>

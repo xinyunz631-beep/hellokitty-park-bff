@@ -109,6 +109,7 @@ public interface MarketingAdminMapper {
             @Param("couponStatus") String couponStatus,
             @Param("claimAt") OffsetDateTime claimAt,
             @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("sceneType") String sceneType,
             @Param("source") String source,
             @Param("payload") String payload,
             @Param("now") OffsetDateTime now
@@ -150,7 +151,11 @@ public interface MarketingAdminMapper {
             @Param("couponTemplateId") String couponTemplateId,
             @Param("batchId") String batchId,
             @Param("issueTaskId") String issueTaskId,
-            @Param("source") String source
+            @Param("source") String source,
+            @Param("activityId") String activityId,
+            @Param("packageNo") String packageNo,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType
     );
 
     List<CouponInstanceRow> findCouponInstances(
@@ -161,11 +166,37 @@ public interface MarketingAdminMapper {
             @Param("batchId") String batchId,
             @Param("issueTaskId") String issueTaskId,
             @Param("source") String source,
+            @Param("activityId") String activityId,
+            @Param("packageNo") String packageNo,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
 
     CouponInstanceRow findCouponInstanceByCouponNo(@Param("couponNo") String couponNo);
+
+    long countCouponPackageInstances(
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("packageNo") String packageNo,
+            @Param("packageId") String packageId,
+            @Param("source") String source,
+            @Param("packageStatus") String packageStatus
+    );
+
+    List<String> findCouponPackageInstanceNos(
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("packageNo") String packageNo,
+            @Param("packageId") String packageId,
+            @Param("source") String source,
+            @Param("packageStatus") String packageStatus,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    List<CouponInstanceRow> findCouponInstancesByPackageNos(@Param("packageNos") List<String> packageNos);
 
     record MarketingRow(
             String id,
@@ -214,6 +245,9 @@ public interface MarketingAdminMapper {
             OffsetDateTime redeemedAt,
             OffsetDateTime expiredAt,
             String source,
+            String sceneType,
+            String lockOrderNo,
+            String usedOrderNo,
             String payload,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt

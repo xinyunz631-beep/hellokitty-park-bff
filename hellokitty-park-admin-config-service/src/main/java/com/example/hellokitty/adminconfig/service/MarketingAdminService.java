@@ -89,4 +89,14 @@ public class MarketingAdminService {
     public MarketingAdminRecords.MarketingRecord couponInstance(String couponNo) {
         return marketingAdminRepository.couponInstance(couponNo);
     }
+
+    @RateLimited(resource = "admin-config-marketing-coupon-package-instance-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponPackageInstances(Map<String, String> query) {
+        return marketingAdminRepository.couponPackageInstances(query);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-coupon-package-instance-detail")
+    public MarketingAdminRecords.MarketingRecord couponPackageInstance(String packageNo) {
+        return marketingAdminRepository.couponPackageInstance(packageNo);
+    }
 }

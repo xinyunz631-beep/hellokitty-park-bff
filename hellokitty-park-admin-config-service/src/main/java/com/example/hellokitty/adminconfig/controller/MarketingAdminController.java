@@ -137,15 +137,29 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.grantPackage(id, payload));
     }
 
+    @GetMapping("/coupon-package-instances")
+    @Operation(summary = "分页查询会员券包实例", description = "从 CRM 会员券实例按 packageNo 聚合，返回包内券号、会员、来源、状态和操作流水。")
+    @RateLimited(resource = "admin-config-http-marketing-package-instance-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponPackageInstances(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.couponPackageInstances(query));
+    }
+
+    @GetMapping("/coupon-package-instances/{packageNo}")
+    @Operation(summary = "查询会员券包实例详情", description = "按 packageNo 回查包内会员券实例，不返回会员内部标识。")
+    @RateLimited(resource = "admin-config-http-marketing-package-instance-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> couponPackageInstance(@PathVariable String packageNo) {
+        return ApiResponse.ok(marketingAdminService.couponPackageInstance(packageNo));
+    }
+
     @GetMapping("/coupon-instances")
-    @Operation(summary = "分页查询会员券实例", description = "返回 couponNo、会员编号、脱敏手机号、券模板、批次、发券任务、状态和领取/锁定/核销/过期时间。")
+    @Operation(summary = "分页查询会员券实例", description = "支持 keyword/couponStatus/memberNo/couponTemplateId/batchId/issueTaskId/activityId/packageNo/source/orderNo/businessType 过滤，返回券实例来源、券包、订单核销和操作流水字段。")
     @RateLimited(resource = "admin-config-http-marketing-coupon-instance-list")
     public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponInstances(@RequestParam Map<String, String> query) {
         return ApiResponse.ok(marketingAdminService.couponInstances(query));
     }
 
     @GetMapping("/coupon-instances/{couponNo}")
-    @Operation(summary = "查询会员券实例详情", description = "按 couponNo 查询单张会员券实例，不返回会员内部标识。")
+    @Operation(summary = "查询会员券实例详情", description = "按 couponNo 查询单张会员券实例，合并活动、券包、订单、核销、退款返还和操作流水字段，不返回会员内部标识。")
     @RateLimited(resource = "admin-config-http-marketing-coupon-instance-detail")
     public ApiResponse<MarketingAdminRecords.MarketingRecord> couponInstance(@PathVariable String couponNo) {
         return ApiResponse.ok(marketingAdminService.couponInstance(couponNo));
