@@ -105,6 +105,14 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.updateProductStatus(id, request));
     }
 
+    @PostMapping("/products/{id}/publish-check")
+    @Operation(summary = "商城商品发布检查", description = "检查图片、分类、SKU、库存、配送和票务关联是否满足发布条件。")
+    @RateLimited(resource = "admin-config-http-mall-product-publish-check")
+    public ApiResponse<MallAdminRecords.PublishCheckResult> checkProductPublish(@PathVariable String id) {
+        log.info("商城商品发布检查 id={}", id);
+        return ApiResponse.ok(mallAdminService.checkProductPublish(id));
+    }
+
     @GetMapping("/categories")
     @Operation(summary = "分页查询商城分类", description = "返回分类层级、图标、Banner、发布状态和关联商品数量。")
     @RateLimited(resource = "admin-config-http-mall-category-list")
@@ -120,6 +128,23 @@ public class MallAdminController {
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("查询商城分类 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
         return ApiResponse.ok(mallAdminService.categories(keyword, publishStatus, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/categories/tree")
+    @Operation(summary = "查询商城分类树", description = "返回分类层级数据，兼容前端分类树接口。")
+    @RateLimited(resource = "admin-config-http-mall-category-tree")
+    public ApiResponse<PageResult<MallAdminRecords.CategoryView>> categoryTree(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "200") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城分类树 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.categoryTree(keyword, publishStatus, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/categories")
@@ -241,6 +266,30 @@ public class MallAdminController {
     ) {
         log.info("编辑商城库存 id={} saleStatus={}", id, request.saleStatus());
         return ApiResponse.ok(mallAdminService.updateInventory(id, request));
+    }
+
+    @GetMapping("/delivery/options")
+    @Operation(summary = "查询商城配送选项", description = "返回商城可绑定的配送模板和自提点选项。")
+    @RateLimited(resource = "admin-config-http-mall-delivery-options")
+    public ApiResponse<MallAdminRecords.DeliveryOptions> deliveryOptions() {
+        log.info("查询商城配送选项");
+        return ApiResponse.ok(mallAdminService.deliveryOptions());
+    }
+
+    @GetMapping("/rule-conflicts")
+    @Operation(summary = "查询商城规则冲突", description = "返回推荐位和赠品规则中已识别的时间、位置或适用范围冲突。")
+    @RateLimited(resource = "admin-config-http-mall-rule-conflict-list")
+    public ApiResponse<PageResult<MallAdminRecords.RuleConflictRecord>> ruleConflicts(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询商城规则冲突 keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.ruleConflicts(keyword, resolvedPage, resolvedSize));
     }
 
     @GetMapping("/ticket-options")

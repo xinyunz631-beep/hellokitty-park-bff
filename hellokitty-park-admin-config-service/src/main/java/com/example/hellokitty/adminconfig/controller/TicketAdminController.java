@@ -199,4 +199,31 @@ public class TicketAdminController {
         log.info("补发票码实例 ticketNo={}", ticketNo);
         return ApiResponse.ok(ticketAdminService.resendInstance(ticketNo));
     }
+
+    @GetMapping("/verifications")
+    @Operation(summary = "分页查询票码核销流水", description = "读取票码 verify 操作流水，支持票码、订单、商品和状态筛选。")
+    @RateLimited(resource = "admin-config-http-ticket-verification-list")
+    public ApiResponse<PageResult<Map<String, Object>>> verifications(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票码核销流水 keyword={} status={} page={} size={}", keyword, status, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.verifications(keyword, status, resolvedPage, resolvedSize));
+    }
+
+    @PostMapping("/verifications/manual")
+    @Operation(summary = "后台人工核销票码", description = "扣减票码剩余次数，更新票码状态，并写入 verify 操作流水。")
+    @RateLimited(resource = "admin-config-http-ticket-verification-manual")
+    public ApiResponse<Map<String, Object>> manualVerify(@RequestBody Map<String, Object> request) {
+        log.info("后台人工核销票码 ticketNo={} couponCode={}",
+                request == null ? null : request.get("ticketNo"),
+                request == null ? null : request.get("couponCode"));
+        return ApiResponse.ok(ticketAdminService.manualVerify(request));
+    }
 }

@@ -12,6 +12,7 @@ import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInvento
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceOperationLogRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketProductRow;
+import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketVerificationRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -409,6 +410,7 @@ public class TicketAdminRepository {
                 row,
                 "void",
                 operator,
+                row.verifyPoint(),
                 row.status(),
                 "voided",
                 reason,
@@ -431,11 +433,66 @@ public class TicketAdminRepository {
                 row,
                 "resend",
                 operator,
+                row.verifyPoint(),
                 row.status(),
                 row.status(),
                 "补发票码",
                 "补发票码",
                 Map.of("ticketNo", row.ticketNo()),
+                now
+        );
+        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
+    }
+
+    public PageResult<Map<String, Object>> verifications(String keyword, String status, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedKeyword = trimToNull(keyword);
+        String normalizedStatus = normalizeVerificationStatus(status);
+        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus);
+        List<Map<String, Object>> list = ticketAdminMapper.findTicketVerificationRows(
+                        normalizedKeyword,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toTicketVerificationRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> manualVerify(Map<String, Object> request) {
+        Map<String, Object> payload = mutable(request);
+        String ticketNo = requireText(firstText(text(payload.get("ticketNo")), text(payload.get("couponCode"))), "ticketNo");
+        String verifyPoint = defaultText(firstText(text(payload.get("verifyPoint")), text(payload.get("deviceNo"))), "admin-console");
+        String operator = normalizeOperator(text(payload.get("operator")));
+        String remark = defaultText(text(payload.get("remark")), "后台人工核销");
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_STATUS_INVALID", "当前票码状态不允许核销");
+        }
+        if (row.remainingUseTimes() <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_TIMES_EMPTY", "票码剩余核销次数不足");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        if (row.validEndAt() != null && row.validEndAt().isBefore(now)) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_EXPIRED", "票码已过有效期");
+        }
+        String afterStatus = row.remainingUseTimes() <= 1 ? "used" : "partiallyUsed";
+        int affected = ticketAdminMapper.updateTicketInstanceVerified(row.ticketNo(), afterStatus, verifyPoint, operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_FAILED", "票码核销失败，请刷新后重试");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "verify",
+                operator,
+                verifyPoint,
+                row.status(),
+                afterStatus,
+                "后台人工核销",
+                remark,
+                payload,
                 now
         );
         return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
@@ -651,6 +708,24 @@ public class TicketAdminRepository {
         return view;
     }
 
+    private Map<String, Object> toTicketVerificationRecord(TicketVerificationRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("verificationNo", row.logId());
+        view.put("couponCode", row.ticketNo());
+        view.put("couponName", row.productName());
+        view.put("status", toFrontendVerificationStatus(row.operationStatus()));
+        view.put("operatorName", row.operatorName());
+        view.put("verifiedAt", formatTime(row.operatedAt()));
+        view.put("message", firstText(row.remark(), row.reason(), "核销成功"));
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("productName", row.productName());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("beforeStatus", row.beforeStatus());
+        view.put("afterStatus", row.afterStatus());
+        return view;
+    }
+
     private TicketInventoryDayView synthesizeInventoryDay(
             TicketProductRow product,
             TicketProductView.SkuRule skuRule,
@@ -707,6 +782,7 @@ public class TicketAdminRepository {
             TicketInstanceRow row,
             String operationType,
             String operator,
+            String verifyPoint,
             String beforeStatus,
             String afterStatus,
             String reason,
@@ -726,7 +802,7 @@ public class TicketAdminRepository {
                 row.orderNo(),
                 operationType,
                 operator,
-                row.verifyPoint(),
+                verifyPoint,
                 beforeStatus,
                 afterStatus,
                 reason,
@@ -932,6 +1008,30 @@ public class TicketAdminRepository {
             throw new BizException("ADMIN_TICKET_INSTANCE_STATUS_INVALID", "票码实例状态不合法");
         }
         return normalized;
+    }
+
+    private String normalizeVerificationStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim().toLowerCase();
+        return switch (normalized) {
+            case "success", "succeeded" -> "success";
+            case "failed", "fail" -> "failed";
+            case "processing", "pending" -> "processing";
+            default -> normalized;
+        };
+    }
+
+    private String toFrontendVerificationStatus(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "SUCCESS";
+        }
+        return switch (value.trim().toLowerCase()) {
+            case "failed", "fail" -> "FAILED";
+            case "processing", "pending" -> "PROCESSING";
+            default -> "SUCCESS";
+        };
     }
 
     private Map<String, Object> mutable(Map<String, Object> request) {

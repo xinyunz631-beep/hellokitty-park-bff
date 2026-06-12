@@ -207,6 +207,41 @@ public final class MallAdminRecords {
     ) {
     }
 
+    public record PublishCheckItem(
+            String checkKey,
+            String checkName,
+            boolean passed,
+            String reason,
+            String targetPath
+    ) {
+    }
+
+    public record PublishCheckResult(
+            boolean passed,
+            List<PublishCheckItem> items
+    ) {
+    }
+
+    public record DeliveryOption(
+            String value,
+            String label,
+            Boolean disabled
+    ) {
+    }
+
+    public record DeliveryOptions(
+            List<DeliveryOption> templates,
+            List<DeliveryOption> pickupPoints
+    ) {
+    }
+
+    public record RuleConflictRecord(
+            String conflictId,
+            String ruleTitle,
+            String conflictReason
+    ) {
+    }
+
     public record CategoryView(
             String categoryId,
             String parentId,

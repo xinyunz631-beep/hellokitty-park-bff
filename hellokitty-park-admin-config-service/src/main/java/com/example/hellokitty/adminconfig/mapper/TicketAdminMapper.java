@@ -153,6 +153,14 @@ public interface TicketAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateTicketInstanceVerified(
+            @Param("ticketNo") String ticketNo,
+            @Param("afterStatus") String afterStatus,
+            @Param("verifyPoint") String verifyPoint,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertTicketInstanceOperationLog(
             @Param("logId") String logId,
             @Param("ticketNo") String ticketNo,
@@ -170,6 +178,18 @@ public interface TicketAdminMapper {
     );
 
     List<TicketInstanceOperationLogRow> findTicketInstanceOperationLogs(@Param("ticketNo") String ticketNo);
+
+    long countTicketVerificationRows(
+            @Param("keyword") String keyword,
+            @Param("status") String status
+    );
+
+    List<TicketVerificationRow> findTicketVerificationRows(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     record TicketProductRow(
             String id,
@@ -278,6 +298,22 @@ public interface TicketAdminMapper {
             String operationType,
             String operationStatus,
             String operatorType,
+            String operatorName,
+            String verifyPoint,
+            String beforeStatus,
+            String afterStatus,
+            String reason,
+            String remark,
+            OffsetDateTime operatedAt
+    ) {
+    }
+
+    record TicketVerificationRow(
+            String logId,
+            String ticketNo,
+            String orderNo,
+            String productName,
+            String operationStatus,
             String operatorName,
             String verifyPoint,
             String beforeStatus,

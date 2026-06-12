@@ -217,6 +217,69 @@ public class MallAdminRepository {
         return findProduct(row.spuId());
     }
 
+    public MallAdminRecords.PublishCheckResult checkProductPublish(String identity) {
+        MallAdminRecords.ProductView product = toProductView(resolveProduct(identity));
+        List<MallAdminRecords.PublishCheckItem> items = new ArrayList<>();
+        addPublishCheck(
+                items,
+                "baseInfo",
+                "基础信息",
+                StringUtils.hasText(product.title()) && StringUtils.hasText(product.productCode()),
+                "商品名称和编码不能为空",
+                "basic"
+        );
+        addPublishCheck(
+                items,
+                "category",
+                "商城分类",
+                product.categoryIds() != null && !product.categoryIds().isEmpty(),
+                "至少需要绑定一个商城分类",
+                "category"
+        );
+        addPublishCheck(
+                items,
+                "images",
+                "商品图片",
+                StringUtils.hasText(product.mainImageUrl()),
+                "主图不能为空",
+                "media"
+        );
+        addPublishCheck(
+                items,
+                "sku",
+                "SKU 配置",
+                product.skus() != null && !product.skus().isEmpty(),
+                "至少需要配置一个 SKU",
+                "sku"
+        );
+        addPublishCheck(
+                items,
+                "stock",
+                "可售库存",
+                hasAvailableStock(product),
+                "SKU 可售库存不足",
+                "inventory"
+        );
+        addPublishCheck(
+                items,
+                "delivery",
+                "配送配置",
+                hasDeliveryConfig(product),
+                "快递或自提配送配置不完整",
+                "delivery"
+        );
+        addPublishCheck(
+                items,
+                "ticketLink",
+                "票务关联",
+                hasValidTicketLink(product),
+                "票务联动商品必须绑定票务商品",
+                "ticket"
+        );
+        boolean passed = items.stream().allMatch(MallAdminRecords.PublishCheckItem::passed);
+        return new MallAdminRecords.PublishCheckResult(passed, items);
+    }
+
     public PageResult<MallAdminRecords.CategoryView> findCategories(String keyword, String publishStatus, int page, int size) {
         PageWindow window = pageWindow(page, size);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
@@ -231,6 +294,71 @@ public class MallAdminRepository {
                 .map(this::toCategoryView)
                 .toList();
         return new PageResult<>(total, list);
+    }
+
+    public MallAdminRecords.DeliveryOptions deliveryOptions() {
+        return new MallAdminRecords.DeliveryOptions(
+                List.of(
+                        new MallAdminRecords.DeliveryOption("standardExpress", "标准快递模板", false),
+                        new MallAdminRecords.DeliveryOption("freeShipping", "包邮模板", false),
+                        new MallAdminRecords.DeliveryOption("selfPickupOnly", "仅自提模板", false)
+                ),
+                List.of(
+                        new MallAdminRecords.DeliveryOption("parkStore", "园区门店", false),
+                        new MallAdminRecords.DeliveryOption("hotelConcierge", "酒店礼宾部", false),
+                        new MallAdminRecords.DeliveryOption("pickupPoint", "园区自提点", false)
+                )
+        );
+    }
+
+    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(String keyword, int page, int size) {
+        String normalizedKeyword = trimToNull(keyword);
+        List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
+        List<RecommendationRow> recommendations = mallAdminMapper.findRecommendationRows(null, null, 500, 0);
+        for (int i = 0; i < recommendations.size(); i++) {
+            RecommendationRow left = recommendations.get(i);
+            for (int j = i + 1; j < recommendations.size(); j++) {
+                RecommendationRow right = recommendations.get(j);
+                if (isActiveRule(left.publishStatus())
+                        && isActiveRule(right.publishStatus())
+                        && sameText(left.placement(), right.placement())
+                        && timeOverlaps(left.startAt(), left.endAt(), right.startAt(), right.endAt())) {
+                    MallAdminRecords.RuleConflictRecord conflict = new MallAdminRecords.RuleConflictRecord(
+                            "REC_" + left.poolId() + "_" + right.poolId(),
+                            left.title(),
+                            "推荐位 " + left.placement() + " 与 " + right.title() + " 在有效期内重叠"
+                    );
+                    if (matchesConflictKeyword(conflict, normalizedKeyword)) {
+                        conflicts.add(conflict);
+                    }
+                }
+            }
+        }
+        List<GiftRuleRow> gifts = mallAdminMapper.findGiftRuleRows(null, null, 500, 0);
+        for (int i = 0; i < gifts.size(); i++) {
+            GiftRuleRow left = gifts.get(i);
+            for (int j = i + 1; j < gifts.size(); j++) {
+                GiftRuleRow right = gifts.get(j);
+                if (isActiveRule(left.publishStatus())
+                        && isActiveRule(right.publishStatus())
+                        && sameText(left.conditionType(), right.conditionType())
+                        && sameText(left.applicableProductIds(), right.applicableProductIds())
+                        && timeOverlaps(left.startAt(), left.endAt(), right.startAt(), right.endAt())) {
+                    MallAdminRecords.RuleConflictRecord conflict = new MallAdminRecords.RuleConflictRecord(
+                            "GIFT_" + left.giftRuleId() + "_" + right.giftRuleId(),
+                            left.title(),
+                            "赠品规则适用商品和有效期与 " + right.title() + " 重叠"
+                    );
+                    if (matchesConflictKeyword(conflict, normalizedKeyword)) {
+                        conflicts.add(conflict);
+                    }
+                }
+            }
+        }
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), conflicts.size());
+        int to = Math.min(from + window.limit(), conflicts.size());
+        return new PageResult<>(conflicts.size(), conflicts.subList(from, to));
     }
 
     public MallAdminRecords.CategoryView upsertCategory(MallAdminRecords.CategoryUpsertRequest request) {
@@ -422,6 +550,85 @@ public class MallAdminRepository {
                         formatTime(row.updatedAt())
                 ))
                 .toList();
+    }
+
+    private void addPublishCheck(
+            List<MallAdminRecords.PublishCheckItem> items,
+            String key,
+            String name,
+            boolean passed,
+            String reason,
+            String targetPath
+    ) {
+        items.add(new MallAdminRecords.PublishCheckItem(
+                key,
+                name,
+                passed,
+                passed ? null : reason,
+                targetPath
+        ));
+    }
+
+    private boolean hasAvailableStock(MallAdminRecords.ProductView product) {
+        if (product.skus() == null || product.skus().isEmpty()) {
+            return false;
+        }
+        return product.skus().stream().anyMatch(sku ->
+                sku.totalStock() > 0
+                        && Math.max(sku.stock() - sku.lockedStock(), 0) > 0
+                        && !"soldOut".equals(sku.saleStatus()));
+    }
+
+    private boolean hasDeliveryConfig(MallAdminRecords.ProductView product) {
+        MallAdminRecords.ShippingRule rule = product.shippingRule();
+        if (rule == null) {
+            return false;
+        }
+        String mode = defaultText(rule.shippingMode(), "express");
+        if ("none".equals(mode)) {
+            return true;
+        }
+        if ("pickup".equals(mode)) {
+            return StringUtils.hasText(rule.pickupStoreId());
+        }
+        return SHIPPING_MODES.contains(mode);
+    }
+
+    private boolean hasValidTicketLink(MallAdminRecords.ProductView product) {
+        String productType = defaultText(product.productType(), "normal");
+        if (!productType.toLowerCase().contains("ticket")) {
+            return true;
+        }
+        return product.ticketProductCodes() != null && !product.ticketProductCodes().isEmpty();
+    }
+
+    private boolean isActiveRule(String publishStatus) {
+        return !"offline".equals(publishStatus) && !"archived".equals(publishStatus);
+    }
+
+    private boolean sameText(String left, String right) {
+        String normalizedLeft = trimToNull(left);
+        String normalizedRight = trimToNull(right);
+        return normalizedLeft != null && normalizedLeft.equals(normalizedRight);
+    }
+
+    private boolean timeOverlaps(
+            OffsetDateTime leftStart,
+            OffsetDateTime leftEnd,
+            OffsetDateTime rightStart,
+            OffsetDateTime rightEnd
+    ) {
+        return (leftEnd == null || rightStart == null || !leftEnd.isBefore(rightStart))
+                && (rightEnd == null || leftStart == null || !rightEnd.isBefore(leftStart));
+    }
+
+    private boolean matchesConflictKeyword(MallAdminRecords.RuleConflictRecord conflict, String keyword) {
+        if (keyword == null) {
+            return true;
+        }
+        return conflict.conflictId().contains(keyword)
+                || conflict.ruleTitle().contains(keyword)
+                || conflict.conflictReason().contains(keyword);
     }
 
     private void persistSkus(String spuId, String operator, OffsetDateTime now, List<MallAdminRecords.Sku> skus) {

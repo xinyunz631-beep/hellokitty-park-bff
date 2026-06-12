@@ -25,7 +25,7 @@ import java.util.Map;
  */
 @Tag(name = "管理后台系统配置")
 @RestController
-@RequestMapping("/api/admin-config/system/configs")
+@RequestMapping({"/api/admin-config/system/configs", "/api/system/configs"})
 public class AdminSystemConfigController {
 
     private static final Logger log = LoggerFactory.getLogger(AdminSystemConfigController.class);

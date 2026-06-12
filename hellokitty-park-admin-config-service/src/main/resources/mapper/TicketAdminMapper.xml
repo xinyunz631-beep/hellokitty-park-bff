@@ -125,6 +125,23 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="TicketVerificationRowMap" type="com.example.hellokitty.adminconfig.mapper.TicketAdminMapper$TicketVerificationRow">
+        <constructor>
+            <arg column="log_id" javaType="java.lang.String"/>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="operation_status" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="before_status" javaType="java.lang.String"/>
+            <arg column="after_status" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <sql id="TicketProductColumns">
         p.id::text AS id,
         p.product_code,
@@ -586,6 +603,22 @@
            AND deleted = FALSE
     </update>
 
+    <update id="updateTicketInstanceVerified">
+        UPDATE admin_ticket_instance
+           SET status = #{afterStatus},
+               used_times = LEAST(total_use_times, used_times + 1),
+               remaining_use_times = GREATEST(remaining_use_times - 1, 0),
+               verify_point = #{verifyPoint},
+               last_verified_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+           AND status IN ('unused', 'partiallyUsed')
+           AND remaining_use_times &gt; 0
+    </update>
+
     <insert id="insertTicketInstanceOperationLog">
         INSERT INTO admin_ticket_instance_operation_log (
             log_id,
@@ -641,5 +674,45 @@
           FROM admin_ticket_instance_operation_log l
          WHERE l.ticket_no = #{ticketNo}
          ORDER BY l.operated_at DESC, l.id DESC
+    </select>
+
+    <sql id="TicketVerificationFilters">
+        WHERE l.operation_type = 'verify'
+        <if test="status != null">
+           AND l.operation_status = #{status}
+        </if>
+        <if test="keyword != null">
+           AND (l.log_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.ticket_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(t.product_name, '') ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countTicketVerificationRows" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+        <include refid="TicketVerificationFilters"/>
+    </select>
+
+    <select id="findTicketVerificationRows" resultMap="TicketVerificationRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               t.product_name,
+               l.operation_status,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+        <include refid="TicketVerificationFilters"/>
+         ORDER BY l.operated_at DESC, l.id DESC
+         LIMIT #{limit} OFFSET #{offset}
     </select>
 </mapper>

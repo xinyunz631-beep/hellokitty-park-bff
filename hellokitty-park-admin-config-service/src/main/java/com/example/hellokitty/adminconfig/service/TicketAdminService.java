@@ -116,4 +116,15 @@ public class TicketAdminService {
     public Map<String, Object> resendInstance(String ticketNo) {
         return ticketAdminRepository.resendInstance(ticketNo);
     }
+
+    @RateLimited(resource = "admin-config-ticket-verification-list")
+    public PageResult<Map<String, Object>> verifications(String keyword, String status, int page, int size) {
+        return ticketAdminRepository.verifications(keyword, status, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-verification-manual")
+    public Map<String, Object> manualVerify(Map<String, Object> request) {
+        return ticketAdminRepository.manualVerify(request);
+    }
 }

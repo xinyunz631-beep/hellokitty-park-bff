@@ -57,8 +57,18 @@ public class MallAdminService {
         return mallAdminRepository.updateProductStatus(id, request);
     }
 
+    @RateLimited(resource = "admin-config-mall-product-publish-check")
+    public MallAdminRecords.PublishCheckResult checkProductPublish(String id) {
+        return mallAdminRepository.checkProductPublish(id);
+    }
+
     @RateLimited(resource = "admin-config-mall-category-list")
     public PageResult<MallAdminRecords.CategoryView> categories(String keyword, String publishStatus, int page, int size) {
+        return mallAdminRepository.findCategories(keyword, publishStatus, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-mall-category-tree")
+    public PageResult<MallAdminRecords.CategoryView> categoryTree(String keyword, String publishStatus, int page, int size) {
         return mallAdminRepository.findCategories(keyword, publishStatus, page, size);
     }
 
@@ -99,6 +109,16 @@ public class MallAdminService {
     @RateLimited(resource = "admin-config-mall-inventory-update")
     public MallAdminRecords.InventoryRecordView updateInventory(String id, MallAdminRecords.InventoryUpdateRequest request) {
         return mallAdminRepository.updateInventory(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-mall-delivery-options")
+    public MallAdminRecords.DeliveryOptions deliveryOptions() {
+        return mallAdminRepository.deliveryOptions();
+    }
+
+    @RateLimited(resource = "admin-config-mall-rule-conflict-list")
+    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(String keyword, int page, int size) {
+        return mallAdminRepository.ruleConflicts(keyword, page, size);
     }
 
     @RateLimited(resource = "admin-config-mall-ticket-options")
