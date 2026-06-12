@@ -35,7 +35,11 @@
 - Java SQL leak scan 覆盖本次触达的 Controller/Service/Repository/Mapper interface：无业务 SQL 命中。
 - `git diff --check`：通过。
 - `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile`：通过。
+- `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am test-compile`：通过。
 
 ## 发布状态
 
-- 按用户要求不部署、不提交，交给发布工程师后续发布验证。
+- 已提交 `51e4fac`，并以 `c521a43` 适配 `MemberAdminRepositoryTest` 的导出任务 mapper 新签名，均已推送 `uat`。
+- UAT 已执行 `V35__extend_admin_member_export_import_contract.sql`；`ck_admin_member_export_type` 已允许 `profile/profiles/address/code/change/blacklist/asset`，`idx_admin_member_export_task_type_status` 已存在。
+- UAT 通过 Jenkins job shell fallback 发布 `admin-config`，服务健康检查返回 `UP`。
+- UAT 验证：后台登录态 `GET /api/admin-config/members/exports?exportObject=address&page=1&pageSize=1` 返回 200，响应保持 `{ total, list }` 分页结构。

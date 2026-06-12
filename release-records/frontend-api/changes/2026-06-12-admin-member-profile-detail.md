@@ -30,7 +30,10 @@
 - `xmllint --noout hellokitty-park-admin-config-service/src/main/resources/mapper/MemberAdminMapper.xml`：通过。
 - Java SQL leak scan 覆盖本次触达的 Controller/Service/Repository：无业务 SQL 命中。
 - `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile`：通过。
+- `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am test-compile`：通过。
 
 ## 发布状态
 
-- 按用户要求不部署、不提交，交给发布工程师后续发布验证。
+- 已提交 `51e4fac`，并以 `c521a43` 适配 `MemberAdminRepositoryTest` 的导出任务 mapper 新签名，均已推送 `uat`。
+- UAT 通过 Jenkins job shell fallback 发布 `admin-config`，服务健康检查返回 `UP`。
+- UAT 验证：匿名 `GET /api/admin-config/members/profiles/MBR_29B3A20947424A41` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，证明路由已被鉴权层接住，不再是静态资源 500；后台登录态请求返回 200，`memberNo=MBR_29B3A20947424A41`。
