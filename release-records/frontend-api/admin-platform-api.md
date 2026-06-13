@@ -380,7 +380,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、年卡、套票、渠道票 |
+| 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、年卡、套票、渠道票、快速通 |
 | 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、加购和审计记录 |
 | 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
 | 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
@@ -400,7 +400,7 @@
 - 已发布票务商品不允许通过 `PUT /ticket/products/{id}` 修改商品正文，返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；价格库存仍通过 `/ticket/inventory/**` 维护。
 - `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/offlineIdentityRequired/refundRule`。
 - `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
-- `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`。
+- `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`、`fastPass`；`fastPass` 展示为“快速通”，用于景区项目游玩快速通。
 - `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
 - `TicketInventoryBatchUpdateRequest.items[]` 支持用 `id`/`inventoryNo` 定位库存行，也支持用 `productCode/productId + skuId + date/inventoryDate + timeSlot?` 组装库存 ID；仅更新已持久化的库存记录，返回 `updatedCount/skippedCount/failedItems[]`。
 - 票码实例接口读取 `admin_ticket_instance`；`status` 支持 `unused/used/partiallyUsed/refunded/voided/expired`，列表和详情默认只返回脱敏会员、持有人手机号和证件展示字段。

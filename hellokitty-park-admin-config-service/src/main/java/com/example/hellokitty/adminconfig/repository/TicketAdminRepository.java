@@ -58,7 +58,8 @@ public class TicketAdminRepository {
             "channel",
             "monthPass",
             "activityPass",
-            "multiUseCard"
+            "multiUseCard",
+            "fastPass"
     );
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");

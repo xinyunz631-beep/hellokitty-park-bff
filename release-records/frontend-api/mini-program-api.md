@@ -102,7 +102,7 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 票务 | GET | `/api/bff/tickets/products` | 登录 | query `keyword?`, `productType?`, `page/current=1`, `size/pageSize=20` | `PageResult<BffTicketProductView>` | 查询小程序可见票务商品，只返回后台已发布且 `channels` 包含 `miniProgram` 的商品 |
+| 票务 | GET | `/api/bff/tickets/products` | 登录 | query `keyword?`, `productType?`, `page/current=1`, `size/pageSize=20` | `PageResult<BffTicketProductView>` | 查询小程序可见票务商品，只返回后台已发布且 `channels` 包含 `miniProgram` 的商品；`productType=fastPass` 表示快速通 |
 | 票务 | GET | `/api/bff/tickets/products/{productCode}` | 登录 | path `productCode` | `BffTicketProductView` | 查询票务商品详情，返回票种、实名、核验、入园和退改字段 |
 | 票务 | GET | `/api/bff/tickets/products/{productCode}/calendar` | 登录 | query `skuId?`, `startDate?`, `endDate?`, `page/current=1`, `size/pageSize=30` | `PageResult<BffTicketInventoryDayView>` | 查询指定商品库存日历，只返回已发布商品的 `onSale` 日历行 |
 | 票务 | POST | `/api/bff/tickets/quote` | 登录+签名 | `{ "visitDate": "2026-06-20", "items": [{ "productCode": "...", "skuId": "...", "variantCode": "...", "visitDate": "...", "quantity": 1 }] }` | `BffTicketQuoteResponse` | 基于后台商品 SKU 和库存实时计算票务小计；优惠、订单锁库存和票码实例不在本接口内 mock |
