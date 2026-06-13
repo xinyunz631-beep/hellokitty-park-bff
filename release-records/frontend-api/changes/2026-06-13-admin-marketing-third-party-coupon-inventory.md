@@ -44,4 +44,6 @@
 - 本地已通过：`~/.local/bin/mvn -q -Dtest=ThirdPartyCouponAdminRepositoryTest -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-admin-config-service -am test`
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`
 - 本地已通过：`git diff --check`
-- 本次不部署 UAT。
+- UAT 发布：提交 `0a33cfe` 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`、`promotion`、`bff`；`admin-config` health 为 `UP`。
+- UAT OpenAPI：运行时已包含全部三方券库存路径：`/api/admin-config/marketing/third-party-coupons`、`/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}`、`/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/operation`、`/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches`、`/api/admin-config/marketing/third-party-coupon-batches/{batchId}/operation`、`/api/admin-config/marketing/third-party-coupon-batches/{batchId}/upload-records`、`/api/admin-config/marketing/third-party-coupon-uploads/{uploadRecordId}/failures/export`、`/api/admin-config/marketing/third-party-coupon-batches/{batchId}/statistics`、`/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes`、`/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes/export`。
+- UAT 鉴权：匿名 `GET /api/admin-config/marketing/third-party-coupons?page=1&pageSize=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。

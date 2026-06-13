@@ -113,4 +113,6 @@
 - 定向测试：`~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am -Dtest=MarketingAdminRepositoryTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
 - XML 校验：`xmllint --noout hellokitty-park-admin-config-service/src/main/resources/mapper/MarketingAdminMapper.xml` 通过。
 - Java SQL leak scan：本次触达 Java 文件无业务 SQL，SQL 均在 `MarketingAdminMapper.xml` 和 `V37__create_admin_marketing_coupon_export_task.sql`。
-- UAT 发布：本次按要求不部署，待发布工程师后续发布复验。
+- UAT 发布：提交 `0a33cfe` 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`、`promotion`、`bff`；`admin-config` health 为 `UP`。
+- UAT OpenAPI：运行时已包含 `/api/admin-config/marketing/coupon-instances/statistics`、`/api/admin-config/marketing/coupon-instances/{couponNo}/operation`、`/api/admin-config/marketing/coupon-instances/{couponNo}/verify-history`、`/api/admin-config/marketing/coupon-instances/export`、`/api/admin-config/marketing/member-coupon-assets`、`/api/admin-config/marketing/member-coupon-assets/{memberNo}/grant`。
+- UAT 鉴权：匿名 `GET /api/admin-config/marketing/coupon-instances/statistics?page=1&pageSize=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。

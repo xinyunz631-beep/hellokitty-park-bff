@@ -72,4 +72,6 @@
 - 本地编译：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
 - Java SQL leak scan：本次触达 Java 文件未新增业务 SQL，SQL 均在 `MarketingAdminMapper.xml`。
 - 全量前端 service URL 对后端 controller 路由比对：`FRONTEND_UNIQUE=156`，`BACKEND_UNIQUE=366`，`MISSING_TOTAL=0`。
-- UAT 发布：待本次后端提交发布后复验。
+- UAT 发布：提交 `0a33cfe` 已通过服务器侧 Jenkins job shell fallback 随 `admin-config` 发布；`admin-config` health 为 `UP`。
+- UAT OpenAPI：运行时已包含 `coupon-instances`、`coupon-instances/{couponNo}`、`coupon-package-instances`、`coupon-package-instances/{packageNo}`。
+- UAT 鉴权：匿名访问券实例和券包实例接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，未放开管理端保护。

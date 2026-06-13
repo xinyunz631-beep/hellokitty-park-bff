@@ -3,9 +3,9 @@
 ## 基本信息
 
 - 日期：2026-06-13
-- 分支：本地当前分支
-- 提交：未提交
-- 发布环境：未部署
+- 分支：`uat`
+- 提交：`0a33cfe`
+- 发布环境：UAT 已发布
 - 影响端：小程序
 - 变更类型：新增接口 / 行为变更 / 鉴权约束 / 错误码新增
 
@@ -79,4 +79,8 @@ BFF 新增当前登录用户的会员券资产、可领取券包、领券、兑�
   - `~/.local/bin/mvn -q -Dcode.quality.skip=true -pl hellokitty-park-promotion-service -Dtest=PromotionServiceTest test`
   - `~/.local/bin/mvn -q -Dcode.quality.skip=true -pl hellokitty-park-bff-service -Dtest=InternalApiBlockFilterTest test`
 - 结果：通过
-- 备注：本次按要求不部署 UAT。
+- 环境：UAT
+- 发布：服务器侧 Jenkins job shell fallback 已发布 `admin-config`、`promotion`、`bff`，三个服务 health 均为 `UP`。
+- OpenAPI：UAT 运行时已包含 `/api/bff/member/coupons`、`/api/bff/member/coupon-packages`、`/api/bff/promotion/coupons/claim`、`/api/bff/promotion/coupons/exchange`、`/api/bff/promotion/coupons/refund-return`、`/api/bff/promotion/coupons/available`、`/api/bff/promotion/lock`、`/api/bff/promotion/confirm`、`/api/bff/promotion/release`。
+- 鉴权：匿名 `GET /api/bff/member/coupons` 返回 `401 AUTH_TOKEN_MISSING`；匿名 `POST /api/bff/promotion/coupons/claim` 返回 `401 AUTH_TOKEN_MISSING`。
+- 公开路由回归：匿名 `POST /api/bff/auth/refresh` 携带无效 refresh token 返回 `400 AUTH_REFRESH_TOKEN_INVALID`，证明公开路由未被误拦截。
