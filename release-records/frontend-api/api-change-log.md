@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-06-13 | [小程序购票兼容接口补充票务状态字段](changes/2026-06-13-purchase-menu-ticket-status-fields.md) | 小程序 | 响应字段补充/兼容旧页面 | `/api/bff/purchase/menus`、`/api/bff/purchase/menus/{menuNo}` | 旧购票页面也能读取 `productType/categorySection/publishStatus`，用于展示快速通和禁用草稿/待审核商品购买入口 | 待本地 compile 后发布 `bff`；普通菜单新增字段为 `null` |
 | 2026-06-13 | [小程序票务草稿商品日历空页兜底](changes/2026-06-13-ticket-calendar-draft-empty.md) | 小程序 | 行为兜底/错误态修复 | `/api/bff/tickets/products/{productCode}/calendar` | 快速通等草稿商品详情查日历时返回空分页，不再表现为页面级 `INTERNAL_ERROR`；前端应展示待上线或暂无可售日期 | 已复现 UAT 草稿商品日历当前返回 `BFF_TICKET_PRODUCT_NOT_AVAILABLE`；待发布 `bff,admin-config` 后复测 |
 | 2026-06-13 | [小程序门票订单跳过支付直连智游宝出票](changes/2026-06-13-ticket-order-payment-bypass.md) | 小程序 | 支付链路调整/智游宝出票/响应行为变更 | `/api/bff/orders`、`/api/bff/orders/{orderNo}/pay`、`/api/bff/orders/{orderNo}` | 门票创建订单后直接生成内部免支付流水并调用智游宝出票；成功后返回 `WAIT_USE` 和 `ticketVouchers`；旧流程继续调 `/pay` 时返回 `prepay.paymentSkipped=true`，不拉起微信支付 | 本地 order+BFF compile 通过；待发布 `order-service,bff-service,thirdparty-service` 后 UAT 复测 |
 | 2026-06-13 | [小程序订单确认错误码透传](changes/2026-06-13-bff-order-confirm-error-propagation.md) | 小程序 | 错误码透传/SQL 修复/下单链路修复 | `/api/bff/orders/confirm`、`/api/bff/orders/**` | 订单确认不再把下游业务异常包装成 `/api/bff/orders/confirm failed`；票务未发布、库存不足等返回稳定业务码和业务文案 | 本地 order+BFF compile 通过；待发布 `order-service,bff-service` 后 UAT 复测 |

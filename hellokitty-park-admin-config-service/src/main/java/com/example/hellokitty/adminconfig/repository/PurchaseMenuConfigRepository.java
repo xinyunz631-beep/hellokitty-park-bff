@@ -285,7 +285,10 @@ public class PurchaseMenuConfigRepository {
                 Boolean.TRUE.equals(record.getHolidayAvailable()),
                 record.getStartAt(),
                 record.getEndAt(),
-                record.getDescription()
+                record.getDescription(),
+                null,
+                null,
+                null
         );
     }
 

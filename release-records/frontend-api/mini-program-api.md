@@ -89,8 +89,8 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 购票 | GET | `/api/bff/purchase/menus` | 登录 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表，2026-06-07 起恢复登录校验 |
-| 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验 |
+| 购票 | GET | `/api/bff/purchase/menus` | 登录 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表，2026-06-07 起恢复登录校验；`TICKET` 场景由票务商品映射，返回 `productType/categorySection/publishStatus` 便于旧页面展示快速通和草稿状态 |
+| 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验；票务商品详情返回 `productType/categorySection/publishStatus` |
 | 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `List<MiniProgramAdView>` | 按资源位直接查询可见广告，适用于“热玩项目查看更多”等列表页 |

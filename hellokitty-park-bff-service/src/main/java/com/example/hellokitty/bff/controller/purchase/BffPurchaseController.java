@@ -119,7 +119,10 @@ public class BffPurchaseController {
                 true,
                 null,
                 null,
-                firstText(product.notice(), product.refundRule(), product.publishStatus())
+                firstText(product.notice(), product.refundRule(), product.publishStatus()),
+                product.productType(),
+                product.categorySection(),
+                product.publishStatus()
         );
     }
 
