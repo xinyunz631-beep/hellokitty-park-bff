@@ -16,7 +16,7 @@
 - 小程序票务列表和详情不再只返回 `published` 商品。
 - 只要商品渠道包含 `miniProgram`，且发布状态为 `draft`、`pendingReview`、`published`，小程序列表和详情即可读取。
 - `offline`、`archived` 商品仍不对小程序展示。
-- 票务库存日历仍只允许 `published` 商品读取。
+- 票务库存日历允许读取 `draft`、`pendingReview`、`published` 小程序可见商品；`draft`、`pendingReview` 商品返回空分页，只有 `published` 商品返回 `onSale` 日历行。
 - BFF 票务报价仍只允许 `published` 商品，非发布商品返回 `BFF_TICKET_PRODUCT_NOT_ON_SALE`。
 - 兼容旧小程序购票列表：`/api/bff/purchase/menus?sceneType=TICKET` 改为从小程序票务商品接口映射返回；非 `TICKET` 场景仍走 `menu-service`。
 - 兼容旧小程序购票详情：`/api/bff/purchase/menus/{menuNo}` 优先按票务商品 `productCode` 返回映射结果，未命中时回退 `menu-service`。
@@ -26,7 +26,8 @@
 - 小程序票务列表会看到后台已配置但未正式发布的商品，例如快速通草稿商品。
 - 旧购票列表接口也会看到同一批票务商品，避免未切到 `/api/bff/tickets/products` 的小程序仍只显示老 3 条菜单。
 - 前端应读取并展示 `publishStatus`，对 `draft`、`pendingReview` 商品禁用购买入口或展示待上线状态。
-- 购买、报价、库存日历仍以发布态为准，不能把草稿商品作为可售商品处理。
+- 购买、报价仍以发布态为准，不能把草稿商品作为可售商品处理。
+- 草稿和待审核商品的日历接口返回空分页，前端应展示待上线或暂无可售日期，不要进入页面级错误态。
 
 ## 鉴权和错误码
 

@@ -84,7 +84,10 @@ public class InternalMiniProgramTicketController {
     ) {
         log.info("内部查询小程序票务日历 productCode={} skuId={} startDate={} endDate={} page={} size={}",
                 productCode, skuId, startDate, endDate, page, size);
-        TicketProductView product = requirePublishedProduct(productCode);
+        TicketProductView product = requireDisplayableProduct(productCode);
+        if (!PUBLISHED.equals(product.publishStatus())) {
+            return ApiResponse.ok(new PageResult<>(0, List.of()));
+        }
         return ApiResponse.ok(ticketAdminService.inventoryDays(
                 product.productCode(),
                 skuId,
