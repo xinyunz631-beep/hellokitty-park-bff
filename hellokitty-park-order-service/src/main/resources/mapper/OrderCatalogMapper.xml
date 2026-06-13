@@ -63,7 +63,7 @@
                   AND p.publish_status = 'published'
                   AND i.publish_status = 'published'
                   AND i.sale_status = 'onSale'
-                  AND p.channels ? 'miniProgram'
+                  AND jsonb_exists(p.channels, 'miniProgram')
                   AND i.inventory_date = #{visitDate}
                   AND p.product_code = #{productCode}
                   AND (#{skuId} IS NULL OR #{skuId} = '' OR i.sku_id = #{skuId})
@@ -116,7 +116,7 @@
         WHERE p.deleted = FALSE
           AND p.publish_status = 'published'
           AND p.sale_status = 'onSale'
-          AND p.channels ? 'miniProgram'
+          AND jsonb_exists(p.channels, 'miniProgram')
           AND s.sale_status = 'onSale'
           AND (ir.inventory_id IS NULL OR ir.sale_status = 'onSale')
           AND (p.spu_id = #{itemId} OR p.product_code = #{itemId})
@@ -174,9 +174,9 @@
           AND rp.status = 'onSale'
           AND i.sale_status = 'onSale'
           AND i.stop_sell = FALSE
-          AND p.channels ? 'miniProgram'
-          AND r.channels ? 'miniProgram'
-          AND rp.channels ? 'miniProgram'
+          AND jsonb_exists(p.channels, 'miniProgram')
+          AND jsonb_exists(r.channels, 'miniProgram')
+          AND jsonb_exists(rp.channels, 'miniProgram')
           AND p.hotel_id = #{hotelId}
           AND r.room_type_id = #{roomTypeId}
           AND rp.rate_plan_id = #{ratePlanId}

@@ -21,6 +21,7 @@ import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -42,6 +43,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * BFF 订单接口，负责小程序下单链路编排。
@@ -53,16 +58,27 @@ public class BffOrderController {
 
     private static final Logger log = LoggerFactory.getLogger(BffOrderController.class);
 
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
+
     private final OrderClient orderClient;
 
     private final PromotionClient promotionClient;
 
     private final PayClient payClient;
 
-    public BffOrderController(OrderClient orderClient, PromotionClient promotionClient, PayClient payClient) {
+    private final ObjectMapper objectMapper;
+
+    public BffOrderController(
+            OrderClient orderClient,
+            PromotionClient promotionClient,
+            PayClient payClient,
+            ObjectMapper objectMapper
+    ) {
         this.orderClient = orderClient;
         this.promotionClient = promotionClient;
         this.payClient = payClient;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping("/submit")
@@ -139,7 +155,11 @@ public class BffOrderController {
             @Valid @RequestBody OrderUnifiedRequest request
     ) {
         log.info("bff.order.confirm sceneType={} itemCount={}", request.sceneType(), request.items().size());
-        return orderClient.confirm(user.externalUserId(), request);
+        return orderResponse(
+                () -> orderClient.confirm(user.externalUserId(), request),
+                "ORDER_CONFIRM_FAILED",
+                "订单确认失败"
+        );
     }
 
     @PostMapping
@@ -150,18 +170,22 @@ public class BffOrderController {
             @Valid @RequestBody OrderUnifiedRequest request
     ) {
         log.info("bff.order.create.unified sceneType={} itemCount={}", request.sceneType(), request.items().size());
-        OrderCreateResult result = requireOk(orderClient.createUnified(
-                user.externalUserId(),
-                user.platform().name(),
-                user.appId(),
-                user.externalUserId(),
-                request
-        ), "ORDER_CREATE_FAILED");
-        return ApiResponse.ok(new BffOrderCreateResponse(
-                BffOrderViews.order(result.order()),
-                result.confirmation(),
-                result.promotionLock()
-        ));
+        try {
+            OrderCreateResult result = requireOk(orderClient.createUnified(
+                    user.externalUserId(),
+                    user.platform().name(),
+                    user.appId(),
+                    user.externalUserId(),
+                    request
+            ), "ORDER_CREATE_FAILED");
+            return ApiResponse.ok(new BffOrderCreateResponse(
+                    BffOrderViews.order(result.order()),
+                    result.confirmation(),
+                    result.promotionLock()
+            ));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_CREATE_FAILED", "订单创建失败");
+        }
     }
 
     @PostMapping("/{orderNo}/pay")
@@ -174,15 +198,19 @@ public class BffOrderController {
     ) {
         String paymentChannel = normalizeDefault(request == null ? null : request.paymentChannel(), "WECHAT");
         log.info("bff.order.pay orderNo={} paymentChannel={}", orderNo, paymentChannel);
-        OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
-        Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
-        String payNo = text(prepay, "payNo");
-        OrderView paidOrder = requireOk(orderClient.paymentStarted(
-                orderNo,
-                user.externalUserId(),
-                new OrderPaymentStartedRequest(payNo, paymentChannel, order.payableAmountCent())
-        ), "ORDER_PAYMENT_STARTED_FAILED");
-        return ApiResponse.ok(new BffOrderPaymentResponse(BffOrderViews.order(paidOrder), prepay));
+        try {
+            OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
+            Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
+            String payNo = text(prepay, "payNo");
+            OrderView paidOrder = requireOk(orderClient.paymentStarted(
+                    orderNo,
+                    user.externalUserId(),
+                    new OrderPaymentStartedRequest(payNo, paymentChannel, order.payableAmountCent())
+            ), "ORDER_PAYMENT_STARTED_FAILED");
+            return ApiResponse.ok(new BffOrderPaymentResponse(BffOrderViews.order(paidOrder), prepay));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_PAY_FAILED", "发起支付失败");
+        }
     }
 
     @PostMapping("/{orderNo}/cancel")
@@ -194,7 +222,11 @@ public class BffOrderController {
             @RequestBody(required = false) OrderCancelRequest request
     ) {
         log.info("bff.order.cancel orderNo={}", orderNo);
-        return orderClient.cancel(orderNo, user.externalUserId(), request == null ? new OrderCancelRequest(null) : request);
+        return orderResponse(
+                () -> orderClient.cancel(orderNo, user.externalUserId(), request == null ? new OrderCancelRequest(null) : request),
+                "ORDER_CANCEL_FAILED",
+                "订单取消失败"
+        );
     }
 
     @PostMapping("/{orderNo}/refunds")
@@ -206,7 +238,11 @@ public class BffOrderController {
             @RequestBody(required = false) OrderRefundRequest request
     ) {
         log.info("bff.order.refund orderNo={}", orderNo);
-        return orderClient.refund(orderNo, user.externalUserId(), request == null ? new OrderRefundRequest(null, null, null) : request);
+        return orderResponse(
+                () -> orderClient.refund(orderNo, user.externalUserId(), request == null ? new OrderRefundRequest(null, null, null) : request),
+                "ORDER_REFUND_FAILED",
+                "订单退款失败"
+        );
     }
 
     @GetMapping("/{orderNo}")
@@ -217,7 +253,11 @@ public class BffOrderController {
             @PathVariable String orderNo
     ) {
         log.info("bff.order.detail orderNo={}", orderNo);
-        return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()));
+        try {
+            return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_DETAIL_FAILED", "订单详情查询失败");
+        }
     }
 
     @GetMapping
@@ -228,7 +268,11 @@ public class BffOrderController {
             @RequestParam(defaultValue = "TICKET") String sceneType
     ) {
         log.info("bff.order.list sceneType={}", sceneType);
-        return mapOrdersResponse(orderClient.list(user.externalUserId(), sceneType));
+        try {
+            return mapOrdersResponse(orderClient.list(user.externalUserId(), sceneType));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
+        }
     }
 
     private Map<String, Object> callPromotionQuote(
@@ -292,6 +336,37 @@ public class BffOrderController {
         return response.data();
     }
 
+    private <T> ApiResponse<T> orderResponse(
+            Supplier<ApiResponse<T>> supplier,
+            String fallbackCode,
+            String fallbackMessage
+    ) {
+        try {
+            return supplier.get();
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, fallbackCode, fallbackMessage);
+        }
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), fallbackCode);
+            String message = firstText(asString(response.get("message")), fallbackMessage);
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
     private ApiResponse<BffOrderView> mapOrderResponse(ApiResponse<OrderView> response) {
         if (response == null) {
             return ApiResponse.failure("ORDER_DETAIL_UNAVAILABLE", "订单服务暂不可用");
@@ -334,6 +409,15 @@ public class BffOrderController {
 
     private String normalizeDefault(String value, String defaultValue) {
         return StringUtils.hasText(value) ? value.trim().toUpperCase() : defaultValue;
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private String nextOrderNo() {
