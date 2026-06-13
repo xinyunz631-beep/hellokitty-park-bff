@@ -40,6 +40,43 @@ public interface PromotionClient extends ModuleStatusClient {
     ApiResponse<Map<String, Object>> release(@RequestBody Map<String, Object> request);
 
     /**
+     * 查询会员券资产。
+     */
+    @GetMapping("/member/coupons")
+    ApiResponse<Map<String, Object>> memberCoupons(
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "sceneType", required = false) String sceneType,
+            @RequestParam(value = "status", required = false) String status
+    );
+
+    /**
+     * 查询可领取券包。
+     */
+    @GetMapping("/member/coupon-packages")
+    ApiResponse<Map<String, Object>> couponPackages(
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "sceneType", required = false) String sceneType
+    );
+
+    /**
+     * 转发领券请求。
+     */
+    @PostMapping("/coupons/claim")
+    ApiResponse<Map<String, Object>> claimCoupon(@RequestBody Map<String, Object> request);
+
+    /**
+     * 转发兑换券请求。
+     */
+    @PostMapping("/coupons/exchange")
+    ApiResponse<Map<String, Object>> exchangeCoupon(@RequestBody Map<String, Object> request);
+
+    /**
+     * 转发退款退券请求。
+     */
+    @PostMapping("/coupons/refund-return")
+    ApiResponse<Map<String, Object>> refundReturnCoupons(@RequestBody Map<String, Object> request);
+
+    /**
      * 转发可用券查询请求。
      */
     @GetMapping("/coupons/available")

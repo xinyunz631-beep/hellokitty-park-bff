@@ -1,0 +1,15 @@
+package com.example.hellokitty.promotion.dto;
+
+import jakarta.validation.constraints.NotBlank;
+
+/**
+ * 小程序领取优惠券请求。
+ */
+public record PromotionCouponClaimRequest(
+        @NotBlank(message = "用户 ID 不能为空")
+        String userId,
+
+        @NotBlank(message = "券模板编号不能为空")
+        String templateNo
+) {
+}

@@ -1,6 +1,8 @@
 package com.example.hellokitty.promotion.mapper;
 
 import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -25,6 +27,77 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 查询用户券资产。
+     */
+    List<PromotionCouponAssetRecord> selectMemberCoupons(
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType,
+            @Param("status") String status,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 查询单张用户券资产。
+     */
+    PromotionCouponAssetRecord selectMemberCoupon(
+            @Param("userId") String userId,
+            @Param("couponNo") String couponNo,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 查询当前可领取券模板。
+     */
+    List<PromotionCouponTemplateRecord> selectClaimableTemplates(
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 锁定可领取券模板。
+     */
+    PromotionCouponTemplateRecord selectClaimableTemplateForUpdate(
+            @Param("userId") String userId,
+            @Param("templateNo") String templateNo,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 锁定兑换码对应的可领取券模板。
+     */
+    PromotionCouponTemplateRecord selectExchangeTemplateForUpdate(
+            @Param("userId") String userId,
+            @Param("exchangeCode") String exchangeCode,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 增加模板已发券库存。
+     */
+    int increaseIssuedStock(@Param("templateNo") String templateNo);
+
+    /**
+     * 插入用户券实例。
+     */
+    int insertMemberCoupon(
+            @Param("couponNo") String couponNo,
+            @Param("templateNo") String templateNo,
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType,
+            @Param("expiredAt") OffsetDateTime expiredAt
+    );
+
+    /**
+     * 标记兑换码已使用。
+     */
+    int markExchangeCodeUsed(
+            @Param("exchangeCode") String exchangeCode,
+            @Param("userId") String userId,
+            @Param("couponNo") String couponNo
+    );
+
+    /**
      * 锁定优惠券。
      */
     int lockCoupon(
@@ -39,7 +112,37 @@ public interface PromotionMemberCouponMapper {
     int useCoupon(@Param("couponNo") String couponNo, @Param("orderNo") String orderNo);
 
     /**
+     * 增加券模板核销数量。
+     */
+    int increaseTemplateUsedStockByCouponNo(@Param("couponNo") String couponNo);
+
+    /**
      * 释放优惠券。
      */
     int releaseCoupon(@Param("couponNo") String couponNo);
+
+    /**
+     * 查询订单下当前用户已核销券。
+     */
+    List<PromotionCouponAssetRecord> selectUsedCouponsForRefund(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo,
+            @Param("bizTime") OffsetDateTime bizTime
+    );
+
+    /**
+     * 退款后退回已核销券。
+     */
+    int refundReturnCoupons(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo
+    );
+
+    /**
+     * 减少券模板核销数量。
+     */
+    int decreaseTemplateUsedStock(
+            @Param("templateNo") String templateNo,
+            @Param("count") long count
+    );
 }

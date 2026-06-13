@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -120,6 +121,68 @@ class MarketingAdminRepositoryTest {
                 anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
         verify(mapper).upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
                 eq(10_000_000), eq(0), eq(0), any());
+    }
+
+    @Test
+    void grantMemberCouponAssetCreatesManualTaskAndCouponInstances() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.findMemberProfileByMemberNo("MBR-001"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000"));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), anyString(), anyString(), anyString(), eq("COUPON_ISSUED"),
+                eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.grantMemberCouponAsset("MBR-001", Map.of(
+                "couponTemplateId", "coupon_tpl_1",
+                "batchId", "batch_1",
+                "quantity", 2,
+                "operator", "客服"
+        ));
+
+        verify(mapper).findMemberProfileByMemberNo("MBR-001");
+        verify(mapper, times(2)).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any());
+        assertThat(response.get("successCount")).isEqualTo(2);
+        assertThat(response.get("memberPhone")).isEqualTo("138****8000");
+        assertThat(response.get("couponNos")).asList().hasSize(2);
+    }
+
+    @Test
+    void createCouponInstanceExportPersistsQueuedTaskWithRealCount() {
+        when(mapper.countCouponInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(12L);
+
+        Map<String, Object> response = repository.createCouponInstanceExport(Map.of(
+                "filters", Map.of(
+                        "couponStatus", "available",
+                        "businessType", "ticket"
+                ),
+                "exportFormat", "csv",
+                "columns", List.of(Map.of("dataIndex", "couponNo"))
+        ));
+
+        ArgumentCaptor<String> filtersCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertCouponInstanceExportTask(
+                anyString(),
+                anyString(),
+                eq("csv"),
+                eq("queued"),
+                eq(12L),
+                filtersCaptor.capture(),
+                anyString(),
+                eq("当前用户"),
+                any()
+        );
+        assertThat(response.get("status")).isEqualTo("queued");
+        assertThat(response.get("totalCount")).isEqualTo(12L);
+        assertThat(filtersCaptor.getValue()).contains("couponStatus", "available", "businessType", "ticket");
     }
 
     private void installRecordStore(Map<String, Map<String, Object>> seed) throws Exception {

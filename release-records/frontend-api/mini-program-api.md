@@ -126,6 +126,8 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
+| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；不接收 `memberNo/openId/phone/externalUserId/userId` |
+| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；当前由 promotion 券模板同源生成 |
 
 ### CRM 会员功能入口
 
@@ -156,6 +158,9 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
 | 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0` | `Map<String,Object>` | 查询当前 token 用户可用券；响应不返回 `userId` |
+| 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制 |
+| 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
+| 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
 | 订单 | POST | `/api/bff/orders/confirm` | 登录+签名 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
 | 订单 | POST | `/api/bff/orders` | 登录+签名 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录+签名 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付，并回写订单支付流水 |
@@ -407,7 +412,9 @@ X-Body-Sha256
 
 - `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
 - `GET /api/bff/promotion/coupons/available`：前端只传 `sceneType` 和可选 `orderAmountCent`，当前用户由 BFF 从 token 派生。
-- `POST /api/bff/promotion/lock|confirm|release`：前端只传快照号、订单号、支付号或原因；promotion-service 会校验快照归属当前 token 用户。
+- `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。
+- `POST /api/bff/promotion/lock|confirm|release|coupons/claim|coupons/exchange|coupons/refund-return`：前端只传业务字段；BFF 会移除顶层 `userId/memberNo/openId/phone/externalUserId` 后注入当前 token 用户，promotion-service 会校验快照或券资产归属。
+- `POST /api/bff/promotion/coupons/exchange` 依赖 promotion-service `promotion_coupon_exchange_code` 真实兑换码表；没有可用兑换码时返回 `PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE`，不 mock 兑换成功。
 - `POST /api/bff/pay/prepay`：前端不传 `userUuid`、`channelOpenId`、`payerId`；BFF 内部根据 token 写入微信 openId 或支付宝 userId。
 - `GET /api/bff/pay/payments/{payNo}`：pay-service 会校验支付流水归属当前 token 用户。
 
@@ -452,6 +459,12 @@ X-Body-Sha256
 | `BffOrderCreateResponse` | `order`、`confirmation`、`promotionLock` |
 | `BffOrderPaymentResponse` | `order`、`prepay`；`prepay.payNo` 为支付流水号 |
 | `OrderOperationResponse` | `orderNo`、`operation`、`status`、`message`、`data`、`operatedAt` |
+| `PromotionMemberCouponsResponse` | `sceneType`、`status`、`coupons`、`statusCounts`；不包含当前用户标识 |
+| `PromotionCouponAssetView` | `couponNo`、`templateNo`、`couponName`、`sceneType`、`couponType`、`thresholdAmountCent`、`discountAmountCent`、`status`、`reason`、`issuedAt`、`validStartAt`、`validEndAt`、`lockedAt`、`usedAt` |
+| `PromotionCouponPackagesResponse` | `sceneType`、`packages`；每个 package 含 `packageNo`、`packageName`、`sceneType`、`coupons`、`claimable`、`reason` |
+| `PromotionCouponTemplateView` | `templateNo`、`templateName`、`sceneType`、`couponType`、`thresholdAmountCent`、`discountAmountCent`、`issueStartAt`、`issueEndAt`、`validStartAt`、`validEndAt`、`totalStock`、`issuedStock`、`remainingStock`、`perUserLimit`、`claimedCount`、`claimable`、`reason` |
+| `PromotionCouponClaimResponse` | `coupon`，结构为 `PromotionCouponAssetView` |
+| `PromotionCouponRefundReturnResponse` | `orderNo`、`refundNo`、`returnedCount`、`returnedCouponNos`、`operatedAt` |
 
 ## 当前公开接口
 

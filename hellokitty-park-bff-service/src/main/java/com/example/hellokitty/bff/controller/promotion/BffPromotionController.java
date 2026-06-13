@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * BFF 促销接口，只做安全校验后的内部转发。
@@ -27,6 +28,14 @@ import java.util.Map;
 public class BffPromotionController {
 
     private static final Logger log = LoggerFactory.getLogger(BffPromotionController.class);
+
+    private static final Set<String> FRONTEND_IDENTITY_FIELDS = Set.of(
+            "userId",
+            "memberNo",
+            "openId",
+            "phone",
+            "externalUserId"
+    );
 
     private final PromotionClient promotionClient;
 
@@ -95,6 +104,49 @@ public class BffPromotionController {
     }
 
     /**
+     * 转发当前用户领券请求。
+     */
+    @PostMapping("/coupons/claim")
+    @Operation(summary = "领取优惠券", description = "BFF 由 JWT 登录态推导当前用户后，转发到 promotion 服务按券模板发券。")
+    public ApiResponse<Map<String, Object>> claimCoupon(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
+        log.info("bff.promotion.coupons.claim templateNo={}", payload.get("templateNo"));
+        return hideCurrentUser(promotionClient.claimCoupon(payload));
+    }
+
+    /**
+     * 转发当前用户兑换券请求。
+     */
+    @PostMapping("/coupons/exchange")
+    @Operation(summary = "兑换优惠券", description = "BFF 由 JWT 登录态推导当前用户后，转发到 promotion 服务占用真实兑换码。")
+    public ApiResponse<Map<String, Object>> exchangeCoupon(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
+        log.info("bff.promotion.coupons.exchange");
+        return hideCurrentUser(promotionClient.exchangeCoupon(payload));
+    }
+
+    /**
+     * 转发当前用户退款退券请求。
+     */
+    @PostMapping("/coupons/refund-return")
+    @Operation(summary = "退款退券", description = "BFF 由 JWT 登录态推导当前用户后，按订单号退回已核销券。")
+    public ApiResponse<Map<String, Object>> refundReturnCoupons(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody Map<String, Object> request
+    ) {
+        Map<String, Object> payload = withCurrentUser(request, user);
+        log.info("bff.promotion.coupons.refund-return orderNo={} refundNo={}",
+                payload.get("orderNo"), payload.get("refundNo"));
+        return hideCurrentUser(promotionClient.refundReturnCoupons(payload));
+    }
+
+    /**
      * 查询当前场景可用券。
      */
     @GetMapping("/coupons/available")
@@ -111,6 +163,7 @@ public class BffPromotionController {
 
     private Map<String, Object> withCurrentUser(Map<String, Object> request, AuthenticatedUser user) {
         Map<String, Object> payload = request == null ? new LinkedHashMap<>() : new LinkedHashMap<>(request);
+        FRONTEND_IDENTITY_FIELDS.forEach(payload::remove);
         payload.put("userId", user.externalUserId());
         return payload;
     }

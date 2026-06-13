@@ -90,6 +90,31 @@ public class MarketingAdminService {
         return marketingAdminRepository.couponInstance(couponNo);
     }
 
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-statistics")
+    public MarketingAdminRecords.MarketingRecord couponInstanceStatistics(Map<String, String> query) {
+        return marketingAdminRepository.couponInstanceStatistics(query);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-operation")
+    public MarketingAdminRecords.MarketingRecord operateCouponInstance(String couponNo, Map<String, Object> payload) {
+        return marketingAdminRepository.operateCouponInstance(couponNo, payload);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-verify-history")
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponInstanceVerifyHistory(
+            String couponNo,
+            Map<String, String> query
+    ) {
+        return marketingAdminRepository.couponInstanceVerifyHistory(couponNo, query);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-coupon-instance-export")
+    public MarketingAdminRecords.MarketingRecord createCouponInstanceExport(Map<String, Object> payload) {
+        return marketingAdminRepository.createCouponInstanceExport(payload);
+    }
+
     @RateLimited(resource = "admin-config-marketing-coupon-package-instance-list")
     public PageResult<MarketingAdminRecords.MarketingRecord> couponPackageInstances(Map<String, String> query) {
         return marketingAdminRepository.couponPackageInstances(query);
@@ -98,5 +123,16 @@ public class MarketingAdminService {
     @RateLimited(resource = "admin-config-marketing-coupon-package-instance-detail")
     public MarketingAdminRecords.MarketingRecord couponPackageInstance(String packageNo) {
         return marketingAdminRepository.couponPackageInstance(packageNo);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-member-coupon-asset-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> memberCouponAssets(Map<String, String> query) {
+        return marketingAdminRepository.memberCouponAssets(query);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-member-coupon-asset-grant")
+    public MarketingAdminRecords.MarketingRecord grantMemberCouponAsset(String memberNo, Map<String, Object> payload) {
+        return marketingAdminRepository.grantMemberCouponAsset(memberNo, payload);
     }
 }

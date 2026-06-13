@@ -97,6 +97,7 @@
 | 营销中心 | 券包 | `MARKETING_COUPON_PACKAGE` | `MARKETING_PACKAGE_EDIT`、`MARKETING_PACKAGE_GRANT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_UPDATE` |
 | 营销中心 | 券批次 | `MARKETING_COUPON_BATCH` | `MARKETING_BATCH_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
 | 营销中心 | 券码 | `MARKETING_COUPON_CODE` | `MARKETING_CODE_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
+| 营销中心 | 三方券库存 | `MARKETING_THIRD_PARTY_COUPON` | `MARKETING_THIRD_PARTY_COUPON_EDIT`、`MARKETING_THIRD_PARTY_COUPON_BATCH` | `API_ADMIN_MARKETING_THIRD_PARTY_COUPON_READ`、`API_ADMIN_MARKETING_THIRD_PARTY_COUPON_WRITE`、`API_ADMIN_MARKETING_THIRD_PARTY_COUPON_OPERATION`、`API_ADMIN_MARKETING_THIRD_PARTY_COUPON_EXPORT` |
 | 营销中心 | 领券活动 | `MARKETING_CLAIM_ACTIVITY` | `MARKETING_CLAIM_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
 | 营销中心 | 发券任务 | `MARKETING_ISSUE_TASK` | `MARKETING_TASK_OPERATION` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE`、`API_ADMIN_MARKETING_OPERATION` |
 | 营销中心 | 人群分组 | `MARKETING_SEGMENT` | `MARKETING_SEGMENT_EDIT` | `API_ADMIN_MARKETING_READ`、`API_ADMIN_MARKETING_CREATE` |
@@ -446,7 +447,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 ### 营销中心
 
-`/api/admin-config/marketing/**` 是后端管理平台营销中心原生接口，覆盖前端 `/customer/marketing/campaigns`、`/customer/marketing/coupons`、`/customer/marketing/coupon-packages`、`/customer/marketing/coupon-batches`、`/customer/marketing/coupon-codes`、`/customer/marketing/claim-activities`、`/customer/marketing/issue-tasks`、`/customer/marketing/segments`、`/customer/marketing/budgets`、`/customer/marketing/mutex-schemes`。前端代理路径应使用 `/admin-config/marketing/**`，不要继续使用裸 `/marketing/**` mock 路径。
+`/api/admin-config/marketing/**` 是后端管理平台营销中心原生接口，覆盖前端 `/customer/marketing/campaigns`、`/customer/marketing/coupons`、`/customer/marketing/coupon-packages`、`/customer/marketing/coupon-batches`、`/customer/marketing/coupon-codes`、`/customer/marketing/third-party-coupons`、`/customer/marketing/claim-activities`、`/customer/marketing/issue-tasks`、`/customer/marketing/member-coupon-assets`、`/customer/marketing/segments`、`/customer/marketing/budgets`、`/customer/marketing/mutex-schemes`。前端代理路径应使用 `/admin-config/marketing/**`，不要继续使用裸 `/marketing/**` mock 路径。
 
 | 领域 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -465,7 +466,13 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances` | query `keyword?`, `memberNo?`, `packageNo?`, `packageId/couponPackageId?`, `source?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 从 CRM 会员券实例按 `packageNo` 聚合，返回 `packageNo/packageId/packageName/memberNo/memberPhone/source/sourceId/sourceName/couponNos/packageStatus/claimAt/expiredAt/operationRecords` |
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances/{packageNo}` | path `packageNo` | `MarketingRecord` | 按券包实例号回查包内券实例；不存在返回 `ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND` |
 | 券实例 | GET | `/api/admin-config/marketing/coupon-instances` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `couponTemplateId?`, `batchId?`, `issueTaskId?`, `activityId?`, `packageNo?`, `source?`, `orderNo?`, `businessType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询会员券实例，支持活动、券包、订单号和业态精确过滤；`memberPhone` 已脱敏 |
+| 券实例 | GET | `/api/admin-config/marketing/coupon-instances/statistics` | query 同券实例列表过滤参数 | `MarketingRecord` | 基于真实 CRM 券实例统计 `totalCount/availableCount/lockedCount/usedCount/expiredCount/voidedCount/memberCount/packageCount/redeemRate` |
+| 券实例 | POST | `/api/admin-config/marketing/coupon-instances/export` | body `filters?`, `columns?`, `exportFormat=xlsx/csv`, `operator?` | `MarketingRecord` | 创建 queued 导出任务，落库筛选快照和当前匹配总数；文件由异步 worker 生成，不返回假下载链接 |
 | 券实例 | GET | `/api/admin-config/marketing/coupon-instances/{couponNo}` | path `couponNo` | `MarketingRecord` | 查询单张会员券实例详情，返回 `activityId/activityName/packageNo/packageId/packageName/orderNo/businessType/storeName/operatorName/deviceId/refundReturnStatus/operationRecords` 等前端可读字段，不暴露会员内部标识 |
+| 券实例 | PATCH | `/api/admin-config/marketing/coupon-instances/{couponNo}/operation` | `operationType=void/expire/unlock`, `remark?`, `operator?` | `MarketingRecord` | 仅支持券实例作废、标记过期、释放锁定；不伪造订单退款或人工核销流水 |
+| 券实例 | GET | `/api/admin-config/marketing/coupon-instances/{couponNo}/verify-history` | query `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 读取 `admin_coupon_verification` 真实核销流水；无流水返回空分页 |
+| 会员券资产 | GET | `/api/admin-config/marketing/member-coupon-assets` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `couponTemplateId?`, `source?`, `businessType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 按会员聚合 CRM 券实例，返回会员脱敏手机号、状态分布和最新券资产 |
+| 会员券资产 | POST | `/api/admin-config/marketing/member-coupon-assets/{memberNo}/grant` | `couponTemplateId/templateId`, `batchId?`, `sendNumber/quantity/count?`, `couponItems?`, `operator?`, `remark?` | `MarketingRecord` | 基于真实会员档案创建 CRM 发券任务、收件人和会员券实例；返回本次生成 `couponNos` |
 | 券批次 | GET | `/api/admin-config/marketing/coupon-batches` | query `keyword?`, `batchStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询发券批次、库存、预算和活动占用 |
 | 券批次 | POST | `/api/admin-config/marketing/coupon-batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 新增券批次 |
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/status` | `MarketingCouponBatchStatusPayload` | `MarketingRecord` | 暂停、恢复、终止和作废类状态调整 |
@@ -474,6 +481,19 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券码 | POST | `/api/admin-config/marketing/coupon-codes/generate` | `MarketingCouponCodeBatchGeneratePayload` | `MarketingRecord[]` | 系统生成自有券码，单次最多生成 500 条 |
 | 券码 | POST | `/api/admin-config/marketing/coupon-codes/import` | `MarketingCouponCodeImportPayload` | `MarketingRecord[]` | 导入三方券码码包，单次最多写入 500 条 |
 | 券码 | PATCH | `/api/admin-config/marketing/coupon-codes/{id}/status` | `MarketingCouponCodeStatusPayload` | `MarketingRecord` | 作废、退款返还、三方券同步重试等状态调整 |
+| 三方券模板 | GET | `/api/admin-config/marketing/third-party-coupons` | query `keyword?`, `providerCode?`, `templateStatus/status?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 分页查询三方兑换券模板和库存汇总 |
+| 三方券模板 | POST | `/api/admin-config/marketing/third-party-coupons` | `thirdPartyCouponId?`, `couponName`, `providerCode?`, `providerName?`, `couponType?`, `faceValueCent?`, `salePriceCent?`, `validStartAt?`, `validEndAt?`, `operator?` 及扩展字段 | `ThirdPartyCouponRecord` | 新增三方券模板；只保存后台库存配置，不调用供应商 API |
+| 三方券模板 | GET | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}` | path `thirdPartyCouponId` | `ThirdPartyCouponRecord` | 查询三方券模板详情，不存在返回 `ADMIN_THIRD_PARTY_COUPON_NOT_FOUND` |
+| 三方券模板 | PUT | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}` | 同新增字段 | `ThirdPartyCouponRecord` | 编辑三方券模板 |
+| 三方券模板 | PATCH | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/operation` | `operation/operationType/action=enable/disable/archive`, `templateStatus?`, `remark?`, `operator?` | `ThirdPartyCouponRecord` | 变更模板运营状态；不触发智游宝、深大或 BFF worker |
+| 三方券批次 | GET | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches` | query `keyword?`, `batchStatus/status?`, `uploadStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 查询指定模板下的三方券导入批次 |
+| 三方券批次 | POST | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches` | `batchId?`, `batchName`, `providerBatchNo?`, `fileName/importFileName?`, `codes/codeRows/rows/items[]`, `operator?` | `ThirdPartyCouponRecord` | 创建导入批次并把请求里的真实券码写入 `admin_third_party_coupon_code`；空码或重复码进入上传失败快照 |
+| 三方券批次 | PATCH | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/operation` | `operation/operationType/action=pause/resume/close/void/archive`, `batchStatus?`, `remark?`, `operator?` | `ThirdPartyCouponRecord` | 变更批次状态；`void` 会作废本批次 `available/failed` 库存码 |
+| 三方券上传记录 | GET | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/upload-records` | query `keyword?`, `status/uploadStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 查询批次导入上传记录和失败行快照 |
+| 三方券上传记录 | POST | `/api/admin-config/marketing/third-party-coupon-uploads/{uploadRecordId}/failures/export` | `operator?` | `ThirdPartyCouponRecord` | 根据上传失败快照生成 CSV 文件，返回 `exportId/downloadUrl/filePath/status=finished` |
+| 三方券批次 | GET | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/statistics` | path `batchId` | `ThirdPartyCouponRecord` | 统计 `totalCount/availableCount/lockedCount/usedCount/voidedCount/expiredCount/failedCount` |
+| 三方券码库存 | GET | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes` | query `keyword?`, `codeStatus/status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 分页查询指定批次三方券码库存 |
+| 三方券码库存 | POST | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes/export` | `keyword?`, `codeStatus/status?`, `operator?` | `ThirdPartyCouponRecord` | 按筛选条件生成 CSV 码清单，单次最多导出 50000 条 |
 | 领券活动 | GET | `/api/admin-config/marketing/claim-activities` | query `keyword?`, `activityStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询免费领券和积分兑换领券活动 |
 | 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动 |
 | 领券活动 | PATCH | `/api/admin-config/marketing/claim-activities/{id}/operation` | `MarketingClaimActivityOperationPayload` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步 |
@@ -497,6 +517,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；大批量或无显式小批量收件人的任务返回 `taskStatus=ready`、`syncStatus=READY`，等待后续 worker，不伪造成成功。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
 - 券实例字段为 `couponNo/memberNo/memberName/memberPhone/couponTemplateId/batchId/issueTaskId/couponStatus/claimAt/lockedAt/redeemedAt/expiredAt/source`，其中 `memberPhone` 脱敏。
+- 三方券库存接口是管理后台库存域：写入 `admin_third_party_coupon_*` 表，不写 `crm_member_coupon_instance`、不创建 CRM 发券任务、不触发 BFF worker，也不对接智游宝/深大供应商 API。
+- 三方券批次 POST 只导入请求中真实提供的 `codes/codeRows/rows/items[]`，不会自动生成或 mock 券码；导入失败明细和码清单导出会生成真实 CSV 文件并记录导出任务。
 - 该接口是管理后台配置接口，必须携带后台控制台 `Authorization: Bearer <accessToken>`；不使用小程序 BFF token，也不要求小程序签名。
 - 小程序会员相关当前用户身份仍只能由 BFF token 服务端转换；营销管理端不得要求前端提交或读取会员内部标识。
 

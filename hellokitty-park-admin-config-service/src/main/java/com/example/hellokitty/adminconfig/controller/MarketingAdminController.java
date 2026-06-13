@@ -158,11 +158,64 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.couponInstances(query));
     }
 
+    @GetMapping("/coupon-instances/statistics")
+    @Operation(summary = "查询会员券实例统计", description = "按券实例列表同一套筛选条件统计总数、状态分布、会员数、券包数和核销率。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-statistics")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> couponInstanceStatistics(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.couponInstanceStatistics(query));
+    }
+
+    @PostMapping("/coupon-instances/export")
+    @Operation(summary = "创建会员券实例导出任务", description = "记录真实筛选快照和当前匹配总数，文件由后续异步 worker 生成。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-export")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCouponInstanceExport(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.createCouponInstanceExport(payload));
+    }
+
     @GetMapping("/coupon-instances/{couponNo}")
     @Operation(summary = "查询会员券实例详情", description = "按 couponNo 查询单张会员券实例，合并活动、券包、订单、核销、退款返还和操作流水字段，不返回会员内部标识。")
     @RateLimited(resource = "admin-config-http-marketing-coupon-instance-detail")
     public ApiResponse<MarketingAdminRecords.MarketingRecord> couponInstance(@PathVariable String couponNo) {
         return ApiResponse.ok(marketingAdminService.couponInstance(couponNo));
+    }
+
+    @PatchMapping("/coupon-instances/{couponNo}/operation")
+    @Operation(summary = "运营会员券实例", description = "支持作废、标记过期、释放锁定；不模拟订单退款或人工核销流水。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateCouponInstance(
+            @PathVariable String couponNo,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.operateCouponInstance(couponNo, payload));
+    }
+
+    @GetMapping("/coupon-instances/{couponNo}/verify-history")
+    @Operation(summary = "查询会员券实例核销历史", description = "读取真实 admin_coupon_verification 核销流水，不构造 mock 记录。")
+    @RateLimited(resource = "admin-config-http-marketing-coupon-instance-verify-history")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponInstanceVerifyHistory(
+            @PathVariable String couponNo,
+            @RequestParam Map<String, String> query
+    ) {
+        return ApiResponse.ok(marketingAdminService.couponInstanceVerifyHistory(couponNo, query));
+    }
+
+    @GetMapping("/member-coupon-assets")
+    @Operation(summary = "分页查询会员券资产", description = "按会员聚合 CRM 会员券实例，返回状态分布和最新券资产。")
+    @RateLimited(resource = "admin-config-http-marketing-member-coupon-asset-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> memberCouponAssets(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.memberCouponAssets(query));
+    }
+
+    @PostMapping("/member-coupon-assets/{memberNo}/grant")
+    @Operation(summary = "给会员发券", description = "基于真实会员档案创建 CRM 发券任务、收件人和会员券实例。")
+    @RateLimited(resource = "admin-config-http-marketing-member-coupon-asset-grant")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> grantMemberCouponAsset(
+            @PathVariable String memberNo,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.grantMemberCouponAsset(memberNo, payload));
     }
 
     @GetMapping("/coupon-batches")

@@ -2,9 +2,13 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceStatisticsRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceVerifyHistoryRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.IssueRecipientRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCouponAssetRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -55,6 +59,9 @@ public class MarketingAdminRepository {
     private static final Set<String> SYNC_ISSUE_MODES = Set.of("SINGLE", "IMPORT", "SEGMENT", "TARGETED");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<Object>> LIST_TYPE = new TypeReference<>() {
     };
 
     private final MarketingAdminMapper marketingAdminMapper;
@@ -220,44 +227,33 @@ public class MarketingAdminRepository {
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
-        Map<String, String> safeQuery = query == null ? Map.of() : query;
-        PageWindow window = pageWindow(safeQuery);
-        String status = crmCouponStatusQuery(firstNonBlank(safeQuery.get("couponStatus"), safeQuery.get("status")));
-        String keyword = trimToNull(safeQuery.get("keyword"));
-        String memberNo = trimToNull(safeQuery.get("memberNo"));
-        String couponTemplateId = trimToNull(safeQuery.get("couponTemplateId"));
-        String batchId = trimToNull(safeQuery.get("batchId"));
-        String issueTaskId = trimToNull(safeQuery.get("issueTaskId"));
-        String source = trimToNull(safeQuery.get("source"));
-        String activityId = trimToNull(safeQuery.get("activityId"));
-        String packageNo = trimToNull(safeQuery.get("packageNo"));
-        String orderNo = trimToNull(safeQuery.get("orderNo"));
-        String businessType = crmSceneTypeQuery(safeQuery.get("businessType"));
+        CouponInstanceQuery criteria = couponInstanceQuery(query);
+        PageWindow window = pageWindow(query == null ? Map.of() : query);
         long total = marketingAdminMapper.countCouponInstances(
-                status,
-                keyword,
-                memberNo,
-                couponTemplateId,
-                batchId,
-                issueTaskId,
-                source,
-                activityId,
-                packageNo,
-                orderNo,
-                businessType
+                criteria.status(),
+                criteria.keyword(),
+                criteria.memberNo(),
+                criteria.couponTemplateId(),
+                criteria.batchId(),
+                criteria.issueTaskId(),
+                criteria.source(),
+                criteria.activityId(),
+                criteria.packageNo(),
+                criteria.orderNo(),
+                criteria.businessType()
         );
         List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findCouponInstances(
-                        status,
-                        keyword,
-                        memberNo,
-                        couponTemplateId,
-                        batchId,
-                        issueTaskId,
-                        source,
-                        activityId,
-                        packageNo,
-                        orderNo,
-                        businessType,
+                        criteria.status(),
+                        criteria.keyword(),
+                        criteria.memberNo(),
+                        criteria.couponTemplateId(),
+                        criteria.batchId(),
+                        criteria.issueTaskId(),
+                        criteria.source(),
+                        criteria.activityId(),
+                        criteria.packageNo(),
+                        criteria.orderNo(),
+                        criteria.businessType(),
                         window.limit(),
                         window.offset()
                 )
@@ -273,6 +269,221 @@ public class MarketingAdminRepository {
             throw new BizException("ADMIN_MARKETING_COUPON_INSTANCE_NOT_FOUND", "会员券实例不存在");
         }
         return toCouponInstanceRecord(row);
+    }
+
+    public MarketingAdminRecords.MarketingRecord couponInstanceStatistics(Map<String, String> query) {
+        CouponInstanceQuery criteria = couponInstanceQuery(query);
+        CouponInstanceStatisticsRow row = marketingAdminMapper.couponInstanceStatistics(
+                criteria.status(),
+                criteria.keyword(),
+                criteria.memberNo(),
+                criteria.couponTemplateId(),
+                criteria.batchId(),
+                criteria.issueTaskId(),
+                criteria.source(),
+                criteria.activityId(),
+                criteria.packageNo(),
+                criteria.orderNo(),
+                criteria.businessType()
+        );
+        long total = row == null ? 0 : row.totalCount();
+        long used = row == null ? 0 : row.usedCount();
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("totalCount", total);
+        view.put("availableCount", row == null ? 0 : row.availableCount());
+        view.put("lockedCount", row == null ? 0 : row.lockedCount());
+        view.put("usedCount", used);
+        view.put("redeemedCount", used);
+        view.put("expiredCount", row == null ? 0 : row.expiredCount());
+        view.put("voidedCount", row == null ? 0 : row.voidedCount());
+        view.put("activeCount", row == null ? 0 : row.availableCount() + row.lockedCount());
+        view.put("memberCount", row == null ? 0 : row.memberCount());
+        view.put("packageCount", row == null ? 0 : row.packageCount());
+        view.put("redeemRate", total == 0 ? 0 : Math.round((used * 10000.0d) / total) / 100.0d);
+        return new MarketingAdminRecords.MarketingRecord(view);
+    }
+
+    public MarketingAdminRecords.MarketingRecord operateCouponInstance(String couponNo, Map<String, Object> payload) {
+        CouponInstanceRow row = requireCouponInstanceRow(couponNo);
+        Map<String, Object> request = mutablePayload(payload);
+        String operation = normalizeCouponInstanceOperation(request);
+        CouponInstanceOperationPlan plan = couponInstanceOperationPlan(operation);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> operationRecord = couponInstanceOperationRecord(
+                operation,
+                couponInstanceOperationDescription(operation),
+                normalizeOperator(text(request.get("operator"))),
+                text(request.get("remark")),
+                now
+        );
+        int updated = marketingAdminMapper.updateCouponInstanceOperation(
+                row.couponNo(),
+                plan.targetStatus(),
+                plan.operationType(),
+                plan.allowedStatuses(),
+                writeJsonValue(List.of(operationRecord), List.of()),
+                now
+        );
+        if (updated != 1) {
+            throw new BizException(
+                    "ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_NOT_ALLOWED",
+                    "当前券状态不允许" + couponInstanceOperationDescription(operation) + "：" + row.couponStatus()
+            );
+        }
+        return couponInstance(row.couponNo());
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponInstanceVerifyHistory(
+            String couponNo,
+            Map<String, String> query
+    ) {
+        CouponInstanceRow row = requireCouponInstanceRow(couponNo);
+        PageWindow window = pageWindow(query == null ? Map.of() : query);
+        long total = marketingAdminMapper.countCouponInstanceVerifyHistory(row.couponNo());
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findCouponInstanceVerifyHistory(
+                        row.couponNo(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toCouponInstanceVerifyHistoryRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public MarketingAdminRecords.MarketingRecord createCouponInstanceExport(Map<String, Object> payload) {
+        Map<String, Object> request = mutablePayload(payload);
+        Map<String, Object> filters = couponInstanceExportFilters(request);
+        Map<String, String> query = stringQuery(filters);
+        CouponInstanceQuery criteria = couponInstanceQuery(query);
+        long total = marketingAdminMapper.countCouponInstances(
+                criteria.status(),
+                criteria.keyword(),
+                criteria.memberNo(),
+                criteria.couponTemplateId(),
+                criteria.batchId(),
+                criteria.issueTaskId(),
+                criteria.source(),
+                criteria.activityId(),
+                criteria.packageNo(),
+                criteria.orderNo(),
+                criteria.businessType()
+        );
+        Object columns = exportColumns(request.get("columns"));
+        String exportFormat = normalizeExportFormat(text(request.get("exportFormat")));
+        String operator = normalizeOperator(text(request.get("operator")));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String taskId = "MKT-CPN-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        String taskName = "优惠券实例导出-" + now.toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        marketingAdminMapper.insertCouponInstanceExportTask(
+                taskId,
+                taskName,
+                exportFormat,
+                "queued",
+                total,
+                writeJsonValue(filters, Map.of()),
+                writeJsonValue(columns, List.of()),
+                operator,
+                now
+        );
+        CouponInstanceExportTaskRow row = marketingAdminMapper.findCouponInstanceExportTaskById(taskId);
+        return toCouponInstanceExportTask(row == null
+                ? new CouponInstanceExportTaskRow(
+                taskId,
+                taskName,
+                exportFormat,
+                "queued",
+                total,
+                writeJsonValue(filters, Map.of()),
+                writeJsonValue(columns, List.of()),
+                operator,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                now,
+                now
+        )
+                : row);
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> memberCouponAssets(Map<String, String> query) {
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery);
+        String status = crmCouponStatusQuery(firstNonBlank(safeQuery.get("couponStatus"), safeQuery.get("status")));
+        String keyword = trimToNull(safeQuery.get("keyword"));
+        String memberNo = trimToNull(safeQuery.get("memberNo"));
+        String couponTemplateId = trimToNull(safeQuery.get("couponTemplateId"));
+        String source = trimToNull(safeQuery.get("source"));
+        String businessType = crmSceneTypeQuery(safeQuery.get("businessType"));
+        long total = marketingAdminMapper.countMemberCouponAssets(status, keyword, memberNo, couponTemplateId, source, businessType);
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findMemberCouponAssets(
+                        status,
+                        keyword,
+                        memberNo,
+                        couponTemplateId,
+                        source,
+                        businessType,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toMemberCouponAssetRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public MarketingAdminRecords.MarketingRecord grantMemberCouponAsset(String memberNo, Map<String, Object> payload) {
+        String normalizedMemberNo = trimToNull(memberNo);
+        if (normalizedMemberNo == null) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在");
+        }
+        MemberProfileRow member = marketingAdminMapper.findMemberProfileByMemberNo(normalizedMemberNo);
+        if (member == null) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在或已停用");
+        }
+        Map<String, Object> request = mutablePayload(payload);
+        int sendNumber = Math.max(1, intValue(firstNonNull(
+                request.get("sendNumber"),
+                request.get("quantity"),
+                request.get("count")
+        ), 1));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        List<CouponIssueItem> items = couponIssueItems(request, request, sendNumber);
+        int instanceCount = totalIssueQuantity(items);
+        if (instanceCount > SMALL_SYNC_LIMIT) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_COUPON_GRANT_TOO_LARGE", "会员发券数量超过 P0 同步发放上限");
+        }
+        String taskId = "task_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> taskPayload = memberCouponGrantTaskPayload(taskId, request, member, instanceCount, now);
+        MarketingAdminRecords.MarketingRecord taskRecord = persist(RecordType.ISSUE_TASK, taskId, taskPayload, now, true);
+        upsertCrmIssueTask(taskId, taskRecord, now, "MANUAL");
+        IssueExecutionResult result = issueCouponInstances(taskId, "MANUAL", List.of(member), items, taskRecord, now);
+        Map<String, Object> completedTask = new LinkedHashMap<>(taskRecord);
+        completedTask.put("taskStatus", result.failCount() > 0 ? "partiallyCompleted" : "completed");
+        completedTask.put("syncStatus", result.failCount() > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED");
+        completedTask.put("successCount", result.successCount());
+        completedTask.put("failCount", result.failCount());
+        completedTask.put("skippedCount", result.skippedCount());
+        completedTask.put("executedAt", formatTime(now));
+        MarketingAdminRecords.MarketingRecord completedRecord = persist(RecordType.ISSUE_TASK, taskId, completedTask, now, false);
+        upsertCrmIssueTask(taskId, completedRecord, now, "MANUAL");
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("taskId", taskId);
+        view.put("memberNo", member.memberNo());
+        view.put("memberName", member.memberName());
+        view.put("memberPhone", maskPhone(member.memberPhone()));
+        view.put("couponNos", result.couponNos());
+        view.put("successCount", result.successCount());
+        view.put("failCount", result.failCount());
+        view.put("skippedCount", result.skippedCount());
+        view.put("taskStatus", completedRecord.get("taskStatus"));
+        view.put("syncStatus", completedRecord.get("syncStatus"));
+        view.put("createdAt", formatTime(now));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponPackageInstances(Map<String, String> query) {
@@ -528,6 +739,7 @@ public class MarketingAdminRepository {
         int successCount = 0;
         int failCount = 0;
         int skippedCount = 0;
+        List<String> couponNos = new ArrayList<>();
         String operator = normalizeOperator(text(taskPayload.get("operator")));
         OffsetDateTime expiredAt = parseApiTime(firstNonBlank(
                 text(taskPayload.get("expiredAt")),
@@ -546,6 +758,11 @@ public class MarketingAdminRepository {
                             "packageNo",
                             "packageId",
                             "packageName",
+                            "couponTemplateName",
+                            "templateName",
+                            "batchTitle",
+                            "brandId",
+                            "brandName",
                             "sourceName",
                             "sourceId",
                             "businessType",
@@ -613,10 +830,11 @@ public class MarketingAdminRepository {
                             now
                     );
                     successCount++;
+                    couponNos.add(couponNo);
                 }
             }
         }
-        return new IssueExecutionResult(successCount, failCount, skippedCount);
+        return new IssueExecutionResult(successCount, failCount, skippedCount, couponNos);
     }
 
     private void insertMissingMemberRecipients(
@@ -736,6 +954,44 @@ public class MarketingAdminRepository {
         task.put("remark", text(request.get("remark")));
         task.put("createdAt", formatTime(now));
         task.put("operationRecords", List.of(operationRecord("grantPackage", "赠送券包创建发券任务")));
+        return task;
+    }
+
+    private Map<String, Object> memberCouponGrantTaskPayload(
+            String taskId,
+            Map<String, Object> request,
+            MemberProfileRow member,
+            int instanceCount,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> task = new LinkedHashMap<>(request);
+        task.put("taskId", taskId);
+        task.put("taskName", firstText(text(request.get("taskName")), "会员发券-" + firstText(member.memberName(), member.memberNo())));
+        task.put("taskType", "MEMBER_COUPON_GRANT");
+        task.put("issueMode", "SINGLE");
+        task.put("source", firstText(text(request.get("source")), "MANUAL"));
+        task.put("sourceName", firstText(text(request.get("sourceName")), "后台会员发券"));
+        task.put("memberNo", member.memberNo());
+        task.put("memberName", member.memberName());
+        task.put("memberPhone", member.memberPhone());
+        task.put("couponTemplateId", firstText(
+                text(request.get("couponTemplateId")),
+                text(request.get("templateId")),
+                firstListText(request.get("couponTemplateIds")),
+                "coupon_template"
+        ));
+        task.put("batchId", firstText(text(request.get("batchId")), "batch_default"));
+        task.put("estimatedMembers", 1);
+        task.put("estimatedCoupons", instanceCount);
+        task.put("approvalStatus", "approved");
+        task.put("taskStatus", "running");
+        task.put("syncStatus", "RUNNING");
+        task.put("successCount", 0);
+        task.put("failCount", 0);
+        task.put("skippedCount", 0);
+        task.put("operator", normalizeOperator(text(request.get("operator"))));
+        task.put("createdAt", formatTime(now));
+        task.put("operationRecords", List.of(operationRecord("grantMemberCoupon", "后台会员发券创建发券任务")));
         return task;
     }
 
@@ -1033,9 +1289,30 @@ public class MarketingAdminRepository {
         }
     }
 
+    private List<Object> readJsonList(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            List<Object> payload = objectMapper.readValue(json, LIST_TYPE);
+            return payload == null ? List.of() : payload;
+        } catch (Exception exception) {
+            log.warn("解析营销列表 JSON 失败 message={}", exception.getMessage());
+            return List.of();
+        }
+    }
+
     private String writeJson(Map<String, Object> value) {
         try {
             return objectMapper.writeValueAsString(value == null ? Map.of() : value);
+        } catch (JacksonException exception) {
+            throw new BizException("ADMIN_MARKETING_JSON_INVALID", "营销配置 JSON 字段不合法");
+        }
+    }
+
+    private String writeJsonValue(Object value, Object defaultValue) {
+        try {
+            return objectMapper.writeValueAsString(value == null ? defaultValue : value);
         } catch (JacksonException exception) {
             throw new BizException("ADMIN_MARKETING_JSON_INVALID", "营销配置 JSON 字段不合法");
         }
@@ -1201,6 +1478,73 @@ public class MarketingAdminRepository {
         return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
     }
 
+    private MarketingAdminRecords.MarketingRecord toCouponInstanceVerifyHistoryRecord(CouponInstanceVerifyHistoryRow row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("verificationNo", row.verificationNo());
+        view.put("couponCode", row.couponCode());
+        view.put("couponName", row.couponName());
+        view.put("status", row.status());
+        view.put("operatorName", row.operatorName());
+        view.put("deviceNo", row.deviceNo());
+        view.put("vendorCode", row.vendorCode());
+        view.put("vendorMessage", row.vendorMessage());
+        view.put("vendorTransaction", row.vendorTransaction());
+        view.put("vendorReference", row.vendorReference());
+        view.put("message", row.message());
+        view.put("recordedAt", nullableTime(row.recordedAt()));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
+    }
+
+    private MarketingAdminRecords.MarketingRecord toMemberCouponAssetRecord(MemberCouponAssetRow row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("memberNo", row.memberNo());
+        view.put("memberName", row.memberName());
+        view.put("memberPhone", maskPhone(row.memberPhone()));
+        view.put("totalCount", row.totalCount());
+        view.put("availableCount", row.availableCount());
+        view.put("lockedCount", row.lockedCount());
+        view.put("usedCount", row.usedCount());
+        view.put("redeemedCount", row.usedCount());
+        view.put("expiredCount", row.expiredCount());
+        view.put("voidedCount", row.voidedCount());
+        view.put("activeCount", row.availableCount() + row.lockedCount());
+        view.put("latestCouponNo", row.latestCouponNo());
+        view.put("latestClaimAt", nullableTime(row.latestClaimAt()));
+        view.put("latestUsedAt", nullableTime(row.latestUsedAt()));
+        view.put("latestExpiredAt", nullableTime(row.latestExpiredAt()));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
+    }
+
+    private MarketingAdminRecords.MarketingRecord toCouponInstanceExportTask(CouponInstanceExportTaskRow row) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        String taskName = firstText(row.taskName(), "优惠券实例导出-" + row.taskId());
+        String exportFormat = firstText(row.exportFormat(), "xlsx");
+        view.put("taskId", row.taskId());
+        view.put("exportId", row.taskId());
+        view.put("exportTaskNo", row.taskId());
+        view.put("taskName", taskName);
+        view.put("exportType", "couponInstances");
+        view.put("exportObject", "couponInstances");
+        view.put("exportFormat", exportFormat);
+        view.put("status", row.status());
+        view.put("taskStatus", row.status());
+        view.put("totalCount", row.totalCount());
+        view.put("fileName", taskName + "." + exportFormat);
+        view.put("filters", readPayload(row.filters()));
+        view.put("columns", readJsonList(row.columns()));
+        view.put("operatorName", row.operatorName());
+        view.put("downloadUrl", row.downloadUrl());
+        view.put("filePath", row.filePath());
+        view.put("failureReason", row.failureReason());
+        view.put("failedReason", row.failureReason());
+        view.put("startedAt", nullableTime(row.startedAt()));
+        view.put("finishedAt", nullableTime(row.finishedAt()));
+        view.put("expiresAt", nullableTime(row.expiresAt()));
+        view.put("createdAt", nullableTime(row.createdAt()));
+        view.put("updatedAt", nullableTime(row.updatedAt()));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
+    }
+
     private String firstPayloadText(List<CouponInstanceRow> rows, String... keys) {
         for (CouponInstanceRow row : rows) {
             Map<String, Object> payload = readPayload(row.payload());
@@ -1363,6 +1707,85 @@ public class MarketingAdminRepository {
         return new PageWindow(safeSize, (safePage - 1) * safeSize);
     }
 
+    private CouponInstanceQuery couponInstanceQuery(Map<String, String> query) {
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        return new CouponInstanceQuery(
+                crmCouponStatusQuery(firstNonBlank(safeQuery.get("couponStatus"), safeQuery.get("status"))),
+                trimToNull(safeQuery.get("keyword")),
+                trimToNull(safeQuery.get("memberNo")),
+                trimToNull(safeQuery.get("couponTemplateId")),
+                trimToNull(safeQuery.get("batchId")),
+                trimToNull(safeQuery.get("issueTaskId")),
+                trimToNull(safeQuery.get("source")),
+                trimToNull(safeQuery.get("activityId")),
+                trimToNull(safeQuery.get("packageNo")),
+                trimToNull(safeQuery.get("orderNo")),
+                crmSceneTypeQuery(safeQuery.get("businessType"))
+        );
+    }
+
+    private CouponInstanceRow requireCouponInstanceRow(String couponNo) {
+        CouponInstanceRow row = marketingAdminMapper.findCouponInstanceByCouponNo(couponNo);
+        if (row == null) {
+            throw new BizException("ADMIN_MARKETING_COUPON_INSTANCE_NOT_FOUND", "会员券实例不存在");
+        }
+        return row;
+    }
+
+    private Map<String, Object> couponInstanceExportFilters(Map<String, Object> request) {
+        Map<String, Object> filters = new LinkedHashMap<>();
+        Object rawFilters = request.get("filters");
+        if (rawFilters instanceof Map<?, ?> map) {
+            filters.putAll(stringMap(map));
+        }
+        for (String key : List.of(
+                "keyword",
+                "couponStatus",
+                "status",
+                "memberNo",
+                "couponTemplateId",
+                "batchId",
+                "issueTaskId",
+                "activityId",
+                "packageNo",
+                "source",
+                "orderNo",
+                "businessType"
+        )) {
+            Object value = request.get(key);
+            if (value != null) {
+                filters.putIfAbsent(key, value);
+            }
+        }
+        return filters;
+    }
+
+    private Map<String, String> stringQuery(Map<String, Object> source) {
+        Map<String, String> query = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            String value = text(entry.getValue());
+            if (StringUtils.hasText(value)) {
+                query.put(entry.getKey(), value.trim());
+            }
+        }
+        return query;
+    }
+
+    private Object exportColumns(Object value) {
+        if (value instanceof Collection<?> collection) {
+            return new ArrayList<>(collection);
+        }
+        return List.of();
+    }
+
+    private String normalizeExportFormat(String value) {
+        String normalized = firstText(value, "xlsx").toLowerCase(Locale.ROOT);
+        if (!Set.of("xlsx", "csv").contains(normalized)) {
+            throw new BizException("ADMIN_MARKETING_EXPORT_FORMAT_INVALID", "exportFormat 不合法");
+        }
+        return normalized;
+    }
+
     private String formatTime(OffsetDateTime value) {
         if (value == null) {
             return formatTime(OffsetDateTime.now());
@@ -1478,6 +1901,70 @@ public class MarketingAdminRepository {
             case "cancel" -> "cancel";
             default -> normalized;
         };
+    }
+
+    private String normalizeCouponInstanceOperation(Map<String, Object> payload) {
+        String value = firstNonBlank(
+                text(payload.get("operationType")),
+                text(payload.get("operation")),
+                text(payload.get("action")),
+                text(payload.get("operateType")),
+                text(payload.get("targetStatus")),
+                text(payload.get("status"))
+        );
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_REQUIRED", "operationType 不能为空");
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return switch (normalized) {
+            case "void", "voided", "cancel", "canceled", "cancelled", "disable", "disabled" -> "void";
+            case "expire", "expired" -> "expire";
+            case "unlock", "release", "released" -> "unlock";
+            default -> throw new BizException(
+                    "ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_INVALID",
+                    "券实例运营动作不支持：" + value
+            );
+        };
+    }
+
+    private CouponInstanceOperationPlan couponInstanceOperationPlan(String operation) {
+        return switch (operation) {
+            case "void" -> new CouponInstanceOperationPlan("VOIDED", "void", List.of("AVAILABLE", "LOCKED"));
+            case "expire" -> new CouponInstanceOperationPlan("EXPIRED", "expire", List.of("AVAILABLE", "LOCKED"));
+            case "unlock" -> new CouponInstanceOperationPlan("AVAILABLE", "unlock", List.of("LOCKED"));
+            default -> throw new BizException(
+                    "ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_INVALID",
+                    "券实例运营动作不支持：" + operation
+            );
+        };
+    }
+
+    private String couponInstanceOperationDescription(String operation) {
+        return switch (operation) {
+            case "void" -> "作废券实例";
+            case "expire" -> "标记券实例过期";
+            case "unlock" -> "释放券实例锁定";
+            default -> "操作券实例";
+        };
+    }
+
+    private Map<String, Object> couponInstanceOperationRecord(
+            String operation,
+            String description,
+            String operator,
+            String remark,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("id", "coupon_op_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+        record.put("recordId", record.get("id"));
+        record.put("action", operation);
+        record.put("operateType", operation);
+        record.put("operator", operator);
+        record.put("operatedAt", formatTime(now));
+        record.put("description", description);
+        record.put("remark", firstText(remark, description));
+        return record;
     }
 
     private String operationDescription(String operation) {
@@ -1798,7 +2285,25 @@ public class MarketingAdminRepository {
     private record CouponIssueItem(String couponTemplateId, String batchId, int quantity, Map<String, Object> payload) {
     }
 
-    private record IssueExecutionResult(int successCount, int failCount, int skippedCount) {
+    private record IssueExecutionResult(int successCount, int failCount, int skippedCount, List<String> couponNos) {
+    }
+
+    private record CouponInstanceQuery(
+            String status,
+            String keyword,
+            String memberNo,
+            String couponTemplateId,
+            String batchId,
+            String issueTaskId,
+            String source,
+            String activityId,
+            String packageNo,
+            String orderNo,
+            String businessType
+    ) {
+    }
+
+    private record CouponInstanceOperationPlan(String targetStatus, String operationType, List<String> allowedStatuses) {
     }
 
     public enum RecordType {

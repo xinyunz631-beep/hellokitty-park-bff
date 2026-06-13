@@ -10,7 +10,9 @@ import com.example.hellokitty.promotion.mapper.PromotionActivityMapper;
 import com.example.hellokitty.promotion.mapper.PromotionHolidayCalendarMapper;
 import com.example.hellokitty.promotion.mapper.PromotionMemberCouponMapper;
 import com.example.hellokitty.promotion.repository.model.PromotionActivityRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
@@ -24,7 +26,7 @@ import java.util.Optional;
  * 基于 MyBatis XML SQL 的促销数据仓库。
  */
 @Repository
-@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "false")
+@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "false", matchIfMissing = true)
 public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
     private final PromotionActivityMapper activityMapper;
@@ -64,6 +66,77 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public List<PromotionCouponAssetRecord> findMemberCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            CouponStatus status,
+            OffsetDateTime bizTime
+    ) {
+        String scene = sceneType == null ? null : sceneType.name();
+        String couponStatus = status == null ? null : status.name();
+        return memberCouponMapper.selectMemberCoupons(userId, scene, couponStatus, bizTime);
+    }
+
+    @Override
+    public PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime) {
+        return memberCouponMapper.selectMemberCoupon(userId, couponNo, bizTime);
+    }
+
+    @Override
+    public List<PromotionCouponTemplateRecord> findClaimableTemplates(
+            String userId,
+            PromotionSceneType sceneType,
+            OffsetDateTime bizTime
+    ) {
+        String scene = sceneType == null ? null : sceneType.name();
+        return memberCouponMapper.selectClaimableTemplates(userId, scene, bizTime);
+    }
+
+    @Override
+    public PromotionCouponTemplateRecord lockClaimableTemplate(
+            String userId,
+            String templateNo,
+            OffsetDateTime bizTime
+    ) {
+        return memberCouponMapper.selectClaimableTemplateForUpdate(userId, templateNo, bizTime);
+    }
+
+    @Override
+    public PromotionCouponTemplateRecord lockExchangeTemplate(
+            String userId,
+            String exchangeCode,
+            OffsetDateTime bizTime
+    ) {
+        return memberCouponMapper.selectExchangeTemplateForUpdate(userId, exchangeCode, bizTime);
+    }
+
+    @Override
+    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId) {
+        int stockAffected = memberCouponMapper.increaseIssuedStock(template.getTemplateNo());
+        if (stockAffected == 0) {
+            throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
+        }
+        int inserted = memberCouponMapper.insertMemberCoupon(
+                couponNo,
+                template.getTemplateNo(),
+                userId,
+                template.getSceneType(),
+                template.getValidEndAt()
+        );
+        if (inserted == 0) {
+            throw new BizException("PROMOTION_COUPON_ISSUE_FAILED", "优惠券发放失败");
+        }
+    }
+
+    @Override
+    public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+        int affected = memberCouponMapper.markExchangeCodeUsed(exchangeCode, userId, couponNo);
+        if (affected == 0) {
+            throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不可用");
+        }
+    }
+
+    @Override
     public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
         PromotionHolidayRecord record = holidayCalendarMapper.selectHoliday(sceneType.name(), holidayDate);
         if (record == null) {
@@ -93,11 +166,33 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         if (affected == 0) {
             throw new BizException("PROMOTION_COUPON_NOT_LOCKED", "优惠券未锁定，不能核销");
         }
+        memberCouponMapper.increaseTemplateUsedStockByCouponNo(couponNo);
     }
 
     @Override
     public void releaseCoupon(String couponNo) {
         memberCouponMapper.releaseCoupon(couponNo);
+    }
+
+    @Override
+    public List<PromotionCouponAssetRecord> findUsedCouponsForRefund(
+            String userId,
+            String orderNo,
+            OffsetDateTime bizTime
+    ) {
+        return memberCouponMapper.selectUsedCouponsForRefund(userId, orderNo, bizTime);
+    }
+
+    @Override
+    public int refundReturnCoupons(String userId, String orderNo) {
+        return memberCouponMapper.refundReturnCoupons(userId, orderNo);
+    }
+
+    @Override
+    public void decreaseTemplateUsedStock(String templateNo, long count) {
+        if (count > 0) {
+            memberCouponMapper.decreaseTemplateUsedStock(templateNo, count);
+        }
     }
 
     private PromotionActivity toActivity(PromotionActivityRecord record) {

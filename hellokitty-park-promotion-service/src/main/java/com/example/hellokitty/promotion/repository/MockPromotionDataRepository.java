@@ -1,10 +1,13 @@
 package com.example.hellokitty.promotion.repository;
 
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.service.PromotionMockData;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
@@ -19,7 +22,7 @@ import java.util.Optional;
  * 本地 mock 数据仓库，用于没有数据库时跑通促销链路和单元测试。
  */
 @Repository
-@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "true")
 public class MockPromotionDataRepository implements PromotionDataRepository {
 
     private final PromotionMockData mockData;
@@ -51,6 +54,66 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public List<PromotionCouponAssetRecord> findMemberCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            CouponStatus status,
+            OffsetDateTime bizTime
+    ) {
+        return mockData.findAllCoupons(userId).stream()
+                .filter(coupon -> sceneType == null || coupon.getSceneType() == sceneType)
+                .filter(coupon -> status == null || coupon.getStatus() == status)
+                .map(this::toAssetRecord)
+                .toList();
+    }
+
+    @Override
+    public PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime) {
+        MemberCoupon coupon = mockData.getCoupon(couponNo);
+        if (!coupon.getUserId().equals(userId)) {
+            return null;
+        }
+        return toAssetRecord(coupon);
+    }
+
+    @Override
+    public List<PromotionCouponTemplateRecord> findClaimableTemplates(
+            String userId,
+            PromotionSceneType sceneType,
+            OffsetDateTime bizTime
+    ) {
+        return List.of();
+    }
+
+    @Override
+    public PromotionCouponTemplateRecord lockClaimableTemplate(
+            String userId,
+            String templateNo,
+            OffsetDateTime bizTime
+    ) {
+        return null;
+    }
+
+    @Override
+    public PromotionCouponTemplateRecord lockExchangeTemplate(
+            String userId,
+            String exchangeCode,
+            OffsetDateTime bizTime
+    ) {
+        return null;
+    }
+
+    @Override
+    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId) {
+        throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券领取需要真实 promotion 数据源");
+    }
+
+    @Override
+    public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+        throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券兑换需要真实 promotion 数据源");
+    }
+
+    @Override
     public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
         return mockData.findHoliday(sceneType, holidayDate).stream()
                 .max(Comparator.comparingLong(PromotionHolidayInfo::syncVersion));
@@ -69,5 +132,47 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     @Override
     public void releaseCoupon(String couponNo) {
         mockData.releaseCoupon(couponNo);
+    }
+
+    @Override
+    public List<PromotionCouponAssetRecord> findUsedCouponsForRefund(
+            String userId,
+            String orderNo,
+            OffsetDateTime bizTime
+    ) {
+        return mockData.findAllCoupons(userId).stream()
+                .filter(coupon -> coupon.getStatus() == CouponStatus.USED)
+                .map(this::toAssetRecord)
+                .toList();
+    }
+
+    @Override
+    public int refundReturnCoupons(String userId, String orderNo) {
+        return mockData.refundReturnCoupons(userId);
+    }
+
+    @Override
+    public void decreaseTemplateUsedStock(String templateNo, long count) {
+        // Mock repository does not track template stock.
+    }
+
+    private PromotionCouponAssetRecord toAssetRecord(MemberCoupon coupon) {
+        PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
+        record.setCouponNo(coupon.getCouponNo());
+        record.setTemplateNo(coupon.getTemplateNo());
+        record.setCouponName(coupon.getCouponName());
+        record.setUserId(coupon.getUserId());
+        record.setSceneType(coupon.getSceneType().name());
+        record.setCouponType("AMOUNT");
+        record.setThresholdAmountCent(coupon.getThresholdAmountCent());
+        record.setDiscountAmountCent(coupon.getDiscountAmountCent());
+        record.setMutualGroupCode(coupon.getMutualGroupCode());
+        record.setStackable(coupon.isStackable());
+        record.setHolidayAvailable(coupon.isHolidayAvailable());
+        record.setValidStartAt(OffsetDateTime.now().minusDays(1));
+        record.setValidEndAt(coupon.getValidEndAt());
+        record.setCouponStatus(coupon.getStatus().name());
+        record.setIssuedAt(OffsetDateTime.now());
+        return record;
     }
 }

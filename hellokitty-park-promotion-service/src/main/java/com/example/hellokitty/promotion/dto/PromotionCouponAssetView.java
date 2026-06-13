@@ -1,0 +1,27 @@
+package com.example.hellokitty.promotion.dto;
+
+import com.example.hellokitty.promotion.domain.CouponStatus;
+import com.example.hellokitty.promotion.domain.PromotionSceneType;
+
+import java.time.OffsetDateTime;
+
+/**
+ * 小程序会员券资产视图。
+ */
+public record PromotionCouponAssetView(
+        String couponNo,
+        String templateNo,
+        String couponName,
+        PromotionSceneType sceneType,
+        String couponType,
+        long thresholdAmountCent,
+        long discountAmountCent,
+        CouponStatus status,
+        String reason,
+        OffsetDateTime issuedAt,
+        OffsetDateTime validStartAt,
+        OffsetDateTime validEndAt,
+        OffsetDateTime lockedAt,
+        OffsetDateTime usedAt
+) {
+}

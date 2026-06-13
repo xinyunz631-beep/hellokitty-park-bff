@@ -4,11 +4,19 @@ import com.example.hellokitty.promotion.service.PromotionService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponExchangeRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponPackagesResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnResponse;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionMemberCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
@@ -64,6 +72,59 @@ public class PromotionController {
     }
 
     /**
+     * 查询当前用户券资产。
+     */
+    @GetMapping("/member/coupons")
+    @Operation(summary = "查询会员券资产", description = "由 BFF 注入 userId 后查询当前小程序用户的券资产。")
+    public ApiResponse<PromotionMemberCouponsResponse> memberCoupons(
+            @NotBlank(message = "用户 ID 不能为空")
+            @RequestParam String userId,
+            @RequestParam(required = false) PromotionSceneType sceneType,
+            @RequestParam(required = false) CouponStatus status
+    ) {
+        log.info("promotion.member.coupons sceneType={} status={}", sceneType, status);
+        return ApiResponse.ok(promotionService.memberCoupons(sceneType, status, userId));
+    }
+
+    /**
+     * 查询当前用户可领取券包。
+     */
+    @GetMapping("/member/coupon-packages")
+    @Operation(summary = "查询可领取券包", description = "由 promotion 券模板同源生成可领取券包，不依赖 admin-config worker。")
+    public ApiResponse<PromotionCouponPackagesResponse> couponPackages(
+            @NotBlank(message = "用户 ID 不能为空")
+            @RequestParam String userId,
+            @RequestParam(required = false) PromotionSceneType sceneType
+    ) {
+        log.info("promotion.member.coupon-packages sceneType={}", sceneType);
+        return ApiResponse.ok(promotionService.couponPackages(sceneType, userId));
+    }
+
+    /**
+     * 领取优惠券。
+     */
+    @PostMapping("/coupons/claim")
+    @Operation(summary = "领取优惠券", description = "按真实券模板发放用户券实例，校验库存和单用户领取限制。")
+    public ApiResponse<PromotionCouponClaimResponse> claimCoupon(
+            @Valid @RequestBody PromotionCouponClaimRequest request
+    ) {
+        log.info("promotion.coupons.claim templateNo={}", request.templateNo());
+        return ApiResponse.ok(promotionService.claimCoupon(request));
+    }
+
+    /**
+     * 兑换优惠券。
+     */
+    @PostMapping("/coupons/exchange")
+    @Operation(summary = "兑换优惠券", description = "按真实兑换码占用并发放用户券实例。")
+    public ApiResponse<PromotionCouponClaimResponse> exchangeCoupon(
+            @Valid @RequestBody PromotionCouponExchangeRequest request
+    ) {
+        log.info("promotion.coupons.exchange");
+        return ApiResponse.ok(promotionService.exchangeCoupon(request));
+    }
+
+    /**
      * 下单前锁定优惠方案。
      */
     @PostMapping("/lock")
@@ -93,6 +154,18 @@ public class PromotionController {
         log.info("promotion.release promotionSnapshotNo={} orderNo={} reason={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.reason());
         return ApiResponse.ok(promotionService.release(request));
+    }
+
+    /**
+     * 退款成功后退回优惠券。
+     */
+    @PostMapping("/coupons/refund-return")
+    @Operation(summary = "退款退券", description = "退款成功后按当前用户和订单号退回已核销券。")
+    public ApiResponse<PromotionCouponRefundReturnResponse> refundReturnCoupons(
+            @Valid @RequestBody PromotionCouponRefundReturnRequest request
+    ) {
+        log.info("promotion.coupons.refund-return orderNo={} refundNo={}", request.orderNo(), request.refundNo());
+        return ApiResponse.ok(promotionService.refundReturnCoupons(request));
     }
 
     /**

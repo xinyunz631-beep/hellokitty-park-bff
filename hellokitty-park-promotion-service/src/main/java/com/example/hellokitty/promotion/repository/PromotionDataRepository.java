@@ -4,6 +4,9 @@ import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.domain.CouponStatus;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -32,6 +35,50 @@ public interface PromotionDataRepository {
     );
 
     /**
+     * 查询用户券资产。
+     */
+    List<PromotionCouponAssetRecord> findMemberCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            CouponStatus status,
+            OffsetDateTime bizTime
+    );
+
+    /**
+     * 查询单张用户券资产。
+     */
+    PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime);
+
+    /**
+     * 查询当前可领取券模板。
+     */
+    List<PromotionCouponTemplateRecord> findClaimableTemplates(
+            String userId,
+            PromotionSceneType sceneType,
+            OffsetDateTime bizTime
+    );
+
+    /**
+     * 锁定可领取券模板。
+     */
+    PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime);
+
+    /**
+     * 锁定兑换码对应券模板。
+     */
+    PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime);
+
+    /**
+     * 发放用户券实例。
+     */
+    void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId);
+
+    /**
+     * 标记兑换码已使用。
+     */
+    void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo);
+
+    /**
      * 查询某个业务日期的节假日促销配置。
      */
     Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate);
@@ -50,4 +97,19 @@ public interface PromotionDataRepository {
      * 订单取消或支付超时后释放优惠券。
      */
     void releaseCoupon(String couponNo);
+
+    /**
+     * 查询订单下当前用户已核销券。
+     */
+    List<PromotionCouponAssetRecord> findUsedCouponsForRefund(String userId, String orderNo, OffsetDateTime bizTime);
+
+    /**
+     * 退款成功后退回已核销券。
+     */
+    int refundReturnCoupons(String userId, String orderNo);
+
+    /**
+     * 回退模板核销数量。
+     */
+    void decreaseTemplateUsedStock(String templateNo, long count);
 }

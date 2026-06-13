@@ -58,7 +58,7 @@ mybatis-plus:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 promotion:
-  mock-enabled: ${PROMOTION_MOCK_ENABLED:true}
+  mock-enabled: ${PROMOTION_MOCK_ENABLED:false}
 
 management:
   endpoints:

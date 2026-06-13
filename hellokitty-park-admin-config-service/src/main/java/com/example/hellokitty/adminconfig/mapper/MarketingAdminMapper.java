@@ -46,6 +46,8 @@ public interface MarketingAdminMapper {
 
     MemberProfileRow findMemberProfileByPhone(@Param("phone") String phone);
 
+    MemberProfileRow findMemberProfileByMemberNo(@Param("memberNo") String memberNo);
+
     List<MemberProfileRow> findMemberProfilesByPhones(@Param("phones") List<String> phones);
 
     int upsertIssueTask(
@@ -176,6 +178,37 @@ public interface MarketingAdminMapper {
 
     CouponInstanceRow findCouponInstanceByCouponNo(@Param("couponNo") String couponNo);
 
+    CouponInstanceStatisticsRow couponInstanceStatistics(
+            @Param("status") String status,
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("batchId") String batchId,
+            @Param("issueTaskId") String issueTaskId,
+            @Param("source") String source,
+            @Param("activityId") String activityId,
+            @Param("packageNo") String packageNo,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType
+    );
+
+    int updateCouponInstanceOperation(
+            @Param("couponNo") String couponNo,
+            @Param("targetStatus") String targetStatus,
+            @Param("operationType") String operationType,
+            @Param("allowedStatuses") List<String> allowedStatuses,
+            @Param("operationRecords") String operationRecords,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countCouponInstanceVerifyHistory(@Param("couponNo") String couponNo);
+
+    List<CouponInstanceVerifyHistoryRow> findCouponInstanceVerifyHistory(
+            @Param("couponNo") String couponNo,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
     long countCouponPackageInstances(
             @Param("keyword") String keyword,
             @Param("memberNo") String memberNo,
@@ -197,6 +230,40 @@ public interface MarketingAdminMapper {
     );
 
     List<CouponInstanceRow> findCouponInstancesByPackageNos(@Param("packageNos") List<String> packageNos);
+
+    long countMemberCouponAssets(
+            @Param("status") String status,
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("source") String source,
+            @Param("businessType") String businessType
+    );
+
+    List<MemberCouponAssetRow> findMemberCouponAssets(
+            @Param("status") String status,
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("source") String source,
+            @Param("businessType") String businessType,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    int insertCouponInstanceExportTask(
+            @Param("taskId") String taskId,
+            @Param("taskName") String taskName,
+            @Param("exportFormat") String exportFormat,
+            @Param("status") String status,
+            @Param("totalCount") long totalCount,
+            @Param("filters") String filters,
+            @Param("columns") String columns,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    CouponInstanceExportTaskRow findCouponInstanceExportTaskById(@Param("taskId") String taskId);
 
     record MarketingRow(
             String id,
@@ -249,6 +316,71 @@ public interface MarketingAdminMapper {
             String lockOrderNo,
             String usedOrderNo,
             String payload,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record CouponInstanceStatisticsRow(
+            long totalCount,
+            long availableCount,
+            long lockedCount,
+            long usedCount,
+            long expiredCount,
+            long voidedCount,
+            long memberCount,
+            long packageCount
+    ) {
+    }
+
+    record CouponInstanceVerifyHistoryRow(
+            String verificationNo,
+            String couponCode,
+            String couponName,
+            String status,
+            String operatorName,
+            String deviceNo,
+            String vendorCode,
+            String vendorMessage,
+            String vendorTransaction,
+            String vendorReference,
+            String message,
+            OffsetDateTime recordedAt
+    ) {
+    }
+
+    record MemberCouponAssetRow(
+            String memberNo,
+            String memberName,
+            String memberPhone,
+            long totalCount,
+            long availableCount,
+            long lockedCount,
+            long usedCount,
+            long expiredCount,
+            long voidedCount,
+            String latestCouponNo,
+            OffsetDateTime latestClaimAt,
+            OffsetDateTime latestUsedAt,
+            OffsetDateTime latestExpiredAt
+    ) {
+    }
+
+    record CouponInstanceExportTaskRow(
+            String taskId,
+            String taskName,
+            String exportFormat,
+            String status,
+            long totalCount,
+            String filters,
+            String columns,
+            String operatorName,
+            String downloadUrl,
+            String filePath,
+            String failureReason,
+            OffsetDateTime startedAt,
+            OffsetDateTime finishedAt,
+            OffsetDateTime expiresAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
