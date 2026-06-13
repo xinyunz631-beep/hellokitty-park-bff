@@ -162,8 +162,8 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
 | 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
-| 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分 |
-| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付，并回写订单支付流水 |
+| 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；`TICKET` 门票创建后直接跳过支付并调用智游宝出票，订单号按业务前缀 `TKT/MAL/HTL` 区分 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票已直连出票时返回 `prepay.paymentSkipped=true`，不拉起支付 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
@@ -377,11 +377,12 @@ X-Body-Sha256
 
 统一订单支付和售后：
 
-- 创建订单只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
+- `TICKET` 门票创建订单后直接生成内部 `BYPASS_<orderNo>` 支付流水、确认库存和优惠锁，并调用智游宝出票；成功后创建订单响应里的 `order.orderStatus=WAIT_USE`，`order.ticketVouchers` 返回智游宝票码/二维码字段。
+- `MALL/HOTEL` 仍只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
 - 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
-- 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；`TICKET` 门票场景默认使用微信支付商户号 `1483212702`。
-- 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票失败时，订单会进入失败退款链路，不返回可用票码。
+- 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；已直连出票的 `TICKET` 门票订单再次调用 `/pay` 时返回 `prepay.paymentSkipped=true`，不再调用 pay-service。
+- 票务订单创建成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票失败时，免支付订单会释放库存和优惠锁并关闭，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
@@ -459,7 +460,7 @@ X-Body-Sha256
 | `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
 | `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
 | `BffOrderCreateResponse` | `order`、`confirmation`、`promotionLock` |
-| `BffOrderPaymentResponse` | `order`、`prepay`；`prepay.payNo` 为支付流水号 |
+| `BffOrderPaymentResponse` | `order`、`prepay`；普通支付时 `prepay.payNo` 为支付流水号；门票已直连出票时 `prepay.paymentSkipped=true` |
 | `OrderOperationResponse` | `orderNo`、`operation`、`status`、`message`、`data`、`operatedAt` |
 | `PromotionMemberCouponsResponse` | `sceneType`、`status`、`coupons`、`statusCounts`；不包含当前用户标识 |
 | `PromotionCouponAssetView` | `couponNo`、`templateNo`、`couponName`、`sceneType`、`couponType`、`thresholdAmountCent`、`discountAmountCent`、`status`、`reason`、`issuedAt`、`validStartAt`、`validEndAt`、`lockedAt`、`usedAt` |

@@ -65,6 +65,8 @@ public class UnifiedOrderService {
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
+
     private final OrderCatalogMapper catalogMapper;
 
     private final OrderLifecycleMapper lifecycleMapper;
@@ -126,8 +128,9 @@ public class UnifiedOrderService {
                     userId,
                     toJson(Map.of("sceneType", prepared.sceneType(), "channel", prepared.channel()))
             );
+            boolean ticketPaymentBypassed = bypassTicketPaymentAfterCreate(prepared.sceneType(), orderNo);
             return new OrderCreateResult(
-                    loadOrder(userId, orderNo, false),
+                    loadOrderForCreateResponse(userId, orderNo, ticketPaymentBypassed),
                     withPromotionSnapshot(prepared.confirmation(), promotionSnapshotNo),
                     promotionLock
             );
@@ -210,6 +213,52 @@ public class UnifiedOrderService {
                 toJson(Map.of("payNo", message.payNo(), "amountCent", message.amountCent()))
         );
         fulfillAfterPaid(row.orderNo(), row.sceneType());
+    }
+
+    private boolean bypassTicketPaymentAfterCreate(String sceneType, String orderNo) {
+        if (!"TICKET".equals(sceneType)) {
+            return false;
+        }
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        String payNo = BYPASS_PAYMENT_PAY_NO_PREFIX + row.orderNo();
+        OffsetDateTime paidAt = OffsetDateTime.now();
+        int paid = lifecycleMapper.updatePaid(
+                row.orderNo(),
+                payNo,
+                normalizeDefault(row.paymentChannel(), "WECHAT"),
+                paidAt
+        );
+        if (paid <= 0) {
+            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许跳过支付");
+        }
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "CONFIRMED", "PAYMENT_BYPASSED");
+        confirmPromotion(row, new OrderPaymentPaidMessage(
+                payNo,
+                row.orderNo(),
+                normalizeDefault(row.paymentChannel(), "WECHAT"),
+                payNo,
+                row.payableAmountCent(),
+                paidAt,
+                Map.of("paymentBypassed", "true", "source", "TICKET_DIRECT_ISSUE")
+        ));
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "PAYMENT_BYPASSED",
+                row.orderStatus(),
+                "PAID",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "payNo", payNo,
+                        "amountCent", row.payableAmountCent(),
+                        "sceneType", row.sceneType()
+                ))
+        );
+        fulfillAfterPaid(row.orderNo(), row.sceneType());
+        return true;
     }
 
     @Transactional
@@ -1060,12 +1109,36 @@ public class UnifiedOrderService {
     }
 
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
-        String refundNo = nextBusinessNo("RF");
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
                 "error", firstNonBlank(issueError, "智游宝出票失败")
         );
+        if (isPaymentBypassed(row)) {
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "RELEASED",
+                    "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of("PAID", "FULFILLING"),
+                    "CLOSED",
+                    "FAILED",
+                    null,
+                    null
+            );
+            releasePromotionQuietly(row.userId(), row.promotionSnapshotNo(), row.orderNo(),
+                    "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "TICKET_ISSUE_FAILED_PAYMENT_BYPASSED",
+                    "FULFILLING",
+                    "CLOSED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(thirdpartyPayload)
+            );
+            return;
+        }
+        String refundNo = nextBusinessNo("RF");
         lifecycleMapper.insertRefund(
                 refundNo,
                 row.orderNo(),
@@ -1127,6 +1200,12 @@ public class UnifiedOrderService {
             log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
                     row.orderNo(), refundNo, errorMessage, exception);
         }
+    }
+
+    private boolean isPaymentBypassed(OrderLifecycleMapper.OrderRow row) {
+        return row != null
+                && StringUtils.hasText(row.payNo())
+                && row.payNo().startsWith(BYPASS_PAYMENT_PAY_NO_PREFIX);
     }
 
     private ShendaBillUploadRequest shendaBillRequest(
@@ -1593,6 +1672,23 @@ public class UnifiedOrderService {
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private OrderView loadOrderForCreateResponse(String userId, String orderNo, boolean ticketPaymentBypassed) {
+        if (!ticketPaymentBypassed) {
+            return loadOrder(userId, orderNo, false);
+        }
+        try {
+            return loadOrder(userId, orderNo, true);
+        } catch (BizException exception) {
+            if (!List.of("ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE", "ORDER_TICKET_VOUCHER_NOT_FOUND")
+                    .contains(exception.code())) {
+                throw exception;
+            }
+            log.warn("order.ticket.voucher.image.unavailable orderNo={} code={} message={}",
+                    orderNo, exception.code(), exception.getMessage());
+            return loadOrder(userId, orderNo, false);
+        }
     }
 
     private Map<String, Object> promotionItem(OrderSubmitItem item) {

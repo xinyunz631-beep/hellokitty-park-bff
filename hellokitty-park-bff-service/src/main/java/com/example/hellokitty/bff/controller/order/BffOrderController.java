@@ -200,6 +200,12 @@ public class BffOrderController {
         log.info("bff.order.pay orderNo={} paymentChannel={}", orderNo, paymentChannel);
         try {
             OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
+            if (isTicketAlreadyIssued(order)) {
+                return ApiResponse.ok(new BffOrderPaymentResponse(
+                        BffOrderViews.order(order),
+                        Map.of("paymentSkipped", true, "reason", "TICKET_PAYMENT_BYPASSED")
+                ));
+            }
             Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
             String payNo = text(prepay, "payNo");
             OrderView paidOrder = requireOk(orderClient.paymentStarted(
@@ -409,6 +415,12 @@ public class BffOrderController {
 
     private String normalizeDefault(String value, String defaultValue) {
         return StringUtils.hasText(value) ? value.trim().toUpperCase() : defaultValue;
+    }
+
+    private boolean isTicketAlreadyIssued(OrderView order) {
+        return order != null
+                && "TICKET".equals(order.sceneType())
+                && List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED", "COMPLETED").contains(order.orderStatus());
     }
 
     private String firstText(String... values) {
