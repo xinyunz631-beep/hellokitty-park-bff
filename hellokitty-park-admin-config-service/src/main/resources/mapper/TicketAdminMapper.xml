@@ -195,6 +195,12 @@
         <if test="publishStatus != null">
            AND p.publish_status = #{publishStatus}
         </if>
+        <if test="publishStatus == null and publishStatuses != null and publishStatuses.size() > 0">
+           AND p.publish_status IN
+           <foreach collection="publishStatuses" item="status" open="(" separator="," close=")">
+               #{status}
+           </foreach>
+        </if>
         <if test="productType != null">
            AND p.product_type = #{productType}
         </if>

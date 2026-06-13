@@ -13,6 +13,7 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,6 +38,18 @@ public class TicketAdminService {
             int size
     ) {
         return ticketAdminRepository.findProducts(keyword, publishStatus, productType, channel, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-product-list-by-statuses")
+    public PageResult<TicketProductView> products(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String channel,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.findProductsByPublishStatuses(keyword, publishStatuses, productType, channel, page, size);
     }
 
     @RateLimited(resource = "admin-config-ticket-product-detail")

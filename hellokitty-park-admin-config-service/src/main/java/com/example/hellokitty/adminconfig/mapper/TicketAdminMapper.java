@@ -16,6 +16,7 @@ public interface TicketAdminMapper {
     long countProducts(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
+            @Param("publishStatuses") List<String> publishStatuses,
             @Param("productType") String productType,
             @Param("channel") String channel
     );
@@ -23,6 +24,7 @@ public interface TicketAdminMapper {
     List<TicketProductRow> findProductRows(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
+            @Param("publishStatuses") List<String> publishStatuses,
             @Param("productType") String productType,
             @Param("channel") String channel,
             @Param("limit") int limit,

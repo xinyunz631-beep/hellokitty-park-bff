@@ -38,6 +38,8 @@ public class BffTicketController {
 
     private static final String DEFAULT_CHANNEL = "miniProgram";
 
+    private static final String PUBLISHED = "published";
+
     private final AdminConfigClient adminConfigClient;
 
     public BffTicketController(AdminConfigClient adminConfigClient) {
@@ -45,7 +47,7 @@ public class BffTicketController {
     }
 
     @GetMapping("/products")
-    @Operation(summary = "查询票务商品列表", description = "小程序票务列表使用，只返回后台已发布且小程序可见商品。")
+    @Operation(summary = "查询票务商品列表", description = "小程序票务列表使用，返回草稿、待审核和已发布的小程序可见商品；购买仍只允许已发布商品。")
     @RateLimited(resource = "bff-ticket-product-list")
     public ApiResponse<PageResult<BffTicketRecords.ProductView>> products(
             @RequestParam(required = false) String keyword,
@@ -63,7 +65,7 @@ public class BffTicketController {
     }
 
     @GetMapping("/products/{productCode}")
-    @Operation(summary = "查询票务商品详情", description = "小程序票务详情页使用，返回票种、实名、核验和退改规则。")
+    @Operation(summary = "查询票务商品详情", description = "小程序票务详情页使用，返回草稿、待审核和已发布商品的票种、实名、核验和退改规则；购买仍只允许已发布商品。")
     @RateLimited(resource = "bff-ticket-product-detail")
     public ApiResponse<BffTicketRecords.ProductView> product(@PathVariable String productCode) {
         log.info("bff.tickets.product productCode={}", productCode);
@@ -130,6 +132,9 @@ public class BffTicketController {
                 adminConfigClient.miniProgramTicketProduct(productCode),
                 "BFF_TICKET_PRODUCT_UNAVAILABLE"
         );
+        if (!PUBLISHED.equals(product.publishStatus())) {
+            throw new BizException("BFF_TICKET_PRODUCT_NOT_ON_SALE", "票务商品未发布，暂不可购买");
+        }
         BffTicketRecords.SkuRule skuRule = resolveSku(product, item);
         String visitDate = requireText(firstText(item.visitDate(), request.visitDate()), "visitDate");
         int quantity = Math.max(item.quantity() == null ? 1 : item.quantity(), 1);

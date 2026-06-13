@@ -109,12 +109,48 @@ public class TicketAdminRepository {
         long total = ticketAdminMapper.countProducts(
                 trimToNull(keyword),
                 normalizedPublishStatus,
+                null,
                 normalizedProductType,
                 normalizedChannel
         );
         List<TicketProductView> list = ticketAdminMapper.findProductRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
+                        null,
+                        normalizedProductType,
+                        normalizedChannel,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toProductView)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String channel,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        List<String> normalizedPublishStatuses = normalizeOptionalPublishStatuses(publishStatuses);
+        String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedChannel = trimToNull(channel);
+        long total = ticketAdminMapper.countProducts(
+                trimToNull(keyword),
+                null,
+                normalizedPublishStatuses,
+                normalizedProductType,
+                normalizedChannel
+        );
+        List<TicketProductView> list = ticketAdminMapper.findProductRows(
+                        trimToNull(keyword),
+                        null,
+                        normalizedPublishStatuses,
                         normalizedProductType,
                         normalizedChannel,
                         window.limit(),
@@ -983,6 +1019,18 @@ public class TicketAdminRepository {
             return null;
         }
         return normalizePublishStatus(value);
+    }
+
+    private List<String> normalizeOptionalPublishStatuses(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        List<String> normalized = values.stream()
+                .filter(StringUtils::hasText)
+                .map(this::normalizePublishStatus)
+                .distinct()
+                .toList();
+        return normalized.isEmpty() ? null : normalized;
     }
 
     private String normalizeSaleStatus(String value) {
