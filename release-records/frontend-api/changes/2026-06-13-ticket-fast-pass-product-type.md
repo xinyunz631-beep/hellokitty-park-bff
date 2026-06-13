@@ -37,5 +37,5 @@
 - UAT 已发布后端 admin-config：`0b33d74 feat(admin-config): 新增票务快速通类型`，外部 `/api/admin-config/status` 返回 `UP`。
 - UAT 已执行 `V38__extend_admin_ticket_fast_pass.sql`，`ck_admin_ticket_product_type` 已包含 `fastPass`。
 - UAT 已发布 hkp-admin：`477947b feat(admin): 新增票务快速通选项`，GitHub Actions run `27463973393` 成功，`/admin/` 返回 200。
-- UAT 已新增草稿商品 `TICKET_FAST_PASS_SCENIC` / `景区快速通`，`productType=fastPass`，`categorySection=fastPass`，`publishStatus=draft`。
+- UAT 已新增 7 条快速通草稿商品，均已配置商品图，`productType=fastPass`，`categorySection=fastPass`，`publishStatus=draft`：`景区快速通`、`摩天轮快速通`、`旋转木马快速通`、`海盗船快速通`、`过山车快速通`、`水上项目快速通`、`观光小火车快速通`。
 - UAT 公开票务列表 `productType=fastPass` 返回 200 且 `total=0`，草稿商品不会提前在小程序售卖。
