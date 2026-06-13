@@ -20,6 +20,8 @@
 
 ## 验收
 
-- 本地需执行 pay-service 场景商户配置单测，确认 `TICKET` 只覆盖商户号并继承默认微信配置。
-- 本地需执行 pay+BFF compile。
-- UAT 发布后确认 pay-service 运行包包含 `WECHAT_PAY_TICKET_MCH_ID` 默认值 `1483212702` 和 `sceneType` 请求字段。
+- 本地 `PayPropertiesTest` 已通过，确认 `TICKET` 只覆盖商户号并继承默认微信配置。
+- 本地 pay+BFF compile 已通过。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `pay,bff`。
+- UAT BFF 外部 health 返回 `UP`，pay-service 服务器内 health 返回 `UP`。
+- UAT pay-service 运行包已包含 `WECHAT_PAY_TICKET_MCH_ID` 默认值 `1483212702`；BFF 运行包已包含 `sceneType` 预支付传参。
