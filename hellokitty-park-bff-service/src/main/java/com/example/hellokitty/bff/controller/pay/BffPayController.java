@@ -38,7 +38,7 @@ public class BffPayController {
      * 创建微信或支付宝预支付单。
      */
     @PostMapping("/prepay")
-    @Operation(summary = "创建预支付单", description = "BFF 校验 JWT 和请求签名后，转发到 pay 服务创建支付流水。")
+    @Operation(summary = "创建预支付单", description = "BFF 校验 JWT 登录态后，转发到 pay 服务创建支付流水。")
     public ApiResponse<Map<String, Object>> prepay(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody Map<String, Object> request

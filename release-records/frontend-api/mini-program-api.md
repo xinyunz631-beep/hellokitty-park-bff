@@ -161,15 +161,15 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制 |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
-| 订单 | POST | `/api/bff/orders/confirm` | 登录+签名 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
-| 订单 | POST | `/api/bff/orders` | 登录+签名 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分 |
-| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录+签名 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付，并回写订单支付流水 |
+| 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
+| 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付，并回写订单支付流水 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
 | 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；响应不返回 `userId` |
-| 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
+| 支付 | POST | `/api/bff/pay/prepay` | 登录 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
 | 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 
 ### 调度触发

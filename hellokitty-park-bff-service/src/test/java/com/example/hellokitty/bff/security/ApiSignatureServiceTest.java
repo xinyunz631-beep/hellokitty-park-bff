@@ -24,6 +24,26 @@ class ApiSignatureServiceTest {
     }
 
     @Test
+    void shouldSkipUnifiedOrderAndPrepaySignature() {
+        properties.getSignature().setExcludedPaths(List.of(
+                "/api/bff/files/images",
+                "/api/bff/orders/confirm",
+                "/api/bff/orders",
+                "/api/bff/orders/*/pay",
+                "/api/bff/pay/prepay"
+        ));
+
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/confirm")))
+                .isFalse();
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders")))
+                .isFalse();
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/TKT202606130001/pay")))
+                .isFalse();
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/pay/prepay")))
+                .isFalse();
+    }
+
+    @Test
     void shouldVerifyOtherProtectedPostRequest() {
         properties.getSignature().setExcludedPaths(List.of("/api/bff/files/images"));
 

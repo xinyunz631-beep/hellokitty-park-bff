@@ -134,7 +134,13 @@ public class MiniProgramSecurityProperties {
 
         private List<String> protectedPaths = new ArrayList<>(List.of("/api/bff/**"));
 
-        private List<String> excludedPaths = new ArrayList<>();
+        private List<String> excludedPaths = new ArrayList<>(List.of(
+                "/api/bff/files/images",
+                "/api/bff/orders/confirm",
+                "/api/bff/orders",
+                "/api/bff/orders/*/pay",
+                "/api/bff/pay/prepay"
+        ));
 
         public boolean isEnabled() {
             return enabled;
