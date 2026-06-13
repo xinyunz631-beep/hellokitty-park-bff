@@ -73,7 +73,7 @@ public class BffTicketController {
     }
 
     @GetMapping("/products/{productCode}/calendar")
-    @Operation(summary = "查询票务库存日历", description = "按商品、票种和日期查询可售库存，最终价格和库存以下单确认接口二次校验为准。")
+    @Operation(summary = "查询票务库存日历", description = "按商品、票种和日期查询可售库存；草稿和待审核商品返回空日历，最终价格和库存以下单确认接口二次校验为准。")
     @RateLimited(resource = "bff-ticket-calendar")
     public ApiResponse<PageResult<BffTicketRecords.InventoryDayView>> calendar(
             @PathVariable String productCode,
@@ -89,6 +89,13 @@ public class BffTicketController {
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("bff.tickets.calendar productCode={} skuId={} startDate={} endDate={} page={} size={}",
                 productCode, skuId, startDate, endDate, resolvedPage, resolvedSize);
+        BffTicketRecords.ProductView product = requireOk(
+                adminConfigClient.miniProgramTicketProduct(productCode),
+                "BFF_TICKET_PRODUCT_UNAVAILABLE"
+        );
+        if (!PUBLISHED.equals(product.publishStatus())) {
+            return ApiResponse.ok(new PageResult<>(0, List.of()));
+        }
         return adminConfigClient.miniProgramTicketCalendar(productCode, skuId, startDate, endDate, resolvedPage, resolvedSize);
     }
 

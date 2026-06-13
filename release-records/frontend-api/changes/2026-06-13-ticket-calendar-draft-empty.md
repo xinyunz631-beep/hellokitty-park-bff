@@ -10,9 +10,10 @@
 ## 变更内容
 
 - 小程序票务列表和详情已允许展示 `draft`、`pendingReview`、`published` 商品。
-- 日历接口同步兼容展示态商品：当商品为 `draft` 或 `pendingReview` 时返回空分页：
+- BFF 日历接口先读取商品详情判断发布态，当商品为 `draft` 或 `pendingReview` 时直接返回空分页，不再继续调用下游库存日历：
   - `total=0`
   - `list=[]`
+- 后台内部日历接口同步兼容展示态商品，避免下游仍按“未发布不可见”返回业务错误。
 - 商品为 `published` 时行为不变，只返回 `publishStatus=published` 且 `saleStatus=onSale` 的库存日历行。
 - `offline`、`archived` 或非小程序渠道商品仍返回业务错误。
 
@@ -30,4 +31,4 @@
 ## 验证
 
 - UAT 现状复现：直连 `GET /api/admin-config/mini-program/tickets/products/TICKET_FAST_PASS_SIGHTSEEING_TRAIN` 返回 `publishStatus=draft`；直连日历返回 `400 BFF_TICKET_PRODUCT_NOT_AVAILABLE`。
-- 本地验证：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile` 通过。
+- 本地验证：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service,hellokitty-park-admin-config-service -am compile` 通过。
