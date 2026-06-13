@@ -33,11 +33,13 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -175,17 +177,20 @@ public class PayService {
     public PrepayResponse prepay(PrepayRequest request) {
         long startedAtNanos = System.nanoTime();
         String payNo = nextPayNo();
-        String requestPayload = toJson(prepayRequestPayload(payNo, request));
+        String sceneType = resolveSceneType(request.sceneType(), request.orderNo(), null);
+        String requestPayload = toJson(prepayRequestPayload(payNo, request, sceneType));
         log.info(
-                "创建预支付单 payNo={} orderNo={} channel={} amountCent={}",
+                "创建预支付单 payNo={} orderNo={} sceneType={} channel={} amountCent={}",
                 payNo,
                 request.orderNo(),
+                sceneType,
                 request.channel(),
                 request.amountCent()
         );
         PaymentRecord record = new PaymentRecord();
         record.setPayNo(payNo);
         record.setOrderNo(request.orderNo());
+        record.setSceneType(sceneType);
         record.setChannel(request.channel());
         record.setSubject(request.subject());
         record.setDescription(request.description());
@@ -255,10 +260,11 @@ public class PayService {
     public PaymentStatusResponse queryStatus(String payNo, String userUuid) {
         long startedAtNanos = System.nanoTime();
         PaymentRecord record = findByPayNo(payNo);
+        attachSceneType(record);
         assertPaymentUser(record, userUuid);
         String requestPayload = toJson(queryRequestPayload(record));
-        log.info("主动查询支付状态 payNo={} orderNo={} channel={} localStatus={}",
-                payNo, record.getOrderNo(), record.getChannel(), record.getStatus());
+        log.info("主动查询支付状态 payNo={} orderNo={} sceneType={} channel={} localStatus={}",
+                payNo, record.getOrderNo(), record.getSceneType(), record.getChannel(), record.getStatus());
         if (record.getStatus() == PaymentStatus.PAID) {
             paymentOperationLogService.record(
                     payNo,
@@ -360,6 +366,7 @@ public class PayService {
                 return false;
             }
             record = findByPayNo(result.payNo());
+            attachSceneType(record);
             if (record.getChannel() != result.channel()) {
                 throw new BizException("PAY_CHANNEL_NOT_MATCH", "支付回调渠道与支付流水不一致");
             }
@@ -497,6 +504,10 @@ public class PayService {
         return record;
     }
 
+    private void attachSceneType(PaymentRecord record) {
+        record.setSceneType(resolveSceneType(record.getSceneType(), record.getOrderNo(), record.getRequestPayload()));
+    }
+
     private PaymentRefundRecord findRefundByRefundNo(String refundNo) {
         if (!StringUtils.hasText(refundNo)) {
             return null;
@@ -599,10 +610,11 @@ public class PayService {
         }
     }
 
-    private Map<String, Object> prepayRequestPayload(String payNo, PrepayRequest request) {
+    private Map<String, Object> prepayRequestPayload(String payNo, PrepayRequest request, String sceneType) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("payNo", payNo);
         payload.put("orderNo", request.orderNo());
+        payload.put("sceneType", sceneType);
         payload.put("channel", request.channel());
         payload.put("amountCent", request.amountCent());
         payload.put("subject", request.subject());
@@ -626,6 +638,7 @@ public class PayService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("payNo", record.getPayNo());
         payload.put("orderNo", record.getOrderNo());
+        payload.put("sceneType", record.getSceneType());
         payload.put("channel", record.getChannel());
         payload.put("localStatus", record.getStatus());
         payload.put("channelTradeNo", record.getChannelTradeNo());
@@ -701,6 +714,47 @@ public class PayService {
                 record.getRefundedAt(),
                 refundResponsePayload(record, duplicated)
         );
+    }
+
+    private String resolveSceneType(String explicitSceneType, String orderNo, String requestPayload) {
+        if (StringUtils.hasText(explicitSceneType)) {
+            return explicitSceneType.trim().toUpperCase(Locale.ROOT);
+        }
+        String sceneType = sceneTypeFromOrderNo(orderNo);
+        if (StringUtils.hasText(sceneType)) {
+            return sceneType;
+        }
+        return sceneTypeFromPayload(requestPayload);
+    }
+
+    private String sceneTypeFromOrderNo(String orderNo) {
+        if (!StringUtils.hasText(orderNo)) {
+            return "";
+        }
+        String normalized = orderNo.trim().toUpperCase(Locale.ROOT);
+        if (normalized.startsWith("TKT")) {
+            return "TICKET";
+        }
+        if (normalized.startsWith("MAL")) {
+            return "MALL";
+        }
+        if (normalized.startsWith("HTL")) {
+            return "HOTEL";
+        }
+        return "";
+    }
+
+    private String sceneTypeFromPayload(String requestPayload) {
+        if (!StringUtils.hasText(requestPayload)) {
+            return "";
+        }
+        try {
+            JsonNode root = objectMapper.readTree(requestPayload);
+            String sceneType = root.path("sceneType").asText("");
+            return StringUtils.hasText(sceneType) ? sceneType.trim().toUpperCase(Locale.ROOT) : "";
+        } catch (JacksonException exception) {
+            return "";
+        }
     }
 
     private Map<String, Object> errorPayload(RuntimeException exception) {

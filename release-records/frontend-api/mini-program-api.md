@@ -380,6 +380,7 @@ X-Body-Sha256
 - 创建订单只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
 - 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
+- 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；`TICKET` 门票场景默认使用微信支付商户号 `1483212702`。
 - 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票失败时，订单会进入失败退款链路，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
@@ -423,6 +424,7 @@ X-Body-Sha256
 前端如直接调用 `POST /api/bff/pay/prepay`，常用字段：
 
 - `orderNo`
+- `sceneType`：可选，建议传 `TICKET/MALL/HOTEL`；不传时 pay-service 会优先按订单号前缀推断
 - `channel`
 - `amountCent`
 - `subject`

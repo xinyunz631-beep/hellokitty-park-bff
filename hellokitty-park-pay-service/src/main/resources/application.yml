@@ -74,6 +74,15 @@ hellokitty:
       private-key-path: ${WECHAT_PAY_PRIVATE_KEY_PATH:}
       api-v3-key: ${WECHAT_PAY_API_V3_KEY:}
       notify-url: ${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}
+    scenes:
+      TICKET:
+        app-id: "${WECHAT_PAY_TICKET_APP_ID:${WECHAT_PAY_APP_ID:}}"
+        mch-id: "${WECHAT_PAY_TICKET_MCH_ID:1483212702}"
+        merchant-serial-number: "${WECHAT_PAY_TICKET_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}}"
+        private-key: "${WECHAT_PAY_TICKET_PRIVATE_KEY:${WECHAT_PAY_PRIVATE_KEY:}}"
+        private-key-path: "${WECHAT_PAY_TICKET_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}"
+        api-v3-key: "${WECHAT_PAY_TICKET_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}"
+        notify-url: "${WECHAT_PAY_TICKET_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}"
     alipay:
       app-id: ${ALIPAY_PAY_APP_ID:}
       private-key: ${ALIPAY_PAY_PRIVATE_KEY:}

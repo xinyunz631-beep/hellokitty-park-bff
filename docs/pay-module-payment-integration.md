@@ -133,6 +133,15 @@ WECHAT_PAY_PRIVATE_KEY_PATH=/secure/path/apiclient_key.pem
 WECHAT_PAY_API_V3_KEY=微信支付APIv3密钥
 WECHAT_PAY_NOTIFY_URL=https://api.example.com/api/pay/callback/wechat
 
+# 场景商户覆盖。门票 TICKET 默认商户号为 1483212702，也可以显式配置：
+WECHAT_PAY_TICKET_MCH_ID=1483212702
+WECHAT_PAY_TICKET_APP_ID=门票支付使用的小程序appId，不配则继承WECHAT_PAY_APP_ID
+WECHAT_PAY_TICKET_MERCHANT_SERIAL_NUMBER=门票商户证书序列号，不配则继承默认微信证书序列号
+WECHAT_PAY_TICKET_PRIVATE_KEY_PATH=/secure/path/ticket_apiclient_key.pem
+WECHAT_PAY_TICKET_PRIVATE_KEY=门票商户API私钥内容，和PRIVATE_KEY_PATH二选一
+WECHAT_PAY_TICKET_API_V3_KEY=门票商户APIv3密钥，不配则继承默认APIv3密钥
+WECHAT_PAY_TICKET_NOTIFY_URL=https://api.example.com/api/pay/callback/wechat
+
 ALIPAY_PAY_APP_ID=支付宝小程序appId
 ALIPAY_PAY_PRIVATE_KEY=支付宝应用私钥
 ALIPAY_PAY_PUBLIC_KEY=支付宝公钥

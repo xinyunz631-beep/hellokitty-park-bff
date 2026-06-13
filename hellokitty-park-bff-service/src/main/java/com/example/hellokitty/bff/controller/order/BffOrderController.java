@@ -274,6 +274,7 @@ public class BffOrderController {
     private Map<String, Object> prepayRequest(OrderView order, AuthenticatedUser user, String paymentChannel) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("orderNo", order.orderNo());
+        payload.put("sceneType", order.sceneType());
         payload.put("channel", paymentChannel);
         payload.put("amountCent", order.payableAmountCent());
         payload.put("subject", order.sceneType() + "订单 " + order.orderNo());
