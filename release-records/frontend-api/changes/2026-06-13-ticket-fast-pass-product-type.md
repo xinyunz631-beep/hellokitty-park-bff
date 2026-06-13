@@ -34,4 +34,8 @@
 
 - 本地已通过：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`。
 - 本地已通过：`corepack yarn --ignore-engines typecheck`。
-- UAT 待发布后验证：`/api/admin-config/ticket/products` 可保存 `productType=fastPass`；hkp-admin 下拉显示“快速通”。
+- UAT 已发布后端 admin-config：`0b33d74 feat(admin-config): 新增票务快速通类型`，外部 `/api/admin-config/status` 返回 `UP`。
+- UAT 已执行 `V38__extend_admin_ticket_fast_pass.sql`，`ck_admin_ticket_product_type` 已包含 `fastPass`。
+- UAT 已发布 hkp-admin：`477947b feat(admin): 新增票务快速通选项`，GitHub Actions run `27463973393` 成功，`/admin/` 返回 200。
+- UAT 已新增草稿商品 `TICKET_FAST_PASS_SCENIC` / `景区快速通`，`productType=fastPass`，`categorySection=fastPass`，`publishStatus=draft`。
+- UAT 公开票务列表 `productType=fastPass` 返回 200 且 `total=0`，草稿商品不会提前在小程序售卖。
