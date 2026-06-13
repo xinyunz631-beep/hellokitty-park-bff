@@ -17,5 +17,8 @@
 
 ## 验收
 
-- 本地需执行 `ApiSignatureServiceTest`，确认上述 4 个入口不再触发签名校验。
-- UAT 发布后，用小程序门票录屏同路径复测：门票提交不应再停在 `/api/bff/orders/confirm failed`；如进入支付预下单后失败，应继续看 pay-service 的真实商户配置或渠道返回。
+- 本地 `ApiSignatureServiceTest` 通过，确认上述 4 个入口不再触发签名校验。
+- 本地 BFF 带依赖 compile 通过。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 BFF，运行包 `/opt/hellokitty-park/apps/bff/hellokitty-park-bff-service.jar` 已包含 `/api/bff/orders/confirm`、`/api/bff/orders`、`/api/bff/orders/*/pay`、`/api/bff/pay/prepay` 签名排除配置。
+- UAT 外部 health 返回 `UP`；匿名订单确认和直接预支付仍返回 `AUTH_TOKEN_MISSING`，证明没有放开为公开接口。
+- 当前 UAT 小程序登录未开启 mock，随便 code 会返回 `MINI_PROGRAM_WECHAT_LOGIN_FAILED`，所以完整登录态下单需用真实小程序 code/token 继续复测。门票提交不应再停在 `/api/bff/orders/confirm failed`；如进入支付预下单后失败，应继续看 pay-service 的真实商户配置或渠道返回。
