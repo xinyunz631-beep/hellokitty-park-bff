@@ -345,6 +345,36 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.recipients(id, query));
     }
 
+    @GetMapping("/issue-tasks/{id}/failures")
+    @Operation(summary = "分页查询发券失败行", description = "支持 page/pageSize/keyword/chunkNo，返回 recipientStatus、couponNos、packageNos、failureReason 和 retryCount。")
+    @RateLimited(resource = "admin-config-http-marketing-task-failure-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> issueTaskFailures(
+            @PathVariable String id,
+            @RequestParam Map<String, String> query
+    ) {
+        return ApiResponse.ok(marketingAdminService.issueTaskFailures(id, query));
+    }
+
+    @PostMapping("/issue-tasks/{id}/failures/export")
+    @Operation(summary = "创建发券失败行导出任务")
+    @RateLimited(resource = "admin-config-http-marketing-task-failure-export")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> exportIssueTaskFailures(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.createIssueTaskFailureExport(id, payload));
+    }
+
+    @PostMapping("/issue-tasks/{id}/failures/retry")
+    @Operation(summary = "重试发券失败行", description = "按现有发券任务 retry 执行链重试，并写入任务操作流水。")
+    @RateLimited(resource = "admin-config-http-marketing-task-failure-retry")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> retryIssueTaskFailures(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.retryIssueTaskFailures(id, payload));
+    }
+
     @GetMapping("/segments")
     @Operation(summary = "分页查询人群分组")
     @RateLimited(resource = "admin-config-http-marketing-segment-list")

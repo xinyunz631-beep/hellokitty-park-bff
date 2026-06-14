@@ -18,6 +18,7 @@ public interface TicketAdminMapper {
             @Param("publishStatus") String publishStatus,
             @Param("publishStatuses") List<String> publishStatuses,
             @Param("productType") String productType,
+            @Param("categorySection") String categorySection,
             @Param("channel") String channel
     );
 
@@ -26,6 +27,7 @@ public interface TicketAdminMapper {
             @Param("publishStatus") String publishStatus,
             @Param("publishStatuses") List<String> publishStatuses,
             @Param("productType") String productType,
+            @Param("categorySection") String categorySection,
             @Param("channel") String channel,
             @Param("limit") int limit,
             @Param("offset") int offset

@@ -52,6 +52,7 @@ public class BffTicketController {
     public ApiResponse<PageResult<BffTicketRecords.ProductView>> products(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String categorySection,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -59,9 +60,9 @@ public class BffTicketController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("bff.tickets.products keyword={} productType={} page={} size={}",
-                keyword, productType, resolvedPage, resolvedSize);
-        return adminConfigClient.miniProgramTicketProducts(keyword, productType, resolvedPage, resolvedSize);
+        log.info("bff.tickets.products keyword={} productType={} categorySection={} page={} size={}",
+                keyword, productType, categorySection, resolvedPage, resolvedSize);
+        return adminConfigClient.miniProgramTicketProducts(keyword, productType, categorySection, resolvedPage, resolvedSize);
     }
 
     @GetMapping("/products/{productCode}")

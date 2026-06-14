@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 会员服务 Feign 客户端。
@@ -52,4 +54,13 @@ public interface MemberClient extends ModuleStatusClient {
 
     @PostMapping("/crm/legacy-bind")
     ApiResponse<CrmLegacyMemberBindView> bindLegacyMember(@RequestBody CrmLegacyMemberBindRequest request);
+
+    @PostMapping("/crm/kcoin/balance")
+    ApiResponse<Map<String, Object>> kcoinBalance(@RequestBody CrmMemberIdentity identity);
+
+    @PostMapping("/crm/kcoin/ledgers")
+    ApiResponse<PageResult<Map<String, Object>>> kcoinLedgers(@RequestBody Map<String, Object> request);
+
+    @PostMapping("/crm/kcoin/exchanges")
+    ApiResponse<Map<String, Object>> kcoinExchange(@RequestBody Map<String, Object> request);
 }

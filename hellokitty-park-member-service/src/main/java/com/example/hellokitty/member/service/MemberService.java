@@ -1,6 +1,7 @@
 package com.example.hellokitty.member.service;
 
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
@@ -16,8 +17,10 @@ import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import com.example.hellokitty.member.repository.CrmMemberRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -83,6 +86,22 @@ public class MemberService {
     @RateLimited(resource = "member-service-crm-legacy-bind")
     public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
         return crmMemberRepository.bindLegacyMember(request);
+    }
+
+    @RateLimited(resource = "member-service-kcoin-balance")
+    public Map<String, Object> kcoinBalance(CrmMemberIdentity identity) {
+        return crmMemberRepository.kcoinBalance(identity);
+    }
+
+    @RateLimited(resource = "member-service-kcoin-ledgers")
+    public PageResult<Map<String, Object>> kcoinLedgers(Map<String, Object> request) {
+        return crmMemberRepository.kcoinLedgers(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "member-service-kcoin-exchange")
+    public Map<String, Object> kcoinExchange(Map<String, Object> request) {
+        return crmMemberRepository.kcoinExchange(request);
     }
 
     /**

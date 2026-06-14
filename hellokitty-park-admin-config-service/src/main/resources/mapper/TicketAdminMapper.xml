@@ -204,6 +204,9 @@
         <if test="productType != null">
            AND p.product_type = #{productType}
         </if>
+        <if test="categorySection != null">
+           AND p.category_section = #{categorySection}
+        </if>
         <if test="channel != null">
            AND jsonb_exists(p.channels, #{channel})
         </if>

@@ -49,14 +49,17 @@ public class InternalMiniProgramTicketController {
     public ApiResponse<PageResult<TicketProductView>> products(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String categorySection,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("内部查询小程序票务商品 keyword={} productType={} page={} size={}", keyword, productType, page, size);
+        log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} page={} size={}",
+                keyword, productType, categorySection, page, size);
         return ApiResponse.ok(ticketAdminService.products(
                 keyword,
                 MINI_PROGRAM_DISPLAY_STATUSES,
                 productType,
+                categorySection,
                 MINI_PROGRAM_CHANNEL,
                 page,
                 size

@@ -1,5 +1,6 @@
 package com.example.hellokitty.member.repository;
 
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
@@ -28,7 +29,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,6 +53,9 @@ public class CrmMemberRepository {
     };
 
     private static final TypeReference<List<CrmMemberAddressView>> ADDRESS_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
     private final JdbcTemplate jdbcTemplate;
@@ -421,6 +428,193 @@ public class CrmMemberRepository {
         );
     }
 
+    public Map<String, Object> kcoinBalance(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        KcoinBalanceRow balance = loadKcoinBalanceForUpdate(profile.memberNo(), false);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("memberNo", profile.memberNo());
+        view.put("pointsBalance", balance.pointsBalance());
+        view.put("availablePoints", Math.max(0L, balance.pointsBalance() - balance.frozenPoints()));
+        view.put("frozenPoints", balance.frozenPoints());
+        view.put("updatedAt", balance.updatedAt());
+        return view;
+    }
+
+    public PageResult<Map<String, Object>> kcoinLedgers(Map<String, Object> request) {
+        Map<String, Object> payload = request == null ? Map.of() : request;
+        CrmMemberProfileView profile = findOrCreateProfile(identityFrom(payload.get("identity")));
+        int page = Math.max(1, intValue(payload.get("page"), 1));
+        int pageSize = Math.min(Math.max(1, intValue(payload.get("pageSize"), 20)), 200);
+        String bizType = blankToNull(stringValue(payload.get("bizType")));
+        long total = jdbcTemplate.queryForObject(
+                """
+                        SELECT COUNT(*)
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND (? IS NULL OR biz_type = ?)
+                        """,
+                Long.class,
+                profile.memberNo(),
+                bizType,
+                bizType
+        );
+        List<Map<String, Object>> list = jdbcTemplate.query(
+                """
+                        SELECT record_id, biz_type, biz_no, title, COALESCE(points_value, 0) AS points_value,
+                               change_type, COALESCE(balance_after, 0) AS balance_after,
+                               occurred_at, remark
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND (? IS NULL OR biz_type = ?)
+                         ORDER BY occurred_at DESC, id DESC
+                         LIMIT ? OFFSET ?
+                        """,
+                (rs, rowNum) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    long pointsDelta = rs.getLong("points_value");
+                    row.put("ledgerNo", rs.getString("record_id"));
+                    row.put("bizType", rs.getString("biz_type"));
+                    row.put("pointsDelta", pointsDelta);
+                    row.put("beforeBalance", rs.getLong("balance_after") - pointsDelta);
+                    row.put("afterBalance", rs.getLong("balance_after"));
+                    row.put("relatedNo", rs.getString("biz_no"));
+                    row.put("title", rs.getString("title"));
+                    row.put("changeType", rs.getString("change_type"));
+                    row.put("remark", rs.getString("remark"));
+                    row.put("createdAt", rs.getObject("occurred_at", OffsetDateTime.class));
+                    return row;
+                },
+                profile.memberNo(),
+                bizType,
+                bizType,
+                pageSize,
+                (page - 1) * pageSize
+        );
+        return new PageResult<>(total, list, page, pageSize);
+    }
+
+    public Map<String, Object> kcoinExchange(Map<String, Object> request) {
+        Map<String, Object> payload = request == null ? Map.of() : request;
+        CrmMemberProfileView profile = findOrCreateProfile(identityFrom(payload.get("identity")));
+        String memberNo = profile.memberNo();
+        String itemNo = normalizeText(stringValue(payload.get("itemNo")), "itemNo");
+        int quantity = Math.max(1, intValue(payload.get("quantity"), 1));
+        String idempotencyKey = blankToNull(stringValue(payload.get("idempotencyKey")));
+        Optional<Map<String, Object>> idempotent = findKcoinExchange(memberNo, idempotencyKey);
+        if (idempotent.isPresent()) {
+            return idempotent.get();
+        }
+
+        KcoinItemRow item = lockKcoinItem(itemNo);
+        Map<String, Object> extraPayload = readExtraPayload(item.extraPayload());
+        String couponTemplateId = firstText(
+                stringValue(payload.get("couponTemplateId")),
+                stringValue(extraPayload.get("couponTemplateId")),
+                stringValue(extraPayload.get("exchangeCouponTemplateId"))
+        );
+        if (!StringUtils.hasText(couponTemplateId)) {
+            throw new BizException("COUPON_EXCHANGE_CODE_INVALID", "兑换商品未配置发放券模板");
+        }
+        int couponQuantity = Math.max(1, intValue(firstNonNull(
+                payload.get("couponQuantity"),
+                extraPayload.get("couponQuantity"),
+                extraPayload.get("exchangeCouponQuantity")
+        ), 1));
+        long pointsCost = Math.max(0L, item.pointsCost()) * quantity;
+        KcoinBalanceRow balance = loadKcoinBalanceForUpdate(memberNo, true);
+        long beforeBalance = balance.pointsBalance();
+        if (beforeBalance < pointsCost) {
+            throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
+        }
+        if (item.stockAvailable() != null && item.stockAvailable() < quantity) {
+            throw new BizException("COUPON_STOCK_NOT_ENOUGH", "兑换商品库存不足");
+        }
+
+        String exchangeNo = "KEX_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase();
+        String bizNo = firstText(idempotencyKey, exchangeNo);
+        int updatedBalance = jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET points_balance = COALESCE(points_balance, 0) - ?,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND COALESCE(points_balance, 0) >= ?
+                        """,
+                pointsCost,
+                memberNo,
+                pointsCost
+        );
+        if (updatedBalance <= 0) {
+            throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
+        }
+        if (item.stockAvailable() != null) {
+            int updatedStock = jdbcTemplate.update(
+                    """
+                            UPDATE crm_entry_config_item
+                               SET stock_available = stock_available - ?,
+                                   exchanged_count = COALESCE(exchanged_count, 0) + ?,
+                                   updated_at = CURRENT_TIMESTAMP,
+                                   version = version + 1
+                             WHERE item_no = ?
+                               AND deleted = FALSE
+                               AND stock_available >= ?
+                            """,
+                    quantity,
+                    quantity,
+                    itemNo,
+                    quantity
+            );
+            if (updatedStock <= 0) {
+                throw new BizException("COUPON_STOCK_NOT_ENOUGH", "兑换商品库存不足");
+            }
+        }
+
+        long afterBalance = beforeBalance - pointsCost;
+        List<String> couponNos = issueKcoinCoupons(
+                memberNo,
+                item,
+                couponTemplateId,
+                quantity * couponQuantity,
+                exchangeNo,
+                idempotencyKey,
+                extraPayload
+        );
+        jdbcTemplate.update(
+                """
+                        INSERT INTO admin_member_growth_record (
+                            record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
+                            change_type, points_status, balance_after, occurred_at, remark,
+                            deleted, created_at, updated_at, version
+                        )
+                        VALUES (?, ?, 'coupon_exchange', ?, ?, 0, ?, 'decrease', 'COMPLETED', ?,
+                                CURRENT_TIMESTAMP, ?, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
+                        """,
+                exchangeNo,
+                memberNo,
+                bizNo,
+                "K 币兑换-" + item.itemName(),
+                -pointsCost,
+                afterBalance,
+                itemNo
+        );
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+                        VALUES (?, 0, ?, 0)
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET coupon_count = crm_member_stat.coupon_count + EXCLUDED.coupon_count
+                        """,
+                memberNo,
+                couponNos.size()
+        );
+        evictProfile(identityFrom(payload.get("identity")));
+        return kcoinExchangeResponse(exchangeNo, itemNo, quantity, couponNos, pointsCost, beforeBalance, afterBalance);
+    }
+
     private Optional<CrmMemberProfileView> loadProfile(String platform, String appId, String externalUserId) {
         try {
             CrmMemberProfileView base = jdbcTemplate.queryForObject(
@@ -640,6 +834,223 @@ public class CrmMemberRepository {
         );
     }
 
+    private KcoinBalanceRow loadKcoinBalanceForUpdate(String memberNo, boolean forUpdate) {
+        String sql = """
+                SELECT COALESCE(points_balance, 0) AS points_balance,
+                       COALESCE(pending_points, 0) AS frozen_points,
+                       updated_at
+                  FROM crm_member_profile
+                 WHERE member_no = ?
+                   AND deleted = FALSE
+                """ + (forUpdate ? " FOR UPDATE" : "");
+        return jdbcTemplate.queryForObject(
+                sql,
+                (rs, rowNum) -> new KcoinBalanceRow(
+                        rs.getLong("points_balance"),
+                        rs.getLong("frozen_points"),
+                        rs.getObject("updated_at", OffsetDateTime.class)
+                ),
+                memberNo
+        );
+    }
+
+    private KcoinItemRow lockKcoinItem(String itemNo) {
+        try {
+            return jdbcTemplate.queryForObject(
+                    """
+                            SELECT item_no, item_name, item_type, COALESCE(points_cost, 0) AS points_cost,
+                                   stock_available, extra_payload
+                              FROM crm_entry_config_item
+                             WHERE item_no = ?
+                               AND item_type IN ('EXCHANGE', 'COUPON')
+                               AND status = 'ENABLED'
+                               AND deleted = FALSE
+                               AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
+                               AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)
+                             FOR UPDATE
+                            """,
+                    (rs, rowNum) -> new KcoinItemRow(
+                            rs.getString("item_no"),
+                            rs.getString("item_name"),
+                            rs.getString("item_type"),
+                            rs.getLong("points_cost"),
+                            nullableInteger(rs, "stock_available"),
+                            rs.getString("extra_payload")
+                    ),
+                    itemNo
+            );
+        } catch (EmptyResultDataAccessException ex) {
+            throw new BizException("COUPON_EXCHANGE_CODE_INVALID", "兑换商品不存在或未启用");
+        }
+    }
+
+    private Optional<Map<String, Object>> findKcoinExchange(String memberNo, String idempotencyKey) {
+        if (!StringUtils.hasText(idempotencyKey)) {
+            return Optional.empty();
+        }
+        try {
+            ExchangeLedgerRow ledger = jdbcTemplate.queryForObject(
+                    """
+                            SELECT record_id, ABS(COALESCE(points_value, 0)) AS points_cost,
+                                   COALESCE(balance_after, 0) AS after_balance
+                              FROM admin_member_growth_record
+                             WHERE member_no = ?
+                               AND biz_type = 'coupon_exchange'
+                               AND biz_no = ?
+                               AND deleted = FALSE
+                             ORDER BY id DESC
+                             LIMIT 1
+                            """,
+                    (rs, rowNum) -> new ExchangeLedgerRow(
+                            rs.getString("record_id"),
+                            rs.getLong("points_cost"),
+                            rs.getLong("after_balance")
+                    ),
+                    memberNo,
+                    idempotencyKey
+            );
+            if (ledger == null) {
+                return Optional.empty();
+            }
+            List<String> couponNos = jdbcTemplate.queryForList(
+                    """
+                            SELECT coupon_instance_no
+                              FROM crm_member_coupon_instance
+                             WHERE source_task_no = ?
+                               AND member_no = ?
+                               AND deleted = FALSE
+                             ORDER BY id ASC
+                            """,
+                    String.class,
+                    ledger.exchangeNo(),
+                    memberNo
+            );
+            Map<String, Object> response = kcoinExchangeResponse(
+                    ledger.exchangeNo(),
+                    null,
+                    0,
+                    couponNos,
+                    ledger.pointsCost(),
+                    ledger.afterBalance() + ledger.pointsCost(),
+                    ledger.afterBalance()
+            );
+            response.put("idempotent", true);
+            return Optional.of(response);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private List<String> issueKcoinCoupons(
+            String memberNo,
+            KcoinItemRow item,
+            String couponTemplateId,
+            int totalCoupons,
+            String exchangeNo,
+            String idempotencyKey,
+            Map<String, Object> extraPayload
+    ) {
+        List<String> couponNos = new ArrayList<>();
+        OffsetDateTime now = OffsetDateTime.now();
+        for (int index = 0; index < totalCoupons; index++) {
+            String couponNo = "CPN_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase();
+            String couponIdempotencyKey = exchangeNo + "_" + (index + 1);
+            Map<String, Object> payload = new LinkedHashMap<>(extraPayload);
+            payload.put("source", "exchange");
+            payload.put("sourceId", exchangeNo);
+            payload.put("sourceName", "K 币兑换");
+            payload.put("itemNo", item.itemNo());
+            payload.put("itemName", item.itemName());
+            payload.put("exchangeNo", exchangeNo);
+            payload.put("idempotencyKey", idempotencyKey);
+            payload.put("couponTemplateId", couponTemplateId);
+            payload.put("operationRecords", List.of(Map.of(
+                    "operationType", "exchange",
+                    "operationName", "K 币兑换发券",
+                    "operatedAt", now.toString()
+            )));
+            int inserted = jdbcTemplate.update(
+                    """
+                            INSERT INTO crm_member_coupon_instance (
+                                coupon_instance_no, idempotency_key, source_task_no, source_recipient_no,
+                                member_no, template_no, coupon_code, scene_type, issue_channel,
+                                coupon_status, issued_at, extra_payload, created_at, updated_at, deleted, version
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, '', 'ALL', 'EXCHANGE',
+                                    'AVAILABLE', CURRENT_TIMESTAMP, CAST(? AS jsonb),
+                                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                            ON CONFLICT (idempotency_key) DO NOTHING
+                            """,
+                    couponNo,
+                    couponIdempotencyKey,
+                    exchangeNo,
+                    memberNo + "_" + (index + 1),
+                    memberNo,
+                    couponTemplateId,
+                    writeJson(payload)
+            );
+            if (inserted > 0) {
+                couponNos.add(couponNo);
+            }
+        }
+        if (couponNos.isEmpty()) {
+            throw new BizException("COUPON_EXCHANGE_REPEATED", "兑换请求已处理，请刷新券包");
+        }
+        return couponNos;
+    }
+
+    private Map<String, Object> kcoinExchangeResponse(
+            String exchangeNo,
+            String itemNo,
+            int quantity,
+            List<String> couponNos,
+            long pointsCost,
+            long beforeBalance,
+            long afterBalance
+    ) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("exchangeNo", exchangeNo);
+        response.put("itemNo", itemNo);
+        response.put("quantity", quantity);
+        response.put("couponNos", couponNos);
+        response.put("packageNos", List.of());
+        response.put("pointsCost", pointsCost);
+        response.put("beforeBalance", beforeBalance);
+        response.put("afterBalance", afterBalance);
+        response.put("pointsBalance", afterBalance);
+        return response;
+    }
+
+    private CrmMemberIdentity identityFrom(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new BizException("CRM_MEMBER_IDENTITY_INVALID", "缺少会员身份");
+        }
+        return new CrmMemberIdentity(
+                stringValue(map.get("platform")),
+                stringValue(map.get("appId")),
+                stringValue(map.get("externalUserId"))
+        );
+    }
+
+    private Map<String, Object> readExtraPayload(String value) {
+        if (!StringUtils.hasText(value)) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(value, MAP_TYPE);
+        } catch (Exception ex) {
+            throw new BizException("CRM_ENTRY_EXTRA_PAYLOAD_INVALID", "兑换商品扩展配置不是合法 JSON");
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value == null ? Map.of() : value);
+        } catch (Exception ex) {
+            throw new BizException("CRM_MEMBER_JSON_INVALID", "会员 JSON 序列化失败");
+        }
+    }
+
     private Optional<LegacyBindRow> loadLegacyBind(String memberNo) {
         String redisKey = CrmRedisKeys.legacyBind(memberNo);
         Optional<LegacyBindRow> cached = readOne(redisKey, LegacyBindRow.class);
@@ -756,6 +1167,53 @@ public class CrmMemberRepository {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
 
+    private String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private Object firstNonNull(Object... values) {
+        if (values == null) {
+            return null;
+        }
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private int intValue(Object value, int defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException ex) {
+            return defaultValue;
+        }
+    }
+
+    private Integer nullableInteger(ResultSet rs, String columnName) throws SQLException {
+        int value = rs.getInt(columnName);
+        return rs.wasNull() ? null : value;
+    }
+
     private record LegacyBindRow(
             String memberNo,
             String phone,
@@ -763,5 +1221,21 @@ public class CrmMemberRepository {
             String bindStatus,
             OffsetDateTime updatedAt
     ) {
+    }
+
+    private record KcoinBalanceRow(long pointsBalance, long frozenPoints, OffsetDateTime updatedAt) {
+    }
+
+    private record KcoinItemRow(
+            String itemNo,
+            String itemName,
+            String itemType,
+            long pointsCost,
+            Integer stockAvailable,
+            String extraPayload
+    ) {
+    }
+
+    private record ExchangeLedgerRow(String exchangeNo, long pointsCost, long afterBalance) {
     }
 }

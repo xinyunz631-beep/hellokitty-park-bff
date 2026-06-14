@@ -102,15 +102,29 @@ public class TicketAdminRepository {
             int page,
             int size
     ) {
+        return findProducts(keyword, publishStatus, productType, null, channel, page, size);
+    }
+
+    public PageResult<TicketProductView> findProducts(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
         String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedCategorySection = trimToNull(categorySection);
         String normalizedChannel = trimToNull(channel);
         long total = ticketAdminMapper.countProducts(
                 trimToNull(keyword),
                 normalizedPublishStatus,
                 null,
                 normalizedProductType,
+                normalizedCategorySection,
                 normalizedChannel
         );
         List<TicketProductView> list = ticketAdminMapper.findProductRows(
@@ -118,6 +132,7 @@ public class TicketAdminRepository {
                         normalizedPublishStatus,
                         null,
                         normalizedProductType,
+                        normalizedCategorySection,
                         normalizedChannel,
                         window.limit(),
                         window.offset()
@@ -136,15 +151,29 @@ public class TicketAdminRepository {
             int page,
             int size
     ) {
+        return findProductsByPublishStatuses(keyword, publishStatuses, productType, null, channel, page, size);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
         List<String> normalizedPublishStatuses = normalizeOptionalPublishStatuses(publishStatuses);
         String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedCategorySection = trimToNull(categorySection);
         String normalizedChannel = trimToNull(channel);
         long total = ticketAdminMapper.countProducts(
                 trimToNull(keyword),
                 null,
                 normalizedPublishStatuses,
                 normalizedProductType,
+                normalizedCategorySection,
                 normalizedChannel
         );
         List<TicketProductView> list = ticketAdminMapper.findProductRows(
@@ -152,6 +181,7 @@ public class TicketAdminRepository {
                         null,
                         normalizedPublishStatuses,
                         normalizedProductType,
+                        normalizedCategorySection,
                         normalizedChannel,
                         window.limit(),
                         window.offset()
@@ -662,7 +692,7 @@ public class TicketAdminRepository {
     }
 
     private TicketInventoryDayView toInventoryView(TicketInventoryRow row) {
-        int availableStock = Math.max(row.totalStock() - row.soldStock() - row.lockedStock(), 0);
+        int availableStock = Math.max(row.totalStock() - row.soldStock() - row.lockedStock() - row.safetyStock(), 0);
         return new TicketInventoryDayView(
                 row.inventoryNo(),
                 row.productCode(),

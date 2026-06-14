@@ -206,6 +206,9 @@ public class BffOrderController {
                         Map.of("paymentSkipped", true, "reason", "TICKET_PAYMENT_BYPASSED")
                 ));
             }
+            if ("TICKET".equals(order.sceneType())) {
+                return ApiResponse.failure("ORDER_TICKET_PAYMENT_NOT_REQUIRED", "门票订单已切换为免支付出票，请刷新订单状态");
+            }
             Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
             String payNo = text(prepay, "payNo");
             OrderView paidOrder = requireOk(orderClient.paymentStarted(

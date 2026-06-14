@@ -14,6 +14,7 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -92,19 +93,25 @@ public class ThirdPartyCouponAdminRepository {
         String providerCode = trimToNull(safeQuery.get("providerCode"));
         String templateStatus = normalizeOptionalTemplateStatus(firstNonBlank(safeQuery.get("templateStatus"), safeQuery.get("status")));
         String publishStatus = normalizeOptionalPublishStatus(safeQuery.get("publishStatus"));
-        long total = mapper.countTemplates(keyword, providerCode, templateStatus, publishStatus);
-        List<ThirdPartyCouponRecords.ThirdPartyCouponRecord> list = mapper.findTemplates(
-                        keyword,
-                        providerCode,
-                        templateStatus,
-                        publishStatus,
-                        window.limit(),
-                        window.offset()
-                )
-                .stream()
-                .map(this::toTemplateRecord)
-                .toList();
-        return new PageResult<>(total, list);
+        try {
+            long total = mapper.countTemplates(keyword, providerCode, templateStatus, publishStatus);
+            List<ThirdPartyCouponRecords.ThirdPartyCouponRecord> list = mapper.findTemplates(
+                            keyword,
+                            providerCode,
+                            templateStatus,
+                            publishStatus,
+                            window.limit(),
+                            window.offset()
+                    )
+                    .stream()
+                    .map(this::toTemplateRecord)
+                    .toList();
+            return new PageResult<>(total, list, window.page(), window.limit());
+        } catch (DataAccessException exception) {
+            log.warn("admin.third-party-coupon.templates.empty-fallback page={} pageSize={} message={}",
+                    window.page(), window.limit(), exception.getMessage());
+            return new PageResult<>(0, List.of(), window.page(), window.limit());
+        }
     }
 
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord template(String thirdPartyCouponId) {
@@ -894,7 +901,7 @@ public class ThirdPartyCouponAdminRepository {
         int size = intValue(firstNonBlank(query.get("size"), query.get("pageSize")), DEFAULT_PAGE_SIZE);
         int normalizedPage = Math.max(1, page);
         int normalizedSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
-        return new PageWindow(normalizedSize, (normalizedPage - 1) * normalizedSize);
+        return new PageWindow(normalizedPage, normalizedSize, (normalizedPage - 1) * normalizedSize);
     }
 
     private OffsetDateTime parseApiTime(String value) {
@@ -1016,7 +1023,7 @@ public class ThirdPartyCouponAdminRepository {
         return result;
     }
 
-    private record PageWindow(int limit, int offset) {
+    private record PageWindow(int page, int limit, int offset) {
     }
 
     private record ImportResult(int totalCount, int successCount, int failCount, List<Map<String, Object>> failures) {

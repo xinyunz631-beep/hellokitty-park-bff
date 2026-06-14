@@ -839,7 +839,7 @@ public class UnifiedOrderService {
             String errorMessage = firstNonBlank(exception.getMessage(), "智游宝出票失败");
             markTicketIssueFailed(row, fulfillmentNo, null, errorMessage);
             refundAfterTicketIssueFailure(row, errorMessage);
-            return;
+            throw new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", errorMessage);
         }
         String voucherCode = response.field("voucherCode")
                 .or(() -> response.field("couponCode"))
@@ -849,7 +849,7 @@ public class UnifiedOrderService {
         if (!response.success()) {
             markTicketIssueFailed(row, fulfillmentNo, response, response.description());
             refundAfterTicketIssueFailure(row, response.description());
-            return;
+            throw new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", firstNonBlank(response.description(), "智游宝出票失败"));
         }
         lifecycleMapper.updateFulfillment(
                 fulfillmentNo,

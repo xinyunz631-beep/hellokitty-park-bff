@@ -223,7 +223,61 @@ public class MarketingAdminRepository {
                 .stream()
                 .map(this::toRecipientRecord)
                 .toList();
-        return new PageResult<>(total, list);
+        return new PageResult<>(total, list, window.page(), window.limit());
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> issueTaskFailures(String identity, Map<String, String> query) {
+        Map<String, String> safeQuery = new LinkedHashMap<>(query == null ? Map.of() : query);
+        safeQuery.put("status", "FAILED");
+        PageResult<MarketingAdminRecords.MarketingRecord> page = recipients(identity, safeQuery);
+        List<MarketingAdminRecords.MarketingRecord> list = page.list()
+                .stream()
+                .map(this::toIssueTaskFailureRecord)
+                .toList();
+        return new PageResult<>(page.total(), list, page.page(), page.pageSize());
+    }
+
+    public MarketingAdminRecords.MarketingRecord createIssueTaskFailureExport(String identity, Map<String, Object> payload) {
+        MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
+        PageResult<MarketingAdminRecords.MarketingRecord> failures = issueTaskFailures(
+                row.recordId(),
+                Map.of("page", "1", "pageSize", "1")
+        );
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Object> record = new LinkedHashMap<>();
+        String exportId = "issue_failure_export_" + UUID.randomUUID().toString().replace("-", "");
+        record.put("exportId", exportId);
+        record.put("taskId", row.recordId());
+        record.put("exportObject", "issueTaskFailures");
+        record.put("status", "completed");
+        record.put("totalCount", failures.total());
+        record.put("failureCount", failures.total());
+        record.put("downloadUrl", null);
+        record.put("fileName", "issue-task-failures-" + row.recordId() + ".csv");
+        record.put("filtersSnapshot", mutablePayload(payload));
+        record.put("createdAt", formatTime(now));
+        record.put("finishedAt", formatTime(now));
+        marketingAdminMapper.insertIssueFlowLog(
+                newFlowNo(),
+                row.recordId(),
+                null,
+                null,
+                "ISSUE_FAILURE_EXPORT",
+                "SUCCESS",
+                "发券失败行导出任务已创建",
+                writeCrmJson(record),
+                normalizeOperator(text(mutablePayload(payload).get("operator"))),
+                now
+        );
+        return new MarketingAdminRecords.MarketingRecord(record);
+    }
+
+    public MarketingAdminRecords.MarketingRecord retryIssueTaskFailures(String identity, Map<String, Object> payload) {
+        Map<String, Object> request = mutablePayload(payload);
+        request.put("operationType", "retry");
+        request.put("retryFailedOnly", true);
+        request.putIfAbsent("remark", "重试失败收件人");
+        return operateIssueTask(identity, request);
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
@@ -1384,8 +1438,23 @@ public class MarketingAdminRepository {
         view.put("status", row.status());
         view.put("failReason", row.failReason());
         view.put("source", row.source());
+        view.put("payload", readPayload(row.payload()));
         view.put("createdAt", nullableTime(row.createdAt()));
         view.put("updatedAt", nullableTime(row.updatedAt()));
+        return new MarketingAdminRecords.MarketingRecord(view);
+    }
+
+    private MarketingAdminRecords.MarketingRecord toIssueTaskFailureRecord(MarketingAdminRecords.MarketingRecord recipient) {
+        Map<String, Object> view = new LinkedHashMap<>(recipient);
+        String couponNo = text(view.get("couponNo"));
+        Map<String, Object> payload = view.get("payload") instanceof Map<?, ?> map ? stringMap(map) : Map.of();
+        view.put("recipientStatus", firstText(text(view.get("recipientStatus")), text(view.get("status"))));
+        view.put("failureReason", firstText(text(view.get("failureReason")), text(view.get("failReason"))));
+        view.put("retryCount", Math.max(0, intValue(firstNonNull(payload.get("retryCount"), view.get("retryCount")), 0)));
+        view.put("couponNos", StringUtils.hasText(couponNo) ? List.of(couponNo) : List.of());
+        view.put("packageNos", stringList(firstNonNull(payload.get("packageNos"), payload.get("packageNo"), view.get("packageNos"))));
+        view.remove("status");
+        view.remove("failReason");
         return new MarketingAdminRecords.MarketingRecord(view);
     }
 
@@ -1638,6 +1707,17 @@ public class MarketingAdminRepository {
         return new ArrayList<>();
     }
 
+    private List<String> stringList(Object value) {
+        if (value instanceof Collection<?> collection) {
+            return collection.stream()
+                    .map(this::text)
+                    .filter(StringUtils::hasText)
+                    .toList();
+        }
+        String single = text(value);
+        return StringUtils.hasText(single) ? List.of(single) : List.of();
+    }
+
     private String title(RecordType type, Map<String, Object> payload) {
         List<String> candidates = new ArrayList<>();
         for (String titleKey : type.titleKeys()) {
@@ -1704,7 +1784,7 @@ public class MarketingAdminRepository {
         int size = intValue(firstNonBlank(query.get("pageSize"), query.get("size")), 20);
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), 200);
-        return new PageWindow(safeSize, (safePage - 1) * safeSize);
+        return new PageWindow(safePage, safeSize, (safePage - 1) * safeSize);
     }
 
     private CouponInstanceQuery couponInstanceQuery(Map<String, String> query) {
@@ -2434,6 +2514,6 @@ public class MarketingAdminRepository {
         }
     }
 
-    private record PageWindow(int limit, int offset) {
+    private record PageWindow(int page, int limit, int offset) {
     }
 }

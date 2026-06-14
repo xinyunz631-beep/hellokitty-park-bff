@@ -132,6 +132,7 @@ public interface AdminConfigClient extends ModuleStatusClient {
     ApiResponse<PageResult<BffTicketRecords.ProductView>> miniProgramTicketProducts(
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "productType", required = false) String productType,
+            @RequestParam(value = "categorySection", required = false) String categorySection,
             @RequestParam("page") int page,
             @RequestParam("size") int size
     );

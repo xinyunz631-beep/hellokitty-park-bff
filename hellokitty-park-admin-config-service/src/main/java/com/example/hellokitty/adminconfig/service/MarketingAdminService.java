@@ -80,6 +80,23 @@ public class MarketingAdminService {
         return marketingAdminRepository.recipients(id, query);
     }
 
+    @RateLimited(resource = "admin-config-marketing-task-failure-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> issueTaskFailures(String id, Map<String, String> query) {
+        return marketingAdminRepository.issueTaskFailures(id, query);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-task-failure-export")
+    public MarketingAdminRecords.MarketingRecord createIssueTaskFailureExport(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.createIssueTaskFailureExport(id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-task-failure-retry")
+    public MarketingAdminRecords.MarketingRecord retryIssueTaskFailures(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.retryIssueTaskFailures(id, payload);
+    }
+
     @RateLimited(resource = "admin-config-marketing-coupon-instance-list")
     public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
         return marketingAdminRepository.couponInstances(query);

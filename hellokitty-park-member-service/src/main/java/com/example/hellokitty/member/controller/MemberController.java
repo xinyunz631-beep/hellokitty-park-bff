@@ -2,6 +2,7 @@ package com.example.hellokitty.member.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 会员服务对 BFF 暴露的内部接口。
@@ -153,5 +155,26 @@ public class MemberController {
         log.info("member.crm.legacy-bind platform={} appId={}",
                 request.identity().platform(), request.identity().appId());
         return ApiResponse.ok(memberService.bindLegacyMember(request));
+    }
+
+    @PostMapping("/crm/kcoin/balance")
+    @Operation(summary = "查询会员 K 币余额", description = "内部接口，由 BFF 注入当前用户身份。")
+    public ApiResponse<Map<String, Object>> kcoinBalance(@Valid @RequestBody CrmMemberIdentity identity) {
+        log.info("member.crm.kcoin.balance platform={} appId={}", identity.platform(), identity.appId());
+        return ApiResponse.ok(memberService.kcoinBalance(identity));
+    }
+
+    @PostMapping("/crm/kcoin/ledgers")
+    @Operation(summary = "分页查询会员 K 币流水", description = "内部接口，由 BFF 注入当前用户身份。")
+    public ApiResponse<PageResult<Map<String, Object>>> kcoinLedgers(@RequestBody Map<String, Object> request) {
+        log.info("member.crm.kcoin.ledgers");
+        return ApiResponse.ok(memberService.kcoinLedgers(request));
+    }
+
+    @PostMapping("/crm/kcoin/exchanges")
+    @Operation(summary = "会员 K 币兑换", description = "余额校验、库存扣减、流水和 CRM 券实例在同一事务内完成。")
+    public ApiResponse<Map<String, Object>> kcoinExchange(@RequestBody Map<String, Object> request) {
+        log.info("member.crm.kcoin.exchange itemNo={}", request == null ? null : request.get("itemNo"));
+        return ApiResponse.ok(memberService.kcoinExchange(request));
     }
 }

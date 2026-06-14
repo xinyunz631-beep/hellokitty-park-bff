@@ -40,6 +40,19 @@ public class TicketAdminService {
         return ticketAdminRepository.findProducts(keyword, publishStatus, productType, channel, page, size);
     }
 
+    @RateLimited(resource = "admin-config-ticket-product-list")
+    public PageResult<TicketProductView> products(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.findProducts(keyword, publishStatus, productType, categorySection, channel, page, size);
+    }
+
     @RateLimited(resource = "admin-config-ticket-product-list-by-statuses")
     public PageResult<TicketProductView> products(
             String keyword,
@@ -50,6 +63,27 @@ public class TicketAdminService {
             int size
     ) {
         return ticketAdminRepository.findProductsByPublishStatuses(keyword, publishStatuses, productType, channel, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-product-list-by-statuses")
+    public PageResult<TicketProductView> products(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.findProductsByPublishStatuses(
+                keyword,
+                publishStatuses,
+                productType,
+                categorySection,
+                channel,
+                page,
+                size
+        );
     }
 
     @RateLimited(resource = "admin-config-ticket-product-detail")
