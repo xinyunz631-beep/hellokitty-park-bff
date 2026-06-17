@@ -28,10 +28,15 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +50,12 @@ public class CrmMemberRepository {
     private static final Logger log = LoggerFactory.getLogger(CrmMemberRepository.class);
 
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final TypeReference<List<CrmMemberLevelRuleView>> LEVEL_LIST_TYPE = new TypeReference<>() {
     };
@@ -497,7 +508,8 @@ public class CrmMemberRepository {
 
     public Map<String, Object> kcoinExchange(Map<String, Object> request) {
         Map<String, Object> payload = request == null ? Map.of() : request;
-        CrmMemberProfileView profile = findOrCreateProfile(identityFrom(payload.get("identity")));
+        CrmMemberIdentity identity = identityFrom(payload.get("identity"));
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
         String memberNo = profile.memberNo();
         String itemNo = normalizeText(stringValue(payload.get("itemNo")), "itemNo");
         int quantity = Math.max(1, intValue(payload.get("quantity"), 1));
@@ -574,10 +586,27 @@ public class CrmMemberRepository {
         }
 
         long afterBalance = beforeBalance - pointsCost;
+        String sceneType = promotionSceneTypeForWrite(firstText(
+                stringValue(payload.get("sceneType")),
+                stringValue(payload.get("businessType")),
+                stringValue(extraPayload.get("sceneType")),
+                stringValue(extraPayload.get("businessType"))
+        ));
+        OffsetDateTime expiredAt = parseOptionalTime(firstText(
+                stringValue(payload.get("expiredAt")),
+                stringValue(payload.get("validEndAt")),
+                stringValue(payload.get("endAt")),
+                stringValue(extraPayload.get("expiredAt")),
+                stringValue(extraPayload.get("validEndAt")),
+                stringValue(extraPayload.get("endAt"))
+        ));
         List<String> couponNos = issueKcoinCoupons(
                 memberNo,
+                identity.externalUserId(),
                 item,
                 couponTemplateId,
+                sceneType,
+                expiredAt,
                 quantity * couponQuantity,
                 exchangeNo,
                 idempotencyKey,
@@ -611,7 +640,7 @@ public class CrmMemberRepository {
                 memberNo,
                 couponNos.size()
         );
-        evictProfile(identityFrom(payload.get("identity")));
+        evictProfile(identity);
         return kcoinExchangeResponse(exchangeNo, itemNo, quantity, couponNos, pointsCost, beforeBalance, afterBalance);
     }
 
@@ -943,8 +972,11 @@ public class CrmMemberRepository {
 
     private List<String> issueKcoinCoupons(
             String memberNo,
+            String userId,
             KcoinItemRow item,
             String couponTemplateId,
+            String sceneType,
+            OffsetDateTime expiredAt,
             int totalCoupons,
             String exchangeNo,
             String idempotencyKey,
@@ -964,6 +996,7 @@ public class CrmMemberRepository {
             payload.put("exchangeNo", exchangeNo);
             payload.put("idempotencyKey", idempotencyKey);
             payload.put("couponTemplateId", couponTemplateId);
+            payload.put("sceneType", sceneType);
             payload.put("operationRecords", List.of(Map.of(
                     "operationType", "exchange",
                     "operationName", "K 币兑换发券",
@@ -976,7 +1009,7 @@ public class CrmMemberRepository {
                                 member_no, template_no, coupon_code, scene_type, issue_channel,
                                 coupon_status, issued_at, extra_payload, created_at, updated_at, deleted, version
                             )
-                            VALUES (?, ?, ?, ?, ?, ?, '', 'ALL', 'EXCHANGE',
+                            VALUES (?, ?, ?, ?, ?, ?, '', ?, 'EXCHANGE',
                                     'AVAILABLE', CURRENT_TIMESTAMP, CAST(? AS jsonb),
                                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
                             ON CONFLICT (idempotency_key) DO NOTHING
@@ -987,16 +1020,65 @@ public class CrmMemberRepository {
                     memberNo + "_" + (index + 1),
                     memberNo,
                     couponTemplateId,
+                    sceneType,
                     writeJson(payload)
             );
             if (inserted > 0) {
                 couponNos.add(couponNo);
+                syncPromotionMemberCoupon(couponNo, couponTemplateId, userId, sceneType, expiredAt, now);
             }
         }
         if (couponNos.isEmpty()) {
             throw new BizException("COUPON_EXCHANGE_REPEATED", "兑换请求已处理，请刷新券包");
         }
         return couponNos;
+    }
+
+    private void syncPromotionMemberCoupon(
+            String couponNo,
+            String templateNo,
+            String userId,
+            String sceneType,
+            OffsetDateTime expiredAt,
+            OffsetDateTime now
+    ) {
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
+        jdbcTemplate.update(
+                """
+                        INSERT INTO promotion_member_coupon (
+                            coupon_no, template_no, user_id, scene_type, coupon_status,
+                            issued_at, expired_at, source, source_name, package_no, refund_return_status,
+                            created_at, updated_at, version
+                        )
+                        VALUES (?, ?, ?, ?, 'AVAILABLE', ?, ?, 'kcoin', 'K 币兑换', NULL, 'none', ?, ?, 0)
+                        ON CONFLICT (coupon_no) DO UPDATE
+                           SET template_no = EXCLUDED.template_no,
+                               user_id = EXCLUDED.user_id,
+                               scene_type = EXCLUDED.scene_type,
+                               source = EXCLUDED.source,
+                               source_name = EXCLUDED.source_name,
+                               package_no = EXCLUDED.package_no,
+                               refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+                               coupon_status = CASE
+                                   WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED')
+                                       THEN promotion_member_coupon.coupon_status
+                                   ELSE EXCLUDED.coupon_status
+                               END,
+                               expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+                               updated_at = EXCLUDED.updated_at,
+                               version = promotion_member_coupon.version + 1
+                        """,
+                couponNo,
+                templateNo,
+                userId.trim(),
+                promotionSceneTypeForWrite(sceneType),
+                now,
+                expiredAt,
+                now,
+                now
+        );
     }
 
     private Map<String, Object> kcoinExchangeResponse(
@@ -1181,6 +1263,51 @@ public class CrmMemberRepository {
             }
         }
         return "";
+    }
+
+    private String promotionSceneTypeForWrite(String value) {
+        String normalized = blankToNull(value);
+        if (normalized == null) {
+            return "ALL";
+        }
+        return switch (normalized.toLowerCase(Locale.ROOT)) {
+            case "ticket", "ticketing", "门票", "票务" -> "TICKET";
+            case "mall", "shop", "retail", "商城", "零售" -> "MALL";
+            case "hotel", "酒店" -> "HOTEL";
+            case "dining", "restaurant", "餐饮" -> "DINING";
+            case "all", "全部", "全场景" -> "ALL";
+            default -> {
+                String upper = normalized.toUpperCase(Locale.ROOT);
+                if ("TICKET".equals(upper)
+                        || "MALL".equals(upper)
+                        || "HOTEL".equals(upper)
+                        || "DINING".equals(upper)
+                        || "ALL".equals(upper)) {
+                    yield upper;
+                }
+                yield "ALL";
+            }
+        };
+    }
+
+    private OffsetDateTime parseOptionalTime(String value) {
+        String text = blankToNull(value);
+        if (text == null) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text);
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_SECOND_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     private Object firstNonNull(Object... values) {

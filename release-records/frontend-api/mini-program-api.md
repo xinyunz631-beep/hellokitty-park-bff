@@ -126,8 +126,8 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
-| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；不接收 `memberNo/openId/phone/externalUserId/userId` |
-| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；当前由 promotion 券模板同源生成 |
+| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；不接收 `memberNo/openId/phone/externalUserId/userId` |
+| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源 |
 
 ### CRM 会员功能入口
 
@@ -161,6 +161,9 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制 |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
+| K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额 |
+| K 币 | GET | `/api/bff/member/kcoin/ledgers` | 登录 | query `page?`, `pageSize?`, `bizType?` | `PageResult<Map<String,Object>>` | 查询当前 token 用户 K 币流水 |
+| K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons` |
 | 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；`TICKET` 门票创建后直接跳过支付并调用智游宝出票，订单号按业务前缀 `TKT/MAL/HTL` 区分 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票已直连出票时返回 `prepay.paymentSkipped=true`，不拉起支付 |

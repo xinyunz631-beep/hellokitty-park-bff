@@ -62,9 +62,36 @@ public class MemberAdminService {
         return memberAdminRepository.findProfile(memberNo);
     }
 
+    @RateLimited(resource = "admin-config-member-card-detail")
+    public Map<String, Object> memberCard(String cardNo) {
+        return memberAdminRepository.memberCard(cardNo);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-card-operation")
+    public Map<String, Object> operateMemberCard(String cardNo, Map<String, Object> request) {
+        return memberAdminRepository.operateMemberCard(cardNo, request);
+    }
+
+    @RateLimited(resource = "admin-config-member-card-balance-clear-preview")
+    public Map<String, Object> previewMemberCardBalanceClear(String cardNo, Map<String, Object> request) {
+        return memberAdminRepository.previewMemberCardBalanceClear(cardNo, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-card-balance-clear-confirm")
+    public Map<String, Object> confirmMemberCardBalanceClear(String cardNo, Map<String, Object> request) {
+        return memberAdminRepository.confirmMemberCardBalanceClear(cardNo, request);
+    }
+
     @RateLimited(resource = "admin-config-member-profile-lookup")
     public ProfileLookupView lookupProfile(String keyword, String memberNo, String phoneCountryCode, String phone, String cardNo) {
         return memberAdminRepository.lookupProfile(keyword, memberNo, phoneCountryCode, phone, cardNo);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-phone-lookup")
+    public Map<String, Object> lookupMemberPhone(String phone, String excludeMemberNo) {
+        return memberAdminRepository.lookupMemberPhone(phone, excludeMemberNo);
     }
 
     @Transactional
@@ -151,6 +178,39 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-import-errors")
     public PageResult<Map<String, Object>> importErrors(String taskId, int page, int size) {
         return memberAdminRepository.importErrors(taskId, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-asset-adjustment-list")
+    public PageResult<Map<String, Object>> assetAdjustments(String keyword, String status, int page, int size) {
+        return memberAdminRepository.assetAdjustments(keyword, status, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-asset-adjustment-detail")
+    public Map<String, Object> assetAdjustment(String taskId) {
+        return memberAdminRepository.assetAdjustment(taskId);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-asset-adjustment-upload")
+    public Map<String, Object> uploadAssetAdjustment(Map<String, Object> request) {
+        return memberAdminRepository.uploadAssetAdjustment(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-asset-adjustment-upload-multipart")
+    public Map<String, Object> uploadAssetAdjustment(Map<String, String> request, String fileName, String contentType, Long fileSize) {
+        return memberAdminRepository.uploadAssetAdjustment(request, fileName, contentType, fileSize);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-asset-adjustment-submit")
+    public Map<String, Object> submitAssetAdjustment(String taskId, Map<String, Object> request) {
+        return memberAdminRepository.submitAssetAdjustment(taskId, request);
+    }
+
+    @RateLimited(resource = "admin-config-member-asset-adjustment-errors")
+    public PageResult<Map<String, Object>> assetAdjustmentErrors(String taskId, int page, int size) {
+        return memberAdminRepository.assetAdjustmentErrors(taskId, page, size);
     }
 
     @Transactional

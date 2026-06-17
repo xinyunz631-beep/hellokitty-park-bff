@@ -111,7 +111,7 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId) {
+    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
         int stockAffected = memberCouponMapper.increaseIssuedStock(template.getTemplateNo());
         if (stockAffected == 0) {
             throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
@@ -121,7 +121,9 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
                 template.getTemplateNo(),
                 userId,
                 template.getSceneType(),
-                template.getValidEndAt()
+                template.getValidEndAt(),
+                source,
+                sourceName
         );
         if (inserted == 0) {
             throw new BizException("PROMOTION_COUPON_ISSUE_FAILED", "优惠券发放失败");

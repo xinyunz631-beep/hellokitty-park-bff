@@ -27,6 +27,10 @@ public class PromotionCouponAssetRecord {
     private OffsetDateTime expiredAt;
     private String lockOrderNo;
     private String usedOrderNo;
+    private String source;
+    private String sourceName;
+    private String packageNo;
+    private String refundReturnStatus;
 
     public String getCouponNo() {
         return couponNo;
@@ -186,5 +190,37 @@ public class PromotionCouponAssetRecord {
 
     public void setUsedOrderNo(String usedOrderNo) {
         this.usedOrderNo = usedOrderNo;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
+    }
+
+    public String getSourceName() {
+        return sourceName;
+    }
+
+    public void setSourceName(String sourceName) {
+        this.sourceName = sourceName;
+    }
+
+    public String getPackageNo() {
+        return packageNo;
+    }
+
+    public void setPackageNo(String packageNo) {
+        this.packageNo = packageNo;
+    }
+
+    public String getRefundReturnStatus() {
+        return refundReturnStatus;
+    }
+
+    public void setRefundReturnStatus(String refundReturnStatus) {
+        this.refundReturnStatus = refundReturnStatus;
     }
 }

@@ -13,6 +13,11 @@ public record PromotionMemberCouponsResponse(
         PromotionSceneType sceneType,
         CouponStatus status,
         List<PromotionCouponAssetView> coupons,
+        List<PromotionCouponAssetView> list,
+        long total,
+        int page,
+        int size,
+        boolean hasMore,
         Map<CouponStatus, Long> statusCounts
 ) {
 }

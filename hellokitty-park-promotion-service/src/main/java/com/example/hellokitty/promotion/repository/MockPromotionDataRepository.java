@@ -104,7 +104,7 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId) {
+    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
         throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券领取需要真实 promotion 数据源");
     }
 

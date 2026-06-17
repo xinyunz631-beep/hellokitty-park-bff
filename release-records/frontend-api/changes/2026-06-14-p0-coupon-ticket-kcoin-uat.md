@@ -53,6 +53,11 @@
 - 小程序 `/api/bff/member/coupons`、`/api/bff/promotion/coupons/available|lock|confirm|release|refund-return` 当前仍以 promotion 事实源为主；CRM 券实例与订单优惠全量同源切换需要下一轮表级迁移和状态机改造。
 - 三方券码库存分配到 CRM 券实例的全入口绑定还未全量接管；本次先补发券失败行、K 币兑换发券和三方券库存列表稳定性。
 
+### 2026-06-17 收口状态
+
+- CRM 发券/K 币兑换到小程序 promotion 查询面的同源同步已在 `2026-06-17-bff-coupon-kcoin-same-source.md` 补齐。
+- 三方券码库存全入口绑定仍不在本次范围。
+
 ## 本地验证
 
 ```bash

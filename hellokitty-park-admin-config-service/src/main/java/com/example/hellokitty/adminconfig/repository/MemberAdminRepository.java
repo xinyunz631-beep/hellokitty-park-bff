@@ -208,6 +208,171 @@ public class MemberAdminRepository {
         return toProfileLookupView(row);
     }
 
+    public Map<String, Object> lookupMemberPhone(String phone, String excludeMemberNo) {
+        String normalizedPhone = requireText(phone, "phone");
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, normalizedPhone, null);
+        if (row == null || normalizedEquals(row.memberNo(), excludeMemberNo)) {
+            return Map.of(
+                    "exists", false,
+                    "targetPhone", normalizedPhone,
+                    "targetCards", List.of()
+            );
+        }
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("exists", true);
+        view.put("targetMemberNo", row.memberNo());
+        view.put("targetPhone", row.phone());
+        view.put("targetName", defaultText(row.nickName(), "微信用户"));
+        view.put("targetNickName", defaultText(row.nickName(), "微信用户"));
+        view.put("targetLevelCode", row.levelCode());
+        view.put("targetLevelName", row.levelName());
+        view.put("targetStatus", row.status());
+        view.put("targetBlacklistFlag", row.blacklistFlag());
+        view.put("targetCreatedAt", formatTime(row.createdAt()));
+        view.put("targetCards", List.of(toCardAssetMap(row)));
+        return view;
+    }
+
+    public Map<String, Object> memberCard(String cardNo) {
+        return toMemberCardDetail(resolveProfileByCardNo(cardNo));
+    }
+
+    public Map<String, Object> previewMemberCardBalanceClear(String cardNo, Map<String, Object> request) {
+        MemberProfileRow row = resolveProfileByCardNo(cardNo);
+        Map<String, Object> payload = mutable(request);
+        long clearPrincipal = boolValue(payload.get("clearPrincipal"), true) ? defaultLong(row.principalBalanceCent(), 0) : 0;
+        long clearGift = boolValue(payload.get("clearGift"), true) ? defaultLong(row.giftBalanceCent(), 0) : 0;
+        long clearFrozen = boolValue(payload.get("clearFrozen"), false) ? defaultLong(row.frozenBalanceCent(), 0) : 0;
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>(toCardAssetMap(row));
+        view.put("memberNo", row.memberNo());
+        view.put("memberName", defaultText(row.nickName(), "微信用户"));
+        view.put("memberPhone", row.phone());
+        view.put("memberSchemeName", row.memberSchemeName());
+        view.put("pointsBalance", row.pointsBalance());
+        view.put("growthValue", row.growthValue());
+        view.put("clearPrincipalCent", clearPrincipal);
+        view.put("clearGiftCent", clearGift);
+        view.put("clearFrozenCent", clearFrozen);
+        view.put("changeRecords", cardStateRecords(row.memberNo()));
+        return view;
+    }
+
+    public Map<String, Object> confirmMemberCardBalanceClear(String cardNo, Map<String, Object> request) {
+        MemberProfileRow row = resolveProfileByCardNo(cardNo);
+        Map<String, Object> payload = mutable(request);
+        long clearPrincipal = boolValue(payload.get("clearPrincipal"), true) ? defaultLong(row.principalBalanceCent(), 0) : 0;
+        long clearGift = boolValue(payload.get("clearGift"), true) ? defaultLong(row.giftBalanceCent(), 0) : 0;
+        long clearFrozen = boolValue(payload.get("clearFrozen"), false) ? defaultLong(row.frozenBalanceCent(), 0) : 0;
+        payload.put("operationType", "balanceClear");
+        payload.put("principalChangeCent", -clearPrincipal);
+        payload.put("giftChangeCent", -clearGift);
+        payload.put("frozenChangeCent", -clearFrozen);
+        payload.put("clearPrincipalCent", clearPrincipal);
+        payload.put("clearGiftCent", clearGift);
+        payload.put("clearFrozenCent", clearFrozen);
+        return operateMemberCard(cardNo, payload);
+    }
+
+    public Map<String, Object> operateMemberCard(String cardNo, Map<String, Object> request) {
+        MemberProfileRow row = resolveProfileByCardNo(cardNo);
+        Map<String, Object> payload = mutable(request);
+        String operationType = normalizeMemberCardOperation(text(payload.get("operationType")));
+        List<String> riskFlags = new ArrayList<>(readList(row.riskFlags(), STRING_LIST_TYPE, List.of()));
+        String status = null;
+        Long principalChangeCent = null;
+        Long giftChangeCent = null;
+        Long frozenChangeCent = null;
+        Long pointsChange = null;
+        Long growthChange = null;
+        String riskFlagsJson = null;
+        String joinStoreId = null;
+        String joinStoreName = null;
+
+        switch (operationType) {
+            case "adjustAsset" -> {
+                principalChangeCent = optionalLong(payload.get("principalChangeCent"));
+                giftChangeCent = optionalLong(payload.get("giftChangeCent"));
+                frozenChangeCent = optionalLong(payload.get("frozenChangeCent"));
+                pointsChange = optionalLong(payload.get("pointsChange"));
+                growthChange = optionalLong(payload.get("growthChange"));
+            }
+            case "balanceClear" -> {
+                principalChangeCent = optionalLong(payload.get("principalChangeCent"));
+                giftChangeCent = optionalLong(payload.get("giftChangeCent"));
+                frozenChangeCent = optionalLong(payload.get("frozenChangeCent"));
+            }
+            case "freeze" -> {
+                riskFlags = addFlag(riskFlags, "资产冻结");
+                riskFlagsJson = writeJson(riskFlags, List.of());
+                frozenChangeCent = optionalLong(payload.get("frozenChangeCent"));
+            }
+            case "unfreeze" -> {
+                riskFlags.removeIf("资产冻结"::equals);
+                riskFlagsJson = writeJson(riskFlags, List.of());
+                long frozenBalance = defaultLong(row.frozenBalanceCent(), 0);
+                frozenChangeCent = optionalLong(payload.get("frozenChangeCent"));
+                if (frozenChangeCent == null && frozenBalance > 0) {
+                    frozenChangeCent = -frozenBalance;
+                }
+            }
+            case "loss" -> {
+                riskFlags = addFlag(riskFlags, "挂失");
+                riskFlagsJson = writeJson(riskFlags, List.of());
+            }
+            case "unloss" -> {
+                riskFlags.removeIf("挂失"::equals);
+                riskFlagsJson = writeJson(riskFlags, List.of());
+            }
+            case "void" -> {
+                status = "DISABLED";
+                riskFlags = addFlag(riskFlags, "作废");
+                riskFlagsJson = writeJson(riskFlags, List.of());
+            }
+            case "changeBindingStore" -> {
+                joinStoreId = trimToNull(text(payload.get("targetStoreId")));
+                joinStoreName = trimToNull(text(payload.get("targetStoreName")));
+                if (joinStoreName == null) {
+                    joinStoreName = trimToNull(text(payload.get("storeName")));
+                }
+                if (joinStoreId == null && joinStoreName == null) {
+                    throw new BizException("ADMIN_MEMBER_CARD_STORE_REQUIRED", "targetStoreId 或 targetStoreName 不能为空");
+                }
+            }
+            default -> throw new BizException("ADMIN_MEMBER_CARD_OPERATION_INVALID", "会员卡运营动作不合法");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = memberAdminMapper.updateProfileCardOperation(
+                row.memberNo(),
+                status,
+                principalChangeCent,
+                giftChangeCent,
+                frozenChangeCent,
+                pointsChange,
+                growthChange,
+                riskFlagsJson,
+                joinStoreId,
+                joinStoreName,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
+        }
+        payload.put("cardNo", firstText(row.primaryCardNo(), row.memberNo()));
+        payload.put("operationType", operationType);
+        memberAdminMapper.insertProfileOperationLog(
+                "MEMBER_CARD_OP_" + UUID.randomUUID().toString().replace("-", ""),
+                row.memberNo(),
+                operationLogType(operationType),
+                writeJson(payload, "{}"),
+                trimToNull(text(payload.get("reason"))),
+                trimToNull(text(payload.get("remark"))),
+                normalizeOperator(firstText(text(payload.get("operatorName")), text(payload.get("operator")))),
+                now
+        );
+        return toMemberCardDetail(resolveProfile(row.memberNo()));
+    }
+
     public ProfileView createProfile(ProfileCreateRequest request) {
         String phone = requireText(request.phone(), "phone");
         String phoneCountryCode = normalizePhoneCountryCode(request.phoneCountryCode());
@@ -503,6 +668,93 @@ public class MemberAdminRepository {
         if (row == null) {
             throw new BizException("ADMIN_MEMBER_IMPORT_TASK_NOT_FOUND", "会员导入任务不存在");
         }
+        List<Map<String, Object>> errors = readList(row.errorRowsSnapshot(), OBJECT_MAP_LIST_TYPE, List.of());
+        PageWindow window = pageWindow(page, size);
+        int fromIndex = Math.min(window.offset(), errors.size());
+        int toIndex = Math.min(fromIndex + window.limit(), errors.size());
+        return new PageResult<>(errors.size(), errors.subList(fromIndex, toIndex));
+    }
+
+    public PageResult<Map<String, Object>> assetAdjustments(String keyword, String status, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedStatus = normalizeOptionalImportTaskStatus(status);
+        long total = memberAdminMapper.countAssetAdjustmentTasks(trimToNull(keyword), normalizedStatus);
+        List<Map<String, Object>> list = memberAdminMapper.findAssetAdjustmentTasks(
+                        trimToNull(keyword),
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toAssetAdjustmentTask)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> assetAdjustment(String taskId) {
+        return toAssetAdjustmentTask(resolveAssetAdjustmentTask(taskId));
+    }
+
+    public Map<String, Object> uploadAssetAdjustment(Map<String, Object> request) {
+        Map<String, Object> payload = mutable(request);
+        payload.put("importType", "assetAdjustment");
+        payload.put("adjustmentType", defaultText(text(payload.get("adjustmentType")), "storedValue"));
+        String fileName = requireText(text(payload.get("fileName")), "fileName");
+        String fileUrl = trimToNull(text(payload.get("fileUrl")));
+        Object columns = columns(payload.get("columns"));
+        String operator = normalizeOperator(firstText(text(payload.get("operatorName")), text(payload.get("operator"))));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String taskId = "MATA-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        memberAdminMapper.insertImportTask(
+                taskId,
+                fileName,
+                fileUrl,
+                "uploaded",
+                writeJson(columns, List.of()),
+                writeJson(payload, Map.of()),
+                operator,
+                now
+        );
+        MemberImportTaskRow row = memberAdminMapper.findImportTaskByIdentity(taskId);
+        return toAssetAdjustmentTask(row == null
+                ? new MemberImportTaskRow(taskId, fileName, fileUrl, "uploaded", 0, 0, 0, null,
+                writeJson(columns, List.of()), "[]", writeJson(payload, Map.of()), operator, null, null, now, now)
+                : row);
+    }
+
+    public Map<String, Object> uploadAssetAdjustment(Map<String, String> request, String fileName, String contentType, Long fileSize) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (request != null) {
+            payload.putAll(request);
+        }
+        payload.put("fileName", firstText(fileName, text(payload.get("fileName"))));
+        payload.put("contentType", trimToNull(contentType));
+        payload.put("fileSize", fileSize);
+        return uploadAssetAdjustment(payload);
+    }
+
+    public Map<String, Object> submitAssetAdjustment(String taskId, Map<String, Object> request) {
+        MemberImportTaskRow existing = resolveAssetAdjustmentTask(taskId);
+        Map<String, Object> submitPayload = readMap(existing.submitPayload());
+        submitPayload.putAll(mutable(request));
+        submitPayload.put("importType", "assetAdjustment");
+        String operator = normalizeOperator(firstText(text(submitPayload.get("operatorName")), text(submitPayload.get("operator"))));
+        int affected = memberAdminMapper.submitImportTask(
+                existing.taskId(),
+                "queued",
+                writeJson(submitPayload, Map.of()),
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MEMBER_ASSET_ADJUSTMENT_NOT_FOUND", "会员资产调整任务不存在");
+        }
+        return toAssetAdjustmentTask(memberAdminMapper.findImportTaskByIdentity(existing.taskId()));
+    }
+
+    public PageResult<Map<String, Object>> assetAdjustmentErrors(String taskId, int page, int size) {
+        MemberImportTaskRow row = resolveAssetAdjustmentTask(taskId);
         List<Map<String, Object>> errors = readList(row.errorRowsSnapshot(), OBJECT_MAP_LIST_TYPE, List.of());
         PageWindow window = pageWindow(page, size);
         int fromIndex = Math.min(window.offset(), errors.size());
@@ -1202,6 +1454,116 @@ public class MemberAdminRepository {
         ));
     }
 
+    private Map<String, Object> toMemberCardDetail(MemberProfileRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>(toCardAssetMap(row));
+        view.put("memberNo", row.memberNo());
+        view.put("memberName", defaultText(row.nickName(), "微信用户"));
+        view.put("memberPhone", row.phone());
+        view.put("memberSchemeName", row.memberSchemeName());
+        view.put("pointsBalance", row.pointsBalance());
+        view.put("growthValue", row.growthValue());
+        view.put("storedValueRecords", storedValueRecords(row.memberNo()));
+        view.put("cardStateRecords", cardStateRecords(row.memberNo()));
+        return view;
+    }
+
+    private Map<String, Object> toCardAssetMap(MemberProfileRow row) {
+        long principalBalance = defaultLong(row.principalBalanceCent(), 0);
+        long giftBalance = defaultLong(row.giftBalanceCent(), 0);
+        long frozenBalance = defaultLong(row.frozenBalanceCent(), 0);
+        long balance = defaultLong(row.cardBalanceCent(), principalBalance + giftBalance);
+        String cardNo = firstText(row.primaryCardNo(), row.memberNo());
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("cardId", "MEMBER_BALANCE:" + row.memberNo());
+        view.put("cardNo", cardNo);
+        view.put("cardSchemeName", defaultText(row.firstCardBrandName(), "会员余额资产"));
+        view.put("cardType", "storedValue");
+        view.put("planName", firstText(row.memberSchemeName(), row.levelName(), "会员方案"));
+        view.put("brandName", defaultText(row.firstCardBrandName(), "Hello Kitty Park"));
+        view.put("levelName", row.levelName());
+        view.put("openStoreId", row.joinStoreId());
+        view.put("openStoreName", row.joinStoreName());
+        view.put("balanceCent", balance);
+        view.put("principalBalanceCent", principalBalance);
+        view.put("giftBalanceCent", giftBalance);
+        view.put("frozenBalanceCent", frozenBalance);
+        view.put("rechargeAmountTotalCent", 0);
+        view.put("rechargeTimesTotal", 0);
+        view.put("consumptionAmountTotalCent", 0);
+        view.put("consumptionTimesTotal", 0);
+        view.put("validUntil", null);
+        view.put("validityText", "长期有效");
+        view.put("state", cardState(row));
+        view.put("stateUpdatedAt", formatTime(row.updatedAt()));
+        return view;
+    }
+
+    private List<Map<String, Object>> storedValueRecords(String memberNo) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, null, null, null, 30, 0)
+                .stream()
+                .filter(row -> Set.of("adjustAsset", "balanceClear").contains(row.operationType()))
+                .map(row -> {
+                    Map<String, Object> payload = readMap(row.payload());
+                    long amount = defaultLong(optionalLong(payload.get("principalChangeCent")), 0)
+                            + defaultLong(optionalLong(payload.get("giftChangeCent")), 0)
+                            + defaultLong(optionalLong(payload.get("frozenChangeCent")), 0);
+                    Map<String, Object> view = new LinkedHashMap<>();
+                    view.put("recordId", row.changeNo());
+                    view.put("transactionNo", row.changeNo());
+                    view.put("cardNo", text(payload.get("cardNo")));
+                    view.put("transactionType", row.operationType());
+                    view.put("type", row.operationType());
+                    view.put("source", "merchantAdmin");
+                    view.put("storeName", text(payload.get("targetStoreName")));
+                    view.put("occurredAt", formatTime(row.changedAt()));
+                    view.put("amountCent", amount);
+                    view.put("principalChangeCent", optionalLong(payload.get("principalChangeCent")));
+                    view.put("giftChangeCent", optionalLong(payload.get("giftChangeCent")));
+                    view.put("frozenChangeCent", optionalLong(payload.get("frozenChangeCent")));
+                    view.put("operatorName", row.operatorName());
+                    view.put("reason", row.reason());
+                    view.put("remark", row.remark());
+                    return view;
+                })
+                .toList();
+    }
+
+    private List<Map<String, Object>> cardStateRecords(String memberNo) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, null, null, null, 30, 0)
+                .stream()
+                .filter(row -> Set.of("freezeAsset", "unfreezeAsset", "lossCard", "unlossCard", "voidCard", "changeBindingStore", "balanceClear").contains(row.operationType()))
+                .map(row -> {
+                    Map<String, Object> payload = readMap(row.payload());
+                    Map<String, Object> view = new LinkedHashMap<>();
+                    view.put("recordId", row.changeNo());
+                    view.put("operationNo", row.changeNo());
+                    view.put("operationType", text(payload.get("operationType")));
+                    view.put("cardNo", text(payload.get("cardNo")));
+                    view.put("operatorName", row.operatorName());
+                    view.put("operatedAt", formatTime(row.changedAt()));
+                    view.put("reason", row.reason());
+                    view.put("remark", row.remark());
+                    view.put("payload", payload);
+                    return view;
+                })
+                .toList();
+    }
+
+    private String cardState(MemberProfileRow row) {
+        List<String> riskFlags = readList(row.riskFlags(), STRING_LIST_TYPE, List.of());
+        String status = defaultText(row.status(), "active");
+        if ("DISABLED".equalsIgnoreCase(status) || "disabled".equalsIgnoreCase(status) || riskFlags.contains("作废")) {
+            return "voided";
+        }
+        if (riskFlags.contains("挂失")) {
+            return "lost";
+        }
+        if (riskFlags.contains("资产冻结") || defaultLong(row.frozenBalanceCent(), 0) > 0) {
+            return "frozen";
+        }
+        return "active";
+    }
+
     private List<RightsCard> rightsCards(MemberProfileRow row) {
         return List.of();
     }
@@ -1618,6 +1980,45 @@ public class MemberAdminRepository {
         return view;
     }
 
+    private Map<String, Object> toAssetAdjustmentTask(MemberImportTaskRow row) {
+        Map<String, Object> submitPayload = readMap(row.submitPayload());
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("taskId", row.taskId());
+        view.put("adjustmentTaskNo", row.taskId());
+        view.put("adjustmentType", defaultText(text(submitPayload.get("adjustmentType")), "storedValue"));
+        view.put("fileName", row.fileName());
+        view.put("fileUrl", row.fileUrl());
+        view.put("status", row.status());
+        view.put("taskStatus", row.status());
+        view.put("memberSchemeId", text(submitPayload.get("memberSchemeId")));
+        view.put("memberSchemeName", text(submitPayload.get("memberSchemeName")));
+        view.put("rechargeStoreId", text(submitPayload.get("rechargeStoreId")));
+        view.put("rechargeStoreName", text(submitPayload.get("rechargeStoreName")));
+        view.put("enableMarketingRule", boolValue(submitPayload.get("enableMarketingRule"), false));
+        view.put("allowRegister", boolValue(submitPayload.get("allowRegister"), false));
+        view.put("registerLevelCode", text(submitPayload.get("registerLevelCode")));
+        view.put("registerLevelName", text(submitPayload.get("registerLevelName")));
+        view.put("registerStoreId", text(submitPayload.get("registerStoreId")));
+        view.put("registerStoreName", text(submitPayload.get("registerStoreName")));
+        view.put("reason", text(submitPayload.get("reason")));
+        view.put("remark", text(submitPayload.get("remark")));
+        view.put("totalCount", row.totalCount());
+        view.put("successCount", row.successCount());
+        view.put("failCount", row.failCount());
+        view.put("totalAmountCent", defaultLong(optionalLong(submitPayload.get("totalAmountCent")), 0));
+        view.put("operatorName", row.operatorName());
+        view.put("failedReason", null);
+        view.put("errorFileUrl", row.errorFileUrl());
+        view.put("errorRows", readList(row.errorRowsSnapshot(), OBJECT_LIST_TYPE, List.of()));
+        view.put("columns", readList(row.columnsSnapshot(), OBJECT_LIST_TYPE, List.of()));
+        view.put("submitPayload", submitPayload);
+        view.put("submittedAt", formatTime(row.submittedAt()));
+        view.put("finishedAt", formatTime(row.finishedAt()));
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        return view;
+    }
+
     private Map<String, Object> toMemberScheme(MemberSchemeRow row) {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("schemeId", row.schemeId());
@@ -1664,6 +2065,34 @@ public class MemberAdminRepository {
             throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
         }
         return row;
+    }
+
+    private MemberProfileRow resolveProfileByCardNo(String cardNo) {
+        String normalizedCardNo = requireText(cardNo, "cardNo");
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, normalizedCardNo);
+        if (row == null) {
+            row = memberAdminMapper.findProfileRowByMemberNo(normalizedCardNo);
+        }
+        if (row == null) {
+            throw new BizException("ADMIN_MEMBER_CARD_NOT_FOUND", "会员卡不存在");
+        }
+        return row;
+    }
+
+    private MemberImportTaskRow resolveAssetAdjustmentTask(String taskId) {
+        MemberImportTaskRow row = memberAdminMapper.findImportTaskByIdentity(requireText(taskId, "taskId"));
+        if (row == null || !isAssetAdjustmentTask(row)) {
+            throw new BizException("ADMIN_MEMBER_ASSET_ADJUSTMENT_NOT_FOUND", "会员资产调整任务不存在");
+        }
+        return row;
+    }
+
+    private boolean isAssetAdjustmentTask(MemberImportTaskRow row) {
+        if (row == null) {
+            return false;
+        }
+        Map<String, Object> payload = readMap(row.submitPayload());
+        return row.taskId().startsWith("MATA-") || "assetAdjustment".equals(text(payload.get("importType")));
     }
 
     private MemberLevelRow resolveLevel(String levelCode) {
@@ -1840,6 +2269,36 @@ public class MemberAdminRepository {
             throw new BizException("ADMIN_MEMBER_IMPORT_TYPE_INVALID", "importType 不合法");
         }
         return normalized;
+    }
+
+    private String normalizeMemberCardOperation(String value) {
+        String normalized = requireText(value, "operationType")
+                .trim()
+                .toLowerCase(Locale.ROOT)
+                .replace("_", "")
+                .replace("-", "");
+        return switch (normalized) {
+            case "adjustasset", "assetadjust", "adjustbalance", "asset" -> "adjustAsset";
+            case "balanceclear", "clearbalance", "clear" -> "balanceClear";
+            case "freeze", "freezeasset", "frozen" -> "freeze";
+            case "unfreeze", "unfreezeasset", "thaw" -> "unfreeze";
+            case "loss", "lost", "reportloss", "lossreport" -> "loss";
+            case "unloss", "cancelLoss", "cancelloss", "restoreloss" -> "unloss";
+            case "void", "voided", "cancel", "disable", "disabled" -> "void";
+            case "changebindingstore", "changestore", "bindstore" -> "changeBindingStore";
+            default -> throw new BizException("ADMIN_MEMBER_CARD_OPERATION_INVALID", "会员卡运营动作不支持：" + value);
+        };
+    }
+
+    private String operationLogType(String operationType) {
+        return switch (operationType) {
+            case "freeze" -> "freezeAsset";
+            case "unfreeze" -> "unfreezeAsset";
+            case "loss" -> "lossCard";
+            case "unloss" -> "unlossCard";
+            case "void" -> "voidCard";
+            default -> operationType;
+        };
     }
 
     private String normalizeOptionalChangeType(String value) {
@@ -2081,6 +2540,12 @@ public class MemberAdminRepository {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
 
+    private boolean normalizedEquals(String left, String right) {
+        String normalizedLeft = trimToNull(left);
+        String normalizedRight = trimToNull(right);
+        return normalizedLeft != null && normalizedLeft.equals(normalizedRight);
+    }
+
     private String nextMemberNo() {
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         return "MEM" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
@@ -2097,6 +2562,38 @@ public class MemberAdminRepository {
 
     private long defaultLong(Long value, long defaultValue) {
         return value == null ? defaultValue : value;
+    }
+
+    private Long optionalLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException exception) {
+            throw new BizException("ADMIN_MEMBER_NUMBER_INVALID", "数字参数不合法：" + text);
+        }
+    }
+
+    private boolean boolValue(Object value, boolean defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return defaultValue;
+        }
+        return Set.of("true", "1", "yes", "y", "on").contains(text.toLowerCase(Locale.ROOT));
     }
 
     private <T> List<T> defaultList(List<T> value, List<T> defaultValue) {

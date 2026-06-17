@@ -18,6 +18,11 @@ public record PromotionCouponView(
         CouponStatus status,
         boolean selected,
         String reason,
-        OffsetDateTime validEndAt
+        OffsetDateTime validEndAt,
+        boolean available,
+        String unavailableReason,
+        long discountAmount,
+        int priority,
+        String mutexGroup
 ) {
 }

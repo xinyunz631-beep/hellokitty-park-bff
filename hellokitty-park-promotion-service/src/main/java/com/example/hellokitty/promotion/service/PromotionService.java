@@ -181,7 +181,9 @@ public class PromotionService {
     public PromotionMemberCouponsResponse memberCoupons(
             PromotionSceneType sceneType,
             CouponStatus status,
-            String userId
+            String userId,
+            int page,
+            int size
     ) {
         OffsetDateTime bizTime = OffsetDateTime.now();
         List<PromotionCouponAssetRecord> allCoupons = dataRepository.findMemberCoupons(userId, sceneType, null, bizTime);
@@ -190,10 +192,24 @@ public class PromotionService {
                 : allCoupons.stream()
                         .filter(coupon -> status.name().equals(coupon.getCouponStatus()))
                         .toList();
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        int total = filtered.size();
+        int fromIndex = Math.min((safePage - 1) * safeSize, total);
+        int toIndex = Math.min(fromIndex + safeSize, total);
+        List<PromotionCouponAssetView> pageList = filtered.subList(fromIndex, toIndex)
+                .stream()
+                .map(this::toAssetView)
+                .toList();
         return new PromotionMemberCouponsResponse(
                 sceneType,
                 status,
-                filtered.stream().map(this::toAssetView).toList(),
+                pageList,
+                pageList,
+                total,
+                safePage,
+                safeSize,
+                toIndex < total,
                 statusCounts(allCoupons)
         );
     }
@@ -223,7 +239,7 @@ public class PromotionService {
         if (template == null) {
             throw new BizException("PROMOTION_COUPON_NOT_CLAIMABLE", "优惠券当前不可领取");
         }
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime);
+        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, "claim", "领券");
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
@@ -243,7 +259,7 @@ public class PromotionService {
         if (template == null) {
             throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不存在、已使用或已过期");
         }
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime);
+        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, "exchange", "兑换码兑换");
         dataRepository.markExchangeCodeUsed(request.exchangeCode(), request.userId(), coupon.couponNo());
         log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
                 request.userId(), template.getTemplateNo(), coupon.couponNo());
@@ -504,11 +520,13 @@ public class PromotionService {
     private PromotionCouponAssetView issueCoupon(
             String userId,
             PromotionCouponTemplateRecord template,
-            OffsetDateTime bizTime
+            OffsetDateTime bizTime,
+            String source,
+            String sourceName
     ) {
         requireClaimable(template);
         String couponNo = nextNo("CP");
-        dataRepository.issueCoupon(couponNo, template, userId);
+        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
         if (asset != null) {
             return toAssetView(asset);
@@ -527,7 +545,13 @@ public class PromotionService {
                 template.getValidStartAt(),
                 template.getValidEndAt(),
                 null,
-                null
+                null,
+                source,
+                sourceName,
+                null,
+                null,
+                null,
+                "none"
         );
     }
 
@@ -619,14 +643,21 @@ public class PromotionService {
                 record.getValidStartAt(),
                 record.getValidEndAt(),
                 record.getLockedAt(),
-                record.getUsedAt()
+                record.getUsedAt(),
+                record.getSource(),
+                record.getSourceName(),
+                record.getPackageNo(),
+                record.getLockOrderNo(),
+                record.getUsedOrderNo(),
+                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
         );
     }
 
     private Map<CouponStatus, Long> statusCounts(List<PromotionCouponAssetRecord> records) {
         Map<CouponStatus, Long> counts = new EnumMap<>(CouponStatus.class);
-        Set.of(CouponStatus.AVAILABLE, CouponStatus.LOCKED, CouponStatus.USED, CouponStatus.EXPIRED)
-                .forEach(status -> counts.put(status, 0L));
+        for (CouponStatus status : CouponStatus.values()) {
+            counts.put(status, 0L);
+        }
         records.stream()
                 .map(record -> CouponStatus.valueOf(record.getCouponStatus()))
                 .forEach(status -> counts.put(status, counts.get(status) + 1));
@@ -639,7 +670,28 @@ public class PromotionService {
             case LOCKED -> "已锁定";
             case USED -> "已使用";
             case EXPIRED -> "已过期";
+            case VOIDED -> "已作废";
+            case RETURNED -> "已返还";
+            case DISABLED -> "已停用";
+            case FROZEN -> "已冻结";
         };
+    }
+
+    private String refundReturnStatus(CouponStatus status) {
+        return switch (status) {
+            case RETURNED -> "returned";
+            case VOIDED -> "voided";
+            default -> "none";
+        };
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return "";
     }
 
     private long value(Long value) {
@@ -696,7 +748,12 @@ public class PromotionService {
                         coupon.getStatus(),
                         selected.contains(coupon.getCouponNo()),
                         coupon.getStatus() == CouponStatus.AVAILABLE ? "可用" : "当前状态不可用",
-                        coupon.getValidEndAt()
+                        coupon.getValidEndAt(),
+                        coupon.getStatus() == CouponStatus.AVAILABLE,
+                        coupon.getStatus() == CouponStatus.AVAILABLE ? "" : "当前状态不可用",
+                        coupon.getDiscountAmountCent(),
+                        60,
+                        coupon.getMutualGroupCode()
                 ))
                 .toList();
     }

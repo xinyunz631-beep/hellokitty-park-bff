@@ -22,6 +22,12 @@ public record PromotionCouponAssetView(
         OffsetDateTime validStartAt,
         OffsetDateTime validEndAt,
         OffsetDateTime lockedAt,
-        OffsetDateTime usedAt
+        OffsetDateTime usedAt,
+        String source,
+        String sourceName,
+        String packageNo,
+        String lockedOrderNo,
+        String usedOrderNo,
+        String refundReturnStatus
 ) {
 }

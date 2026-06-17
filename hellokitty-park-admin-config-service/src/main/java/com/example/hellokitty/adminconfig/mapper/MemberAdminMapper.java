@@ -144,6 +144,15 @@ public interface MemberAdminMapper {
 
     MemberImportTaskRow findImportTaskByIdentity(@Param("taskId") String taskId);
 
+    long countAssetAdjustmentTasks(@Param("keyword") String keyword, @Param("status") String status);
+
+    List<MemberImportTaskRow> findAssetAdjustmentTasks(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
     int updateProfileOperation(
             @Param("memberNo") String memberNo,
             @Param("levelCode") String levelCode,
@@ -156,6 +165,20 @@ public interface MemberAdminMapper {
             @Param("blacklistFlag") Boolean blacklistFlag,
             @Param("riskFlags") String riskFlags,
             @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateProfileCardOperation(
+            @Param("memberNo") String memberNo,
+            @Param("status") String status,
+            @Param("principalChangeCent") Long principalChangeCent,
+            @Param("giftChangeCent") Long giftChangeCent,
+            @Param("frozenChangeCent") Long frozenChangeCent,
+            @Param("pointsChange") Long pointsChange,
+            @Param("growthChange") Long growthChange,
+            @Param("riskFlags") String riskFlags,
+            @Param("joinStoreId") String joinStoreId,
+            @Param("joinStoreName") String joinStoreName,
             @Param("now") OffsetDateTime now
     );
 

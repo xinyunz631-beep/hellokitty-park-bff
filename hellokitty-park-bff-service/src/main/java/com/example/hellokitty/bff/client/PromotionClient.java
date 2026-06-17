@@ -46,7 +46,9 @@ public interface PromotionClient extends ModuleStatusClient {
     ApiResponse<Map<String, Object>> memberCoupons(
             @RequestParam("userId") String userId,
             @RequestParam(value = "sceneType", required = false) String sceneType,
-            @RequestParam(value = "status", required = false) String status
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size
     );
 
     /**

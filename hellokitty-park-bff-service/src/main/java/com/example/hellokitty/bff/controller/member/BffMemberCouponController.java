@@ -42,11 +42,13 @@ public class BffMemberCouponController {
     public ApiResponse<Map<String, Object>> coupons(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(required = false) String sceneType,
-            @RequestParam(required = false) String status
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("bff.member.coupons platform={} appId={} sceneType={} status={}",
-                user.platform(), user.appId(), sceneType, status);
-        return hideCurrentUser(promotionClient.memberCoupons(user.externalUserId(), sceneType, status));
+        log.info("bff.member.coupons platform={} appId={} sceneType={} status={} page={} size={}",
+                user.platform(), user.appId(), sceneType, status, page, size);
+        return hideCurrentUser(promotionClient.memberCoupons(user.externalUserId(), sceneType, status, page, size));
     }
 
     /**

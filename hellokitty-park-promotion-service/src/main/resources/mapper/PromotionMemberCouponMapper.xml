@@ -40,6 +40,10 @@
         <result column="expired_at" property="expiredAt"/>
         <result column="lock_order_no" property="lockOrderNo"/>
         <result column="used_order_no" property="usedOrderNo"/>
+        <result column="source" property="source"/>
+        <result column="source_name" property="sourceName"/>
+        <result column="package_no" property="packageNo"/>
+        <result column="refund_return_status" property="refundReturnStatus"/>
     </resultMap>
 
     <resultMap id="PromotionCouponTemplateRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord">
@@ -119,7 +123,11 @@
                 mc.used_at,
                 mc.expired_at,
                 mc.lock_order_no,
-                mc.used_order_no
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                mc.refund_return_status
             FROM promotion_member_coupon mc
             INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
             WHERE mc.user_id = #{userId}
@@ -162,7 +170,11 @@
                 mc.used_at,
                 mc.expired_at,
                 mc.lock_order_no,
-                mc.used_order_no
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                mc.refund_return_status
             FROM promotion_member_coupon mc
             INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
             WHERE mc.user_id = #{userId}
@@ -290,9 +302,11 @@
 
     <insert id="insertMemberCoupon">
         INSERT INTO promotion_member_coupon (
-            coupon_no, template_no, user_id, scene_type, coupon_status, issued_at, expired_at
+            coupon_no, template_no, user_id, scene_type, coupon_status, issued_at, expired_at,
+            source, source_name, refund_return_status
         ) VALUES (
-            #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', CURRENT_TIMESTAMP, #{expiredAt}
+            #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', CURRENT_TIMESTAMP, #{expiredAt},
+            #{source}, #{sourceName}, 'none'
         )
     </insert>
 
@@ -376,9 +390,13 @@
             mc.issued_at,
             mc.locked_at,
             mc.used_at,
-            mc.expired_at,
-            mc.lock_order_no,
-            mc.used_order_no
+                mc.expired_at,
+                mc.lock_order_no,
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                mc.refund_return_status
         FROM promotion_member_coupon mc
         INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
         WHERE mc.user_id = #{userId}
@@ -399,6 +417,7 @@
             used_order_no = NULL,
             locked_at = NULL,
             used_at = NULL,
+            refund_return_status = 'returned',
             updated_at = CURRENT_TIMESTAMP,
             version = mc.version + 1
         FROM promotion_coupon_template ct

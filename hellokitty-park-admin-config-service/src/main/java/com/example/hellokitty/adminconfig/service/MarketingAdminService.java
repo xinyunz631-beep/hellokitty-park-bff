@@ -142,6 +142,12 @@ public class MarketingAdminService {
         return marketingAdminRepository.couponPackageInstance(packageNo);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-coupon-package-operation")
+    public MarketingAdminRecords.MarketingRecord operateCouponPackageInstance(String packageNo, Map<String, Object> payload) {
+        return marketingAdminRepository.operateCouponPackageInstance(packageNo, payload);
+    }
+
     @RateLimited(resource = "admin-config-marketing-member-coupon-asset-list")
     public PageResult<MarketingAdminRecords.MarketingRecord> memberCouponAssets(Map<String, String> query) {
         return marketingAdminRepository.memberCouponAssets(query);

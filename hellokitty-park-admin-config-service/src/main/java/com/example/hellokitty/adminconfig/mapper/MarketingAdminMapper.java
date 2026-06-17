@@ -202,6 +202,50 @@ public interface MarketingAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int upsertPromotionCouponTemplate(
+            @Param("templateNo") String templateNo,
+            @Param("templateName") String templateName,
+            @Param("sceneType") String sceneType,
+            @Param("couponType") String couponType,
+            @Param("status") String status,
+            @Param("thresholdAmountCent") long thresholdAmountCent,
+            @Param("discountAmountCent") long discountAmountCent,
+            @Param("targetScope") String targetScope,
+            @Param("mutualGroupCode") String mutualGroupCode,
+            @Param("stackMode") String stackMode,
+            @Param("holidayAvailable") boolean holidayAvailable,
+            @Param("issueStartAt") OffsetDateTime issueStartAt,
+            @Param("issueEndAt") OffsetDateTime issueEndAt,
+            @Param("validStartAt") OffsetDateTime validStartAt,
+            @Param("validEndAt") OffsetDateTime validEndAt,
+            @Param("totalStock") Integer totalStock,
+            @Param("perUserLimit") Integer perUserLimit,
+            @Param("description") String description,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int upsertPromotionMemberCoupon(
+            @Param("couponNo") String couponNo,
+            @Param("templateNo") String templateNo,
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType,
+            @Param("couponStatus") String couponStatus,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("source") String source,
+            @Param("sourceName") String sourceName,
+            @Param("packageNo") String packageNo,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updatePromotionMemberCouponOperation(
+            @Param("couponNo") String couponNo,
+            @Param("targetStatus") String targetStatus,
+            @Param("operationType") String operationType,
+            @Param("newExpiredAt") OffsetDateTime newExpiredAt,
+            @Param("now") OffsetDateTime now
+    );
+
     long countCouponInstanceVerifyHistory(@Param("couponNo") String couponNo);
 
     List<CouponInstanceVerifyHistoryRow> findCouponInstanceVerifyHistory(
@@ -279,7 +323,7 @@ public interface MarketingAdminMapper {
     ) {
     }
 
-    record MemberProfileRow(String memberNo, String memberName, String memberPhone) {
+    record MemberProfileRow(String memberNo, String memberName, String memberPhone, String externalUserId) {
     }
 
     record IssueRecipientRow(

@@ -407,6 +407,13 @@ public class MarketingAdminRepository {
                     "当前券状态不允许" + couponInstanceOperationDescription(operation) + "：" + row.couponStatus()
             );
         }
+        marketingAdminMapper.updatePromotionMemberCouponOperation(
+                row.couponNo(),
+                plan.targetStatus(),
+                plan.operationType(),
+                newExpiredAt,
+                now
+        );
         return couponInstance(row.couponNo());
     }
 
@@ -613,6 +620,47 @@ public class MarketingAdminRepository {
         return toCouponPackageInstanceRecord(normalizedPackageNo, rows);
     }
 
+    public MarketingAdminRecords.MarketingRecord operateCouponPackageInstance(String packageNo, Map<String, Object> payload) {
+        String normalizedPackageNo = trimToNull(packageNo);
+        if (normalizedPackageNo == null) {
+            throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND", "会员券包实例不存在");
+        }
+        Map<String, Object> request = mutablePayload(payload);
+        String operation = normalizeCouponInstanceOperation(request);
+        List<CouponInstanceRow> rows = marketingAdminMapper.findCouponInstancesByPackageNos(List.of(normalizedPackageNo));
+        if (rows.isEmpty()) {
+            List<String> packageNos = marketingAdminMapper.findCouponPackageInstanceNos(
+                    null,
+                    null,
+                    null,
+                    normalizedPackageNo,
+                    null,
+                    null,
+                    1,
+                    0
+            );
+            if (!packageNos.isEmpty()) {
+                normalizedPackageNo = packageNos.get(0);
+                rows = marketingAdminMapper.findCouponInstancesByPackageNos(List.of(normalizedPackageNo));
+            }
+        }
+        if (rows.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND", "会员券包实例不存在");
+        }
+        List<String> allowedStatuses = couponInstanceOperationPlan(operation).allowedStatuses();
+        List<CouponInstanceRow> eligibleRows = rows.stream()
+                .filter(row -> allowedStatuses.contains(row.couponStatus()))
+                .toList();
+        if (eligibleRows.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_OPERATION_NOT_ALLOWED", "当前券包状态不允许执行该操作");
+        }
+        request.put("operationType", operation);
+        for (CouponInstanceRow row : eligibleRows) {
+            operateCouponInstance(row.couponNo(), request);
+        }
+        return couponPackageInstance(normalizedPackageNo);
+    }
+
     private MarketingAdminRecords.MarketingRecord operateIssueTask(String identity, Map<String, Object> payload) {
         MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
         Map<String, Object> next = readPayload(row.payload());
@@ -779,7 +827,88 @@ public class MarketingAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_MARKETING_SAVE_FAILED", "保存营销配置失败");
         }
+        if (type == RecordType.COUPON_TEMPLATE) {
+            syncPromotionCouponTemplate(recordId, next, now);
+        }
         return detail(type, recordId);
+    }
+
+    private void syncPromotionCouponTemplate(String recordId, Map<String, Object> payload, OffsetDateTime now) {
+        String templateNo = firstText(
+                text(payload.get("couponTemplateId")),
+                text(payload.get("couponCode")),
+                text(payload.get("templateId")),
+                recordId
+        );
+        OffsetDateTime issueStartAt = firstApiTime(
+                now.minusMinutes(1),
+                text(payload.get("issueStartAt")),
+                text(payload.get("startAt")),
+                text(payload.get("effectiveAt"))
+        );
+        OffsetDateTime issueEndAt = firstApiTime(
+                now.plusYears(20),
+                text(payload.get("issueEndAt")),
+                text(payload.get("endAt")),
+                text(payload.get("expiredAt")),
+                text(payload.get("validEndAt"))
+        );
+        if (!issueEndAt.isAfter(issueStartAt)) {
+            issueEndAt = issueStartAt.plusYears(20);
+        }
+        OffsetDateTime validStartAt = firstApiTime(
+                issueStartAt,
+                text(payload.get("validStartAt")),
+                text(payload.get("startAt")),
+                text(payload.get("effectiveAt"))
+        );
+        OffsetDateTime validEndAt = firstApiTime(
+                issueEndAt,
+                text(payload.get("validEndAt")),
+                text(payload.get("endAt")),
+                text(payload.get("expiredAt"))
+        );
+        if (!validEndAt.isAfter(validStartAt)) {
+            validEndAt = validStartAt.plusYears(20);
+        }
+        marketingAdminMapper.upsertPromotionCouponTemplate(
+                templateNo,
+                title(RecordType.COUPON_TEMPLATE, payload),
+                crmSceneTypeForWrite(firstNonBlank(
+                        text(payload.get("sceneType")),
+                        text(payload.get("businessType")),
+                        firstListText(payload.get("applicableBusinessTypes")),
+                        firstListText(payload.get("applicableSceneTypes"))
+                )),
+                promotionCouponType(text(payload.get("couponType"))),
+                promotionTemplateStatus(payload),
+                longValue(firstNonNull(
+                        payload.get("thresholdAmountCent"),
+                        payload.get("thresholdAmount"),
+                        payload.get("minSpendCent"),
+                        payload.get("conditionAmountCent")
+                ), 0L),
+                longValue(firstNonNull(
+                        payload.get("discountAmountCent"),
+                        payload.get("discountAmount"),
+                        payload.get("faceValueCent"),
+                        payload.get("amountCent"),
+                        payload.get("amount")
+                ), 0L),
+                firstText(text(payload.get("targetScope")), "ORDER"),
+                trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")))),
+                booleanValue(payload.get("stackable"), true) ? "STACKABLE" : "EXCLUSIVE",
+                booleanValue(payload.get("holidayAvailable"), true),
+                issueStartAt,
+                issueEndAt,
+                validStartAt,
+                validEndAt,
+                positiveOptionalInt(firstNonNull(payload.get("totalStock"), payload.get("stockTotal"))),
+                positiveOptionalInt(firstNonNull(payload.get("claimLimitPerMember"), payload.get("perUserLimit"))),
+                firstText(text(payload.get("description")), text(payload.get("remark"))),
+                normalizeOperator(text(payload.get("operator"))),
+                now
+        );
     }
 
     private void upsertCrmIssueTask(String taskId, Map<String, Object> payload, OffsetDateTime now, String source) {
@@ -803,6 +932,33 @@ public class MarketingAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_MARKETING_ISSUE_TASK_SAVE_FAILED", "保存 CRM 发券任务失败");
         }
+    }
+
+    private void syncPromotionMemberCoupon(
+            String couponNo,
+            String templateNo,
+            MemberProfileRow member,
+            String sceneType,
+            Map<String, Object> payload,
+            OffsetDateTime expiredAt,
+            OffsetDateTime now
+    ) {
+        String userId = member == null ? null : trimToNull(member.externalUserId());
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
+        marketingAdminMapper.upsertPromotionMemberCoupon(
+                couponNo,
+                templateNo,
+                userId,
+                crmSceneTypeForWrite(sceneType),
+                "AVAILABLE",
+                expiredAt,
+                promotionCouponSource(text(payload.get("source"))),
+                firstText(text(payload.get("sourceName")), text(payload.get("taskName")), text(payload.get("packageName"))),
+                trimToNull(firstText(text(payload.get("packageNo")), text(payload.get("packageRecordNo")))),
+                now
+        );
     }
 
     private IssueExecutionResult issueCouponInstances(
@@ -863,6 +1019,7 @@ public class MarketingAdminRepository {
                     ));
                     payload.putIfAbsent("operatorName", operator);
                     payload.putIfAbsent("operationRecords", List.of(operationRecord("issueCoupon", "会员券实例已生成")));
+                    String sceneType = crmSceneTypeForWrite(firstNonBlank(text(payload.get("businessType")), text(payload.get("sceneType"))));
                     int inserted = marketingAdminMapper.insertCouponInstance(
                             couponNo,
                             recipientId,
@@ -872,7 +1029,7 @@ public class MarketingAdminRepository {
                             "AVAILABLE",
                             now,
                             expiredAt,
-                            crmSceneTypeForWrite(firstNonBlank(text(payload.get("businessType")), text(payload.get("sceneType")))),
+                            sceneType,
                             source,
                             writeCrmJson(payload),
                             now
@@ -881,6 +1038,7 @@ public class MarketingAdminRepository {
                         skippedCount++;
                         continue;
                     }
+                    syncPromotionMemberCoupon(couponNo, item.couponTemplateId(), member, sceneType, payload, expiredAt, now);
                     marketingAdminMapper.insertIssueRecipient(
                             recipientId,
                             taskId,
@@ -1979,6 +2137,59 @@ public class MarketingAdminRepository {
         }
     }
 
+    private Integer positiveOptionalInt(Object value) {
+        int parsed = intValue(value, -1);
+        return parsed >= 0 ? parsed : null;
+    }
+
+    private long longValue(Object value, long defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException ignored) {
+            return defaultValue;
+        }
+    }
+
+    private boolean booleanValue(Object value, boolean defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        String text = trimToNull(String.valueOf(value));
+        if (text == null) {
+            return defaultValue;
+        }
+        String normalized = text.toLowerCase(Locale.ROOT);
+        if (Set.of("true", "1", "yes", "y", "是").contains(normalized)) {
+            return true;
+        }
+        if (Set.of("false", "0", "no", "n", "否").contains(normalized)) {
+            return false;
+        }
+        return defaultValue;
+    }
+
+    private OffsetDateTime firstApiTime(OffsetDateTime fallback, String... values) {
+        for (String value : values) {
+            if (!StringUtils.hasText(value)) {
+                continue;
+            }
+            OffsetDateTime parsed = parseApiTime(value);
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return fallback;
+    }
+
     private String nullableTime(OffsetDateTime value) {
         return value == null ? null : formatTime(value);
     }
@@ -2001,6 +2212,51 @@ public class MarketingAdminRepository {
         } catch (DateTimeParseException ignored) {
             throw new BizException("ADMIN_MARKETING_TIME_INVALID", "时间字段格式不合法");
         }
+    }
+
+    private String promotionCouponType(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return "AMOUNT";
+        }
+        return switch (normalized.toLowerCase(Locale.ROOT)) {
+            case "percent", "discount", "折扣", "折扣券" -> "PERCENT";
+            case "freight", "shipping", "运费", "运费券" -> "FREIGHT";
+            case "gift", "present", "赠品", "礼品券" -> "GIFT";
+            case "amount", "cash", "fullreduction", "full_reduction", "满减", "金额", "代金券" -> "AMOUNT";
+            default -> {
+                String upper = normalized.toUpperCase(Locale.ROOT);
+                if (Set.of("AMOUNT", "PERCENT", "FREIGHT", "GIFT").contains(upper)) {
+                    yield upper;
+                }
+                yield "AMOUNT";
+            }
+        };
+    }
+
+    private String promotionTemplateStatus(Map<String, Object> payload) {
+        String normalized = firstText(
+                text(payload.get("publishStatus")),
+                text(payload.get("status")),
+                text(payload.get("templateStatus"))
+        ).toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "published", "enabled", "enable", "active", "上架", "启用" -> "ENABLED";
+            default -> "DISABLED";
+        };
+    }
+
+    private String promotionCouponSource(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return "manual";
+        }
+        return switch (normalized.toUpperCase(Locale.ROOT)) {
+            case "PACKAGE_GRANT" -> "package";
+            case "MANUAL" -> "manual";
+            case "CRM_TASK", "ISSUE_TASK" -> "task";
+            default -> normalized.toLowerCase(Locale.ROOT);
+        };
     }
 
     private String normalizeOperation(Map<String, Object> payload) {

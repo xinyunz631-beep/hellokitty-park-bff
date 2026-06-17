@@ -137,6 +137,16 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.grantPackage(id, payload));
     }
 
+    @PatchMapping("/coupon-packages/{id}/operation")
+    @Operation(summary = "运营会员券包实例", description = "按 packageNo 聚合包内真实会员券实例，支持作废、标记过期和释放锁定。")
+    @RateLimited(resource = "admin-config-http-marketing-package-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateCouponPackageInstance(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.operateCouponPackageInstance(id, payload));
+    }
+
     @GetMapping("/coupon-package-instances")
     @Operation(summary = "分页查询会员券包实例", description = "从 CRM 会员券实例按 packageNo 聚合，返回包内券号、会员、来源、状态和操作流水。")
     @RateLimited(resource = "admin-config-http-marketing-package-instance-list")

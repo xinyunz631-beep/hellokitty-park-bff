@@ -858,6 +858,19 @@
         </if>
     </sql>
 
+    <sql id="AssetAdjustmentTaskFilters">
+        WHERE deleted = FALSE
+          AND (task_id LIKE 'MATA-%' OR COALESCE(submit_payload ->> 'importType', '') = 'assetAdjustment')
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
+
     <insert id="insertImportTask">
         INSERT INTO admin_member_import_task (
             task_id, file_name, file_url, status, columns_snapshot, submit_payload,
@@ -902,6 +915,20 @@
            AND deleted = FALSE
     </select>
 
+    <select id="countAssetAdjustmentTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_import_task
+        <include refid="AssetAdjustmentTaskFilters"/>
+    </select>
+
+    <select id="findAssetAdjustmentTasks" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+        <include refid="AssetAdjustmentTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
     <update id="updateProfileOperation">
         UPDATE crm_member_profile
            SET level_code = COALESCE(#{levelCode}, level_code),
@@ -915,6 +942,25 @@
                    + GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
                blacklist_flag = COALESCE(#{blacklistFlag}, blacklist_flag),
                risk_flags = COALESCE(CAST(#{riskFlags} AS jsonb), risk_flags),
+               updated_at = #{now},
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProfileCardOperation">
+        UPDATE crm_member_profile
+           SET status = COALESCE(#{status}, status),
+               growth_value = GREATEST(growth_value + COALESCE(#{growthChange}, 0), 0),
+               points_balance = GREATEST(COALESCE(points_balance, 0) + COALESCE(#{pointsChange}, 0), 0),
+               principal_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0),
+               gift_balance_cent = GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               frozen_balance_cent = GREATEST(COALESCE(frozen_balance_cent, 0) + COALESCE(#{frozenChangeCent}, 0), 0),
+               card_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0)
+                   + GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               risk_flags = COALESCE(CAST(#{riskFlags} AS jsonb), risk_flags),
+               join_store_id = COALESCE(#{joinStoreId}, join_store_id),
+               join_store_name = COALESCE(#{joinStoreName}, join_store_name),
                updated_at = #{now},
                version = version + 1
          WHERE member_no = #{memberNo}

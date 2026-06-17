@@ -108,6 +108,19 @@ public class MemberAdminController {
         return ApiResponse.ok(memberAdminService.lookupProfile(keyword, memberNo, phoneCountryCode, phone, cardNo));
     }
 
+    @GetMapping("/profiles/phone-lookup")
+    @Operation(summary = "会员手机号查重", description = "按手机号查询目标会员和卡资产摘要，支持 excludeMemberNo 排除当前会员，不返回渠道身份敏感字段。")
+    @RateLimited(resource = "admin-config-http-member-profile-phone-lookup")
+    public ApiResponse<Map<String, Object>> lookupMemberPhone(
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String targetPhone,
+            @RequestParam(required = false) String excludeMemberNo
+    ) {
+        String lookupPhone = phone == null ? targetPhone : phone;
+        log.info("会员手机号查重 phone={} excludeMemberNo={}", lookupPhone, excludeMemberNo);
+        return ApiResponse.ok(memberAdminService.lookupMemberPhone(lookupPhone, excludeMemberNo));
+    }
+
     @PostMapping("/profiles")
     @Operation(summary = "会员补录/线下开卡", description = "创建线下补录会员档案，写入会员编号、卡号、手机号、会员方案、等级、入会门店和操作日志。")
     @RateLimited(resource = "admin-config-http-member-profile-create")
@@ -123,6 +136,47 @@ public class MemberAdminController {
     public ApiResponse<ProfileView> profile(@PathVariable String memberNo) {
         log.info("查询会员档案详情 memberNo={}", memberNo);
         return ApiResponse.ok(memberAdminService.profile(memberNo));
+    }
+
+    @GetMapping("/cards/{cardNo}")
+    @Operation(summary = "查询会员卡详情", description = "按会员主卡号读取真实会员档案余额、状态和最近运营流水，不生成 mock 资产。")
+    @RateLimited(resource = "admin-config-http-member-card-detail")
+    public ApiResponse<Map<String, Object>> memberCard(@PathVariable String cardNo) {
+        log.info("查询会员卡详情 cardNo={}", cardNo);
+        return ApiResponse.ok(memberAdminService.memberCard(cardNo));
+    }
+
+    @PatchMapping("/cards/{cardNo}/operation")
+    @Operation(summary = "执行会员卡运营动作", description = "支持调账、冻结/解冻、挂失/解挂、作废、变更绑定门店，写入真实会员操作日志。")
+    @RateLimited(resource = "admin-config-http-member-card-operation")
+    public ApiResponse<Map<String, Object>> operateMemberCard(
+            @PathVariable String cardNo,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("执行会员卡运营动作 cardNo={} operationType={}", cardNo, request == null ? null : request.get("operationType"));
+        return ApiResponse.ok(memberAdminService.operateMemberCard(cardNo, request));
+    }
+
+    @PostMapping("/cards/{cardNo}/balance-clear/preview")
+    @Operation(summary = "预览会员卡清零", description = "根据当前真实本金、赠送金、冻结金额计算可清零金额。")
+    @RateLimited(resource = "admin-config-http-member-card-balance-clear-preview")
+    public ApiResponse<Map<String, Object>> previewMemberCardBalanceClear(
+            @PathVariable String cardNo,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("预览会员卡清零 cardNo={}", cardNo);
+        return ApiResponse.ok(memberAdminService.previewMemberCardBalanceClear(cardNo, request));
+    }
+
+    @PostMapping("/cards/{cardNo}/balance-clear/confirm")
+    @Operation(summary = "确认会员卡清零", description = "按预览规则扣减真实会员卡余额并写入操作日志。")
+    @RateLimited(resource = "admin-config-http-member-card-balance-clear-confirm")
+    public ApiResponse<Map<String, Object>> confirmMemberCardBalanceClear(
+            @PathVariable String cardNo,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("确认会员卡清零 cardNo={}", cardNo);
+        return ApiResponse.ok(memberAdminService.confirmMemberCardBalanceClear(cardNo, request));
     }
 
     @GetMapping("/stores")
@@ -294,6 +348,83 @@ public class MemberAdminController {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
         log.info("查询会员导入错误行 taskId={} page={} size={}", taskId, pageRequest.page(), pageRequest.size());
         return ApiResponse.ok(memberAdminService.importErrors(taskId, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/asset-adjustments")
+    @Operation(summary = "分页查询会员资产调整任务", description = "从真实会员导入任务表按 assetAdjustment 类型过滤，不混入普通会员导入任务。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-list")
+    public ApiResponse<PageResult<Map<String, Object>>> assetAdjustments(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String taskStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        String normalizedStatus = status == null ? taskStatus : status;
+        log.info("查询会员资产调整任务 keyword={} status={} page={} size={}", keyword, normalizedStatus, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.assetAdjustments(keyword, normalizedStatus, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/asset-adjustments/{taskId}")
+    @Operation(summary = "查询会员资产调整任务详情", description = "返回上传文件、提交参数、统计和任务状态。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-detail")
+    public ApiResponse<Map<String, Object>> assetAdjustment(@PathVariable String taskId) {
+        log.info("查询会员资产调整任务详情 taskId={}", taskId);
+        return ApiResponse.ok(memberAdminService.assetAdjustment(taskId));
+    }
+
+    @PostMapping(value = "/asset-adjustments/upload", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "创建会员资产调整上传任务", description = "登记资产调整文件和提交参数，返回 uploaded 任务。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-upload")
+    public ApiResponse<Map<String, Object>> uploadAssetAdjustment(@RequestBody(required = false) Map<String, Object> request) {
+        log.info("创建会员资产调整上传任务");
+        return ApiResponse.ok(memberAdminService.uploadAssetAdjustment(request));
+    }
+
+    @PostMapping(value = "/asset-adjustments/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "创建会员资产调整上传任务", description = "兼容 multipart/form-data，登记文件名和调整参数，不同步修改会员资产。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-upload-multipart")
+    public ApiResponse<Map<String, Object>> uploadAssetAdjustmentMultipart(
+            @RequestParam Map<String, String> request,
+            @RequestParam(required = false) MultipartFile file
+    ) {
+        String fileName = file == null ? null : file.getOriginalFilename();
+        log.info("创建会员资产调整上传任务 multipart fileName={}", fileName);
+        return ApiResponse.ok(memberAdminService.uploadAssetAdjustment(
+                request,
+                fileName,
+                file == null ? null : file.getContentType(),
+                file == null ? null : file.getSize()
+        ));
+    }
+
+    @PostMapping("/asset-adjustments/{taskId}/submit")
+    @Operation(summary = "提交会员资产调整任务", description = "把 uploaded 资产调整任务提交为 queued，实际执行由后续 worker 承接。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-submit")
+    public ApiResponse<Map<String, Object>> submitAssetAdjustment(
+            @PathVariable String taskId,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("提交会员资产调整任务 taskId={}", taskId);
+        return ApiResponse.ok(memberAdminService.submitAssetAdjustment(taskId, request));
+    }
+
+    @GetMapping("/asset-adjustments/{taskId}/errors")
+    @Operation(summary = "查询会员资产调整错误行", description = "返回资产调整任务校验失败行；未执行时返回空数组。")
+    @RateLimited(resource = "admin-config-http-member-asset-adjustment-errors")
+    public ApiResponse<PageResult<Map<String, Object>>> assetAdjustmentErrors(
+            @PathVariable String taskId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("查询会员资产调整错误行 taskId={} page={} size={}", taskId, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.assetAdjustmentErrors(taskId, pageRequest.page(), pageRequest.size()));
     }
 
     @PatchMapping("/profiles/{memberNo}/operation")

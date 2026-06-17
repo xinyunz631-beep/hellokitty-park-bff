@@ -939,6 +939,29 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | `payload` | 是 | 增量配置内容 |
 | `publishedBy` | 否 | 发布人 |
 
+## 会员卡和资产调整接口
+
+以下接口补齐 hkp-admin 会员工作台真实接口，不返回 mock 数据：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin-config/members/profiles/phone-lookup` | 按手机号查重，支持 `excludeMemberNo`，返回目标会员和卡资产摘要 |
+| `GET` | `/api/admin-config/members/cards/{cardNo}` | 查询会员卡详情，返回余额、积分成长值、最近储值流水和卡状态流水 |
+| `PATCH` | `/api/admin-config/members/cards/{cardNo}/operation` | 执行会员卡调账、冻结/解冻、挂失/解挂、作废、变更绑定门店 |
+| `POST` | `/api/admin-config/members/cards/{cardNo}/balance-clear/preview` | 按当前真实余额预览清零金额 |
+| `POST` | `/api/admin-config/members/cards/{cardNo}/balance-clear/confirm` | 确认清零并写入会员操作日志 |
+| `GET` | `/api/admin-config/members/asset-adjustments` | 查询会员资产调整任务列表，仅返回 `assetAdjustment` 类型任务 |
+| `GET` | `/api/admin-config/members/asset-adjustments/{taskId}` | 查询会员资产调整任务详情 |
+| `POST` | `/api/admin-config/members/asset-adjustments/upload` | 创建资产调整上传任务，支持 JSON 和 `multipart/form-data` |
+| `POST` | `/api/admin-config/members/asset-adjustments/{taskId}/submit` | 提交资产调整任务为 `queued` |
+| `GET` | `/api/admin-config/members/asset-adjustments/{taskId}/errors` | 查询资产调整任务错误行 |
+
+## 营销券包实例操作接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `PATCH` | `/api/admin-config/marketing/coupon-packages/{id}/operation` | 按券包 `packageNo` 聚合包内真实会员券实例，支持 `void`、`expire`、`unlock` |
+
 ## 前台展示相关读取接口
 
 这些接口虽然在 `admin-config` 服务中，但会被 BFF 聚合给小程序使用：

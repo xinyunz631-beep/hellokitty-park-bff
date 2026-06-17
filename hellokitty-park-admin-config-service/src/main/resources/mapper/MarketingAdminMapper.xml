@@ -93,6 +93,7 @@
             <arg column="member_no" javaType="java.lang.String"/>
             <arg column="member_name" javaType="java.lang.String"/>
             <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -100,7 +101,8 @@
         SELECT
             member_no,
             nick_name AS member_name,
-            phone AS member_phone
+            phone AS member_phone,
+            external_user_id
           FROM crm_member_profile
          WHERE deleted = FALSE
            AND status = 'ENABLED'
@@ -113,7 +115,8 @@
         SELECT
             member_no,
             nick_name AS member_name,
-            phone AS member_phone
+            phone AS member_phone,
+            external_user_id
           FROM crm_member_profile
          WHERE deleted = FALSE
            AND status = 'ENABLED'
@@ -126,7 +129,8 @@
         SELECT
             member_no,
             nick_name AS member_name,
-            phone AS member_phone
+            phone AS member_phone,
+            external_user_id
           FROM crm_member_profile
          WHERE deleted = FALSE
            AND status = 'ENABLED'
@@ -818,6 +822,155 @@
            <foreach collection="allowedStatuses" item="status" open="(" separator="," close=")">
              #{status}
            </foreach>
+    </update>
+
+    <insert id="upsertPromotionCouponTemplate">
+        INSERT INTO promotion_coupon_template (
+            template_no,
+            template_name,
+            scene_type,
+            coupon_type,
+            status,
+            threshold_amount_cent,
+            discount_amount_cent,
+            target_scope,
+            mutual_group_code,
+            stack_mode,
+            holiday_available,
+            issue_start_at,
+            issue_end_at,
+            valid_start_at,
+            valid_end_at,
+            total_stock,
+            per_user_limit,
+            description,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{templateNo},
+            #{templateName},
+            #{sceneType},
+            #{couponType},
+            #{status},
+            #{thresholdAmountCent},
+            #{discountAmountCent},
+            #{targetScope},
+            #{mutualGroupCode},
+            #{stackMode},
+            #{holidayAvailable},
+            #{issueStartAt},
+            #{issueEndAt},
+            #{validStartAt},
+            #{validEndAt},
+            #{totalStock},
+            #{perUserLimit},
+            #{description},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (template_no) DO UPDATE SET
+            template_name = EXCLUDED.template_name,
+            scene_type = EXCLUDED.scene_type,
+            coupon_type = EXCLUDED.coupon_type,
+            status = EXCLUDED.status,
+            threshold_amount_cent = EXCLUDED.threshold_amount_cent,
+            discount_amount_cent = EXCLUDED.discount_amount_cent,
+            target_scope = EXCLUDED.target_scope,
+            mutual_group_code = EXCLUDED.mutual_group_code,
+            stack_mode = EXCLUDED.stack_mode,
+            holiday_available = EXCLUDED.holiday_available,
+            issue_start_at = EXCLUDED.issue_start_at,
+            issue_end_at = EXCLUDED.issue_end_at,
+            valid_start_at = EXCLUDED.valid_start_at,
+            valid_end_at = EXCLUDED.valid_end_at,
+            total_stock = EXCLUDED.total_stock,
+            per_user_limit = EXCLUDED.per_user_limit,
+            description = EXCLUDED.description,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = promotion_coupon_template.version + 1
+    </insert>
+
+    <insert id="upsertPromotionMemberCoupon">
+        INSERT INTO promotion_member_coupon (
+            coupon_no,
+            template_no,
+            user_id,
+            scene_type,
+            coupon_status,
+            issued_at,
+            expired_at,
+            source,
+            source_name,
+            package_no,
+            refund_return_status,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{templateNo},
+            #{userId},
+            #{sceneType},
+            #{couponStatus},
+            #{now},
+            #{expiredAt},
+            #{source},
+            #{sourceName},
+            #{packageNo},
+            'none',
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (coupon_no) DO UPDATE SET
+            template_no = EXCLUDED.template_no,
+            user_id = EXCLUDED.user_id,
+            scene_type = EXCLUDED.scene_type,
+            source = COALESCE(EXCLUDED.source, promotion_member_coupon.source),
+            source_name = COALESCE(EXCLUDED.source_name, promotion_member_coupon.source_name),
+            package_no = COALESCE(EXCLUDED.package_no, promotion_member_coupon.package_no),
+            refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+            coupon_status = CASE
+                WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED') THEN promotion_member_coupon.coupon_status
+                ELSE EXCLUDED.coupon_status
+            END,
+            expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+            updated_at = EXCLUDED.updated_at,
+            version = promotion_member_coupon.version + 1
+    </insert>
+
+    <update id="updatePromotionMemberCouponOperation">
+        UPDATE promotion_member_coupon
+           SET coupon_status = COALESCE(#{targetStatus}, coupon_status),
+               locked_at = CASE
+                   WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL
+                   WHEN #{operationType} = 'freeze' THEN #{now}
+                   ELSE locked_at
+               END,
+               lock_order_no = CASE WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL ELSE lock_order_no END,
+               refund_return_status = CASE
+                   WHEN #{operationType} = 'refundReturn' THEN 'returned'
+                   WHEN #{operationType} = 'void' THEN 'voided'
+                   ELSE refund_return_status
+               END,
+               expired_at = CASE
+                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   WHEN #{targetStatus} = 'EXPIRED' THEN #{now}
+                   ELSE expired_at
+               END,
+               updated_at = #{now},
+               version = version + 1
+         WHERE coupon_no = #{couponNo}
     </update>
 
     <select id="countCouponInstanceVerifyHistory" resultType="long">

@@ -80,10 +80,12 @@ public class PromotionController {
             @NotBlank(message = "用户 ID 不能为空")
             @RequestParam String userId,
             @RequestParam(required = false) PromotionSceneType sceneType,
-            @RequestParam(required = false) CouponStatus status
+            @RequestParam(required = false) CouponStatus status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("promotion.member.coupons sceneType={} status={}", sceneType, status);
-        return ApiResponse.ok(promotionService.memberCoupons(sceneType, status, userId));
+        log.info("promotion.member.coupons sceneType={} status={} page={} size={}", sceneType, status, page, size);
+        return ApiResponse.ok(promotionService.memberCoupons(sceneType, status, userId, page, size));
     }
 
     /**
