@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -71,7 +73,7 @@ public class ShendaMobileApiClient {
 
     public ShendaMobileApiResponse callMethod(ShendaMethodCallRequest request) {
         Map<String, Object> payload = methodPayload(request);
-        Map<String, Object> fields = postJson(properties.getEndpoints().getMethod(),
+        Map<String, Object> fields = postForm(properties.getEndpoints().getMethod(),
                 "callMethod", request.methodName(), payload);
         return new ShendaMobileApiResponse(fields);
     }
@@ -85,6 +87,16 @@ public class ShendaMobileApiClient {
 
     private Map<String, Object> postJson(String path, String operation, String businessOrderNo,
                                          Map<String, Object> payload) {
+        return post(path, operation, businessOrderNo, payload, MediaType.APPLICATION_JSON);
+    }
+
+    private Map<String, Object> postForm(String path, String operation, String businessOrderNo,
+                                         Map<String, Object> payload) {
+        return post(path, operation, businessOrderNo, payload, MediaType.APPLICATION_FORM_URLENCODED);
+    }
+
+    private Map<String, Object> post(String path, String operation, String businessOrderNo,
+                                     Map<String, Object> payload, MediaType contentType) {
         ensureEnabled();
         URI uri = endpoint(path);
         Instant start = Instant.now();
@@ -95,8 +107,8 @@ public class ShendaMobileApiClient {
         try {
             String responseBody = restClient.post()
                     .uri(uri)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
+                    .contentType(contentType)
+                    .body(requestBody(payload, contentType))
                     .retrieve()
                     .body(String.class);
             Map<String, Object> fields = parseJsonObject(responseBody);
@@ -145,6 +157,15 @@ public class ShendaMobileApiClient {
                     path, sanitizedRequestPayload);
             throw exception;
         }
+    }
+
+    private Object requestBody(Map<String, Object> payload, MediaType contentType) {
+        if (!MediaType.APPLICATION_FORM_URLENCODED.equals(contentType)) {
+            return payload;
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        payload.forEach((key, value) -> form.add(key, value == null ? "" : String.valueOf(value)));
+        return form;
     }
 
     private Map<String, Object> sanitizeMap(Map<String, Object> fields) {
@@ -218,7 +239,9 @@ public class ShendaMobileApiClient {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("METHOD", requireText(request.methodName(), "深大 METHOD 调用缺少 methodName"));
-        payload.put("PARAMS", params);
+        payload.putAll(params);
+        payload.putIfAbsent("v_sRet", "");
+        payload.putIfAbsent("v_sMsg", "");
         payload.put("DATATYPE", StringUtils.hasText(properties.getMethodDataType())
                 ? properties.getMethodDataType()
                 : "JSON");
