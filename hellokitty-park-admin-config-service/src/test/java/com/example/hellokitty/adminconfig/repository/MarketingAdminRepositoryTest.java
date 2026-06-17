@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
+import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.core.JacksonException;
@@ -34,7 +35,9 @@ class MarketingAdminRepositoryTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private final MarketingAdminRepository repository = new MarketingAdminRepository(mapper, objectMapper);
+    private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
+
+    private final MarketingAdminRepository repository = new MarketingAdminRepository(mapper, objectMapper, exportStorage);
 
     @Test
     void grantPackageCreatesPackageGrantTaskAndMemberCouponInstance() throws Exception {
