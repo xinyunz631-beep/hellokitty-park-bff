@@ -1006,6 +1006,7 @@
                risk_flags = COALESCE(CAST(#{riskFlags} AS jsonb), risk_flags),
                join_store_id = COALESCE(#{joinStoreId}, join_store_id),
                join_store_name = COALESCE(#{joinStoreName}, join_store_name),
+               primary_card_no = COALESCE(#{primaryCardNo}, primary_card_no),
                updated_at = #{now},
                version = version + 1
          WHERE member_no = #{memberNo}

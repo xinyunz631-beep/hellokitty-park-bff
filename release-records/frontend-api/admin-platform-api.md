@@ -419,18 +419,19 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | --- | --- | --- | --- | --- | --- |
 | 商城商品 | GET | `/api/admin-config/mall/products` | query `keyword?`, `publishStatus?`, `saleStatus?`, `categoryId?`, `merchantId?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProductView>` | 分页查询 SPU、SKU、规格、媒体、配送、售后和票务关联字段 |
 | 商城商品 | GET | `/api/admin-config/mall/products/{id}` | path `id=spuId/productCode/dbId` | `ProductView` | 查询商城商品详情 |
-| 商城商品 | POST | `/api/admin-config/mall/products` | `ProductUpsertRequest` | `ProductView` | 新增商城商品 |
+| 商城商品 | POST | `/api/admin-config/mall/products` | `ProductUpsertRequest`，`productCode?` 可省略 | `ProductView` | 新增商城商品；未传 `productCode` 时后端按 `spuId` 或业务流水号自动生成 |
 | 商城商品 | PUT | `/api/admin-config/mall/products/{id}` | `ProductUpsertRequest` | `ProductView` | 编辑商城商品 |
 | 商城商品 | PATCH | `/api/admin-config/mall/products/{id}/status` | `{ "publishStatus": "published", "saleStatus": "onSale", "operator": "admin" }` | `ProductView` | 变更发布状态或售卖状态 |
 | 商城分类 | GET | `/api/admin-config/mall/categories` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<CategoryView>` | 查询分类层级、图标、Banner 和关联商品数 |
-| 商城分类 | POST | `/api/admin-config/mall/categories` | `CategoryUpsertRequest` | `CategoryView` | 新增商城分类 |
+| 商城分类 | POST | `/api/admin-config/mall/categories` | `CategoryUpsertRequest`，`categoryId?` 可省略 | `CategoryView` | 新增商城分类；未传 `categoryId` 时后端自动生成 |
 | 商城分类 | PUT | `/api/admin-config/mall/categories/{id}` | `CategoryUpsertRequest` | `CategoryView` | 编辑商城分类 |
 | 搜索推荐 | GET | `/api/admin-config/mall/recommendations` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<RecommendationView>` | 查询首页推荐、搜索热词、分类货架和购物车推荐 |
-| 搜索推荐 | POST | `/api/admin-config/mall/recommendations` | `RecommendationUpsertRequest` | `RecommendationView` | 新增推荐池或热搜词 |
+| 搜索推荐 | POST | `/api/admin-config/mall/recommendations` | `RecommendationUpsertRequest`，`poolId?` 可省略 | `RecommendationView` | 新增推荐池或热搜词；未传 `poolId` 时后端自动生成 |
 | 搜索推荐 | PUT | `/api/admin-config/mall/recommendations/{id}` | `RecommendationUpsertRequest` | `RecommendationView` | 编辑推荐池或热搜词 |
 | 赠品规则 | GET | `/api/admin-config/mall/gifts` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<GiftRuleView>` | 查询满额赠、满件赠、指定商品赠和库存限制 |
-| 赠品规则 | POST | `/api/admin-config/mall/gifts` | `GiftRuleUpsertRequest` | `GiftRuleView` | 新增赠品规则 |
+| 赠品规则 | POST | `/api/admin-config/mall/gifts` | `GiftRuleUpsertRequest`，`giftRuleId?` 可省略 | `GiftRuleView` | 新增赠品规则；未传 `giftRuleId` 时后端自动生成 |
 | 赠品规则 | PUT | `/api/admin-config/mall/gifts/{id}` | `GiftRuleUpsertRequest` | `GiftRuleView` | 编辑赠品规则 |
+| 赠品规则 | PATCH | `/api/admin-config/mall/gifts/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `GiftRuleView` | 变更赠品规则发布状态 |
 | 库存配送 | GET | `/api/admin-config/mall/inventory` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<InventoryRecordView>` | 查询 SKU 价格、库存、仓点、渠道和配送限制 |
 | 库存配送 | PUT | `/api/admin-config/mall/inventory/{id}` | `InventoryUpdateRequest` | `InventoryRecordView` | 编辑 SKU 价格、库存、仓点、渠道和配送限制 |
 | 票务选择 | GET | `/api/admin-config/mall/ticket-options` | query `keyword?`, `limit=50` | `List<TicketProductOption>` | 查询可关联票务商品，供商城套票、加购票、赠票选择器使用 |
@@ -570,10 +571,10 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；黑名单页用 `riskFlag=blacklist` |
-| 会员档案 | GET | `/api/admin-config/members/profiles/lookup` | query `keyword?`, `memberNo?`, `phoneCountryCode?`, `phone?`, `cardNo?` | `ProfileLookupView` | 会员补录/线下开卡前置查询；至少传一个查询条件；命中返回 `exists/memberNo/memberStatus/memberSchemeId/memberSchemeName/levelCode/levelName/cardAssets`，未命中返回 `exists=false` |
-| 会员档案 | POST | `/api/admin-config/members/profiles` | `ProfileCreateRequest`：`phone`, `phoneCountryCode?`, `cardNo?`, `memberNo?`, `memberSchemeId?`, `memberSchemeName?`, `levelCode?`, `joinStoreId?`, `joinStoreName?`, `sourceChannel=offlineManual?`, `operatorReason?`, `remark?`, `operator?` | `ProfileView` / 业务错误 | 会员补录/线下开卡真实写入 `crm_member_profile`，生成会员编号、保存主卡号/区号/会员方案/入会门店并写操作日志；重复手机号/卡号/会员编号返回 `ADMIN_MEMBER_PROFILE_DUPLICATED` |
+| 会员档案 | GET | `/api/admin-config/members/profiles/lookup` | query `keyword?`, `memberNo?`, `phoneCountryCode?`, `phone?`, `cardNo?` | `ProfileLookupView` | 会员补录/线下开卡前置查询；至少传一个查询条件；命中返回 `exists/canCreate=false/suggestedAction/targetMemberNo/targetPhone/targetJoinStoreId/targetJoinStoreName/targetCards` 等目标会员信息，未命中返回 `exists=false/canCreate=true/suggestedAction=create` |
+| 会员档案 | POST | `/api/admin-config/members/profiles` | `ProfileCreateRequest`：`phone`, `phoneCountryCode?`, `cardNo?`, `memberNo?`, `memberSchemeId?`, `memberSchemeName?`, `levelCode?`, `joinStoreId?`, `joinStoreName?`, `sourceChannel=offlineManual?`, `supplementMode?`, `targetMemberNo?`, `openCard?`, `cardSchemeId?`, `cardSchemeName?`, `cardType?`, `autoGenerateCardNo?`, `operatorReason?`, `remark?`, `operator?` | `ProfileView` / 业务错误 | 会员补录/线下开卡真实写入 `crm_member_profile`；重复会员且 `supplementMode=supplementCard` 时可给目标会员补主卡，未传卡号且 `autoGenerateCardNo=true` 时后端生成卡号 |
 | 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产、交易摘要、储值流水、卡状态流水、权益领取记录和风险标签；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
-| 会员门店 | GET | `/api/admin-config/members/stores` | query `keyword?`, `storeType=memberJoin/mallPickup/mallWarehouse?` | `StoreOption[]` | 从会员加入门店、商城自提门店和商城仓库枚举中汇总真实出现过的门店/仓库选项；没有真实数据时返回空数组，不返回 mock 门店 |
+| 会员门店 | GET | `/api/admin-config/members/stores` | query `keyword?`, `storeType=memberJoin/mallPickup/mallWarehouse?`, `scene?`, `status?`, `memberSchemeId?`, `page/current=1`, `size/pageSize=20` | `PageResult<StoreOption>` | 从会员加入门店、商城自提门店和商城仓库枚举中汇总真实出现过的门店/仓库选项；支持分页和场景/状态过滤，没有真实数据时返回空分页，不返回 mock 门店 |
 | 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY` |
@@ -593,7 +594,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 会员权益 | GET | `/api/admin-config/members/benefits/{id}` | path `id=benefitNo` | `BenefitView` | 查询会员权益详情 |
 | 会员权益 | POST | `/api/admin-config/members/benefits` | `BenefitUpsertRequest` | `BenefitView` | 新增会员权益 |
 | 会员权益 | PUT | `/api/admin-config/members/benefits/{id}` | `BenefitUpsertRequest` | `BenefitView` | 编辑会员权益 |
-| 会员权益 | POST | `/api/admin-config/members/benefits/{id}/grant` | `BenefitGrantRequest` | `BenefitView` | 提交会员权益发放批次 |
+| 会员权益 | POST | `/api/admin-config/members/benefits/{id}/grant` | JSON `BenefitGrantRequest` 或 `multipart/form-data`: `file?`, `fileName?`, `needRegister?`, `allowRegister?`, `memberSchemeId?`, `memberSchemeName?`, `cardLevelCode?`, `cardLevelName?`, `storeId?`, `storeName?`, `shopId?`, `shopName?`, `grantReason?`, `operatorRemark?`, `remark?`, `operator?` | `BenefitView` | 提交会员权益发放批次；兼容前端 FormData 上传名单文件，当前登记批次信息和文件名，不伪造导入结果 |
 | 等级积分 | GET | `/api/admin-config/members/levels` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<LevelRuleView>` | 分页查询会员等级、成长值门槛、积分倍率和保级规则 |
 | 等级积分 | GET | `/api/admin-config/members/levels/{id}` | path `id=levelCode` | `LevelRuleView` | 查询会员等级详情 |
 | 等级积分 | POST | `/api/admin-config/members/levels` | `LevelRuleUpsertRequest` | `LevelRuleView` | 新增会员等级 |

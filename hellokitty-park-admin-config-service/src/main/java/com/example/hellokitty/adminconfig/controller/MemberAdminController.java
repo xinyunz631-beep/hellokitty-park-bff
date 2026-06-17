@@ -180,14 +180,24 @@ public class MemberAdminController {
     }
 
     @GetMapping("/stores")
-    @Operation(summary = "查询会员门店字典", description = "从会员加入门店、商城自提门店等已有真实业务数据中汇总门店选项；无真实数据时返回空数组。")
+    @Operation(summary = "查询会员门店字典", description = "从会员加入门店、商城自提门店等已有真实业务数据中汇总门店选项；无真实数据时返回空分页。")
     @RateLimited(resource = "admin-config-http-member-store-list")
-    public ApiResponse<List<StoreOption>> stores(
+    public ApiResponse<PageResult<StoreOption>> stores(
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String storeType
+            @RequestParam(required = false) String storeType,
+            @RequestParam(required = false) String scene,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String memberSchemeId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
     ) {
-        log.info("查询会员门店字典 keyword={} storeType={}", keyword, storeType);
-        return ApiResponse.ok(memberAdminService.stores(keyword, storeType));
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询会员门店字典 keyword={} storeType={} scene={} status={} memberSchemeId={} page={} size={}",
+                keyword, storeType, scene, status, memberSchemeId, resolvedPage, resolvedSize);
+        return ApiResponse.ok(memberAdminService.stores(keyword, storeType, scene, status, memberSchemeId, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/profiles/export")
@@ -536,7 +546,7 @@ public class MemberAdminController {
         return ApiResponse.ok(memberAdminService.updateBenefit(id, request));
     }
 
-    @PostMapping("/benefits/{id}/grant")
+    @PostMapping(value = "/benefits/{id}/grant", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "提交会员权益发放批次", description = "记录权益批量发放任务，实际执行由后续批处理承接。")
     @RateLimited(resource = "admin-config-http-member-benefit-grant")
     public ApiResponse<BenefitView> grantBenefit(
@@ -544,6 +554,53 @@ public class MemberAdminController {
             @Valid @RequestBody BenefitGrantRequest request
     ) {
         log.info("提交会员权益发放 id={} fileName={}", id, request.fileName());
+        return ApiResponse.ok(memberAdminService.grantBenefit(id, request));
+    }
+
+    @PostMapping(value = "/benefits/{id}/grant", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "提交会员权益发放批次", description = "兼容前端上传发放名单的 multipart 请求；当前记录批次元数据，实际执行由后续批处理承接。")
+    @RateLimited(resource = "admin-config-http-member-benefit-grant")
+    public ApiResponse<BenefitView> grantBenefitMultipart(
+            @PathVariable String id,
+            @RequestParam(required = false) MultipartFile file,
+            @RequestParam(required = false) String fileName,
+            @RequestParam(defaultValue = "false") boolean needRegister,
+            @RequestParam(required = false) Boolean allowRegister,
+            @RequestParam(required = false) String grantReason,
+            @RequestParam(required = false) String memberSchemeId,
+            @RequestParam(required = false) String memberSchemeName,
+            @RequestParam(required = false) String cardLevelCode,
+            @RequestParam(required = false) String cardLevelName,
+            @RequestParam(required = false) String storeId,
+            @RequestParam(required = false) String storeName,
+            @RequestParam(required = false) String shopId,
+            @RequestParam(required = false) String shopName,
+            @RequestParam(required = false) String operatorRemark,
+            @RequestParam(required = false) String remark,
+            @RequestParam(required = false) String operator
+    ) {
+        String resolvedFileName = fileName;
+        if ((resolvedFileName == null || resolvedFileName.isBlank()) && file != null) {
+            resolvedFileName = file.getOriginalFilename();
+        }
+        log.info("提交会员权益发放 multipart id={} fileName={}", id, resolvedFileName);
+        BenefitGrantRequest request = new BenefitGrantRequest(
+                resolvedFileName,
+                needRegister,
+                allowRegister,
+                memberSchemeId,
+                memberSchemeName,
+                cardLevelCode,
+                cardLevelName,
+                storeId,
+                storeName,
+                shopId,
+                shopName,
+                grantReason,
+                operatorRemark,
+                remark,
+                operator
+        );
         return ApiResponse.ok(memberAdminService.grantBenefit(id, request));
     }
 

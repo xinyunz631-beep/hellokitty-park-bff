@@ -95,13 +95,27 @@ public final class MemberAdminRecords {
 
     public record ProfileLookupView(
             boolean exists,
+            boolean canCreate,
             String memberNo,
             String memberStatus,
             String memberSchemeId,
             String memberSchemeName,
             String levelCode,
             String levelName,
-            List<CardAsset> cardAssets
+            List<CardAsset> cardAssets,
+            String targetMemberNo,
+            String targetPhone,
+            String targetName,
+            String targetNickName,
+            String targetStatus,
+            String targetLevelCode,
+            String targetLevelName,
+            String targetSchemeId,
+            String targetSchemeName,
+            String targetJoinStoreId,
+            String targetJoinStoreName,
+            List<CardAsset> targetCards,
+            String suggestedAction
     ) {
     }
 
@@ -119,6 +133,13 @@ public final class MemberAdminRecords {
             String levelName,
             String joinStoreId,
             String joinStoreName,
+            String supplementMode,
+            String targetMemberNo,
+            Boolean openCard,
+            String cardSchemeId,
+            String cardSchemeName,
+            String cardType,
+            Boolean autoGenerateCardNo,
             String sourceChannel,
             String operatorReason,
             String remark,
@@ -190,7 +211,11 @@ public final class MemberAdminRecords {
             String storeId,
             String storeName,
             String storeType,
-            String source
+            String source,
+            String storeCode,
+            String parentStoreId,
+            List<String> sceneTags,
+            String status
     ) {
     }
 
@@ -307,12 +332,17 @@ public final class MemberAdminRecords {
             @NotBlank(message = "fileName 不能为空")
             String fileName,
             boolean needRegister,
+            Boolean allowRegister,
             String memberSchemeId,
             String memberSchemeName,
             String cardLevelCode,
             String cardLevelName,
+            String storeId,
+            String storeName,
             String shopId,
             String shopName,
+            String grantReason,
+            String operatorRemark,
             String remark,
             String operator
     ) {

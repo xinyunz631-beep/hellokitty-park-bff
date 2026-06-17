@@ -837,6 +837,17 @@
             version = admin_mall_gift_rule.version + 1
     </insert>
 
+    <update id="updateGiftRuleStatus">
+        UPDATE admin_mall_gift_rule
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE gift_rule_id = #{giftRuleId}
+           AND deleted = FALSE
+    </update>
+
     <select id="countExistingTicketProducts" resultType="int">
         SELECT COUNT(DISTINCT product_code)
           FROM admin_ticket_product

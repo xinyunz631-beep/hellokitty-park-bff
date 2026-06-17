@@ -125,7 +125,7 @@ public class MallAdminRepository {
     }
 
     public MallAdminRecords.ProductView upsertProduct(MallAdminRecords.ProductUpsertRequest request) {
-        String productCode = requireText(request.productCode(), "productCode");
+        String productCode = firstText(request.productCode(), request.spuId(), nextBusinessCode("MALL_PRODUCT"));
         String spuId = firstText(request.spuId(), productCode);
         String operator = normalizeOperator(request.operator());
         OffsetDateTime now = OffsetDateTime.now();
@@ -362,7 +362,7 @@ public class MallAdminRepository {
     }
 
     public MallAdminRecords.CategoryView upsertCategory(MallAdminRecords.CategoryUpsertRequest request) {
-        String categoryId = requireText(request.categoryId(), "categoryId");
+        String categoryId = firstText(request.categoryId(), nextBusinessCode("MALL_CAT"));
         int affected = mallAdminMapper.upsertCategory(
                 categoryId,
                 trimToNull(request.parentId()),
@@ -400,7 +400,7 @@ public class MallAdminRepository {
     }
 
     public MallAdminRecords.RecommendationView upsertRecommendation(MallAdminRecords.RecommendationUpsertRequest request) {
-        String poolId = requireText(request.poolId(), "poolId");
+        String poolId = firstText(request.poolId(), nextBusinessCode("MALL_POOL"));
         int affected = mallAdminMapper.upsertRecommendation(
                 poolId,
                 requireText(request.title(), "title"),
@@ -441,7 +441,7 @@ public class MallAdminRepository {
     }
 
     public MallAdminRecords.GiftRuleView upsertGiftRule(MallAdminRecords.GiftRuleUpsertRequest request) {
-        String giftRuleId = requireText(request.giftRuleId(), "giftRuleId");
+        String giftRuleId = firstText(request.giftRuleId(), nextBusinessCode("MALL_GIFT"));
         int affected = mallAdminMapper.upsertGiftRule(
                 giftRuleId,
                 requireText(request.title(), "title"),
@@ -465,6 +465,23 @@ public class MallAdminRepository {
             throw new IllegalStateException("保存商城赠品规则失败");
         }
         return toGiftRuleView(resolveGiftRule(giftRuleId));
+    }
+
+    public MallAdminRecords.GiftRuleView updateGiftRuleStatus(String identity, MallAdminRecords.ProductStatusUpdateRequest request) {
+        GiftRuleRow row = resolveGiftRule(identity);
+        String publishStatus = StringUtils.hasText(request.publishStatus())
+                ? normalizePublishStatus(request.publishStatus())
+                : row.publishStatus();
+        int affected = mallAdminMapper.updateGiftRuleStatus(
+                row.giftRuleId(),
+                publishStatus,
+                normalizeOperator(request.operator()),
+                OffsetDateTime.now()
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MALL_GIFT_RULE_NOT_FOUND", "商城赠品规则不存在");
+        }
+        return toGiftRuleView(resolveGiftRule(row.giftRuleId()));
     }
 
     public PageResult<MallAdminRecords.InventoryRecordView> findInventory(String keyword, String publishStatus, int page, int size) {
@@ -1123,6 +1140,11 @@ public class MallAdminRepository {
             throw new BizException("ADMIN_MALL_PARAM_INVALID", field + " 不能为空");
         }
         return value.trim();
+    }
+
+    private String nextBusinessCode(String prefix) {
+        return prefix + "_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
     private String defaultText(String value, String defaultValue) {

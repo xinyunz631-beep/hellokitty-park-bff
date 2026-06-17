@@ -185,6 +185,7 @@ public interface MemberAdminMapper {
             @Param("riskFlags") String riskFlags,
             @Param("joinStoreId") String joinStoreId,
             @Param("joinStoreName") String joinStoreName,
+            @Param("primaryCardNo") String primaryCardNo,
             @Param("now") OffsetDateTime now
     );
 

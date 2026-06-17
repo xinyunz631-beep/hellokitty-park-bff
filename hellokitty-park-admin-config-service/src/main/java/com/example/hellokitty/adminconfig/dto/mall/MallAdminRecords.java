@@ -146,7 +146,6 @@ public final class MallAdminRecords {
     }
 
     public record ProductUpsertRequest(
-            @NotBlank(message = "productCode 不能为空")
             String productCode,
             String spuId,
             @NotBlank(message = "title 不能为空")
@@ -260,7 +259,6 @@ public final class MallAdminRecords {
     }
 
     public record CategoryUpsertRequest(
-            @NotBlank(message = "categoryId 不能为空")
             String categoryId,
             String parentId,
             @NotBlank(message = "title 不能为空")
@@ -296,7 +294,6 @@ public final class MallAdminRecords {
     }
 
     public record RecommendationUpsertRequest(
-            @NotBlank(message = "poolId 不能为空")
             String poolId,
             @NotBlank(message = "title 不能为空")
             String title,
@@ -339,7 +336,6 @@ public final class MallAdminRecords {
     }
 
     public record GiftRuleUpsertRequest(
-            @NotBlank(message = "giftRuleId 不能为空")
             String giftRuleId,
             @NotBlank(message = "title 不能为空")
             String title,

@@ -204,7 +204,30 @@ public class MemberAdminRepository {
                 normalizedCardNo
         );
         if (row == null) {
-            return new ProfileLookupView(false, null, null, null, null, null, null, List.of());
+            return new ProfileLookupView(
+                    false,
+                    true,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    List.of(),
+                    null,
+                    normalizedPhone,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    List.of(),
+                    "create"
+            );
         }
         return toProfileLookupView(row);
     }
@@ -354,6 +377,7 @@ public class MemberAdminRepository {
                 riskFlagsJson,
                 joinStoreId,
                 joinStoreName,
+                null,
                 now
         );
         if (affected <= 0) {
@@ -384,6 +408,9 @@ public class MemberAdminRepository {
         String cardNo = trimToNull(request.cardNo());
         MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phone, cardNo);
         if (duplicated != null) {
+            if ("supplementCard".equals(request.supplementMode())) {
+                return supplementMemberCard(duplicated, request);
+            }
             throw new BizException("ADMIN_MEMBER_PROFILE_DUPLICATED", "会员已存在：" + duplicated.memberNo());
         }
         String levelCode = defaultText(request.levelCode(), "L1");
@@ -435,11 +462,80 @@ public class MemberAdminRepository {
         return toProfileDetailView(resolveProfile(memberNo));
     }
 
-    public List<StoreOption> stores(String keyword, String storeType) {
-        return memberAdminMapper.findStoreOptions(trimToNull(keyword), normalizeOptionalStoreType(storeType), 200)
+    private ProfileView supplementMemberCard(MemberProfileRow row, ProfileCreateRequest request) {
+        String targetMemberNo = trimToNull(request.targetMemberNo());
+        if (targetMemberNo != null && !targetMemberNo.equals(row.memberNo())) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_TARGET_MISMATCH", "补卡目标会员与查重结果不一致");
+        }
+        if (StringUtils.hasText(row.primaryCardNo())) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_CARD_ALREADY_EXISTS", "目标会员已有主卡，请在会员卡治理中处理");
+        }
+        String cardNo = trimToNull(request.cardNo());
+        if (cardNo == null && Boolean.TRUE.equals(request.autoGenerateCardNo())) {
+            cardNo = "CARD_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
+        }
+        if (cardNo == null) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_CARD_NO_REQUIRED", "补卡时 cardNo 不能为空");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = memberAdminMapper.updateProfileCardOperation(
+                row.memberNo(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                trimToNull(request.joinStoreId()),
+                trimToNull(request.joinStoreName()),
+                cardNo,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
+        }
+        memberAdminMapper.insertProfileOperationLog(
+                "MEMBER_OP_" + UUID.randomUUID().toString().replace("-", ""),
+                row.memberNo(),
+                "supplementCard",
+                writeJson(request, "{}"),
+                trimToNull(request.operatorReason()),
+                trimToNull(request.remark()),
+                normalizeOperator(request.operator()),
+                now
+        );
+        return toProfileDetailView(resolveProfile(row.memberNo()));
+    }
+
+    public PageResult<StoreOption> stores(
+            String keyword,
+            String storeType,
+            String scene,
+            String status,
+            String memberSchemeId,
+            int page,
+            int size
+    ) {
+        List<StoreOption> filtered = memberAdminMapper.findStoreOptions(trimToNull(keyword), normalizeOptionalStoreType(storeType), 1000)
                 .stream()
-                .map(row -> new StoreOption(row.storeId(), row.storeName(), row.storeType(), row.source()))
+                .map(row -> new StoreOption(
+                        row.storeId(),
+                        row.storeName(),
+                        row.storeType(),
+                        row.source(),
+                        row.storeId(),
+                        null,
+                        storeSceneTags(row),
+                        "enabled"
+                ))
+                .filter(store -> matchesStoreScene(store, scene))
+                .filter(store -> matchesStoreStatus(store, status))
                 .toList();
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), filtered.size());
+        int to = Math.min(from + window.limit(), filtered.size());
+        return new PageResult<>(filtered.size(), filtered.subList(from, to), page, size);
     }
 
     public Map<String, Object> createProfileExport(Map<String, Object> request) {
@@ -1028,7 +1124,7 @@ public class MemberAdminRepository {
                 request.needRegister(),
                 trimToNull(request.memberSchemeName()),
                 trimToNull(request.cardLevelName()),
-                trimToNull(request.shopName()),
+                trimToNull(firstText(request.shopName(), request.storeName())),
                 formatTime(now),
                 null,
                 "processing",
@@ -1036,7 +1132,7 @@ public class MemberAdminRepository {
                 0,
                 0L,
                 normalizeOperator(request.operator()),
-                null
+                trimToNull(firstText(request.operatorRemark(), request.remark(), request.grantReason()))
         ));
         int affected = memberAdminMapper.appendBenefitGrantBatch(
                 row.benefitNo(),
@@ -1290,15 +1386,31 @@ public class MemberAdminRepository {
     }
 
     private ProfileLookupView toProfileLookupView(MemberProfileRow row) {
+        List<CardAsset> cards = cardAssets(row);
+        String suggestedAction = StringUtils.hasText(row.primaryCardNo()) ? "viewDetail" : "supplementCard";
         return new ProfileLookupView(
                 true,
+                false,
                 row.memberNo(),
                 row.status(),
                 row.memberSchemeId(),
                 row.memberSchemeName(),
                 row.levelCode(),
                 row.levelName(),
-                cardAssets(row)
+                cards,
+                row.memberNo(),
+                row.phone(),
+                row.nickName(),
+                row.nickName(),
+                row.status(),
+                row.levelCode(),
+                row.levelName(),
+                row.memberSchemeId(),
+                row.memberSchemeName(),
+                row.joinStoreId(),
+                row.joinStoreName(),
+                cards,
+                suggestedAction
         );
     }
 
@@ -2463,6 +2575,33 @@ public class MemberAdminRepository {
             throw new BizException("ADMIN_MEMBER_STORE_TYPE_INVALID", "storeType 不合法");
         }
         return normalized;
+    }
+
+    private List<String> storeSceneTags(StoreOptionRow row) {
+        String storeType = row.storeType();
+        if ("mallPickup".equals(storeType)) {
+            return List.of("adjust", "writeOff", "openCard", "all");
+        }
+        if ("mallWarehouse".equals(storeType)) {
+            return List.of("adjust", "all");
+        }
+        return List.of("join", "openCard", "adjust", "writeOff", "all");
+    }
+
+    private boolean matchesStoreScene(StoreOption store, String scene) {
+        String normalizedScene = trimToNull(scene);
+        if (normalizedScene == null || "all".equalsIgnoreCase(normalizedScene)) {
+            return true;
+        }
+        return store.sceneTags() != null && store.sceneTags().contains(normalizedScene);
+    }
+
+    private boolean matchesStoreStatus(StoreOption store, String status) {
+        String normalizedStatus = trimToNull(status);
+        if (normalizedStatus == null || "all".equalsIgnoreCase(normalizedStatus)) {
+            return true;
+        }
+        return normalizedStatus.equals(store.status());
     }
 
     private String normalizeOptionalRiskFlag(String value) {

@@ -268,6 +268,13 @@ public interface MallAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateGiftRuleStatus(
+            @Param("giftRuleId") String giftRuleId,
+            @Param("publishStatus") String publishStatus,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int countExistingTicketProducts(@Param("productCodes") List<String> productCodes);
 
     List<TicketProductOptionRow> findTicketProductOptions(

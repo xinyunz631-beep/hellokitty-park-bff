@@ -101,8 +101,16 @@ public class MemberAdminService {
     }
 
     @RateLimited(resource = "admin-config-member-store-list")
-    public List<StoreOption> stores(String keyword, String storeType) {
-        return memberAdminRepository.stores(keyword, storeType);
+    public PageResult<StoreOption> stores(
+            String keyword,
+            String storeType,
+            String scene,
+            String status,
+            String memberSchemeId,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.stores(keyword, storeType, scene, status, memberSchemeId, page, size);
     }
 
     @Transactional

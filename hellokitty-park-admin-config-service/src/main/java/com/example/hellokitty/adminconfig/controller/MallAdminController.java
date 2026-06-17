@@ -240,6 +240,17 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.upsertGiftRule(request));
     }
 
+    @PatchMapping("/gifts/{id}/status")
+    @Operation(summary = "更新商城赠品规则状态", description = "按 giftRuleId 更新赠品规则发布状态，兼容前端独立启停接口。")
+    @RateLimited(resource = "admin-config-http-mall-gift-status")
+    public ApiResponse<MallAdminRecords.GiftRuleView> updateGiftRuleStatus(
+            @PathVariable String id,
+            @RequestBody MallAdminRecords.ProductStatusUpdateRequest request
+    ) {
+        log.info("更新商城赠品状态 pathId={} publishStatus={}", id, request.publishStatus());
+        return ApiResponse.ok(mallAdminService.updateGiftRuleStatus(id, request));
+    }
+
     @GetMapping("/inventory")
     @Operation(summary = "分页查询商城库存和配送", description = "按 SKU 查询价格、库存、仓点、渠道和配送限制。")
     @RateLimited(resource = "admin-config-http-mall-inventory-list")

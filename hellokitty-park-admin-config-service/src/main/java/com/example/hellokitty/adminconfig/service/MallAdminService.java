@@ -100,6 +100,12 @@ public class MallAdminService {
         return mallAdminRepository.upsertGiftRule(request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-gift-status")
+    public MallAdminRecords.GiftRuleView updateGiftRuleStatus(String id, MallAdminRecords.ProductStatusUpdateRequest request) {
+        return mallAdminRepository.updateGiftRuleStatus(id, request);
+    }
+
     @RateLimited(resource = "admin-config-mall-inventory-list")
     public PageResult<MallAdminRecords.InventoryRecordView> inventory(String keyword, String publishStatus, int page, int size) {
         return mallAdminRepository.findInventory(keyword, publishStatus, page, size);
