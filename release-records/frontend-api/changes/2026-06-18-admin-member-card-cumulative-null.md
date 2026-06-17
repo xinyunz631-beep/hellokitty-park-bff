@@ -19,4 +19,8 @@
 
 ## 发布/验证
 
-- 待提交并发布 `admin-config` 到 UAT 后回填验证结果。
+- 本地 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
+- 已提交并推送 `fa9d59f fix(admin-config): 会员卡累计缺失返回空` 到 `uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config` 到 UAT；该 fallback 执行 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web 构建号。
+- UAT `hellokitty-admin-config` supervisor 状态 `RUNNING`，本机健康检查 `http://127.0.0.1:8086/actuator/health` 返回 `{"status":"UP"}`。
+- UAT 外网受保护路由 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/members/profiles/MEMBER_TEST/member-card` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`a237a3f337764745b01b6625b3f5056a`，管理端鉴权边界未放开。
