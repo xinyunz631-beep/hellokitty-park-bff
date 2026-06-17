@@ -37,4 +37,13 @@
 ## 发布/验证
 
 - 本地 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
-- 待提交并发布 `admin-config` 到 UAT 后回填 commit、Jenkins 和 UAT 验证结果。
+- 已提交并推送 `98073c9 feat(admin-config): 补齐会员商城P0契约` 到 `uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config` 到 UAT；该 fallback 执行 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web 构建号。
+- UAT `hellokitty-admin-config` supervisor 状态 `RUNNING`，本机健康检查 `http://127.0.0.1:8086/actuator/health` 返回 `{"status":"UP"}`。
+- UAT OpenAPI `/v3/api-docs` 确认：
+  - `GET /api/admin-config/members/stores` 已包含 `keyword/storeType/scene/status/memberSchemeId/page/current/size/pageSize`。
+  - `POST /api/admin-config/members/benefits/{id}/grant` 已同时声明 `multipart/form-data` 和 `application/json`。
+  - `PATCH /api/admin-config/mall/gifts/{id}/status` 已存在。
+- UAT 外网受保护路由验证：
+  - `GET https://hellokitty-uat.yoursite.xin/api/admin-config/members/stores?current=1&pageSize=1&scene=join` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`da107a39eb7440dcac41d8a05d62d391`。
+  - `PATCH https://hellokitty-uat.yoursite.xin/api/admin-config/mall/gifts/GIFT_TEST/status` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`3178365f35bd4e279711edba92489af0`。
