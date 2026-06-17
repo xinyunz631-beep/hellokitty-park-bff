@@ -112,6 +112,7 @@ public class UnifiedOrderService {
             OrderUnifiedRequest request
     ) {
         PreparedOrder prepared = prepare(userId, request);
+        validateTicketZhiyoubaoGoodsCodes(prepared);
         String orderNo = nextOrderNo(prepared.sceneType());
         Map<String, Object> promotionLock = Map.of();
         String promotionSnapshotNo = null;
@@ -1735,6 +1736,26 @@ public class UnifiedOrderService {
                 confirmation.warnings(),
                 confirmation.confirmedAt()
         );
+    }
+
+    private void validateTicketZhiyoubaoGoodsCodes(PreparedOrder prepared) {
+        if (!"TICKET".equals(prepared.sceneType())) {
+            return;
+        }
+        for (OrderSubmitItem item : prepared.confirmation().items()) {
+            Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+            String goodsCode = firstNonBlank(
+                    attributes.get("zhiyoubaoGoodsCode"),
+                    attributes.get("goodsCode"),
+                    attributes.get("externalGoodsCode")
+            );
+            if (!StringUtils.hasText(goodsCode)) {
+                throw new BizException(
+                        "ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                        "票务商品未配置智游宝商品编码：" + item.itemName()
+                );
+            }
+        }
     }
 
     private void ensureOwned(OrderLifecycleMapper.OrderRow row, String userId) {
