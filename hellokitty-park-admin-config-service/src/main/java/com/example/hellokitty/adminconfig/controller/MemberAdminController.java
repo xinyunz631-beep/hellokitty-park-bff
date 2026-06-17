@@ -16,8 +16,11 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSc
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileLookupView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.service.MemberAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -39,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -89,12 +93,47 @@ public class MemberAdminController {
         ));
     }
 
+    @GetMapping("/profiles/lookup")
+    @Operation(summary = "会员补录前置查询", description = "按会员编号、手机号、卡号或关键字查询是否已存在会员，返回会员方案、等级和卡资产摘要。")
+    @RateLimited(resource = "admin-config-http-member-profile-lookup")
+    public ApiResponse<ProfileLookupView> lookupProfile(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String phoneCountryCode,
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String cardNo
+    ) {
+        log.info("会员补录前置查询 keyword={} memberNo={} phoneCountryCode={} phone={} cardNo={}",
+                keyword, memberNo, phoneCountryCode, phone, cardNo);
+        return ApiResponse.ok(memberAdminService.lookupProfile(keyword, memberNo, phoneCountryCode, phone, cardNo));
+    }
+
+    @PostMapping("/profiles")
+    @Operation(summary = "会员补录/线下开卡", description = "创建线下补录会员档案，写入会员编号、卡号、手机号、会员方案、等级、入会门店和操作日志。")
+    @RateLimited(resource = "admin-config-http-member-profile-create")
+    public ApiResponse<ProfileView> createProfile(@Valid @RequestBody ProfileCreateRequest request) {
+        log.info("会员补录/线下开卡 phoneCountryCode={} phone={} cardNo={}",
+                request.phoneCountryCode(), request.phone(), request.cardNo());
+        return ApiResponse.ok(memberAdminService.createProfile(request));
+    }
+
     @GetMapping("/profiles/{memberNo}")
     @Operation(summary = "查询会员档案详情", description = "memberNo 使用会员编号；返回字段与会员档案列表一致，不返回真实 openId 或 externalUserId。")
     @RateLimited(resource = "admin-config-http-member-profile-detail")
     public ApiResponse<ProfileView> profile(@PathVariable String memberNo) {
         log.info("查询会员档案详情 memberNo={}", memberNo);
         return ApiResponse.ok(memberAdminService.profile(memberNo));
+    }
+
+    @GetMapping("/stores")
+    @Operation(summary = "查询会员门店字典", description = "从会员加入门店、商城自提门店等已有真实业务数据中汇总门店选项；无真实数据时返回空数组。")
+    @RateLimited(resource = "admin-config-http-member-store-list")
+    public ApiResponse<List<StoreOption>> stores(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String storeType
+    ) {
+        log.info("查询会员门店字典 keyword={} storeType={}", keyword, storeType);
+        return ApiResponse.ok(memberAdminService.stores(keyword, storeType));
     }
 
     @PostMapping("/profiles/export")

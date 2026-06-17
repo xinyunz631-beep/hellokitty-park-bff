@@ -16,14 +16,18 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSc
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileLookupView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -56,6 +60,22 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-profile-detail")
     public ProfileView profile(String memberNo) {
         return memberAdminRepository.findProfile(memberNo);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-lookup")
+    public ProfileLookupView lookupProfile(String keyword, String memberNo, String phoneCountryCode, String phone, String cardNo) {
+        return memberAdminRepository.lookupProfile(keyword, memberNo, phoneCountryCode, phone, cardNo);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-profile-create")
+    public ProfileView createProfile(ProfileCreateRequest request) {
+        return memberAdminRepository.createProfile(request);
+    }
+
+    @RateLimited(resource = "admin-config-member-store-list")
+    public List<StoreOption> stores(String keyword, String storeType) {
+        return memberAdminRepository.stores(keyword, storeType);
     }
 
     @Transactional

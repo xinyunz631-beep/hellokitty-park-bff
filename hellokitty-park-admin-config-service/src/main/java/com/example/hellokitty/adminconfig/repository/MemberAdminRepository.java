@@ -30,10 +30,13 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRul
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelChangeRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PhoneChangeRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PointLedgerRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileLookupView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.RightsCard;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.RiskRecord;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.TransactionRecord;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberAddressRow;
@@ -52,6 +55,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberImportT
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberLevelRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.StoreOptionRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -182,6 +186,94 @@ public class MemberAdminRepository {
 
     public ProfileView findProfile(String memberNo) {
         return toProfileDetailView(resolveProfile(memberNo));
+    }
+
+    public ProfileLookupView lookupProfile(String keyword, String memberNo, String phoneCountryCode, String phone, String cardNo) {
+        String normalizedKeyword = trimToNull(keyword);
+        String normalizedMemberNo = trimToNull(memberNo);
+        String normalizedPhone = trimToNull(phone);
+        String normalizedCardNo = trimToNull(cardNo);
+        if (normalizedKeyword == null && normalizedMemberNo == null && normalizedPhone == null && normalizedCardNo == null) {
+            throw new BizException("ADMIN_MEMBER_LOOKUP_PARAM_REQUIRED", "keyword、memberNo、phone、cardNo 至少传一个");
+        }
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(
+                normalizedKeyword,
+                normalizedMemberNo,
+                normalizedPhone,
+                normalizedCardNo
+        );
+        if (row == null) {
+            return new ProfileLookupView(false, null, null, null, null, null, null, List.of());
+        }
+        return toProfileLookupView(row);
+    }
+
+    public ProfileView createProfile(ProfileCreateRequest request) {
+        String phone = requireText(request.phone(), "phone");
+        String phoneCountryCode = normalizePhoneCountryCode(request.phoneCountryCode());
+        String memberNo = trimToNull(request.memberNo());
+        if (memberNo == null) {
+            memberNo = nextMemberNo();
+        }
+        String cardNo = trimToNull(request.cardNo());
+        MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phone, cardNo);
+        if (duplicated != null) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_DUPLICATED", "会员已存在：" + duplicated.memberNo());
+        }
+        String levelCode = defaultText(request.levelCode(), "L1");
+        MemberLevelRow level = resolveLevel(levelCode);
+        String memberSchemeId = trimToNull(request.memberSchemeId());
+        String memberSchemeName = trimToNull(request.memberSchemeName());
+        if (memberSchemeId != null && memberSchemeName == null) {
+            MemberSchemeRow scheme = memberAdminMapper.findMemberSchemeByIdentity(memberSchemeId);
+            if (scheme != null) {
+                memberSchemeName = scheme.schemeName();
+            }
+        }
+        String operator = normalizeOperator(request.operator());
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String sourceChannel = defaultText(request.sourceChannel(), "offlineManual");
+        String firstCardBrandName = firstText(memberSchemeName, request.levelName(), level.levelName(), "会员卡");
+        memberAdminMapper.insertProfile(
+                memberNo,
+                "WECHAT",
+                "ADMIN_OFFLINE",
+                "OFFLINE:" + firstText(cardNo, memberNo),
+                defaultText(request.nickName(), "线下会员"),
+                phoneCountryCode,
+                phone,
+                normalizeMemberType(request.memberType()),
+                memberSchemeId,
+                memberSchemeName,
+                cardNo,
+                level.levelCode(),
+                sourceChannel,
+                trimToNull(request.joinStoreId()),
+                trimToNull(request.joinStoreName()),
+                firstCardBrandName,
+                trimToNull(firstText(request.remark(), request.operatorReason())),
+                operator,
+                now
+        );
+        memberAdminMapper.insertMemberStatIfAbsent(memberNo, now);
+        memberAdminMapper.insertProfileOperationLog(
+                "MEMBER_OP_" + UUID.randomUUID().toString().replace("-", ""),
+                memberNo,
+                "createProfile",
+                writeJson(request, "{}"),
+                trimToNull(request.operatorReason()),
+                trimToNull(request.remark()),
+                operator,
+                now
+        );
+        return toProfileDetailView(resolveProfile(memberNo));
+    }
+
+    public List<StoreOption> stores(String keyword, String storeType) {
+        return memberAdminMapper.findStoreOptions(trimToNull(keyword), normalizeOptionalStoreType(storeType), 200)
+                .stream()
+                .map(row -> new StoreOption(row.storeId(), row.storeName(), row.storeType(), row.source()))
+                .toList();
     }
 
     public Map<String, Object> createProfileExport(Map<String, Object> request) {
@@ -944,6 +1036,19 @@ public class MemberAdminRepository {
         return toProfileView(row, true);
     }
 
+    private ProfileLookupView toProfileLookupView(MemberProfileRow row) {
+        return new ProfileLookupView(
+                true,
+                row.memberNo(),
+                row.status(),
+                row.memberSchemeId(),
+                row.memberSchemeName(),
+                row.levelCode(),
+                row.levelName(),
+                cardAssets(row)
+        );
+    }
+
     private ProfileView toProfileView(MemberProfileRow row, boolean includeDetail) {
         List<CouponHolding> couponHoldings = includeDetail ? couponHoldings(row.memberNo()) : List.of();
         List<ChannelUser> channelUsers = includeDetail ? channelUsers(row) : List.of();
@@ -965,6 +1070,7 @@ public class MemberAdminRepository {
                 "MASKED",
                 defaultText(row.nickName(), "微信用户"),
                 row.avatarUrl(),
+                defaultText(row.phoneCountryCode(), "86"),
                 defaultText(row.phone(), "未绑定"),
                 row.email(),
                 row.address(),
@@ -976,8 +1082,11 @@ public class MemberAdminRepository {
                 row.regionCode(),
                 row.regionName(),
                 row.sourceChannel(),
+                row.memberSchemeId(),
+                row.memberSchemeName(),
                 row.joinStoreId(),
                 row.joinStoreName(),
+                row.primaryCardNo(),
                 row.firstCardBrandName(),
                 row.remark(),
                 row.carPlateNo(),
@@ -1078,10 +1187,10 @@ public class MemberAdminRepository {
         }
         return List.of(new CardAsset(
                 "MEMBER_BALANCE:" + row.memberNo(),
-                row.memberNo(),
+                firstText(row.primaryCardNo(), row.memberNo()),
                 defaultText(row.firstCardBrandName(), "会员余额资产"),
                 "storedValue",
-                defaultText(row.levelName(), "会员方案"),
+                firstText(row.memberSchemeName(), row.levelName(), "会员方案"),
                 defaultText(row.firstCardBrandName(), "Hello Kitty Park"),
                 row.levelName(),
                 balance,
@@ -1812,6 +1921,29 @@ public class MemberAdminRepository {
         return normalized;
     }
 
+    private String normalizeMemberType(String value) {
+        return defaultText(normalizeOptionalMemberType(value), "member");
+    }
+
+    private String normalizePhoneCountryCode(String value) {
+        String normalized = defaultText(value, "86").replace("+", "").trim();
+        if (!normalized.matches("\\d{1,4}")) {
+            throw new BizException("ADMIN_MEMBER_PHONE_COUNTRY_CODE_INVALID", "phoneCountryCode 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalStoreType(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!Set.of("memberJoin", "mallPickup", "mallWarehouse").contains(normalized)) {
+            throw new BizException("ADMIN_MEMBER_STORE_TYPE_INVALID", "storeType 不合法");
+        }
+        return normalized;
+    }
+
     private String normalizeOptionalRiskFlag(String value) {
         if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
             return null;
@@ -1936,8 +2068,23 @@ public class MemberAdminRepository {
         return StringUtils.hasText(value) ? value.trim() : defaultValue;
     }
 
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
     private String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String nextMemberNo() {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        return "MEM" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
     }
 
     private int positiveOrDefault(Integer value, int defaultValue) {

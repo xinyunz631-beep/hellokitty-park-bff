@@ -197,6 +197,7 @@ public interface MarketingAdminMapper {
             @Param("targetStatus") String targetStatus,
             @Param("operationType") String operationType,
             @Param("allowedStatuses") List<String> allowedStatuses,
+            @Param("newExpiredAt") OffsetDateTime newExpiredAt,
             @Param("operationRecords") String operationRecords,
             @Param("now") OffsetDateTime now
     );

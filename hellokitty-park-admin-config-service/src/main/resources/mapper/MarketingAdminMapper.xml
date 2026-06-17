@@ -763,7 +763,7 @@
     <select id="couponInstanceStatistics" resultMap="CouponInstanceStatisticsRowMap">
         SELECT COUNT(*) AS total_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'AVAILABLE') AS available_count,
-               COUNT(*) FILTER (WHERE c.coupon_status = 'LOCKED') AS locked_count,
+               COUNT(*) FILTER (WHERE c.coupon_status IN ('LOCKED', 'FROZEN')) AS locked_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'USED') AS used_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'EXPIRED') AS expired_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'VOIDED') AS voided_count,
@@ -778,17 +778,38 @@
 
     <update id="updateCouponInstanceOperation">
         UPDATE crm_member_coupon_instance
-           SET coupon_status = #{targetStatus},
-               locked_at = CASE WHEN #{operationType} = 'unlock' THEN NULL ELSE locked_at END,
-               lock_order_no = CASE WHEN #{operationType} = 'unlock' THEN '' ELSE lock_order_no END,
+           SET coupon_status = COALESCE(#{targetStatus}, coupon_status),
+               locked_at = CASE
+                   WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL
+                   WHEN #{operationType} = 'freeze' THEN #{now}
+                   ELSE locked_at
+               END,
+               lock_order_no = CASE WHEN #{operationType} IN ('unlock', 'unfreeze') THEN '' ELSE lock_order_no END,
+               valid_end_at = CASE
+                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   ELSE valid_end_at
+               END,
                expired_at = CASE WHEN #{targetStatus} = 'EXPIRED' THEN #{now} ELSE expired_at END,
                voided_at = CASE WHEN #{targetStatus} = 'VOIDED' THEN #{now} ELSE voided_at END,
-               extra_payload = jsonb_set(
-                   COALESCE(extra_payload, '{}'::jsonb),
-                   '{operationRecords}',
-                   COALESCE(extra_payload -> 'operationRecords', '[]'::jsonb) || CAST(#{operationRecords} AS jsonb),
-                   true
-               ),
+               extra_payload = CASE
+                   WHEN #{operationType} = 'refundReturn' THEN jsonb_set(
+                       jsonb_set(
+                           COALESCE(extra_payload, '{}'::jsonb),
+                           '{operationRecords}',
+                           COALESCE(extra_payload -> 'operationRecords', '[]'::jsonb) || CAST(#{operationRecords} AS jsonb),
+                           true
+                       ),
+                       '{refundReturnStatus}',
+                       '"returned"'::jsonb,
+                       true
+                   )
+                   ELSE jsonb_set(
+                       COALESCE(extra_payload, '{}'::jsonb),
+                       '{operationRecords}',
+                       COALESCE(extra_payload -> 'operationRecords', '[]'::jsonb) || CAST(#{operationRecords} AS jsonb),
+                       true
+                   )
+               END,
                updated_at = #{now},
                version = version + 1
          WHERE (coupon_instance_no = #{couponNo} OR coupon_code = #{couponNo})
@@ -890,7 +911,7 @@
                COALESCE(MAX(p.phone), '') AS member_phone,
                COUNT(*) AS total_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'AVAILABLE') AS available_count,
-               COUNT(*) FILTER (WHERE c.coupon_status = 'LOCKED') AS locked_count,
+               COUNT(*) FILTER (WHERE c.coupon_status IN ('LOCKED', 'FROZEN')) AS locked_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'USED') AS used_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'EXPIRED') AS expired_count,
                COUNT(*) FILTER (WHERE c.coupon_status = 'VOIDED') AS voided_count,

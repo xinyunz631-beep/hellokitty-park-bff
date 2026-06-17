@@ -10,6 +10,8 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.IssueRecip
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCouponAssetRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
+import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
+import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -68,9 +70,16 @@ public class MarketingAdminRepository {
 
     private final ObjectMapper objectMapper;
 
-    public MarketingAdminRepository(MarketingAdminMapper marketingAdminMapper, ObjectMapper objectMapper) {
+    private final AdminThirdPartyCouponExportStorage exportStorage;
+
+    public MarketingAdminRepository(
+            MarketingAdminMapper marketingAdminMapper,
+            ObjectMapper objectMapper,
+            AdminThirdPartyCouponExportStorage exportStorage
+    ) {
         this.marketingAdminMapper = marketingAdminMapper;
         this.objectMapper = objectMapper;
+        this.exportStorage = exportStorage;
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> list(RecordType type, Map<String, String> query) {
@@ -241,18 +250,25 @@ public class MarketingAdminRepository {
         MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
         PageResult<MarketingAdminRecords.MarketingRecord> failures = issueTaskFailures(
                 row.recordId(),
-                Map.of("page", "1", "pageSize", "1")
+                Map.of("page", "1", "pageSize", "200")
         );
         OffsetDateTime now = OffsetDateTime.now();
         Map<String, Object> record = new LinkedHashMap<>();
         String exportId = "issue_failure_export_" + UUID.randomUUID().toString().replace("-", "");
+        StoredExport storedExport = exportStorage.writeCsv(
+                "issue-task-failures-" + row.recordId(),
+                issueTaskFailuresCsv(failures.list())
+        );
         record.put("exportId", exportId);
+        record.put("exportTaskId", exportId);
         record.put("taskId", row.recordId());
         record.put("exportObject", "issueTaskFailures");
         record.put("status", "completed");
         record.put("totalCount", failures.total());
         record.put("failureCount", failures.total());
-        record.put("downloadUrl", null);
+        record.put("downloadUrl", storedExport.downloadUrl());
+        record.put("filePath", storedExport.filePath());
+        record.put("objectKey", storedExport.objectKey());
         record.put("fileName", "issue-task-failures-" + row.recordId() + ".csv");
         record.put("filtersSnapshot", mutablePayload(payload));
         record.put("createdAt", formatTime(now));
@@ -363,11 +379,17 @@ public class MarketingAdminRepository {
         String operation = normalizeCouponInstanceOperation(request);
         CouponInstanceOperationPlan plan = couponInstanceOperationPlan(operation);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String newExpiredAtText = firstText(text(request.get("newExpiredAt")), text(request.get("expiredAt")));
+        if ("extend".equals(operation) && !StringUtils.hasText(newExpiredAtText)) {
+            throw new BizException("ADMIN_MARKETING_COUPON_INSTANCE_NEW_EXPIRED_AT_REQUIRED", "newExpiredAt 不能为空");
+        }
+        OffsetDateTime newExpiredAt = "extend".equals(operation) ? parseApiTime(newExpiredAtText) : null;
         Map<String, Object> operationRecord = couponInstanceOperationRecord(
                 operation,
                 couponInstanceOperationDescription(operation),
                 normalizeOperator(text(request.get("operator"))),
                 text(request.get("remark")),
+                request,
                 now
         );
         int updated = marketingAdminMapper.updateCouponInstanceOperation(
@@ -375,6 +397,7 @@ public class MarketingAdminRepository {
                 plan.targetStatus(),
                 plan.operationType(),
                 plan.allowedStatuses(),
+                newExpiredAt,
                 writeJsonValue(List.of(operationRecord), List.of()),
                 now
         );
@@ -1458,6 +1481,26 @@ public class MarketingAdminRepository {
         return new MarketingAdminRecords.MarketingRecord(view);
     }
 
+    private String issueTaskFailuresCsv(List<MarketingAdminRecords.MarketingRecord> rows) {
+        StringBuilder csv = new StringBuilder("recipientNo,memberNo,memberPhone,recipientStatus,failureReason,retryCount,couponNos,packageNos\n");
+        for (MarketingAdminRecords.MarketingRecord row : rows) {
+            csv.append(csvCell(text(row.get("recipientNo")))).append(',')
+                    .append(csvCell(text(row.get("memberNo")))).append(',')
+                    .append(csvCell(text(row.get("memberPhone")))).append(',')
+                    .append(csvCell(text(row.get("recipientStatus")))).append(',')
+                    .append(csvCell(text(row.get("failureReason")))).append(',')
+                    .append(csvCell(text(row.get("retryCount")))).append(',')
+                    .append(csvCell(text(row.get("couponNos")))).append(',')
+                    .append(csvCell(text(row.get("packageNos")))).append('\n');
+        }
+        return csv.toString();
+    }
+
+    private String csvCell(String value) {
+        String safe = value == null ? "" : value;
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
+    }
+
     private MarketingAdminRecords.MarketingRecord toCouponInstanceRecord(CouponInstanceRow row) {
         Map<String, Object> view = readPayload(row.payload());
         view.put("couponNo", row.couponNo());
@@ -2000,6 +2043,10 @@ public class MarketingAdminRepository {
             case "void", "voided", "cancel", "canceled", "cancelled", "disable", "disabled" -> "void";
             case "expire", "expired" -> "expire";
             case "unlock", "release", "released" -> "unlock";
+            case "extend", "extension", "delay", "postpone" -> "extend";
+            case "freeze", "frozen", "lockmanual" -> "freeze";
+            case "unfreeze", "thaw", "unfrozen" -> "unfreeze";
+            case "refundreturn", "returnrefund", "refundreturned" -> "refundReturn";
             default -> throw new BizException(
                     "ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_INVALID",
                     "券实例运营动作不支持：" + value
@@ -2009,9 +2056,13 @@ public class MarketingAdminRepository {
 
     private CouponInstanceOperationPlan couponInstanceOperationPlan(String operation) {
         return switch (operation) {
-            case "void" -> new CouponInstanceOperationPlan("VOIDED", "void", List.of("AVAILABLE", "LOCKED"));
-            case "expire" -> new CouponInstanceOperationPlan("EXPIRED", "expire", List.of("AVAILABLE", "LOCKED"));
+            case "void" -> new CouponInstanceOperationPlan("VOIDED", "void", List.of("AVAILABLE", "LOCKED", "FROZEN"));
+            case "expire" -> new CouponInstanceOperationPlan("EXPIRED", "expire", List.of("AVAILABLE", "LOCKED", "FROZEN"));
             case "unlock" -> new CouponInstanceOperationPlan("AVAILABLE", "unlock", List.of("LOCKED"));
+            case "extend" -> new CouponInstanceOperationPlan(null, "extend", List.of("AVAILABLE", "LOCKED", "FROZEN"));
+            case "freeze" -> new CouponInstanceOperationPlan("FROZEN", "freeze", List.of("AVAILABLE", "LOCKED"));
+            case "unfreeze" -> new CouponInstanceOperationPlan("AVAILABLE", "unfreeze", List.of("FROZEN"));
+            case "refundReturn" -> new CouponInstanceOperationPlan("RETURNED", "refundReturn", List.of("AVAILABLE", "LOCKED", "FROZEN", "USED"));
             default -> throw new BizException(
                     "ADMIN_MARKETING_COUPON_INSTANCE_OPERATION_INVALID",
                     "券实例运营动作不支持：" + operation
@@ -2024,6 +2075,10 @@ public class MarketingAdminRepository {
             case "void" -> "作废券实例";
             case "expire" -> "标记券实例过期";
             case "unlock" -> "释放券实例锁定";
+            case "extend" -> "延长券实例有效期";
+            case "freeze" -> "冻结券实例";
+            case "unfreeze" -> "解冻券实例";
+            case "refundReturn" -> "人工退款返还";
             default -> "操作券实例";
         };
     }
@@ -2033,6 +2088,7 @@ public class MarketingAdminRepository {
             String description,
             String operator,
             String remark,
+            Map<String, Object> request,
             OffsetDateTime now
     ) {
         Map<String, Object> record = new LinkedHashMap<>();
@@ -2044,7 +2100,18 @@ public class MarketingAdminRepository {
         record.put("operatedAt", formatTime(now));
         record.put("description", description);
         record.put("remark", firstText(remark, description));
+        putIfPresent(record, "reason", text(request.get("reason")));
+        putIfPresent(record, "idempotencyKey", text(request.get("idempotencyKey")));
+        putIfPresent(record, "newExpiredAt", text(request.get("newExpiredAt")));
+        putIfPresent(record, "orderNo", text(request.get("orderNo")));
+        putIfPresent(record, "afterSaleNo", text(request.get("afterSaleNo")));
         return record;
+    }
+
+    private void putIfPresent(Map<String, Object> target, String key, String value) {
+        if (StringUtils.hasText(value)) {
+            target.put(key, value.trim());
+        }
     }
 
     private String operationDescription(String operation) {

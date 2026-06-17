@@ -37,6 +37,43 @@ public interface MemberAdminMapper {
 
     MemberProfileRow findProfileRowByMemberNo(@Param("memberNo") String memberNo);
 
+    MemberProfileRow findProfileRowForLookup(
+            @Param("keyword") String keyword,
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("cardNo") String cardNo
+    );
+
+    int insertProfile(
+            @Param("memberNo") String memberNo,
+            @Param("platform") String platform,
+            @Param("appId") String appId,
+            @Param("externalUserId") String externalUserId,
+            @Param("nickName") String nickName,
+            @Param("phoneCountryCode") String phoneCountryCode,
+            @Param("phone") String phone,
+            @Param("memberType") String memberType,
+            @Param("memberSchemeId") String memberSchemeId,
+            @Param("memberSchemeName") String memberSchemeName,
+            @Param("primaryCardNo") String primaryCardNo,
+            @Param("levelCode") String levelCode,
+            @Param("sourceChannel") String sourceChannel,
+            @Param("joinStoreId") String joinStoreId,
+            @Param("joinStoreName") String joinStoreName,
+            @Param("firstCardBrandName") String firstCardBrandName,
+            @Param("remark") String remark,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int insertMemberStatIfAbsent(@Param("memberNo") String memberNo, @Param("now") OffsetDateTime now);
+
+    List<StoreOptionRow> findStoreOptions(
+            @Param("keyword") String keyword,
+            @Param("storeType") String storeType,
+            @Param("limit") int limit
+    );
+
     List<MemberProfileCouponHoldingRow> findProfileCouponHoldingRows(@Param("memberNo") String memberNo);
 
     List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(@Param("memberNo") String memberNo);
@@ -385,6 +422,7 @@ public interface MemberAdminMapper {
             String memberType,
             String nickName,
             String avatarUrl,
+            String phoneCountryCode,
             String phone,
             String email,
             String address,
@@ -396,8 +434,11 @@ public interface MemberAdminMapper {
             String regionCode,
             String regionName,
             String sourceChannel,
+            String memberSchemeId,
+            String memberSchemeName,
             String joinStoreId,
             String joinStoreName,
+            String primaryCardNo,
             String firstCardBrandName,
             String remark,
             String carPlateNo,
@@ -436,6 +477,14 @@ public interface MemberAdminMapper {
             OffsetDateTime registeredAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record StoreOptionRow(
+            String storeId,
+            String storeName,
+            String storeType,
+            String source
     ) {
     }
 

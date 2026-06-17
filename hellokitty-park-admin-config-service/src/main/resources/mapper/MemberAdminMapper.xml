@@ -10,6 +10,7 @@
             <arg column="member_type" javaType="java.lang.String"/>
             <arg column="nick_name" javaType="java.lang.String"/>
             <arg column="avatar_url" javaType="java.lang.String"/>
+            <arg column="phone_country_code" javaType="java.lang.String"/>
             <arg column="phone" javaType="java.lang.String"/>
             <arg column="email" javaType="java.lang.String"/>
             <arg column="address" javaType="java.lang.String"/>
@@ -21,8 +22,11 @@
             <arg column="region_code" javaType="java.lang.String"/>
             <arg column="region_name" javaType="java.lang.String"/>
             <arg column="source_channel" javaType="java.lang.String"/>
+            <arg column="member_scheme_id" javaType="java.lang.String"/>
+            <arg column="member_scheme_name" javaType="java.lang.String"/>
             <arg column="join_store_id" javaType="java.lang.String"/>
             <arg column="join_store_name" javaType="java.lang.String"/>
+            <arg column="primary_card_no" javaType="java.lang.String"/>
             <arg column="first_card_brand_name" javaType="java.lang.String"/>
             <arg column="remark" javaType="java.lang.String"/>
             <arg column="car_plate_no" javaType="java.lang.String"/>
@@ -61,6 +65,15 @@
             <arg column="registered_at" javaType="java.time.OffsetDateTime"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StoreOptionRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$StoreOptionRow">
+        <constructor>
+            <arg column="store_id" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="store_type" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -389,6 +402,7 @@
         COALESCE(p.member_type, 'member') AS member_type,
         p.nick_name,
         p.avatar_url,
+        COALESCE(p.phone_country_code, '86') AS phone_country_code,
         p.phone,
         p.email,
         p.address,
@@ -400,8 +414,11 @@
         p.region_code,
         p.region_name,
         p.source_channel,
+        p.member_scheme_id,
+        p.member_scheme_name,
         p.join_store_id,
         p.join_store_name,
+        p.primary_card_no,
         p.first_card_brand_name,
         p.remark,
         p.car_plate_no,
@@ -523,6 +540,104 @@
            AND p.deleted = FALSE
     </select>
 
+    <select id="findProfileRowForLookup" resultMap="MemberProfileRowMap">
+        SELECT <include refid="ProfileColumns"/>
+        <include refid="ProfileFrom"/>
+         WHERE p.deleted = FALSE
+           AND (
+                (#{memberNo} IS NOT NULL AND p.member_no = #{memberNo})
+                OR (#{phone} IS NOT NULL AND p.phone = #{phone})
+                OR (#{cardNo} IS NOT NULL AND p.primary_card_no = #{cardNo})
+                OR (
+                    #{keyword} IS NOT NULL
+                    AND (
+                        p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                        OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                        OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                        OR p.primary_card_no ILIKE CONCAT('%', #{keyword}, '%')
+                    )
+                )
+           )
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertProfile">
+        INSERT INTO crm_member_profile (
+            member_no, platform, app_id, external_user_id, nick_name, phone_country_code, phone,
+            member_type, member_scheme_id, member_scheme_name, primary_card_no, level_code,
+            source_channel, join_store_id, join_store_name, first_card_brand_name, remark,
+            registered_at, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{memberNo}, #{platform}, #{appId}, #{externalUserId}, #{nickName}, #{phoneCountryCode}, #{phone},
+            #{memberType}, #{memberSchemeId}, #{memberSchemeName}, #{primaryCardNo}, #{levelCode},
+            #{sourceChannel}, #{joinStoreId}, #{joinStoreName}, #{firstCardBrandName}, #{remark},
+            #{now}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <insert id="insertMemberStatIfAbsent">
+        INSERT INTO crm_member_stat (
+            member_no, favorite_count, coupon_count, distribution_amount_cent, created_at, updated_at, version
+        ) VALUES (
+            #{memberNo}, 0, 0, 0, #{now}, #{now}, 0
+        )
+        ON CONFLICT (member_no) DO NOTHING
+    </insert>
+
+    <select id="findStoreOptions" resultMap="StoreOptionRowMap">
+        SELECT store_id, store_name, store_type, source
+          FROM (
+                SELECT DISTINCT
+                       NULLIF(p.join_store_id, '') AS store_id,
+                       NULLIF(p.join_store_name, '') AS store_name,
+                       'memberJoin' AS store_type,
+                       'crm_member_profile' AS source,
+                       MAX(p.updated_at) AS sort_at
+                  FROM crm_member_profile p
+                 WHERE p.deleted = FALSE
+                   AND (NULLIF(p.join_store_id, '') IS NOT NULL OR NULLIF(p.join_store_name, '') IS NOT NULL)
+                 GROUP BY NULLIF(p.join_store_id, ''), NULLIF(p.join_store_name, '')
+                UNION ALL
+                SELECT DISTINCT
+                       NULLIF(i.pickup_store_id, '') AS store_id,
+                       NULLIF(i.pickup_store_id, '') AS store_name,
+                       'mallPickup' AS store_type,
+                       'admin_mall_inventory_record' AS source,
+                       MAX(i.updated_at) AS sort_at
+                  FROM admin_mall_inventory_record i
+                 WHERE i.deleted = FALSE
+                   AND NULLIF(i.pickup_store_id, '') IS NOT NULL
+                 GROUP BY NULLIF(i.pickup_store_id, '')
+                UNION ALL
+                SELECT DISTINCT
+                       NULLIF(s.warehouse_id, '') AS store_id,
+                       CASE s.warehouse_id
+                           WHEN 'centralWarehouse' THEN '中央仓'
+                           WHEN 'parkStore' THEN '园区门店'
+                           WHEN 'hotelConcierge' THEN '酒店礼宾'
+                           WHEN 'pickupPoint' THEN '自提点'
+                           ELSE NULLIF(s.warehouse_id, '')
+                       END AS store_name,
+                       'mallWarehouse' AS store_type,
+                       'admin_mall_sku' AS source,
+                       MAX(s.updated_at) AS sort_at
+                  FROM admin_mall_sku s
+                 WHERE s.deleted = FALSE
+                   AND NULLIF(s.warehouse_id, '') IS NOT NULL
+                 GROUP BY NULLIF(s.warehouse_id, ''), s.warehouse_id
+               ) stores
+         WHERE store_name IS NOT NULL
+        <if test="storeType != null">
+           AND store_type = #{storeType}
+        </if>
+        <if test="keyword != null">
+           AND (store_id ILIKE CONCAT('%', #{keyword}, '%') OR store_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+         ORDER BY sort_at DESC NULLS LAST, store_name ASC
+         LIMIT #{limit}
+    </select>
+
     <select id="findProfileCouponHoldingRows" resultMap="MemberProfileCouponHoldingRowMap">
         SELECT c.coupon_instance_no AS coupon_instance_id,
                COALESCE(NULLIF(c.extra_payload ->> 'codeRecordId', ''), c.coupon_instance_no) AS coupon_code_record_id,
@@ -538,6 +653,7 @@
                CASE c.coupon_status
                    WHEN 'AVAILABLE' THEN 'available'
                    WHEN 'LOCKED' THEN 'frozen'
+                   WHEN 'FROZEN' THEN 'frozen'
                    WHEN 'USED' THEN 'used'
                    WHEN 'EXPIRED' THEN 'expired'
                    WHEN 'VOIDED' THEN 'voided'
@@ -591,7 +707,7 @@
                brand_name,
                MAX(changed_at) AS changed_at,
                CASE
-                   WHEN COUNT(*) FILTER (WHERE coupon_status IN ('AVAILABLE', 'LOCKED')) &gt; 0 THEN 'available'
+                   WHEN COUNT(*) FILTER (WHERE coupon_status IN ('AVAILABLE', 'LOCKED', 'FROZEN')) &gt; 0 THEN 'available'
                    WHEN COUNT(*) FILTER (WHERE coupon_status = 'USED') &gt; 0 THEN 'used'
                    WHEN COUNT(*) FILTER (WHERE coupon_status = 'EXPIRED') &gt; 0 THEN 'expired'
                    WHEN COUNT(*) FILTER (WHERE coupon_status = 'VOIDED') &gt; 0 THEN 'voided'

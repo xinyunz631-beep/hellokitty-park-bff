@@ -20,6 +20,7 @@ public final class MemberAdminRecords {
             String externalUserId,
             String nickName,
             String avatarUrl,
+            String phoneCountryCode,
             String phone,
             String email,
             String address,
@@ -31,8 +32,11 @@ public final class MemberAdminRecords {
             String regionCode,
             String regionName,
             String sourceChannel,
+            String memberSchemeId,
+            String memberSchemeName,
             String joinStoreId,
             String joinStoreName,
+            String primaryCardNo,
             String firstCardBrandName,
             String remark,
             String carPlateNo,
@@ -83,6 +87,39 @@ public final class MemberAdminRecords {
             List<RiskRecord> riskRecords,
             String createdAt,
             String updatedAt
+    ) {
+    }
+
+    public record ProfileLookupView(
+            boolean exists,
+            String memberNo,
+            String memberStatus,
+            String memberSchemeId,
+            String memberSchemeName,
+            String levelCode,
+            String levelName,
+            List<CardAsset> cardAssets
+    ) {
+    }
+
+    public record ProfileCreateRequest(
+            String memberNo,
+            String cardNo,
+            String phoneCountryCode,
+            @NotBlank(message = "phone 不能为空")
+            String phone,
+            String nickName,
+            String memberType,
+            String memberSchemeId,
+            String memberSchemeName,
+            String levelCode,
+            String levelName,
+            String joinStoreId,
+            String joinStoreName,
+            String sourceChannel,
+            String operatorReason,
+            String remark,
+            String operator
     ) {
     }
 
@@ -143,6 +180,14 @@ public final class MemberAdminRecords {
             String status,
             String removedAt,
             String removeReason
+    ) {
+    }
+
+    public record StoreOption(
+            String storeId,
+            String storeName,
+            String storeType,
+            String source
     ) {
     }
 
