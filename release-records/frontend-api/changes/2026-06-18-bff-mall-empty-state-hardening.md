@@ -34,4 +34,13 @@
 
 - 本地已执行：`git diff --check` 通过。
 - 本地已执行：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile` 通过。
-- UAT 发布后需要复验：`/api/bff/mall/home`、`/categories`、`/products`、`/recommendations`、`/gifts/available`、`/cart` 登录态访问不再返回 500。
+- 已提交 `beb169c fix(bff): 修复商城空态500` 并推送 `uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `bff` 模块；运行进程 `hellokitty-bff` 已重启，health 返回 `200 UP`。
+- UAT 登录态复验通过：
+  - `GET /api/bff/mall/home` 返回 `200`、`success=true`、`code=OK`，`categories/recommendations/products/gifts` 均为空数组。
+  - `GET /api/bff/mall/categories?page=1&size=5` 返回 `200`、`total=0`、`listSize=0`。
+  - `GET /api/bff/mall/products?page=1&size=5` 返回 `200`、`total=0`、`listSize=0`。
+  - `GET /api/bff/mall/recommendations?page=1&size=5` 返回 `200`、`total=0`、`listSize=0`。
+  - `GET /api/bff/mall/gifts/available?orderAmountCent=6800&quantity=1&page=1&size=5` 返回 `200`、`total=0`、`listSize=0`。
+  - `GET /api/bff/mall/cart` 返回 `200`、`groups=0`、`items=0`、`summary.totalQuantity=0`、`totalQuantity=0`、`recommendProducts=0`。
+  - `GET /api/bff/mall/cart/count` 返回 `200`、`totalQuantity=0`。
