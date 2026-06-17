@@ -1630,10 +1630,10 @@ public class MemberAdminRepository {
         view.put("principalBalanceCent", principalBalance);
         view.put("giftBalanceCent", giftBalance);
         view.put("frozenBalanceCent", frozenBalance);
-        view.put("rechargeAmountTotalCent", 0);
-        view.put("rechargeTimesTotal", 0);
-        view.put("consumptionAmountTotalCent", 0);
-        view.put("consumptionTimesTotal", 0);
+        view.put("rechargeAmountTotalCent", null);
+        view.put("rechargeTimesTotal", null);
+        view.put("consumptionAmountTotalCent", null);
+        view.put("consumptionTimesTotal", null);
         view.put("validUntil", null);
         view.put("validityText", "长期有效");
         view.put("state", cardState(row));
