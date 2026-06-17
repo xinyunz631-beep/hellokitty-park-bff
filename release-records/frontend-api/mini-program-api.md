@@ -146,32 +146,43 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 酒店 | GET | `/api/bff/hotels` | 登录 | query `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<BffHotelProfileView>` | 小程序酒店首页列表，只返回后台已发布酒店资料 |
 | 酒店 | GET | `/api/bff/hotels/{hotelId}` | 登录 | path `hotelId` | `BffHotelDetailResponse` | 酒店详情，返回酒店资料和可售房型价规 |
-| 酒店 | GET | `/api/bff/hotels/{hotelId}/rooms` | 登录 | path `hotelId`, query `checkInDate?`, `checkOutDate?` | `List<BffHotelRoomView>` | 酒店房型和可售价规；日期库存仍以房态接口和确认单为准 |
+| 酒店 | GET | `/api/bff/hotels/{hotelId}/rooms` | 登录 | path `hotelId`, query `checkInDate?`, `checkOutDate?` | `List<BffHotelRoomView>` | 酒店房型和可售价规；传入入住/离店日期时按房态可售库存过滤价规，确认单仍会二次校验价格库存 |
 | 酒店 | GET | `/api/bff/hotels/{hotelId}/inventory` | 登录 | path `hotelId`, query `roomTypeId?`, `ratePlanId?`, `startDate?`, `endDate?`, `page/current?`, `size/pageSize?` | `PageResult<BffHotelInventoryDayView>` | 酒店房态库存日历，用于选房前展示可售库存 |
+
+### 商城 BFF
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 商城 | GET | `/api/bff/mall/home` | 登录 | 无 | `Map<String,Object>` | 聚合后台已发布、在售且 `channels` 包含 `miniProgram` 的分类、推荐位、商品和赠品规则；不返回 mock 数据 |
+| 商城 | GET | `/api/bff/mall/categories` | 登录 | query `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见商城分类树 |
+| 商城 | GET | `/api/bff/mall/products` | 登录 | query `keyword?`, `categoryId?`, `recommendationId?`, `couponId?`, `sort?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见商城商品；后端按后台商品 `published/onSale/miniProgram` 和前端筛选条件过滤 |
+| 商城 | GET | `/api/bff/mall/products/{spuId}` | 登录 | path `spuId` | `Map<String,Object>` | 查询商城商品详情；未发布、下架或未开放小程序渠道返回稳定业务错误 |
+| 商城 | GET | `/api/bff/mall/recommendations` | 登录 | query `placement?`, `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见推荐位 |
+| 商城 | GET | `/api/bff/mall/gifts/available` | 登录 | query `orderAmountCent=0`, `itemIds?`, `skuIds?`, `quantity=0`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询当前订单可用赠品规则；按金额、件数、商品范围和有效期过滤 |
 
 ### 优惠、订单和支付
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状 JSON，不传 `userId` | `Map<String,Object>` | 促销试算；BFF 内部注入当前 token 用户 |
+| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状 JSON，不传 `userId` | `Map<String,Object>` | 促销试算；BFF 内部注入当前 token 用户；后端会从 `items` 和 `context` 推导商品/SKU/酒店/票务目标 ID 与业务日期，校验 `selectedCouponNos` 是否适用于当前订单 |
 | 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠；promotion-service 校验快照属于当前 token 用户 |
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
 | 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId` |
 | 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制 |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
-| 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
-| K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额 |
+| 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；重复请求只会返还仍处于 USED 的券 |
+| K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额；响应不返回 `memberNo/memberId/openId/externalUserId/phone` |
 | K 币 | GET | `/api/bff/member/kcoin/ledgers` | 登录 | query `page?`, `pageSize?`, `bizType?` | `PageResult<Map<String,Object>>` | 查询当前 token 用户 K 币流水 |
 | K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons` |
-| 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算 |
+| 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算，并通过 promotion quote 按商品/SKU/日期目标规则校验已选券 |
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；`TICKET` 门票创建后直接跳过支付并调用智游宝出票，订单号按业务前缀 `TKT/MAL/HTL` 区分 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票已直连出票时返回 `prepay.paymentSkipped=true`，不拉起支付 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
-| 订单 | GET | `/api/bff/orders/{orderNo}` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；响应不返回 `userId` |
+| 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId` |
 | 支付 | POST | `/api/bff/pay/prepay` | 登录 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
 | 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 

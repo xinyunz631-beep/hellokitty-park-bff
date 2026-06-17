@@ -107,7 +107,7 @@ public interface PromotionDataRepository {
     /**
      * 退款成功后退回已核销券。
      */
-    int refundReturnCoupons(String userId, String orderNo);
+    int refundReturnCoupons(String userId, String orderNo, List<String> couponNos);
 
     /**
      * 回退模板核销数量。

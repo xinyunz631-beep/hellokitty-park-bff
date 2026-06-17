@@ -440,6 +440,12 @@
           AND mc.user_id = #{userId}
           AND mc.used_order_no = #{orderNo}
           AND mc.coupon_status = 'USED'
+        <if test="couponNos != null and couponNos.size() > 0">
+          AND mc.coupon_no IN
+          <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+          </foreach>
+        </if>
     </update>
 
     <update id="decreaseTemplateUsedStock">

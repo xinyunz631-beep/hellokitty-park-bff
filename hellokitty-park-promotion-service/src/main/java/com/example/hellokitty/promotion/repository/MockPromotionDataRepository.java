@@ -148,7 +148,7 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public int refundReturnCoupons(String userId, String orderNo) {
+    public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
         return mockData.refundReturnCoupons(userId);
     }
 

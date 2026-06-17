@@ -138,7 +138,8 @@ public interface PromotionMemberCouponMapper {
      */
     int refundReturnCoupons(
             @Param("userId") String userId,
-            @Param("orderNo") String orderNo
+            @Param("orderNo") String orderNo,
+            @Param("couponNos") java.util.List<String> couponNos
     );
 
     /**

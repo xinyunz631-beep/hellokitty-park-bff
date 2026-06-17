@@ -254,7 +254,7 @@ public class BffOrderController {
         );
     }
 
-    @GetMapping("/{orderNo}")
+    @GetMapping({"/{orderNo}", "/{orderNo}/detail"})
     @Operation(summary = "查询订单详情", description = "小程序订单详情页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-order-detail")
     public ApiResponse<BffOrderView> detail(

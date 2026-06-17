@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 后台配置服务的 Feign 客户端。
@@ -152,6 +153,70 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @RequestParam(value = "skuId", required = false) String skuId,
             @RequestParam(value = "startDate", required = false) String startDate,
             @RequestParam(value = "endDate", required = false) String endDate,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询商城商品配置。
+     */
+    @GetMapping("/mall/products")
+    ApiResponse<PageResult<Map<String, Object>>> mallProducts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "publishStatus", required = false) String publishStatus,
+            @RequestParam(value = "saleStatus", required = false) String saleStatus,
+            @RequestParam(value = "categoryId", required = false) String categoryId,
+            @RequestParam(value = "merchantId", required = false) String merchantId,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询商城商品详情。
+     */
+    @GetMapping("/mall/products/{id}")
+    ApiResponse<Map<String, Object>> mallProduct(@PathVariable("id") String id);
+
+    /**
+     * 查询商城分类。
+     */
+    @GetMapping("/mall/categories")
+    ApiResponse<PageResult<Map<String, Object>>> mallCategories(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "publishStatus", required = false) String publishStatus,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询商城分类树。
+     */
+    @GetMapping("/mall/categories/tree")
+    ApiResponse<PageResult<Map<String, Object>>> mallCategoryTree(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "publishStatus", required = false) String publishStatus,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询商城推荐位。
+     */
+    @GetMapping("/mall/recommendations")
+    ApiResponse<PageResult<Map<String, Object>>> mallRecommendations(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "publishStatus", required = false) String publishStatus,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询商城赠品规则。
+     */
+    @GetMapping("/mall/gifts")
+    ApiResponse<PageResult<Map<String, Object>>> mallGifts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "publishStatus", required = false) String publishStatus,
             @RequestParam("page") int page,
             @RequestParam("size") int size
     );

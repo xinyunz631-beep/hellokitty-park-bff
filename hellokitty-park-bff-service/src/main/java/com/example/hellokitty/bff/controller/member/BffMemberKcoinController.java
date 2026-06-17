@@ -42,7 +42,7 @@ public class BffMemberKcoinController {
     @Operation(summary = "查询 K 币余额", description = "BFF 由 JWT 登录态推导当前用户，不接受前端传 memberNo/openId。")
     public ApiResponse<Map<String, Object>> balance(@AuthenticationPrincipal AuthenticatedUser user) {
         log.info("bff.member.kcoin.balance platform={} appId={}", user.platform(), user.appId());
-        return memberClient.kcoinBalance(identity(user));
+        return hideCurrentIdentity(memberClient.kcoinBalance(identity(user)));
     }
 
     @GetMapping("/ledgers")
@@ -75,6 +75,19 @@ public class BffMemberKcoinController {
         payload.put("identity", identity(user));
         log.info("bff.member.kcoin.exchange itemNo={} quantity={}", payload.get("itemNo"), payload.get("quantity"));
         return memberClient.kcoinExchange(payload);
+    }
+
+    private ApiResponse<Map<String, Object>> hideCurrentIdentity(ApiResponse<Map<String, Object>> response) {
+        if (response == null || response.data() == null) {
+            return response;
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>(response.data());
+        sanitized.remove("memberNo");
+        sanitized.remove("memberId");
+        sanitized.remove("openId");
+        sanitized.remove("externalUserId");
+        sanitized.remove("phone");
+        return new ApiResponse<>(response.success(), response.code(), response.message(), sanitized);
     }
 
     private CrmMemberIdentity identity(AuthenticatedUser user) {

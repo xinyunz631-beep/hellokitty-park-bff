@@ -24,6 +24,7 @@ import com.example.hellokitty.promotion.dto.PromotionCouponView;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
 import com.example.hellokitty.promotion.dto.PromotionMemberCouponsResponse;
+import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
@@ -38,6 +39,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -49,6 +51,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -112,8 +115,11 @@ public class PromotionService {
     @Transactional
     public PromotionQuoteResponse quote(PromotionQuoteRequest request) {
         assertRealScene(request.sceneType());
-        OffsetDateTime bizTime = OffsetDateTime.now();
+        LocalDate today = LocalDate.now(DEFAULT_ZONE);
         LocalDate bizDate = resolveBizDate(request);
+        OffsetDateTime bizTime = bizDate.equals(today)
+                ? OffsetDateTime.now(DEFAULT_ZONE)
+                : bizDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
         PromotionHolidayInfo holidayInfo = resolveHolidayInfo(request.sceneType(), bizDate).orElse(null);
         if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
             throw new BizException("PROMOTION_HOLIDAY_UNAVAILABLE",
@@ -123,13 +129,16 @@ public class PromotionService {
 
         List<PromotionActivity> activities = dataRepository.findActivities(request.sceneType(), bizTime, holidayMode);
         List<PromotionCandidate> automaticCandidates = ruleEngine.evaluate(request, activities);
+        List<String> targetIds = quoteTargetIds(request);
+        log.info("promotion.quote.resolve sceneType={} userId={} orderAmountCent={} businessDate={} targetIds={} selectedCouponNos={}",
+                request.sceneType(), request.userId(), itemAmount(request), bizDate, targetIds, request.selectedCouponNos());
         List<MemberCoupon> availableCoupons = availableCoupons(
                 request.userId(),
                 request.sceneType(),
                 itemAmount(request),
                 bizTime,
                 holidayMode,
-                List.of()
+                targetIds
         );
         List<PromotionCandidate> couponCandidates = toCouponCandidates(request, availableCoupons);
 
@@ -376,11 +385,14 @@ public class PromotionService {
     @Transactional
     public PromotionCouponRefundReturnResponse refundReturnCoupons(PromotionCouponRefundReturnRequest request) {
         OffsetDateTime bizTime = OffsetDateTime.now();
+        List<String> refundCouponNos = normalizeCouponNos(request.couponNos());
         List<PromotionCouponAssetRecord> usedCoupons = dataRepository.findUsedCouponsForRefund(
                 request.userId(),
                 request.orderNo(),
                 bizTime
-        );
+        ).stream()
+                .filter(record -> refundCouponNos.isEmpty() || refundCouponNos.contains(record.getCouponNo()))
+                .toList();
         if (usedCoupons.isEmpty()) {
             return new PromotionCouponRefundReturnResponse(
                     request.orderNo(),
@@ -394,12 +406,12 @@ public class PromotionService {
         Map<String, Long> templateCounts = usedCoupons.stream()
                 .map(PromotionCouponAssetRecord::getTemplateNo)
                 .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
-        int returned = dataRepository.refundReturnCoupons(request.userId(), request.orderNo());
+        int returned = dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), refundCouponNos);
         if (returned > 0) {
             templateCounts.forEach(dataRepository::decreaseTemplateUsedStock);
         }
-        log.info("退款退券完成 userId={} orderNo={} refundNo={} returned={}",
-                request.userId(), request.orderNo(), request.refundNo(), returned);
+        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={}",
+                request.userId(), request.orderNo(), request.refundNo(), refundCouponNos, request.idempotencyKey(), returned);
         return new PromotionCouponRefundReturnResponse(
                 request.orderNo(),
                 request.refundNo(),
@@ -407,6 +419,17 @@ public class PromotionService {
                 usedCoupons.stream().map(PromotionCouponAssetRecord::getCouponNo).toList(),
                 bizTime
         );
+    }
+
+    private List<String> normalizeCouponNos(List<String> couponNos) {
+        if (couponNos == null || couponNos.isEmpty()) {
+            return List.of();
+        }
+        return couponNos.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
     }
 
     private StoredPromotionSnapshot quoteSnapshot(String quoteSnapshotNo) {
@@ -838,6 +861,66 @@ public class PromotionService {
                 .filter(value -> !value.isBlank())
                 .distinct()
                 .toList();
+    }
+
+    private List<String> quoteTargetIds(PromotionQuoteRequest request) {
+        Set<String> result = new LinkedHashSet<>();
+        if (request == null) {
+            return List.of();
+        }
+        if (!CollectionUtils.isEmpty(request.items())) {
+            for (PromotionQuoteItem item : request.items()) {
+                addTargetId(result, item.itemId());
+                addTargetId(result, item.categoryId());
+                addTargetId(result, item.brandId());
+                addTargetIds(result, item.attributes(),
+                        "itemId",
+                        "productId",
+                        "productCode",
+                        "spuId",
+                        "skuId",
+                        "sku_id",
+                        "variantCode",
+                        "roomTypeId",
+                        "ratePlanId",
+                        "hotelId",
+                        "ticketProductCode",
+                        "goodsCode"
+                );
+            }
+        }
+        addTargetIds(result, request.context(),
+                "itemId",
+                "productId",
+                "productCode",
+                "spuId",
+                "skuId",
+                "roomTypeId",
+                "ratePlanId",
+                "hotelId",
+                "ticketProductCode"
+        );
+        return List.copyOf(result);
+    }
+
+    private void addTargetIds(Set<String> result, Map<String, String> values, String... keys) {
+        if (CollectionUtils.isEmpty(values)) {
+            return;
+        }
+        for (String key : keys) {
+            addTargetId(result, values.get(key));
+        }
+    }
+
+    private void addTargetId(Set<String> result, String value) {
+        if (!StringUtils.hasText(value)) {
+            return;
+        }
+        for (String item : value.split(",")) {
+            if (StringUtils.hasText(item)) {
+                result.add(item.trim());
+            }
+        }
     }
 
     private LocalDate parseDate(Map<String, String> context) {

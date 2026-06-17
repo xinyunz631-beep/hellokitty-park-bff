@@ -187,8 +187,8 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public int refundReturnCoupons(String userId, String orderNo) {
-        return memberCouponMapper.refundReturnCoupons(userId, orderNo);
+    public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
+        return memberCouponMapper.refundReturnCoupons(userId, orderNo, couponNos);
     }
 
     @Override

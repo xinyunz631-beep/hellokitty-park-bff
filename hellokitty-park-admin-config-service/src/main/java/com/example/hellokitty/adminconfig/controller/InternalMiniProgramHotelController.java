@@ -19,7 +19,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Set;
 
 /**
  * BFF 调用的 admin-config 酒店只读接口。
@@ -62,12 +65,20 @@ public class InternalMiniProgramHotelController {
     }
 
     @GetMapping("/{hotelId}/rooms")
-    @Operation(summary = "查询小程序可售酒店房型", description = "BFF 使用，只返回已发布房型和可售价规。")
+    @Operation(summary = "查询小程序可售酒店房型", description = "BFF 使用，只返回已发布房型和可售价规；传入入住/离店日期时按房态可售库存过滤价规。")
     @RateLimited(resource = "admin-config-http-mini-program-hotel-room-list")
-    public ApiResponse<List<HotelRoomView>> rooms(@PathVariable String hotelId) {
-        log.info("内部查询小程序酒店房型 hotelId={}", hotelId);
+    public ApiResponse<List<HotelRoomView>> rooms(
+            @PathVariable String hotelId,
+            @RequestParam(required = false) String checkInDate,
+            @RequestParam(required = false) String checkOutDate
+    ) {
+        log.info("内部查询小程序酒店房型 hotelId={} checkInDate={} checkOutDate={}", hotelId, checkInDate, checkOutDate);
         requirePublishedProfile(hotelId);
-        return ApiResponse.ok(visibleRooms(hotelId));
+        List<HotelRoomView> rooms = visibleRooms(hotelId);
+        if (!hasText(checkInDate) && !hasText(checkOutDate)) {
+            return ApiResponse.ok(rooms);
+        }
+        return ApiResponse.ok(roomsAvailableForDates(hotelId, checkInDate, checkOutDate, rooms));
     }
 
     @GetMapping("/{hotelId}/inventory")
@@ -150,5 +161,102 @@ public class InternalMiniProgramHotelController {
                 room.operator(),
                 room.updatedAt()
         );
+    }
+
+    private List<HotelRoomView> roomsAvailableForDates(
+            String hotelId,
+            String checkInDate,
+            String checkOutDate,
+            List<HotelRoomView> rooms
+    ) {
+        Set<String> availableRatePlanKeys = availableRatePlanKeys(hotelId, checkInDate, inventoryEndDate(checkInDate, checkOutDate));
+        if (availableRatePlanKeys.isEmpty()) {
+            return List.of();
+        }
+        return rooms.stream()
+                .map(room -> roomWithRatePlans(room, room.ratePlans().stream()
+                        .filter(ratePlan -> availableRatePlanKeys.contains(ratePlanKey(room.roomTypeId(), ratePlan.ratePlanId())))
+                        .toList()))
+                .filter(room -> !room.ratePlans().isEmpty())
+                .toList();
+    }
+
+    private Set<String> availableRatePlanKeys(String hotelId, String startDate, String endDate) {
+        int page = 1;
+        long total;
+        Set<String> result = new java.util.LinkedHashSet<>();
+        do {
+            PageResult<HotelInventoryDayView> inventory = hotelAdminService.inventoryDays(
+                    hotelId,
+                    null,
+                    null,
+                    startDate,
+                    endDate,
+                    ON_SALE,
+                    page,
+                    200
+            );
+            inventory.list().stream()
+                    .filter(day -> day.availableStock() > day.safetyStock())
+                    .filter(day -> !day.stopSell())
+                    .map(day -> ratePlanKey(day.roomTypeId(), day.ratePlanId()))
+                    .forEach(result::add);
+            total = inventory.total();
+            page++;
+        } while ((long) (page - 1) * 200 < total);
+        return result;
+    }
+
+    private HotelRoomView roomWithRatePlans(HotelRoomView room, List<HotelSharedRecords.RatePlan> ratePlans) {
+        return new HotelRoomView(
+                room.roomTypeId(),
+                room.hotelId(),
+                room.kind(),
+                room.inventoryType(),
+                room.titleTemplate(),
+                room.subtitleTemplate(),
+                room.imageUrl(),
+                room.galleryImages(),
+                room.floorText(),
+                room.areaText(),
+                room.bedText(),
+                room.breakfastText(),
+                room.baseAdultCount(),
+                room.baseChildCount(),
+                room.maxAdultCount(),
+                room.maxChildCount(),
+                room.capacityText(),
+                room.includeText(),
+                room.facilityTags(),
+                room.filterKeys(),
+                room.sortOrder(),
+                ratePlans,
+                room.auditRecords(),
+                room.publishStatus(),
+                room.channels(),
+                room.effectiveAt(),
+                room.expiredAt(),
+                room.operator(),
+                room.updatedAt()
+        );
+    }
+
+    private String inventoryEndDate(String checkInDate, String checkOutDate) {
+        if (!hasText(checkOutDate)) {
+            return checkInDate;
+        }
+        try {
+            return LocalDate.parse(checkOutDate.trim()).minusDays(1).toString();
+        } catch (DateTimeParseException ex) {
+            return checkOutDate;
+        }
+    }
+
+    private String ratePlanKey(String roomTypeId, String ratePlanId) {
+        return roomTypeId + "#" + ratePlanId;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 }
