@@ -188,7 +188,7 @@ public class MiniProgramSecurityProperties {
      */
     public static class MiniProgram {
 
-        private boolean mockEnabled = true;
+        private boolean mockEnabled = false;
 
         private Wechat wechat = new Wechat();
 

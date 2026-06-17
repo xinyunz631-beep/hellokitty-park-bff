@@ -87,7 +87,7 @@ hellokitty:
         - /api/bff/orders/*/pay
         - /api/bff/pay/prepay
     mini-program:
-      mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:true}
+      mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:false}
       wechat:
         app-id: ${WECHAT_MINI_APP_ID:}
         app-secret: ${WECHAT_MINI_APP_SECRET:}
