@@ -37,6 +37,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -51,6 +52,9 @@ public class ShendaMobileApiClient {
     };
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    // 深大 8050/8051 零售单据服务要求传 storageCode，但实际验签原串不包含该字段。
+    private static final Set<String> BILL_UPLOAD_UNSIGNED_FIELDS = Set.of("storageCode");
 
     private final ShendaMobileApiProperties properties;
 
@@ -260,15 +264,19 @@ public class ShendaMobileApiClient {
         payload.put("storageCode", requireText(request.storageCode(), "深大单据上报缺少 storageCode"));
         payload.put("GoodsInfo", requireMaps(request.goodsInfo(), "深大单据上报商品明细不能为空"));
         payload.put("PayInfo", requireMaps(request.payInfo(), "深大单据上报支付信息不能为空"));
-        payload.put("Sign", signature(payload, "Sign"));
+        payload.put("Sign", signature(payload, "Sign", BILL_UPLOAD_UNSIGNED_FIELDS));
         return payload;
     }
 
     private String signature(Map<String, Object> fields, String signField) {
+        return signature(fields, signField, Set.of());
+    }
+
+    private String signature(Map<String, Object> fields, String signField, Set<String> unsignedFields) {
         String signKey = requireText(properties.getSignKey(), "深大接口签名 key 未配置");
         Map<String, String> signFields = new TreeMap<>();
         fields.forEach((key, value) -> {
-            if (!signField.equals(key) && signableValue(value)) {
+            if (!signField.equals(key) && !unsignedFields.contains(key) && signableValue(value)) {
                 signFields.put(key, String.valueOf(value));
             }
         });
