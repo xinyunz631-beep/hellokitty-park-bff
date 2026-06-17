@@ -100,7 +100,7 @@ public class UnifiedOrderService {
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
-        return prepare(userId, request).confirmation();
+        return prepare(userId, request, false).confirmation();
     }
 
     @Transactional
@@ -111,8 +111,7 @@ public class UnifiedOrderService {
             String externalUserId,
             OrderUnifiedRequest request
     ) {
-        PreparedOrder prepared = prepare(userId, request);
-        validateTicketZhiyoubaoGoodsCodes(prepared);
+        PreparedOrder prepared = prepare(userId, request, true);
         String orderNo = nextOrderNo(prepared.sceneType());
         Map<String, Object> promotionLock = Map.of();
         String promotionSnapshotNo = null;
@@ -480,7 +479,7 @@ public class UnifiedOrderService {
         );
     }
 
-    private PreparedOrder prepare(String userId, OrderUnifiedRequest request) {
+    private PreparedOrder prepare(String userId, OrderUnifiedRequest request, boolean validateTicketGoodsCodeBeforeQuote) {
         String sceneType = normalizeSceneType(request.sceneType());
         String channel = normalizeDefault(request.channel(), "MINI_PROGRAM");
         String paymentChannel = normalizeDefault(request.paymentChannel(), "WECHAT");
@@ -492,6 +491,9 @@ public class UnifiedOrderService {
             case "MALL" -> prepareMall(request, channel, items, locks);
             case "HOTEL" -> prepareHotel(request, context, items, locks);
             default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
+        }
+        if (validateTicketGoodsCodeBeforeQuote) {
+            validateTicketZhiyoubaoGoodsCodes(sceneType, items);
         }
         long originalAmountCent = items.stream().mapToLong(OrderSubmitItem::amountCent).sum();
         long freightAmountCent = normalizeFreight(request, sceneType);
@@ -1739,10 +1741,14 @@ public class UnifiedOrderService {
     }
 
     private void validateTicketZhiyoubaoGoodsCodes(PreparedOrder prepared) {
-        if (!"TICKET".equals(prepared.sceneType())) {
+        validateTicketZhiyoubaoGoodsCodes(prepared.sceneType(), prepared.confirmation().items());
+    }
+
+    private void validateTicketZhiyoubaoGoodsCodes(String sceneType, List<OrderSubmitItem> items) {
+        if (!"TICKET".equals(sceneType)) {
             return;
         }
-        for (OrderSubmitItem item : prepared.confirmation().items()) {
+        for (OrderSubmitItem item : items) {
             Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
             String goodsCode = firstNonBlank(
                     attributes.get("zhiyoubaoGoodsCode"),
