@@ -34,6 +34,7 @@ import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.PromotionHolidayCache;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -49,11 +50,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -386,6 +389,36 @@ public class PromotionService {
     public PromotionCouponRefundReturnResponse refundReturnCoupons(PromotionCouponRefundReturnRequest request) {
         OffsetDateTime bizTime = OffsetDateTime.now();
         List<String> refundCouponNos = normalizeCouponNos(request.couponNos());
+        String idempotencyKey = normalizeRefundReturnIdempotencyKey(request.idempotencyKey());
+        if (idempotencyKey != null) {
+            String requestCouponNos = toJson(refundCouponNos);
+            PromotionCouponRefundReturnResponse existing = findRefundReturnIdempotentResponse(
+                    request,
+                    idempotencyKey,
+                    requestCouponNos
+            );
+            if (existing != null) {
+                return existing;
+            }
+            boolean created = dataRepository.createRefundReturnOperation(
+                    request.userId(),
+                    idempotencyKey,
+                    request.orderNo(),
+                    request.refundNo(),
+                    requestCouponNos
+            );
+            if (!created) {
+                PromotionCouponRefundReturnResponse concurrentResult = findRefundReturnIdempotentResponse(
+                        request,
+                        idempotencyKey,
+                        requestCouponNos
+                );
+                if (concurrentResult != null) {
+                    return concurrentResult;
+                }
+                throw new BizException("PROMOTION_REFUND_RETURN_PROCESSING", "退款退券正在处理中，请稍后重试");
+            }
+        }
         List<PromotionCouponAssetRecord> usedCoupons = dataRepository.findUsedCouponsForRefund(
                 request.userId(),
                 request.orderNo(),
@@ -394,13 +427,15 @@ public class PromotionService {
                 .filter(record -> refundCouponNos.isEmpty() || refundCouponNos.contains(record.getCouponNo()))
                 .toList();
         if (usedCoupons.isEmpty()) {
-            return new PromotionCouponRefundReturnResponse(
+            PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
                     request.orderNo(),
                     request.refundNo(),
                     0,
                     List.of(),
                     bizTime
             );
+            completeRefundReturnIdempotency(request, idempotencyKey, response);
+            return response;
         }
 
         Map<String, Long> templateCounts = usedCoupons.stream()
@@ -412,13 +447,94 @@ public class PromotionService {
         }
         log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={}",
                 request.userId(), request.orderNo(), request.refundNo(), refundCouponNos, request.idempotencyKey(), returned);
-        return new PromotionCouponRefundReturnResponse(
+        PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
                 request.orderNo(),
                 request.refundNo(),
                 returned,
                 usedCoupons.stream().map(PromotionCouponAssetRecord::getCouponNo).toList(),
                 bizTime
         );
+        completeRefundReturnIdempotency(request, idempotencyKey, response);
+        return response;
+    }
+
+    private PromotionCouponRefundReturnResponse findRefundReturnIdempotentResponse(
+            PromotionCouponRefundReturnRequest request,
+            String idempotencyKey,
+            String requestCouponNos
+    ) {
+        PromotionRefundReturnOperationRecord operation = dataRepository.findRefundReturnOperation(
+                request.userId(),
+                idempotencyKey
+        );
+        if (operation == null) {
+            return null;
+        }
+        assertSameRefundReturnRequest(operation, request, requestCouponNos);
+        if (!"completed".equals(operation.getStatus())) {
+            throw new BizException("PROMOTION_REFUND_RETURN_PROCESSING", "退款退券正在处理中，请稍后重试");
+        }
+        return new PromotionCouponRefundReturnResponse(
+                operation.getOrderNo(),
+                operation.getRefundNo(),
+                operation.getReturnedCount() == null ? 0 : operation.getReturnedCount(),
+                readCouponNos(operation.getReturnedCouponNos()),
+                operation.getOperatedAt()
+        );
+    }
+
+    private void completeRefundReturnIdempotency(
+            PromotionCouponRefundReturnRequest request,
+            String idempotencyKey,
+            PromotionCouponRefundReturnResponse response
+    ) {
+        if (idempotencyKey == null) {
+            return;
+        }
+        dataRepository.completeRefundReturnOperation(
+                request.userId(),
+                idempotencyKey,
+                response.returnedCount(),
+                toJson(response.returnedCouponNos() == null ? List.of() : response.returnedCouponNos()),
+                response.operatedAt()
+        );
+    }
+
+    private void assertSameRefundReturnRequest(
+            PromotionRefundReturnOperationRecord operation,
+            PromotionCouponRefundReturnRequest request,
+            String requestCouponNos
+    ) {
+        if (!Objects.equals(operation.getOrderNo(), request.orderNo())
+                || !Objects.equals(operation.getRefundNo(), request.refundNo())
+                || !Objects.equals(operation.getRequestCouponNos(), requestCouponNos)) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_CONFLICT", "退款退券幂等键已被不同请求使用");
+        }
+    }
+
+    private String normalizeRefundReturnIdempotencyKey(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String key = value.trim();
+        if (key.length() > 128) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_KEY_TOO_LONG", "退款退券幂等键长度不能超过 128");
+        }
+        return key;
+    }
+
+    private List<String> readCouponNos(String value) {
+        if (!StringUtils.hasText(value)) {
+            return List.of();
+        }
+        try {
+            String[] couponNos = objectMapper.readValue(value, String[].class);
+            return Arrays.stream(couponNos)
+                    .filter(StringUtils::hasText)
+                    .toList();
+        } catch (JacksonException exception) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_PAYLOAD_INVALID", "退款退券幂等记录解析失败");
+        }
     }
 
     private List<String> normalizeCouponNos(List<String> couponNos) {

@@ -67,6 +67,18 @@
         <result column="claimed_count" property="claimedCount"/>
     </resultMap>
 
+    <resultMap id="PromotionRefundReturnOperationRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord">
+        <result column="user_id" property="userId"/>
+        <result column="idempotency_key" property="idempotencyKey"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="refund_no" property="refundNo"/>
+        <result column="request_coupon_nos" property="requestCouponNos"/>
+        <result column="status" property="status"/>
+        <result column="returned_count" property="returnedCount"/>
+        <result column="returned_coupon_nos" property="returnedCouponNos"/>
+        <result column="operated_at" property="operatedAt"/>
+    </resultMap>
+
     <select id="selectAvailableCoupons" resultMap="PromotionCouponRecordMap">
         SELECT
             mc.coupon_no,
@@ -446,6 +458,57 @@
             #{couponNo}
           </foreach>
         </if>
+    </update>
+
+    <select id="selectRefundReturnOperation" resultMap="PromotionRefundReturnOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            returned_count,
+            returned_coupon_nos,
+            operated_at
+        FROM promotion_refund_return_operation
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <insert id="insertRefundReturnOperation">
+        INSERT INTO promotion_refund_return_operation (
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            #{userId},
+            #{idempotencyKey},
+            #{orderNo},
+            #{refundNo},
+            #{requestCouponNos},
+            'processing',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+    </insert>
+
+    <update id="completeRefundReturnOperation">
+        UPDATE promotion_refund_return_operation
+        SET status = 'completed',
+            returned_count = #{returnedCount},
+            returned_coupon_nos = #{returnedCouponNos},
+            operated_at = #{operatedAt},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
     </update>
 
     <update id="decreaseTemplateUsedStock">

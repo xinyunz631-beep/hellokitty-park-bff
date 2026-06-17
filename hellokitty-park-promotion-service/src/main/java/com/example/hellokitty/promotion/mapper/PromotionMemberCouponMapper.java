@@ -3,6 +3,7 @@ package com.example.hellokitty.promotion.mapper;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -140,6 +141,36 @@ public interface PromotionMemberCouponMapper {
             @Param("userId") String userId,
             @Param("orderNo") String orderNo,
             @Param("couponNos") java.util.List<String> couponNos
+    );
+
+    /**
+     * 查询退款退券幂等记录。
+     */
+    PromotionRefundReturnOperationRecord selectRefundReturnOperation(
+            @Param("userId") String userId,
+            @Param("idempotencyKey") String idempotencyKey
+    );
+
+    /**
+     * 创建退款退券幂等占位记录。
+     */
+    int insertRefundReturnOperation(
+            @Param("userId") String userId,
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("orderNo") String orderNo,
+            @Param("refundNo") String refundNo,
+            @Param("requestCouponNos") String requestCouponNos
+    );
+
+    /**
+     * 完成退款退券幂等记录。
+     */
+    int completeRefundReturnOperation(
+            @Param("userId") String userId,
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("returnedCount") int returnedCount,
+            @Param("returnedCouponNos") String returnedCouponNos,
+            @Param("operatedAt") OffsetDateTime operatedAt
     );
 
     /**

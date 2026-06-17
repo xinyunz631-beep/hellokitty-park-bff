@@ -7,6 +7,7 @@ import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -108,6 +109,33 @@ public interface PromotionDataRepository {
      * 退款成功后退回已核销券。
      */
     int refundReturnCoupons(String userId, String orderNo, List<String> couponNos);
+
+    /**
+     * 查询退款退券幂等记录。
+     */
+    PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey);
+
+    /**
+     * 创建退款退券幂等占位。
+     */
+    boolean createRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            String orderNo,
+            String refundNo,
+            String requestCouponNos
+    );
+
+    /**
+     * 完成退款退券幂等记录。
+     */
+    void completeRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            int returnedCount,
+            String returnedCouponNos,
+            OffsetDateTime operatedAt
+    );
 
     /**
      * 回退模板核销数量。

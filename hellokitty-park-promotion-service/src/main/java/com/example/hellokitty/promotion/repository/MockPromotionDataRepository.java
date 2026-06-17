@@ -8,6 +8,7 @@ import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import com.example.hellokitty.promotion.service.PromotionMockData;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
@@ -16,7 +17,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 本地 mock 数据仓库，用于没有数据库时跑通促销链路和单元测试。
@@ -26,6 +29,8 @@ import java.util.Optional;
 public class MockPromotionDataRepository implements PromotionDataRepository {
 
     private final PromotionMockData mockData;
+
+    private final Map<String, PromotionRefundReturnOperationRecord> refundReturnOperations = new ConcurrentHashMap<>();
 
     public MockPromotionDataRepository(PromotionMockData mockData) {
         this.mockData = mockData;
@@ -153,8 +158,53 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
+        return refundReturnOperations.get(operationKey(userId, idempotencyKey));
+    }
+
+    @Override
+    public boolean createRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            String orderNo,
+            String refundNo,
+            String requestCouponNos
+    ) {
+        PromotionRefundReturnOperationRecord record = new PromotionRefundReturnOperationRecord();
+        record.setUserId(userId);
+        record.setIdempotencyKey(idempotencyKey);
+        record.setOrderNo(orderNo);
+        record.setRefundNo(refundNo);
+        record.setRequestCouponNos(requestCouponNos);
+        record.setStatus("processing");
+        return refundReturnOperations.putIfAbsent(operationKey(userId, idempotencyKey), record) == null;
+    }
+
+    @Override
+    public void completeRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            int returnedCount,
+            String returnedCouponNos,
+            OffsetDateTime operatedAt
+    ) {
+        PromotionRefundReturnOperationRecord record = refundReturnOperations.get(operationKey(userId, idempotencyKey));
+        if (record == null) {
+            return;
+        }
+        record.setStatus("completed");
+        record.setReturnedCount(returnedCount);
+        record.setReturnedCouponNos(returnedCouponNos);
+        record.setOperatedAt(operatedAt);
+    }
+
+    @Override
     public void decreaseTemplateUsedStock(String templateNo, long count) {
         // Mock repository does not track template stock.
+    }
+
+    private String operationKey(String userId, String idempotencyKey) {
+        return userId + ":" + idempotencyKey;
     }
 
     private PromotionCouponAssetRecord toAssetRecord(MemberCoupon coupon) {

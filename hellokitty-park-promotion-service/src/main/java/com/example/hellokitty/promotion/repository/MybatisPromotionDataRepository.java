@@ -14,6 +14,7 @@ import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRec
 import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
@@ -189,6 +190,39 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     @Override
     public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
         return memberCouponMapper.refundReturnCoupons(userId, orderNo, couponNos);
+    }
+
+    @Override
+    public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
+        return memberCouponMapper.selectRefundReturnOperation(userId, idempotencyKey);
+    }
+
+    @Override
+    public boolean createRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            String orderNo,
+            String refundNo,
+            String requestCouponNos
+    ) {
+        return memberCouponMapper.insertRefundReturnOperation(
+                userId,
+                idempotencyKey,
+                orderNo,
+                refundNo,
+                requestCouponNos
+        ) > 0;
+    }
+
+    @Override
+    public void completeRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            int returnedCount,
+            String returnedCouponNos,
+            OffsetDateTime operatedAt
+    ) {
+        memberCouponMapper.completeRefundReturnOperation(userId, idempotencyKey, returnedCount, returnedCouponNos, operatedAt);
     }
 
     @Override
