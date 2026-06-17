@@ -78,6 +78,12 @@ public interface MemberAdminMapper {
 
     List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(@Param("memberNo") String memberNo);
 
+    List<MemberTransactionRow> findMemberTransactionRows(
+            @Param("memberNo") String memberNo,
+            @Param("externalUserId") String externalUserId,
+            @Param("limit") int limit
+    );
+
     int insertProfileExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
@@ -442,6 +448,9 @@ public interface MemberAdminMapper {
 
     record MemberProfileRow(
             String memberNo,
+            String platform,
+            String appId,
+            String externalUserId,
             String memberType,
             String nickName,
             String avatarUrl,
@@ -543,6 +552,17 @@ public interface MemberAdminMapper {
             OffsetDateTime changedAt,
             String status,
             String sourceActivityName
+    ) {
+    }
+
+    record MemberTransactionRow(
+            String orderNo,
+            String sceneType,
+            String paymentChannel,
+            String channel,
+            String storeName,
+            long payableAmountCent,
+            OffsetDateTime occurredAt
     ) {
     }
 

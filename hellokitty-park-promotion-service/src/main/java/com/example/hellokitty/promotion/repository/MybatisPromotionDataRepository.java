@@ -58,9 +58,10 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     ) {
-        return memberCouponMapper.selectAvailableCoupons(userId, sceneType.name(), orderAmountCent, bizTime, holidayMode).stream()
+        return memberCouponMapper.selectAvailableCoupons(userId, sceneType.name(), orderAmountCent, bizTime, holidayMode, targetIds).stream()
                 .map(this::toCoupon)
                 .toList();
     }

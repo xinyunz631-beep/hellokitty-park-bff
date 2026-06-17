@@ -55,6 +55,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberImportT
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberLevelRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.StoreOptionRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -1306,7 +1307,7 @@ public class MemberAdminRepository {
         List<ChannelUser> channelUsers = includeDetail ? channelUsers(row) : List.of();
         List<CardAsset> cardAssets = includeDetail ? cardAssets(row) : List.of();
         List<RightsCard> rightsCards = includeDetail ? rightsCards(row) : List.of();
-        List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row.memberNo()) : List.of();
+        List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row) : List.of();
         List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo()) : List.of();
         List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row.memberNo()) : List.of();
         List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row.memberNo()) : List.of();
@@ -1314,12 +1315,14 @@ public class MemberAdminRepository {
         List<PhoneChangeRecord> phoneChangeRecords = includeDetail ? phoneChangeRecords(row.memberNo()) : List.of();
         List<CouponPackageRecord> couponPackages = includeDetail ? couponPackages(row.memberNo()) : List.of();
         List<RiskRecord> riskRecords = includeDetail ? riskRecords(row) : List.of();
+        List<Map<String, Object>> storedValueRecords = includeDetail ? storedValueRecords(row.memberNo()) : List.of();
+        List<Map<String, Object>> cardStateRecords = includeDetail ? cardStateRecords(row.memberNo()) : List.of();
         return new ProfileView(
                 row.memberNo(),
                 defaultText(row.memberType(), "member"),
-                "SERVER_SIDE",
-                "SERVER_SIDE",
-                "MASKED",
+                row.platform(),
+                row.appId(),
+                maskSensitiveId(row.externalUserId()),
                 defaultText(row.nickName(), "微信用户"),
                 row.avatarUrl(),
                 defaultText(row.phoneCountryCode(), "86"),
@@ -1387,6 +1390,8 @@ public class MemberAdminRepository {
                 phoneChangeRecords,
                 couponPackages,
                 riskRecords,
+                storedValueRecords,
+                cardStateRecords,
                 formatTime(row.createdAt()),
                 formatTime(row.updatedAt())
         );
@@ -1426,7 +1431,23 @@ public class MemberAdminRepository {
     }
 
     private List<ChannelUser> channelUsers(MemberProfileRow row) {
-        return List.of();
+        String externalUserId = trimToNull(row.externalUserId());
+        if (externalUserId == null) {
+            return List.of();
+        }
+        String platform = defaultText(row.platform(), "WECHAT");
+        return List.of(new ChannelUser(
+                "CHANNEL:" + row.memberNo() + ":" + platform,
+                channelName(platform),
+                defaultText(row.sourceChannel(), "小程序"),
+                row.appId(),
+                maskSensitiveId(externalUserId),
+                null,
+                maskSensitiveId(externalUserId),
+                formatTime(row.registeredAt()),
+                formatTime(row.lastVisitAt()),
+                row.status()
+        ));
     }
 
     private List<CardAsset> cardAssets(MemberProfileRow row) {
@@ -1445,12 +1466,22 @@ public class MemberAdminRepository {
                 firstText(row.memberSchemeName(), row.levelName(), "会员方案"),
                 defaultText(row.firstCardBrandName(), "Hello Kitty Park"),
                 row.levelName(),
+                row.joinStoreId(),
+                row.joinStoreName(),
                 balance,
                 principalBalance,
                 giftBalance,
                 frozenBalance,
+                null,
+                null,
+                null,
+                null,
+                null,
                 "长期有效",
-                "disabled".equals(row.status()) ? "voided" : frozenBalance > 0 ? "frozen" : "active"
+                cardState(row),
+                formatTime(row.updatedAt()),
+                row.pointsBalance(),
+                row.growthValue()
         ));
     }
 
@@ -1568,8 +1599,25 @@ public class MemberAdminRepository {
         return List.of();
     }
 
-    private List<TransactionRecord> transactionRecords(String memberNo) {
-        return List.of();
+    private List<TransactionRecord> transactionRecords(MemberProfileRow row) {
+        return memberAdminMapper.findMemberTransactionRows(row.memberNo(), trimToNull(row.externalUserId()), 20)
+                .stream()
+                .map(this::toTransactionRecord)
+                .toList();
+    }
+
+    private TransactionRecord toTransactionRecord(MemberTransactionRow row) {
+        return new TransactionRecord(
+                row.orderNo(),
+                null,
+                defaultText(row.sceneType(), "ORDER").toLowerCase(Locale.ROOT),
+                defaultText(row.channel(), "miniProgram"),
+                row.storeName(),
+                formatTime(row.occurredAt()),
+                row.payableAmountCent(),
+                row.paymentChannel(),
+                row.orderNo()
+        );
     }
 
     private List<LevelChangeRecord> levelChangeRecords(String memberNo) {
@@ -1595,7 +1643,21 @@ public class MemberAdminRepository {
     }
 
     private List<BenefitUsageRecord> benefitRecords(String memberNo) {
-        return List.of();
+        return memberAdminMapper.findBenefitRows(null, null, 200, 0)
+                .stream()
+                .flatMap(row -> readList(row.claimRecords(), BENEFIT_CLAIM_LIST_TYPE, List.of())
+                        .stream()
+                        .filter(record -> normalizedEquals(record.memberNo(), memberNo))
+                        .map(record -> new BenefitUsageRecord(
+                                row.benefitNo(),
+                                row.benefitTitle(),
+                                record.claimMode(),
+                                record.claimedAt(),
+                                record.paidAmountCent(),
+                                record.status()
+                        )))
+                .limit(20)
+                .toList();
     }
 
     private List<PointLedgerRecord> pointsRecords(String memberNo) {
@@ -2538,6 +2600,26 @@ public class MemberAdminRepository {
 
     private String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String maskSensitiveId(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        if (normalized.length() <= 8) {
+            return normalized.charAt(0) + "****" + normalized.charAt(normalized.length() - 1);
+        }
+        return normalized.substring(0, 4) + "****" + normalized.substring(normalized.length() - 4);
+    }
+
+    private String channelName(String platform) {
+        String normalized = defaultText(platform, "WECHAT").toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "WECHAT" -> "微信";
+            case "ALIPAY" -> "支付宝";
+            default -> normalized;
+        };
     }
 
     private boolean normalizedEquals(String left, String right) {

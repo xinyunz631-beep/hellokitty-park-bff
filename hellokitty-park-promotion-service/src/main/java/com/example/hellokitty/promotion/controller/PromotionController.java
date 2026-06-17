@@ -28,13 +28,17 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.validation.annotation.Validated;
+
+import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 营销促销服务对 BFF 暴露的内部接口。
@@ -180,10 +184,27 @@ public class PromotionController {
             @NotBlank(message = "用户 ID 不能为空")
             @RequestParam String userId,
             @Min(value = 0, message = "订单金额不能小于 0")
-            @RequestParam(defaultValue = "0") long orderAmountCent
+            @RequestParam(defaultValue = "0") long orderAmountCent,
+            @RequestParam(required = false) List<String> itemIds,
+            @RequestParam(required = false) List<String> skuIds,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            @RequestParam(required = false) LocalDate visitDate,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            @RequestParam(required = false) LocalDate checkInDate,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            @RequestParam(required = false) LocalDate checkOutDate
     ) {
-        log.info("promotion.coupons.available sceneType={} orderAmountCent={}",
-                sceneType, orderAmountCent);
-        return ApiResponse.ok(promotionService.availableCoupons(sceneType, userId, orderAmountCent));
+        log.info("promotion.coupons.available sceneType={} orderAmountCent={} itemIds={} skuIds={} visitDate={} checkInDate={} checkOutDate={}",
+                sceneType, orderAmountCent, itemIds, skuIds, visitDate, checkInDate, checkOutDate);
+        return ApiResponse.ok(promotionService.availableCoupons(
+                sceneType,
+                userId,
+                orderAmountCent,
+                itemIds,
+                skuIds,
+                visitDate,
+                checkInDate,
+                checkOutDate
+        ));
     }
 }

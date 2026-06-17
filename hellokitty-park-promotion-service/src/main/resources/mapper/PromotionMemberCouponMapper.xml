@@ -92,6 +92,21 @@
           AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
           AND (mc.expired_at IS NULL OR mc.expired_at >= #{bizTime})
           AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)
+        <if test="targetIds != null and targetIds.size() > 0">
+          AND (
+                COALESCE(ct.target_scope, 'ORDER') NOT IN ('ITEM', 'SKU')
+                OR ct.target_ids IS NULL
+                OR ct.target_ids = '[]'::jsonb
+                OR EXISTS (
+                    SELECT 1
+                      FROM jsonb_array_elements_text(ct.target_ids) AS target(target_id)
+                     WHERE target.target_id IN
+                    <foreach collection="targetIds" item="targetId" open="(" separator="," close=")">
+                        #{targetId}
+                    </foreach>
+                )
+          )
+        </if>
         ORDER BY ct.discount_amount_cent DESC, valid_end_at ASC, mc.id ASC
     </select>
 

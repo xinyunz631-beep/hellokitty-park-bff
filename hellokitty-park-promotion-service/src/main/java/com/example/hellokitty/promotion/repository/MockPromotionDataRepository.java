@@ -44,7 +44,8 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     ) {
         return mockData.findCoupons(userId, sceneType).stream()
                 .filter(coupon -> coupon.getStatus() == CouponStatus.AVAILABLE)

@@ -85,6 +85,11 @@ public interface PromotionClient extends ModuleStatusClient {
     ApiResponse<Map<String, Object>> availableCoupons(
             @RequestParam("sceneType") String sceneType,
             @RequestParam("userId") String userId,
-            @RequestParam("orderAmountCent") long orderAmountCent
+            @RequestParam("orderAmountCent") long orderAmountCent,
+            @RequestParam(value = "itemIds", required = false) java.util.List<String> itemIds,
+            @RequestParam(value = "skuIds", required = false) java.util.List<String> skuIds,
+            @RequestParam(value = "visitDate", required = false) String visitDate,
+            @RequestParam(value = "checkInDate", required = false) String checkInDate,
+            @RequestParam(value = "checkOutDate", required = false) String checkOutDate
     );
 }

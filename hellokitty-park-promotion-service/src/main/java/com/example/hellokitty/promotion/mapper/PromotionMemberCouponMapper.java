@@ -23,7 +23,8 @@ public interface PromotionMemberCouponMapper {
             @Param("sceneType") String sceneType,
             @Param("orderAmountCent") long orderAmountCent,
             @Param("bizTime") OffsetDateTime bizTime,
-            @Param("holidayMode") boolean holidayMode
+            @Param("holidayMode") boolean holidayMode,
+            @Param("targetIds") List<String> targetIds
     );
 
     /**

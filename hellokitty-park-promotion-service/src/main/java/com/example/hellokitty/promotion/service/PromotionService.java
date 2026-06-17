@@ -43,6 +43,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -64,6 +65,8 @@ import java.util.stream.Collectors;
 public class PromotionService {
 
     private static final Logger log = LoggerFactory.getLogger(PromotionService.class);
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final PromotionRuleEngine ruleEngine;
 
@@ -125,7 +128,8 @@ public class PromotionService {
                 request.sceneType(),
                 itemAmount(request),
                 bizTime,
-                holidayMode
+                holidayMode,
+                List.of()
         );
         List<PromotionCandidate> couponCandidates = toCouponCandidates(request, availableCoupons);
 
@@ -164,14 +168,30 @@ public class PromotionService {
     /**
      * 查询某个场景下用户可用券。
      */
-    public AvailableCouponsResponse availableCoupons(PromotionSceneType sceneType, String userId, long orderAmountCent) {
+    public AvailableCouponsResponse availableCoupons(
+            PromotionSceneType sceneType,
+            String userId,
+            long orderAmountCent,
+            List<String> itemIds,
+            List<String> skuIds,
+            LocalDate visitDate,
+            LocalDate checkInDate,
+            LocalDate checkOutDate
+    ) {
         assertRealScene(sceneType);
-        OffsetDateTime bizTime = OffsetDateTime.now();
-        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(sceneType, LocalDate.now()).orElse(null);
+        LocalDate today = LocalDate.now(DEFAULT_ZONE);
+        LocalDate businessDate = firstDate(visitDate, checkInDate, today);
+        OffsetDateTime bizTime = businessDate.equals(today)
+                ? OffsetDateTime.now(DEFAULT_ZONE)
+                : businessDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(sceneType, businessDate).orElse(null);
         if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
             return new AvailableCouponsResponse(sceneType, userId, List.of());
         }
-        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, holidayInfo != null);
+        List<String> targetIds = mergeIds(itemIds, skuIds);
+        log.info("promotion.coupons.available.resolve sceneType={} userId={} orderAmountCent={} businessDate={} checkOutDate={} targetIds={}",
+                sceneType, userId, orderAmountCent, businessDate, checkOutDate, targetIds);
+        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, holidayInfo != null, targetIds);
         return new AvailableCouponsResponse(sceneType, userId, toCouponViews(coupons, List.of(), null));
     }
 
@@ -512,9 +532,10 @@ public class PromotionService {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     ) {
-        return dataRepository.findCoupons(userId, sceneType, orderAmountCent, bizTime, holidayMode);
+        return dataRepository.findCoupons(userId, sceneType, orderAmountCent, bizTime, holidayMode, targetIds);
     }
 
     private PromotionCouponAssetView issueCoupon(
@@ -797,6 +818,26 @@ public class PromotionService {
                 .filter(date -> date != null)
                 .findFirst()
                 .orElse(LocalDate.now());
+    }
+
+    private LocalDate firstDate(LocalDate... values) {
+        for (LocalDate value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return LocalDate.now(DEFAULT_ZONE);
+    }
+
+    private List<String> mergeIds(List<String> itemIds, List<String> skuIds) {
+        return java.util.stream.Stream.of(itemIds, skuIds)
+                .filter(list -> list != null && !list.isEmpty())
+                .flatMap(List::stream)
+                .flatMap(value -> java.util.Arrays.stream(value.split(",")))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .toList();
     }
 
     private LocalDate parseDate(Map<String, String> context) {

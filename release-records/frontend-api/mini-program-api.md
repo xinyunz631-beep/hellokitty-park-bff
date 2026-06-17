@@ -157,7 +157,7 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠；promotion-service 校验快照属于当前 token 用户 |
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
-| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0` | `Map<String,Object>` | 查询当前 token 用户可用券；响应不返回 `userId` |
+| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId` |
 | 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制 |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误 |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户和订单号退回已核销券 |
@@ -416,7 +416,7 @@ X-Body-Sha256
 ### 促销和支付身份规则
 
 - `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
-- `GET /api/bff/promotion/coupons/available`：前端只传 `sceneType` 和可选 `orderAmountCent`，当前用户由 BFF 从 token 派生。
+- `GET /api/bff/promotion/coupons/available`：前端只传业务条件 `sceneType/orderAmountCent/itemIds/skuIds/visitDate/checkInDate/checkOutDate`，当前用户由 BFF 从 token 派生。`itemIds/skuIds` 可重复 query 或逗号分隔；后端按 `promotion_coupon_template.target_scope=ITEM/SKU` 和 `target_ids` 过滤目标商品券，整单券不受影响。
 - `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。
 - `POST /api/bff/promotion/lock|confirm|release|coupons/claim|coupons/exchange|coupons/refund-return`：前端只传业务字段；BFF 会移除顶层 `userId/memberNo/openId/phone/externalUserId` 后注入当前 token 用户，promotion-service 会校验快照或券资产归属。
 - `POST /api/bff/promotion/coupons/exchange` 依赖 promotion-service `promotion_coupon_exchange_code` 真实兑换码表；没有可用兑换码时返回 `PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE`，不 mock 兑换成功。

@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.dto.member;
 import jakarta.validation.constraints.NotBlank;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 管理后台会员中心接口 DTO。
@@ -85,6 +86,8 @@ public final class MemberAdminRecords {
             List<PhoneChangeRecord> phoneChangeRecords,
             List<CouponPackageRecord> couponPackages,
             List<RiskRecord> riskRecords,
+            List<Map<String, Object>> storedValueRecords,
+            List<Map<String, Object>> cardStateRecords,
             String createdAt,
             String updatedAt
     ) {
@@ -560,7 +563,18 @@ public final class MemberAdminRecords {
     ) {
     }
 
-    public record ChannelUser(String channelName, String appName, String openId, String joinedAt) {
+    public record ChannelUser(
+            String channelUserId,
+            String channelName,
+            String appName,
+            String appId,
+            String openId,
+            String unionId,
+            String externalUserId,
+            String joinedAt,
+            String lastActiveAt,
+            String status
+    ) {
     }
 
     public record CardAsset(
@@ -571,12 +585,22 @@ public final class MemberAdminRecords {
             String planName,
             String brandName,
             String levelName,
+            String openStoreId,
+            String openStoreName,
             long balanceCent,
             Long principalBalanceCent,
             Long giftBalanceCent,
             Long frozenBalanceCent,
+            Long rechargeAmountTotalCent,
+            Integer rechargeTimesTotal,
+            Long consumptionAmountTotalCent,
+            Integer consumptionTimesTotal,
+            String validUntil,
             String validityText,
-            String state
+            String state,
+            String stateUpdatedAt,
+            long pointsBalance,
+            long growthValue
     ) {
     }
 

@@ -7,6 +7,9 @@
     <resultMap id="MemberProfileRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileRow">
         <constructor>
             <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
             <arg column="member_type" javaType="java.lang.String"/>
             <arg column="nick_name" javaType="java.lang.String"/>
             <arg column="avatar_url" javaType="java.lang.String"/>
@@ -111,6 +114,18 @@
             <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
             <arg column="package_status" javaType="java.lang.String"/>
             <arg column="source_activity_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberTransactionRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberTransactionRow">
+        <constructor>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
@@ -399,6 +414,9 @@
 
     <sql id="ProfileColumns">
         p.member_no,
+        p.platform,
+        p.app_id,
+        p.external_user_id,
         COALESCE(p.member_type, 'member') AS member_type,
         p.nick_name,
         p.avatar_url,
@@ -745,6 +763,33 @@
          GROUP BY package_no, package_name, brand_name
          ORDER BY MAX(changed_at) DESC
          LIMIT 20
+    </select>
+
+    <select id="findMemberTransactionRows" resultMap="MemberTransactionRowMap">
+        SELECT o.order_no,
+               o.scene_type,
+               o.payment_channel,
+               o.channel,
+               COALESCE(
+                   NULLIF(o.context_payload ->> 'storeName', ''),
+                   NULLIF(o.context_payload ->> 'pickupStoreName', ''),
+                   NULLIF(o.context_payload ->> 'shopName', ''),
+                   NULLIF(o.context_payload ->> 'merchantName', '')
+               ) AS store_name,
+               o.payable_amount_cent,
+               COALESCE(o.paid_at, o.created_at) AS occurred_at
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND (
+                o.user_id = #{memberNo}
+                OR o.external_user_id = #{memberNo}
+                <if test="externalUserId != null">
+                OR o.user_id = #{externalUserId}
+                OR o.external_user_id = #{externalUserId}
+                </if>
+           )
+         ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC
+         LIMIT #{limit}
     </select>
 
     <sql id="ProfileExportTaskColumns">

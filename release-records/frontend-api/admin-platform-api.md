@@ -563,7 +563,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 安全边界：
 
-- 会员档案列表不会返回真实 `openId`、`externalUserId` 或数据库 `memberId`。为兼容既有前端字段，`platform/appId/externalUserId` 只返回脱敏占位值。
+- 会员档案列表不会返回真实 `openId`、`externalUserId` 或数据库 `memberId`。`platform/appId` 来自会员主表；`externalUserId/openId` 仅在详情渠道身份中返回脱敏值。
 - 管理后台可显示业务会员编号 `memberNo`、手机号和基础资料，用于运营查询、调级、调账、冻结、黑名单和注销闭环；小程序当前会员身份仍由 BFF token 服务端转换。
 - 会员码返回 `MEMBER_CODE_TOKEN:*` 展示令牌，不把 `openId/externalUserId` 放入二维码内容。
 
@@ -572,7 +572,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；黑名单页用 `riskFlag=blacklist` |
 | 会员档案 | GET | `/api/admin-config/members/profiles/lookup` | query `keyword?`, `memberNo?`, `phoneCountryCode?`, `phone?`, `cardNo?` | `ProfileLookupView` | 会员补录/线下开卡前置查询；至少传一个查询条件；命中返回 `exists/memberNo/memberStatus/memberSchemeId/memberSchemeName/levelCode/levelName/cardAssets`，未命中返回 `exists=false` |
 | 会员档案 | POST | `/api/admin-config/members/profiles` | `ProfileCreateRequest`：`phone`, `phoneCountryCode?`, `cardNo?`, `memberNo?`, `memberSchemeId?`, `memberSchemeName?`, `levelCode?`, `joinStoreId?`, `joinStoreName?`, `sourceChannel=offlineManual?`, `operatorReason?`, `remark?`, `operator?` | `ProfileView` / 业务错误 | 会员补录/线下开卡真实写入 `crm_member_profile`，生成会员编号、保存主卡号/区号/会员方案/入会门店并写操作日志；重复手机号/卡号/会员编号返回 `ADMIN_MEMBER_PROFILE_DUPLICATED` |
-| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产和风险标签；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
+| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产、交易摘要、储值流水、卡状态流水、权益领取记录和风险标签；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员门店 | GET | `/api/admin-config/members/stores` | query `keyword?`, `storeType=memberJoin/mallPickup/mallWarehouse?` | `StoreOption[]` | 从会员加入门店、商城自提门店和商城仓库枚举中汇总真实出现过的门店/仓库选项；没有真实数据时返回空数组，不返回 mock 门店 |
 | 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
@@ -622,10 +622,15 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
-- `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/cardAssets/pointsRecords/levelChangeRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords`。
+- `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/channelUsers/cardAssets/transactionRecords/levelChangeRecords/benefitRecords/pointsRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords/storedValueRecords/cardStateRecords`。
 - `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
 - `pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
-- `channelUsers/rightsCards/transactionRecords/benefitRecords` 当前没有独立安全数据源，本次仍返回空数组，不伪造。
+- `channelUsers` 来自 `crm_member_profile.platform/app_id/external_user_id`，只返回脱敏 `openId/externalUserId`，不作为运营主查询标识。
+- `transactionRecords` 来自 `park_order`，按 `memberNo` 和会员主表 `externalUserId` 匹配订单 `user_id/external_user_id`，返回 `transactionNo/type/source/storeName/occurredAt/amountCent/payMethod/orderNo`。
+- `benefitRecords` 来自 `crm_member_benefit.claim_records` 中匹配当前 `memberNo` 的真实领取记录；没有领取记录时返回空数组。
+- `storedValueRecords/cardStateRecords` 来自 `admin_member_profile_operation_log`，分别过滤调账/清零和冻结/解冻/挂失/作废/换开卡门店等卡操作。
+- `cardAssets` 已补 `openStoreId/openStoreName/rechargeAmountTotalCent/rechargeTimesTotal/consumptionAmountTotalCent/consumptionTimesTotal/validUntil/stateUpdatedAt/pointsBalance/growthValue`；其中无真实累计充值/消费统计时字段为 `null`，不把缺失金额伪造成 `0`。
+- `rightsCards` 当前仍无独立权益卡资产事实表，继续返回空数组，不伪造。
 - 会员档案导出创建写入 `admin_member_export_task`，状态固定为 `queued`；`filters_snapshot` 保存 `filters` 快照，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件；档案导出任务列表仅返回 `profile/profiles`。
 - 通用 `/members/exports/**` 使用同一导出任务表登记 `profile/address/code/change/blacklist/asset` queued 任务，响应额外带 `exportId/exportObject/taskStatus/fileName/filterSummary/failedReason`；`exportObject=profile` 兼容历史存储值 `profiles`。
 - 会员变更记录来自 `admin_member_profile_operation_log`。历史无操作日志时返回空分页；`beforeValue` 当前为空，`afterValue` 返回操作 payload 快照，避免伪造不存在的变更前值。

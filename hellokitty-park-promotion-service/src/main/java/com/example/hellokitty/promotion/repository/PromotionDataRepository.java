@@ -31,7 +31,8 @@ public interface PromotionDataRepository {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     );
 
     /**

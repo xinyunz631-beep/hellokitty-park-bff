@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -154,11 +155,25 @@ public class BffPromotionController {
     public ApiResponse<Map<String, Object>> availableCoupons(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam String sceneType,
-            @RequestParam(defaultValue = "0") long orderAmountCent
+            @RequestParam(defaultValue = "0") long orderAmountCent,
+            @RequestParam(required = false) List<String> itemIds,
+            @RequestParam(required = false) List<String> skuIds,
+            @RequestParam(required = false) String visitDate,
+            @RequestParam(required = false) String checkInDate,
+            @RequestParam(required = false) String checkOutDate
     ) {
-        log.info("bff.promotion.coupons.available sceneType={} orderAmountCent={}",
-                sceneType, orderAmountCent);
-        return hideCurrentUser(promotionClient.availableCoupons(sceneType, user.externalUserId(), orderAmountCent));
+        log.info("bff.promotion.coupons.available sceneType={} orderAmountCent={} itemIds={} skuIds={} visitDate={} checkInDate={} checkOutDate={}",
+                sceneType, orderAmountCent, itemIds, skuIds, visitDate, checkInDate, checkOutDate);
+        return hideCurrentUser(promotionClient.availableCoupons(
+                sceneType,
+                user.externalUserId(),
+                orderAmountCent,
+                itemIds,
+                skuIds,
+                visitDate,
+                checkInDate,
+                checkOutDate
+        ));
     }
 
     private Map<String, Object> withCurrentUser(Map<String, Object> request, AuthenticatedUser user) {
