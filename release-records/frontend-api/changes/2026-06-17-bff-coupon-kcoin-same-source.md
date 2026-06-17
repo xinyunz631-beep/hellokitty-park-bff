@@ -44,4 +44,6 @@ hkp-admin 接口仓库最新文档要求小程序会员券、优惠券可用列�
 ## 验证
 
 - 本地 `mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-member-service,hellokitty-park-promotion-service,hellokitty-park-bff-service -am compile` 通过。
-- UAT 发布和匿名鉴权/health 验证待本轮提交发布后回填。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,member,promotion,bff`。
+- UAT `/bff/actuator/health` 返回 `200 UP`，traceId=`adf5e6dd40e44d5eb0f5a28a2de3fddb`。
+- UAT `GET /api/bff/member/coupons?page=1&size=1` 匿名访问返回 `401 AUTH_TOKEN_MISSING`，traceId=`2804285719144db8a6d7d45c684fb041`。

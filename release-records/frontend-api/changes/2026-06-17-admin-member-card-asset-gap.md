@@ -29,4 +29,6 @@ hkp-admin 最新接口仓库比对后，会员工作台仍缺会员卡详情、�
 ## 验证
 
 - 本地 `mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
-- UAT 发布和接口匿名鉴权验证待本轮提交发布后回填。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`。
+- UAT `/api/admin-config/status` 返回 `200 UP`，traceId=`29faa15ba6594c2eb482709b6894157e`。
+- UAT `GET /api/admin-config/members/cards/test-card-no` 匿名访问返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`b3753620327747508ef394c4d8c293ac`。

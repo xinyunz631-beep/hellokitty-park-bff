@@ -29,4 +29,7 @@
 - 本地已通过：`mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-order-service -am compile`。
 - 本地已通过：`xmllint --noout hellokitty-park-order-service/src/main/resources/mapper/OrderCatalogMapper.xml`。
 - UAT 已确认 `park_order_inventory_lock` 存在，内部订单确认 `POST http://127.0.0.1:8081/api/order/orders/confirm?userId=codex-uat-member` 使用 `10031/10031_standard/2026-06-17` 返回 `200 OK`，应付金额 `6120`，traceId=`codex-order-confirm-20260617-2258`。
-- 待本轮发布 `admin-config,order` 后复测创建订单在未配置 `zhiyoubaoGoodsCode` 时返回稳定业务错误；配置真实智游宝商品编码后再验 `WAIT_USE + ticketVouchers[]`。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,order`；`/api/admin-config/status` 返回 `200 UP`，`/bff/actuator/health` 返回 `200 UP`。
+- UAT 复测内部订单确认 `POST http://127.0.0.1:8081/api/order/orders/confirm?userId=codex-uat-member` 返回 `200 OK`，应付金额 `6120`，traceId=`codex-order-confirm-final2-20260617`。
+- UAT 复测内部创建订单 `POST http://127.0.0.1:8081/api/order/orders/unified?userId=codex-uat-member&platform=WECHAT&appId=codex` 在未配置 `zhiyoubaoGoodsCode` 时返回 `400 ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，traceId=`codex-order-create-missing-zyb-goods-final-20260617`。
+- 配置真实智游宝商品编码后仍需继续验 `WAIT_USE + ticketVouchers[]`。
