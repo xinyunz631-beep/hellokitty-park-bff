@@ -34,4 +34,9 @@
 ## 发布/验证
 
 - 本地 `admin-config,promotion,bff` compile 已通过。
-- UAT 待提交、发布后回填。
+- 代码提交：`ad09fb4 feat(bff): 补齐小程序商城和券目标校验`。
+- 已推送 `origin/uat` 并通过服务器侧 Jenkins job shell fallback 发布 `admin-config,promotion,bff`。
+- 服务器侧 Maven 构建成功，`admin-config`、`promotion`、`bff` 重启后 health 均为 `UP`。
+- 外部 BFF health：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 200 UP，traceId=`d9372c00ac184d148a60f8b4201fb804`。
+- 匿名访问新增/变更接口均返回 `401 AUTH_TOKEN_MISSING`，鉴权边界正常：`/api/bff/mall/home` traceId=`f8fd0a94ce15429992e0caa1e2057bad`，`/api/bff/mall/products` traceId=`edd4728f321d475ab8fce8deeba02791`，`/api/bff/orders/TKT_TEST/detail` traceId=`e7172617bf1d4805b65a9a1aafb74a70`，`/api/bff/hotels/HOTEL_TEST/rooms` traceId=`e4e53767c9ba4f1d93a01f2d008cd318`，`/api/bff/promotion/quote` traceId=`10136d047ee541f1843d28866f357943`。
+- 运行态 OpenAPI 已包含 `/api/bff/mall/home`、`/api/bff/mall/products`、`/api/bff/orders/{orderNo}/detail`、`/api/bff/promotion/quote`、`/api/bff/hotels/{hotelId}/rooms`。
