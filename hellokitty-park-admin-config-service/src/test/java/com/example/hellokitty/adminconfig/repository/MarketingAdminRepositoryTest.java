@@ -58,7 +58,7 @@ class MarketingAdminRepositoryTest {
                 ))
         ));
         when(mapper.findMemberProfileByPhone("13800138000"))
-                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000"));
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001"));
         when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
                 anyString(), any())).thenReturn(1);
@@ -130,7 +130,7 @@ class MarketingAdminRepositoryTest {
     void grantMemberCouponAssetCreatesManualTaskAndCouponInstances() throws Exception {
         installRecordStore(Map.of());
         when(mapper.findMemberProfileByMemberNo("MBR-001"))
-                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000"));
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001"));
         when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
                 anyString(), any())).thenReturn(1);
