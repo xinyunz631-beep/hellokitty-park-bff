@@ -6,11 +6,14 @@ import com.example.hellokitty.bff.mall.BffMallCartRecords.CartCountData;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartData;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartItem;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartMerchantGroup;
+import com.example.hellokitty.bff.mall.BffMallCartRecords.CartSummary;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.UpdateCartItemRequest;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -39,6 +42,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class BffMallCartService {
+
+    private static final Logger log = LoggerFactory.getLogger(BffMallCartService.class);
 
     private static final String CART_PREFIX = "hellokitty:bff:mall:cart:";
 
@@ -194,12 +199,15 @@ public class BffMallCartService {
                 .filter(CartItem::checked)
                 .mapToLong(item -> item.priceCent() * item.quantity())
                 .sum();
+        int totalQuantity = items.stream().mapToInt(CartItem::quantity).sum();
         return new CartData(
                 groups,
+                items,
+                new CartSummary(yuan(totalAmountCent), totalAmountCent, totalQuantity),
                 recommendProducts(),
                 yuan(totalAmountCent),
                 totalAmountCent,
-                items.stream().mapToInt(CartItem::quantity).sum()
+                totalQuantity
         );
     }
 
@@ -207,13 +215,15 @@ public class BffMallCartService {
         Map<String, Object> product;
         try {
             product = availableProduct(line.productId());
-        } catch (BizException exception) {
+        } catch (RuntimeException exception) {
+            log.warn("bff.mall.cart.product.degraded productId={} message={}", line.productId(), exception.getMessage());
             return null;
         }
         SkuSnapshot sku;
         try {
             sku = resolveSku(product, line.skuId(), line.skuText());
-        } catch (BizException exception) {
+        } catch (RuntimeException exception) {
+            log.warn("bff.mall.cart.sku.degraded productId={} skuId={} message={}", line.productId(), line.skuId(), exception.getMessage());
             return null;
         }
         return toCartItem(product, line, sku);
@@ -317,11 +327,16 @@ public class BffMallCartService {
     }
 
     private List<Map<String, Object>> recommendProducts() {
-        return sourceList(adminConfigClient.mallProducts(null, "published", "onSale", null, null, 1, SOURCE_SIZE)).stream()
-                .filter(this::visibleProduct)
-                .limit(12)
-                .map(this::summaryProduct)
-                .toList();
+        try {
+            return sourceList(adminConfigClient.mallProducts(null, "published", "onSale", null, null, 1, SOURCE_SIZE)).stream()
+                    .filter(this::visibleProduct)
+                    .limit(12)
+                    .map(this::summaryProduct)
+                    .toList();
+        } catch (RuntimeException exception) {
+            log.warn("bff.mall.cart.recommendations.degraded message={}", exception.getMessage());
+            return List.of();
+        }
     }
 
     private Map<String, Object> summaryProduct(Map<String, Object> product) {

@@ -14,7 +14,16 @@ public final class BffMallCartRecords {
 
     public record CartData(
             List<CartMerchantGroup> groups,
+            List<CartItem> items,
+            CartSummary summary,
             List<Map<String, Object>> recommendProducts,
+            BigDecimal totalAmount,
+            long totalAmountCent,
+            int totalQuantity
+    ) {
+    }
+
+    public record CartSummary(
             BigDecimal totalAmount,
             long totalAmountCent,
             int totalQuantity

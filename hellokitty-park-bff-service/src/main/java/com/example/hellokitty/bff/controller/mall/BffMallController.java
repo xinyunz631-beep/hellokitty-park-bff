@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 小程序商城展示 BFF。
@@ -48,10 +49,22 @@ public class BffMallController {
     @RateLimited(resource = "bff-mall-home")
     public ApiResponse<Map<String, Object>> home() {
         log.info("bff.mall.home");
-        List<Map<String, Object>> categories = visibleCategories(sourceList(adminConfigClient.mallCategoryTree(null, "published", 1, SOURCE_SIZE)));
-        List<Map<String, Object>> recommendations = visibleRecommendations(sourceList(adminConfigClient.mallRecommendations(null, "published", 1, SOURCE_SIZE)), null);
-        List<Map<String, Object>> products = visibleProducts(sourceList(adminConfigClient.mallProducts(null, "published", "onSale", null, null, 1, SOURCE_SIZE)));
-        List<Map<String, Object>> gifts = visibleGifts(sourceList(adminConfigClient.mallGifts(null, "published", 1, SOURCE_SIZE)));
+        List<Map<String, Object>> categories = visibleCategories(safeSourceList(
+                "mall.categories.tree",
+                () -> adminConfigClient.mallCategoryTree(null, "published", 1, SOURCE_SIZE)
+        ));
+        List<Map<String, Object>> recommendations = visibleRecommendations(safeSourceList(
+                "mall.recommendations",
+                () -> adminConfigClient.mallRecommendations(null, "published", 1, SOURCE_SIZE)
+        ), null);
+        List<Map<String, Object>> products = visibleProducts(safeSourceList(
+                "mall.products",
+                () -> adminConfigClient.mallProducts(null, "published", "onSale", null, null, 1, SOURCE_SIZE)
+        ));
+        List<Map<String, Object>> gifts = visibleGifts(safeSourceList(
+                "mall.gifts",
+                () -> adminConfigClient.mallGifts(null, "published", 1, SOURCE_SIZE)
+        ));
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("categories", categories);
         data.put("recommendations", recommendations);
@@ -75,7 +88,10 @@ public class BffMallController {
         int resolvedPage = resolvePage(page, current);
         int resolvedSize = resolveSize(size, pageSize);
         log.info("bff.mall.categories keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
-        List<Map<String, Object>> rows = visibleCategories(sourceList(adminConfigClient.mallCategoryTree(keyword, "published", 1, SOURCE_SIZE)));
+        List<Map<String, Object>> rows = visibleCategories(safeSourceList(
+                "mall.categories.tree",
+                () -> adminConfigClient.mallCategoryTree(keyword, "published", 1, SOURCE_SIZE)
+        ));
         return ApiResponse.ok(page(rows, resolvedPage, resolvedSize));
     }
 
@@ -98,15 +114,18 @@ public class BffMallController {
         log.info("bff.mall.products keyword={} categoryId={} recommendationId={} couponId={} sort={} page={} size={}",
                 keyword, categoryId, recommendationId, couponId, sort, resolvedPage, resolvedSize);
         Set<String> recommendationProductIds = linkedProductIds(recommendationId);
-        List<Map<String, Object>> rows = visibleProducts(sourceList(adminConfigClient.mallProducts(
-                keyword,
-                "published",
-                "onSale",
-                categoryId,
-                null,
-                1,
-                SOURCE_SIZE
-        ))).stream()
+        List<Map<String, Object>> rows = visibleProducts(safeSourceList(
+                "mall.products",
+                () -> adminConfigClient.mallProducts(
+                        keyword,
+                        "published",
+                        "onSale",
+                        categoryId,
+                        null,
+                        1,
+                        SOURCE_SIZE
+                )
+        )).stream()
                 .filter(row -> matchesList(row.get("categoryIds"), categoryId))
                 .filter(row -> recommendationProductIds.isEmpty() || matchesProductIdentity(row, recommendationProductIds))
                 .filter(row -> matchesList(row.get("couponIds"), couponId))
@@ -141,7 +160,10 @@ public class BffMallController {
         int resolvedPage = resolvePage(page, current);
         int resolvedSize = resolveSize(size, pageSize);
         log.info("bff.mall.recommendations placement={} keyword={} page={} size={}", placement, keyword, resolvedPage, resolvedSize);
-        List<Map<String, Object>> rows = visibleRecommendations(sourceList(adminConfigClient.mallRecommendations(keyword, "published", 1, SOURCE_SIZE)), placement);
+        List<Map<String, Object>> rows = visibleRecommendations(safeSourceList(
+                "mall.recommendations",
+                () -> adminConfigClient.mallRecommendations(keyword, "published", 1, SOURCE_SIZE)
+        ), placement);
         return ApiResponse.ok(page(rows, resolvedPage, resolvedSize));
     }
 
@@ -163,7 +185,10 @@ public class BffMallController {
         log.info("bff.mall.gifts.available amount={} itemIds={} skuIds={} quantity={} page={} size={}",
                 orderAmountCent, itemIds, skuIds, quantity, resolvedPage, resolvedSize);
         Set<String> productIds = mergeIds(itemIds, skuIds);
-        List<Map<String, Object>> rows = visibleGifts(sourceList(adminConfigClient.mallGifts(null, "published", 1, SOURCE_SIZE))).stream()
+        List<Map<String, Object>> rows = visibleGifts(safeSourceList(
+                "mall.gifts",
+                () -> adminConfigClient.mallGifts(null, "published", 1, SOURCE_SIZE)
+        )).stream()
                 .filter(row -> matchesGift(row, orderAmountCent, quantity, productIds))
                 .toList();
         return ApiResponse.ok(page(rows, resolvedPage, resolvedSize));
@@ -175,6 +200,18 @@ public class BffMallController {
             return List.of();
         }
         return page.list().stream().map(this::copy).toList();
+    }
+
+    private List<Map<String, Object>> safeSourceList(
+            String sourceName,
+            Supplier<ApiResponse<PageResult<Map<String, Object>>>> supplier
+    ) {
+        try {
+            return sourceList(supplier.get());
+        } catch (RuntimeException exception) {
+            log.warn("bff.mall.source.degraded source={} message={}", sourceName, exception.getMessage());
+            return List.of();
+        }
     }
 
     private <T> T requireOk(ApiResponse<T> response) {
@@ -258,7 +295,11 @@ public class BffMallController {
         if (!hasText(recommendationId)) {
             return Set.of();
         }
-        for (Map<String, Object> row : visibleRecommendations(sourceList(adminConfigClient.mallRecommendations(null, "published", 1, SOURCE_SIZE)), null)) {
+        List<Map<String, Object>> recommendations = safeSourceList(
+                "mall.recommendations",
+                () -> adminConfigClient.mallRecommendations(null, "published", 1, SOURCE_SIZE)
+        );
+        for (Map<String, Object> row : visibleRecommendations(recommendations, null)) {
             if (equalsAny(recommendationId, row.get("poolId"), row.get("id"))) {
                 return new LinkedHashSet<>(listValue(row.get("linkedProductIds")));
             }

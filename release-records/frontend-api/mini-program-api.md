@@ -152,6 +152,8 @@ X-Body-Sha256
 
 ### 商城 BFF
 
+2026-06-18 起，商城首页、分类、商品列表、推荐位和可用赠品等展示类读接口在 admin-config 商城源暂不可用、返回非成功响应或当前无数据时返回空数组/空分页，不再返回 500。`GET /api/bff/mall/cart` 在空车或推荐商品源暂不可用时返回 `groups=[]`、`items=[]`、`summary.totalQuantity=0`、`recommendProducts=[]`、`totalQuantity=0`；商品详情、加购、更新数量仍严格校验真实商品/SKU 可售状态。
+
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 商城 | GET | `/api/bff/mall/home` | 登录 | 无 | `Map<String,Object>` | 聚合后台已发布、在售且 `channels` 包含 `miniProgram` 的分类、推荐位、商品和赠品规则；不返回 mock 数据 |
@@ -166,7 +168,7 @@ X-Body-Sha256
 | 商城购物车 | PATCH | `/api/bff/mall/cart/items/{itemId}` | 登录+签名 | path `itemId`, body `{ "quantity": 2, "checked": true }` | `CartData` | 更新数量或勾选状态；`quantity=0` 等同移除该项 |
 | 商城购物车 | DELETE | `/api/bff/mall/cart/items/{itemId}` | 登录+签名 | path `itemId` | `CartData` | 删除当前登录用户购物车项 |
 
-`CartData.groups[].items[]` 对齐小程序 `MallCartItem`，包含 `id/productId/skuId/title/subtitle/image/price/priceCent/marketPrice/marketPriceCent/tag/salesText/quantity/checked/skuText/merchantName/promotionTags/giftText/canRefund/canAfterSale/shippingRule/stock`。`totalAmount` 为元，`totalAmountCent` 为分；前端下单仍需走 `POST /api/bff/orders/confirm` 做价格和库存二次校验。
+`CartData.groups[].items[]` 和根字段 `items[]` 均对齐小程序 `MallCartItem`，包含 `id/productId/skuId/title/subtitle/image/price/priceCent/marketPrice/marketPriceCent/tag/salesText/quantity/checked/skuText/merchantName/promotionTags/giftText/canRefund/canAfterSale/shippingRule/stock`。`summary.totalAmount/totalAmount` 为元，`summary.totalAmountCent/totalAmountCent` 为分；前端下单仍需走 `POST /api/bff/orders/confirm` 做价格和库存二次校验。
 
 ### 优惠、订单和支付
 
