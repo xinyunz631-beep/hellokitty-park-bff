@@ -1259,21 +1259,16 @@ public class UnifiedOrderService {
             long signedQuantity = refund ? -item.quantity() : item.quantity();
             long signedAmount = refund ? -item.amountCent() : item.amountCent();
             Map<String, Object> line = new LinkedHashMap<>();
-            line.put("lineNo", item.lineNo());
-            line.put("goodsCode", firstNonBlank(
+            line.put("goodscode", firstNonBlank(
                     attributes.get("shendaGoodsCode"),
                     attributes.get("productCode"),
                     attributes.get("skuId"),
                     item.itemId()
             ));
-            line.put("goodsName", item.itemName());
-            line.put("goodsType", item.itemType());
-            line.put("quantity", signedQuantity);
-            line.put("price", yuan(item.unitPriceCent()));
-            line.put("amount", yuan(signedAmount));
-            line.put("discountAmount", yuan(refund ? -lineDiscount : lineDiscount));
-            line.put("sceneType", row.sceneType());
-            line.put("orderNo", row.orderNo());
+            line.put("GoodsCount", BigDecimal.valueOf(signedQuantity).setScale(2, RoundingMode.HALF_UP));
+            line.put("sellprice", yuan(item.unitPriceCent()));
+            line.put("rebate", yuan(refund ? -lineDiscount : lineDiscount));
+            line.put("PaySum", yuan(signedAmount).toPlainString());
             goods.add(line);
         }
         return goods;
@@ -1286,11 +1281,8 @@ public class UnifiedOrderService {
             boolean refund
     ) {
         Map<String, Object> pay = new LinkedHashMap<>();
-        pay.put("payNo", firstNonBlank(row.payNo(), billNo));
-        pay.put("payType", normalizeDefault(row.paymentChannel(), "WECHAT"));
-        pay.put("amount", yuan(refund ? -amountCent : amountCent));
-        pay.put("billType", refund ? "REFUND" : "SALE");
-        pay.put("discountAmount", yuan(refund ? -row.discountAmountCent() : row.discountAmountCent()));
+        pay.put("PayTypeCode", normalizeDefault(row.paymentChannel(), "WECHAT"));
+        pay.put("PaySum", yuan(refund ? -amountCent : amountCent).toPlainString());
         return List.of(pay);
     }
 

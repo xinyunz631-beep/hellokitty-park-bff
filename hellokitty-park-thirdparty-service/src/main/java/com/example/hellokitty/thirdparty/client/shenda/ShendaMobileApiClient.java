@@ -260,7 +260,7 @@ public class ShendaMobileApiClient {
         payload.put("storageCode", requireText(request.storageCode(), "深大单据上报缺少 storageCode"));
         payload.put("GoodsInfo", requireMaps(request.goodsInfo(), "深大单据上报商品明细不能为空"));
         payload.put("PayInfo", requireMaps(request.payInfo(), "深大单据上报支付信息不能为空"));
-        payload.put("sign", signature(payload, "sign"));
+        payload.put("Sign", signature(payload, "Sign"));
         return payload;
     }
 
