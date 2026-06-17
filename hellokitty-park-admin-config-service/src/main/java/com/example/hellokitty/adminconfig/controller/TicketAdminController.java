@@ -51,6 +51,7 @@ public class TicketAdminController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String categorySection,
             @RequestParam(required = false) String channel,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
@@ -59,9 +60,17 @@ public class TicketAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询票务商品 keyword={} publishStatus={} productType={} page={} size={}",
-                keyword, publishStatus, productType, resolvedPage, resolvedSize);
-        return ApiResponse.ok(ticketAdminService.products(keyword, publishStatus, productType, channel, resolvedPage, resolvedSize));
+        log.info("查询票务商品 keyword={} publishStatus={} productType={} categorySection={} channel={} page={} size={}",
+                keyword, publishStatus, productType, categorySection, channel, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.products(
+                keyword,
+                publishStatus,
+                productType,
+                categorySection,
+                channel,
+                resolvedPage,
+                resolvedSize
+        ));
     }
 
     @GetMapping("/products/{id}")
