@@ -278,10 +278,12 @@ public class TicketAdminRepository {
 
     public TicketProductView updateProductStatus(String identity, TicketProductStatusUpdateRequest request) {
         TicketProductRow product = resolveProduct(identity);
+        String publishStatus = normalizePublishStatus(request.publishStatus());
+        validateProductReadyForPublish(product, publishStatus);
         String operator = normalizeOperator(request.operator());
         int affected = ticketAdminMapper.updateProductStatus(
                 product.productCode(),
-                normalizePublishStatus(request.publishStatus()),
+                publishStatus,
                 operator,
                 OffsetDateTime.now()
         );
@@ -934,6 +936,23 @@ public class TicketAdminRepository {
             index++;
         }
         return normalized;
+    }
+
+    private void validateProductReadyForPublish(TicketProductRow product, String publishStatus) {
+        if (!Set.of("pendingReview", "published").contains(publishStatus)) {
+            return;
+        }
+        List<String> missingSkuNames = readList(product.skuRules(), SKU_LIST_TYPE, defaultSkuRules(product.productCode(), product.minPrice()))
+                .stream()
+                .filter(sku -> !StringUtils.hasText(sku.zhiyoubaoGoodsCode()))
+                .map(sku -> firstText(sku.name(), sku.id()))
+                .toList();
+        if (!missingSkuNames.isEmpty()) {
+            throw new BizException(
+                    "ADMIN_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                    "票务商品发布前必须配置智游宝商品编码：" + String.join("、", missingSkuNames)
+            );
+        }
     }
 
     private String generateProductCode() {
