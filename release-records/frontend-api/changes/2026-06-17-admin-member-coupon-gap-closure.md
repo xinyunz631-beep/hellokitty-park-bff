@@ -32,6 +32,16 @@
 
 - 本地 `admin-config` 编译通过：
   `JAVA_HOME=/Users/zhangxinyun/Library/Java/JavaVirtualMachines/openjdk-23.0.1/Contents/Home PATH="$JAVA_HOME/bin:$PATH" ~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile`
+- Jenkins 侧同级别测试编译通过并完成 UAT 发布：
+  - 业务提交：`9474cca feat(admin-config): 补齐会员补录和券实例操作缺口`
+  - 构建修复提交：`2245a86 test(admin-config): 修复营销仓储测试构造器`
+  - 发布方式：服务器侧 Jenkins job shell fallback，构建标识 `codex-admin-config-2245a86`，发布模块 `admin-config`
+  - 远端 workspace：`/opt/hellokitty-park/jenkins-workspaces/hellokitty-park-deploy` 当前提交 `2245a86`
+  - 服务状态：`hellokitty-admin-config RUNNING`，`/api/admin-config/status` 返回 `200`，`data.status=UP`
+- UAT 外网认证边界验证通过：
+  - `GET /api/admin-config/members/profiles/lookup?phone=13800138000` 匿名返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+  - `GET /api/admin-config/members/stores` 匿名返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+  - `PATCH /api/admin-config/marketing/coupon-instances/COUPON_TEST/operation` 匿名返回 `401 ADMIN_AUTH_TOKEN_MISSING`
 
 ## 未包含
 
