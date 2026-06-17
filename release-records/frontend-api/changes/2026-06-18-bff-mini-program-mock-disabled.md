@@ -42,6 +42,14 @@
 
 ## 验证
 
-- 待本次本地 BFF compile。
-- 待本次 UAT 发布后验证 BFF health。
-- 待 UAT 验证：缺 token 访问业务接口仍返回 `401 AUTH_TOKEN_MISSING`；真实登录需使用 UAT 已配置的小程序凭证。
+- 本地验证：
+  - `git diff --check` 通过。
+  - `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile` 通过。
+- 发布：
+  - 提交：`73c7c3a fix(bff): 默认关闭小程序登录mock`。
+  - 已推送 `origin/uat`。
+  - Jenkins Web/API 本地缺少凭证；已使用服务器侧 Jenkins job shell fallback 发布 `bff`，该方式使用 Jenkins 维护的部署脚本，但不产生 Web 队列构建号。
+- UAT 验证：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，traceId=`d3ff910d3e6f432d8b54ad58b45fede4`。
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/mall/cart` 匿名返回 `401 AUTH_TOKEN_MISSING`，traceId=`b33ae4271dce4760bc948011e8e07990`。
+  - `POST https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/login` 使用无效微信 code 返回 `400 MINI_PROGRAM_WECHAT_LOGIN_FAILED`，traceId=`8636d10632924ec39a4629eaf9abb4ae`；响应没有 `dev-*` 用户、`dev-session-key` 或 mock 手机号，证明当前运行态不再静默 mock 登录成功。
