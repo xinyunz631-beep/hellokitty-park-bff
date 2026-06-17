@@ -56,4 +56,15 @@
 ## 验证
 
 - 本地执行 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-bff-service -am compile` 通过。
-- UAT 发布后回填 Jenkins、health、OpenAPI 和匿名鉴权验证结果。
+- 已提交 `1b3ae92 feat(bff): 补齐商城购物车接口` 并推送 `uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `bff` 模块；构建 `hellokitty-park-bff-service.jar` 成功，BFF 进程重启后为 `RUNNING`。
+- UAT `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200`，`status=UP`，traceId=`fbb4f132995043e4bf90aadd8e2db0a0`。
+- UAT OpenAPI 已包含：
+  - `/api/bff/mall/cart`：`GET`
+  - `/api/bff/mall/cart/count`：`GET`
+  - `/api/bff/mall/cart/items`：`POST`
+  - `/api/bff/mall/cart/items/{itemId}`：`PATCH/DELETE`
+- 匿名访问保护验证：
+  - `GET /api/bff/mall/cart` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`6febc14f2d8644fc8a4d20bccb4ad73a`。
+  - `GET /api/bff/mall/cart/count` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`6de4dfd2bba343d194700e401abbb52d`。
+  - `POST /api/bff/mall/cart/items` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`4b6f7b066eab4f2aa48a955524940608`。
