@@ -73,6 +73,7 @@ public record TicketProductView(
             boolean certificateRequired,
             String qualificationRule,
             String verificationMethod,
+            String zhiyoubaoGoodsCode,
             boolean offlineIdentityRequired,
             String refundRule
     ) {

@@ -950,13 +950,24 @@ public class UnifiedOrderService {
                 .map(item -> {
                     Map<String, String> attributes = attributesOf(item.attributes());
                     BigDecimal price = yuan(item.unitPriceCent());
+                    String goodsCode = firstNonBlank(
+                            attributes.get("zhiyoubaoGoodsCode"),
+                            attributes.get("goodsCode"),
+                            attributes.get("externalGoodsCode")
+                    );
+                    if (!StringUtils.hasText(goodsCode)) {
+                        throw new BizException(
+                                "ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                                "票务商品未配置智游宝商品编码：" + item.itemName()
+                        );
+                    }
                     return new ZhiyoubaoTicketOrder(
                             row.orderNo() + "-" + item.lineNo(),
                             price,
                             item.quantity(),
                             yuan(item.amountCent()),
                             localDate(attributes.get("visitDate"), "票务履约缺少 visitDate"),
-                            item.itemId(),
+                            goodsCode,
                             item.itemName(),
                             row.remark()
                     );

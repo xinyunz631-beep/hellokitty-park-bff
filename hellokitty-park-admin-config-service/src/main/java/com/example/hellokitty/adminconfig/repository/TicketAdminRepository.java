@@ -927,6 +927,7 @@ public class TicketAdminRepository {
                     rule.certificateRequired(),
                     defaultText(rule.qualificationRule(), "按票务规则购买"),
                     defaultText(rule.verificationMethod(), "idCard"),
+                    trimToNull(rule.zhiyoubaoGoodsCode()),
                     rule.offlineIdentityRequired(),
                     defaultText(rule.refundRule(), "按乐园票务退改规则处理")
             ));
@@ -979,6 +980,7 @@ public class TicketAdminRepository {
                 true,
                 "按票务规则购买",
                 "idCard",
+                null,
                 true,
                 "按乐园票务退改规则处理"
         ));

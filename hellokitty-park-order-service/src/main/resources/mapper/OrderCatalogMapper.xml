@@ -51,6 +51,13 @@
                     jsonb_build_object(
                         'productCode', p.product_code,
                         'skuId', i.sku_id,
+                        'zhiyoubaoGoodsCode', COALESCE((
+                            SELECT NULLIF(rule ->> 'zhiyoubaoGoodsCode', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
                         'visitDate', i.inventory_date::text,
                         'inventoryNo', i.inventory_no,
                         'refundRule', COALESCE(p.refund_rule, ''),
