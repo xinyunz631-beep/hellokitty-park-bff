@@ -18,4 +18,9 @@
 
 ## 发布/验证
 
-- 本轮待本地编译、提交、发布 UAT 后回填。
+- 本地 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
+- 已提交并推送 `5f96114 feat(ticket): 补齐票务商品分区查询` 到 `uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config` 到 UAT；运行包 `/opt/hellokitty-park/apps/admin-config/hellokitty-park-admin-config-service.jar` 更新时间为 `2026-06-18 01:08 CST`。
+- UAT `hellokitty-admin-config` supervisor 状态 `RUNNING`，本机健康检查 `http://127.0.0.1:8086/actuator/health` 返回 `{"status":"UP"}`。
+- UAT OpenAPI `/v3/api-docs` 中 `GET /api/admin-config/ticket/products` 已包含 query `categorySection`，且为 `required=false`。
+- UAT 外网受保护路由 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/ticket/products?categorySection=fastPass` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，鉴权边界未放开。
