@@ -34,6 +34,7 @@
 ## 验证
 
 - 本地执行 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service,hellokitty-park-promotion-service,hellokitty-park-bff-service -am compile` 通过。
-- UAT 发布后建议验证：
-  - 匿名访问 `/api/bff/promotion/coupons/available?sceneType=TICKET&orderAmountCent=6800&itemIds=xxx&skuIds=yyy&visitDate=2026-06-20` 返回 `401 AUTH_TOKEN_MISSING`。
-  - 登录态传目标商品券时，只返回目标匹配或整单可用券；不匹配的 `ITEM/SKU` 目标券不返回。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,promotion,bff`；该 fallback 使用 Jenkins 维护的部署脚本，但不会生成普通 Jenkins Web 构建记录。
+- UAT `/bff/actuator/health` 返回 `200 OK` 且 `status=UP`，traceId=`5e5e447e64ce4635b19a5565a09124e6`。
+- UAT 匿名访问 `/api/bff/promotion/coupons/available?sceneType=TICKET&orderAmountCent=6800&itemIds=TICKET_FAST_PASS_WATER_RIDE&skuIds=TICKET_FAST_PASS_WATER_RIDE_standard&visitDate=2026-06-20` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`fdfded72d3e043b3a379491dd5a8ebb7`。
+- 登录态传目标商品券时，只返回目标匹配或整单可用券；不匹配的 `ITEM/SKU` 目标券不返回，该项需前端或测试账号复验业务数据内容。

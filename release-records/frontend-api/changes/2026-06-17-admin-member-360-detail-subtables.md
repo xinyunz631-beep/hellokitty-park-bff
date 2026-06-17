@@ -36,6 +36,7 @@
 ## 验证
 
 - 本地执行 `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
-- UAT 发布后建议验证：
-  - 匿名访问 `/api/admin-config/members/profiles/{memberNo}` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
-  - 登录态访问有订单/操作日志的会员，详情包含 `channelUsers/transactionRecords/storedValueRecords/cardStateRecords`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,promotion,bff`；该 fallback 使用 Jenkins 维护的部署脚本，但不会生成普通 Jenkins Web 构建记录。
+- UAT `/api/admin-config/status` 返回 `200 OK` 且 `status=UP`，traceId=`77181c1728554845b604e549900962d1`。
+- UAT 匿名访问 `/api/admin-config/members/profiles/MEM_TEST_001` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`8775cae4aebe47549dd673c151d79639`。
+- 登录态访问有订单/操作日志的会员时，应包含 `channelUsers/transactionRecords/storedValueRecords/cardStateRecords`；该项需前端或测试账号复验业务数据内容。
