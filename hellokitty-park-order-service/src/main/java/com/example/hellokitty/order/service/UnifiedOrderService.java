@@ -473,6 +473,42 @@ public class UnifiedOrderService {
         int usedNum = callbackUsedNum(request, callbackFields);
         StatusTransition transition = zhiyoubaoStatusTransition(callbackFields, usedNum, totalNum);
         String voucherCode = firstNonBlank(ticketCode, request.voucherCode(), fulfillment.voucherCode());
+        if (zhiyoubaoRefundedTerminal(row, fulfillment) && !"REFUNDED".equals(transition.orderStatus())) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "reason", "REFUNDED_ORDER_TERMINAL",
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "voucherCode", voucherCode,
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                            "incomingFulfillmentStatus", transition.fulfillmentStatus()
+                    ))
+            );
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    "已退票订单忽略智游宝后续核销/取消回调",
+                    jsonPayload(
+                            "fulfillmentNo", fulfillment.fulfillmentNo(),
+                            "fulfillmentStatus", fulfillment.fulfillmentStatus(),
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "ignored", true
+                    ),
+                    OffsetDateTime.now()
+            );
+        }
         Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
         Map<String, String> mergedFields = voucherFields(voucherPayload);
         mergedFields.putAll(callbackFields);
@@ -545,6 +581,15 @@ public class UnifiedOrderService {
                 ),
                 OffsetDateTime.now()
         );
+    }
+
+    private boolean zhiyoubaoRefundedTerminal(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.FulfillmentRow fulfillment
+    ) {
+        return "REFUNDED".equals(row.orderStatus())
+                || "REFUNDED".equals(row.refundStatus())
+                || "REFUNDED".equals(fulfillment.fulfillmentStatus());
     }
 
     private PreparedOrder prepare(String userId, OrderUnifiedRequest request, boolean validateTicketGoodsCodeBeforeQuote) {
