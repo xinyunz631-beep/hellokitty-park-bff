@@ -63,6 +63,9 @@ public class UnifiedOrderService {
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<Map<String, Object>>> OBJECT_MAP_LIST_TYPE = new TypeReference<>() {
+    };
+
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
@@ -985,7 +988,7 @@ public class UnifiedOrderService {
                 })
                 .toList();
         return new ZhiyoubaoSendCodeRequest(
-                valueFromContext(row, "certificateNo", "NA"),
+                zhiyoubaoCertificateNo(row, items),
                 firstNonBlank(row.contactName(), valueFromContext(row, "contactName", "游客")),
                 firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", "")),
                 row.orderNo(),
@@ -995,6 +998,97 @@ public class UnifiedOrderService {
                 normalizeBlank(zhiyoubaoOrderStatusCallbackUrl),
                 ticketOrders
         );
+    }
+
+    private String zhiyoubaoCertificateNo(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        String certificateNo = firstNonBlank(
+                context.get("certificateNo"),
+                context.get("idCard"),
+                context.get("idNo"),
+                context.get("cardNo"),
+                ticketCertificateNo(items),
+                certificateNoFromTravelerSummary(context.get("travelerSummary"))
+        );
+        if (!StringUtils.hasText(certificateNo)) {
+            throw new BizException("ORDER_TICKET_CERTIFICATE_NO_MISSING", "票务履约缺少身份证号");
+        }
+        return certificateNo;
+    }
+
+    private String ticketCertificateNo(List<OrderLifecycleMapper.OrderItemRow> items) {
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            String direct = firstNonBlank(
+                    attributes.get("certificateNo"),
+                    attributes.get("idCard"),
+                    attributes.get("idNo"),
+                    attributes.get("cardNo"),
+                    firstToken(attributes.get("travelerIds"))
+            );
+            if (StringUtils.hasText(direct)) {
+                return direct;
+            }
+            String travelerCertificateNo = firstTravelerCertificateNo(attributes.get("travelers"));
+            if (StringUtils.hasText(travelerCertificateNo)) {
+                return travelerCertificateNo;
+            }
+        }
+        return "";
+    }
+
+    private String firstTravelerCertificateNo(String travelersJson) {
+        if (!StringUtils.hasText(travelersJson)) {
+            return "";
+        }
+        try {
+            List<Map<String, Object>> travelers = objectMapper.readValue(travelersJson, OBJECT_MAP_LIST_TYPE);
+            for (Map<String, Object> traveler : travelers) {
+                Map<String, String> fields = toTextMap(traveler);
+                String certificateNo = firstNonBlank(
+                        fields.get("certificateNo"),
+                        fields.get("idCard"),
+                        fields.get("idNo"),
+                        fields.get("cardNo")
+                );
+                if (StringUtils.hasText(certificateNo)) {
+                    return certificateNo;
+                }
+            }
+            return "";
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "票务旅客信息 JSON 解析失败");
+        }
+    }
+
+    private String certificateNoFromTravelerSummary(String travelerSummary) {
+        if (!StringUtils.hasText(travelerSummary)) {
+            return "";
+        }
+        String[] parts = travelerSummary.split("[/,，;；|\\s]+");
+        for (String part : parts) {
+            String text = normalizeBlank(part);
+            if (text != null && text.matches("(?i)^[0-9]{17}[0-9X]$")) {
+                return text;
+            }
+        }
+        return "";
+    }
+
+    private String firstToken(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String[] parts = value.split("[,，;；|\\s]+");
+        for (String part : parts) {
+            if (StringUtils.hasText(part)) {
+                return part.trim();
+            }
+        }
+        return "";
     }
 
     private Map<String, Object> refundZhiyoubaoBeforePay(
