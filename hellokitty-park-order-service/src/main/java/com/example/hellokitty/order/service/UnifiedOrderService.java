@@ -336,13 +336,7 @@ public class UnifiedOrderService {
                 toJson(thirdpartyPayload)
         );
         String payNo = required(row.payNo(), "payNo");
-        Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
-                "refundNo", refundNo,
-                "orderNo", row.orderNo(),
-                "payNo", payNo,
-                "amountCent", refundAmount,
-                "reason", reason(request.reason())
-        )), "PAY_REFUND_FAILED");
+        Map<String, Object> payRefund = refundPayment(row, refundNo, payNo, refundAmount, reason(request.reason()));
         String refundStatus = refundAmount == row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
         Map<String, Object> completedPayload = jsonPayload(
                 "thirdparty", thirdpartyPayload,
@@ -359,11 +353,14 @@ public class UnifiedOrderService {
                 null
         );
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(request.reason()));
+        if ("TICKET".equals(row.sceneType())) {
+            updateTicketFulfillmentsAfterRefund(row, thirdpartyPayload);
+        }
         lifecycleMapper.updateStatus(
                 row.orderNo(),
                 List.of(row.orderStatus()),
                 refundStatus,
-                null,
+                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
                 refundStatus,
                 null
         );
@@ -384,6 +381,66 @@ public class UnifiedOrderService {
                 Map.of("refundNo", refundNo, "refundAmountCent", refundAmount, "payRefund", payRefund),
                 OffsetDateTime.now()
         );
+    }
+
+    private Map<String, Object> refundPayment(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            String payNo,
+            long refundAmount,
+            String reason
+    ) {
+        if (isPaymentBypassed(row)) {
+            return jsonPayload(
+                    "status", "SKIPPED",
+                    "reason", "PAYMENT_BYPASSED",
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", payNo,
+                    "amountCent", refundAmount
+            );
+        }
+        return requireOk(payClient.refund(Map.of(
+                "refundNo", refundNo,
+                "orderNo", row.orderNo(),
+                "payNo", payNo,
+                "amountCent", refundAmount,
+                "reason", reason
+        )), "PAY_REFUND_FAILED");
+    }
+
+    private void updateTicketFulfillmentsAfterRefund(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, Object> thirdpartyPayload
+    ) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                "ZHIYOUBAO"
+        );
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(voucherPayload);
+            fields.put("status", "REFUNDED");
+            fields.put("ticketStatus", "REFUNDED");
+            Object responseFields = thirdpartyPayload.get("fields");
+            if (responseFields instanceof Map<?, ?> responseFieldMap) {
+                Object retreatBatchNo = responseFieldMap.get("retreatBatchNo");
+                if (retreatBatchNo != null) {
+                    fields.put("retreatBatchNo", String.valueOf(retreatBatchNo));
+                }
+            }
+            voucherPayload.put("fields", fields);
+            voucherPayload.put("refund", thirdpartyPayload);
+            voucherPayload.put("ticketStatus", "REFUNDED");
+            lifecycleMapper.updateFulfillmentFromCallback(
+                    fulfillment.fulfillmentNo(),
+                    "REFUNDED",
+                    normalizeBlank(fulfillment.voucherCode()),
+                    toJson(voucherPayload),
+                    null
+            );
+        }
     }
 
     @Transactional
