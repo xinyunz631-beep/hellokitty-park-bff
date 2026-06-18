@@ -1273,7 +1273,7 @@ public class UnifiedOrderService {
                     attributes.get("skuId"),
                     item.itemId()
             ));
-            line.put("GoodsCount", BigDecimal.valueOf(signedQuantity).setScale(2, RoundingMode.HALF_UP));
+            line.put("GoodsCount", signedQuantity);
             line.put("sellprice", yuan(item.unitPriceCent()));
             line.put("rebate", yuan(refund ? -lineDiscount : lineDiscount));
             line.put("PaySum", yuan(signedAmount).toPlainString());
