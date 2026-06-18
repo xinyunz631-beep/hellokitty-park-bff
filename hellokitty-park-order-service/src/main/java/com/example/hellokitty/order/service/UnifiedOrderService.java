@@ -1553,8 +1553,8 @@ public class UnifiedOrderService {
         voucher.put("subOrderCode", firstNonBlank(firstField(fields, "subOrderCode", "subOrderNo"), fulfillment.lineNo()));
         voucher.put("ticketCode", ticketCode);
         voucher.put("voucherCode", firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
-        voucher.put("codeImage", firstField(fields, "codeImage", "codeImg", "imageUrl"));
-        voucher.put("qrImage", firstField(fields, "qrImage"));
+        voucher.put("codeImage", ticketVoucherImage(fields));
+        voucher.put("qrImage", firstField(fields, "qrImage", "img"));
         voucher.put("qrCodeUrl", firstField(fields, "qrCodeUrl", "qrCode", "qrcode"));
         voucher.put("ticketStatus", fulfillment.fulfillmentStatus());
         voucher.put("usedNum", parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0));
@@ -1613,7 +1613,7 @@ public class UnifiedOrderService {
     }
 
     private String ticketVoucherImage(Map<String, String> fields) {
-        return firstField(fields, "codeImage", "qrImage", "qrCodeUrl", "qrCode", "qrcode", "codeImg", "imageUrl");
+        return firstField(fields, "codeImage", "qrImage", "qrCodeUrl", "qrCode", "qrcode", "codeImg", "imageUrl", "img");
     }
 
     private Map<String, String> voucherFields(Map<String, Object> payload) {
