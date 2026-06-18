@@ -7,6 +7,7 @@ import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.RefundRequest;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAAutoCertificateConfig;
 import com.wechat.pay.java.core.notification.AutoCertificateNotificationConfig;
@@ -18,6 +19,11 @@ import com.wechat.pay.java.service.payments.jsapi.model.Payer;
 import com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse;
 import com.wechat.pay.java.service.payments.jsapi.model.QueryOrderByOutTradeNoRequest;
 import com.wechat.pay.java.service.payments.model.Transaction;
+import com.wechat.pay.java.service.refund.RefundService;
+import com.wechat.pay.java.service.refund.model.AmountReq;
+import com.wechat.pay.java.service.refund.model.CreateRequest;
+import com.wechat.pay.java.service.refund.model.Refund;
+import com.wechat.pay.java.service.refund.model.Status;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,6 +103,46 @@ public class WechatPaymentProvider implements PaymentProvider {
                 extractPrepayId(response.getPackageVal()),
                 params,
                 toJson(params)
+        );
+    }
+
+    @Override
+    public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
+        if (useMock()) {
+            return mockRefund(request);
+        }
+
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
+        assertConfigured(wechat, record.getSceneType());
+        log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={}",
+                record.getSceneType(), wechat.getMchId(), record.getPayNo(), request.refundNo());
+
+        CreateRequest createRequest = new CreateRequest();
+        if (StringUtils.hasText(record.getChannelTradeNo())) {
+            createRequest.setTransactionId(record.getChannelTradeNo());
+        } else {
+            createRequest.setOutTradeNo(record.getPayNo());
+        }
+        createRequest.setOutRefundNo(request.refundNo());
+        createRequest.setReason(request.reason());
+
+        AmountReq amount = new AmountReq();
+        amount.setRefund(request.amountCent());
+        amount.setTotal(record.getAmountCent());
+        amount.setCurrency(record.getCurrency());
+        createRequest.setAmount(amount);
+
+        Refund response = new RefundService.Builder()
+                .config(wechatConfig(wechat))
+                .build()
+                .create(createRequest);
+        return new ChannelRefundResult(
+                response.getRefundId(),
+                response.getOutRefundNo(),
+                refundStatus(response.getStatus()),
+                parseWechatTime(response.getSuccessTime()),
+                refundPayload(response),
+                false
         );
     }
 
@@ -255,6 +301,41 @@ public class WechatPaymentProvider implements PaymentProvider {
         } catch (JacksonException exception) {
             throw new BizException("WECHAT_PAY_CALLBACK_INVALID", "微信支付回调报文格式不正确");
         }
+    }
+
+    private ChannelRefundResult mockRefund(RefundRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        String refundId = "dev_wechat_refund_" + request.refundNo();
+        payload.put("refundId", refundId);
+        payload.put("outRefundNo", request.refundNo());
+        payload.put("status", "SUCCESS");
+        payload.put("mock", true);
+        return new ChannelRefundResult(refundId, request.refundNo(), "SUCCESS", OffsetDateTime.now(), payload, true);
+    }
+
+    private String refundStatus(Status status) {
+        if (status == null) {
+            return "PROCESSING";
+        }
+        return switch (status) {
+            case SUCCESS, PROCESSING -> status.name();
+            case CLOSED, ABNORMAL -> "FAILED";
+        };
+    }
+
+    private Map<String, Object> refundPayload(Refund refund) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("refundId", refund.getRefundId());
+        payload.put("outRefundNo", refund.getOutRefundNo());
+        payload.put("transactionId", refund.getTransactionId());
+        payload.put("outTradeNo", refund.getOutTradeNo());
+        payload.put("status", refund.getStatus());
+        payload.put("successTime", refund.getSuccessTime());
+        payload.put("createTime", refund.getCreateTime());
+        payload.put("userReceivedAccount", refund.getUserReceivedAccount());
+        payload.put("channel", refund.getChannel());
+        payload.put("amount", refund.getAmount());
+        return payload;
     }
 
     private boolean useMock() {

@@ -17,6 +17,7 @@ import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.RefundRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -105,6 +106,20 @@ public class AlipayPaymentProvider implements PaymentProvider {
         } catch (AlipayApiException exception) {
             throw new BizException("ALIPAY_PREPAY_ERROR", "调用支付宝预支付失败");
         }
+    }
+
+    @Override
+    public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
+        if (useMock()) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            String refundId = "dev_alipay_refund_" + request.refundNo();
+            payload.put("refundId", refundId);
+            payload.put("outRefundNo", request.refundNo());
+            payload.put("status", "SUCCESS");
+            payload.put("mock", true);
+            return new ChannelRefundResult(refundId, request.refundNo(), "SUCCESS", OffsetDateTime.now(), payload, true);
+        }
+        throw new BizException("ALIPAY_REFUND_UNSUPPORTED", "支付宝退款暂未接入");
     }
 
     @Override
