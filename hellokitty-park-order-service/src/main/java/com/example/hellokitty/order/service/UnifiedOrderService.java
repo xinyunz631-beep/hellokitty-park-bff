@@ -1553,8 +1553,8 @@ public class UnifiedOrderService {
         voucher.put("subOrderCode", firstNonBlank(firstField(fields, "subOrderCode", "subOrderNo"), fulfillment.lineNo()));
         voucher.put("ticketCode", ticketCode);
         voucher.put("voucherCode", firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
-        voucher.put("codeImage", ticketVoucherImage(fields));
-        voucher.put("qrImage", firstField(fields, "qrImage", "img"));
+        voucher.put("codeImage", normalizeTicketVoucherImage(ticketVoucherImage(fields)));
+        voucher.put("qrImage", normalizeTicketVoucherImage(firstField(fields, "qrImage", "img")));
         voucher.put("qrCodeUrl", firstField(fields, "qrCodeUrl", "qrCode", "qrcode"));
         voucher.put("ticketStatus", fulfillment.fulfillmentStatus());
         voucher.put("usedNum", parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0));
@@ -1614,6 +1614,43 @@ public class UnifiedOrderService {
 
     private String ticketVoucherImage(Map<String, String> fields) {
         return firstField(fields, "codeImage", "qrImage", "qrCodeUrl", "qrCode", "qrcode", "codeImg", "imageUrl", "img");
+    }
+
+    private String normalizeTicketVoucherImage(String value) {
+        String text = normalizeBlank(value);
+        if (text == null) {
+            return "";
+        }
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        if (lowerText.startsWith("http://")
+                || lowerText.startsWith("https://")
+                || lowerText.startsWith("data:")
+                || lowerText.startsWith("wxfile://")
+                || lowerText.startsWith("cloud://")
+                || lowerText.startsWith("file://")) {
+            return text;
+        }
+
+        String compactText = text.replaceAll("\\s+", "");
+        if (!StringUtils.hasText(compactText)) {
+            return "";
+        }
+        if (compactText.startsWith("/9j/")) {
+            return "data:image/jpeg;base64," + compactText;
+        }
+        if (compactText.startsWith("iVBORw0KGgo")) {
+            return "data:image/png;base64," + compactText;
+        }
+        if (compactText.startsWith("R0lGOD")) {
+            return "data:image/gif;base64," + compactText;
+        }
+        if (compactText.startsWith("UklGR")) {
+            return "data:image/webp;base64," + compactText;
+        }
+        if (compactText.length() > 100 && compactText.matches("[A-Za-z0-9+/=]+")) {
+            return "data:image/jpeg;base64," + compactText;
+        }
+        return text;
     }
 
     private Map<String, String> voucherFields(Map<String, Object> payload) {
