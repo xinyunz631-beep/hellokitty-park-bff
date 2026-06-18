@@ -139,9 +139,8 @@ public class UnifiedOrderService {
                     userId,
                     toJson(Map.of("sceneType", prepared.sceneType(), "channel", prepared.channel()))
             );
-            boolean ticketPaymentBypassed = bypassTicketPaymentAfterCreate(prepared.sceneType(), orderNo);
             return new OrderCreateResult(
-                    loadOrderForCreateResponse(userId, orderNo, ticketPaymentBypassed),
+                    loadOrder(userId, orderNo, false),
                     withPromotionSnapshot(prepared.confirmation(), promotionSnapshotNo),
                     promotionLock
             );
@@ -224,52 +223,6 @@ public class UnifiedOrderService {
                 toJson(Map.of("payNo", message.payNo(), "amountCent", message.amountCent()))
         );
         fulfillAfterPaid(row.orderNo(), row.sceneType());
-    }
-
-    private boolean bypassTicketPaymentAfterCreate(String sceneType, String orderNo) {
-        if (!"TICKET".equals(sceneType)) {
-            return false;
-        }
-        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
-        if (row == null) {
-            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
-        }
-        String payNo = BYPASS_PAYMENT_PAY_NO_PREFIX + row.orderNo();
-        OffsetDateTime paidAt = OffsetDateTime.now();
-        int paid = lifecycleMapper.updatePaid(
-                row.orderNo(),
-                payNo,
-                normalizeDefault(row.paymentChannel(), "WECHAT"),
-                paidAt
-        );
-        if (paid <= 0) {
-            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许跳过支付");
-        }
-        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "CONFIRMED", "PAYMENT_BYPASSED");
-        confirmPromotion(row, new OrderPaymentPaidMessage(
-                payNo,
-                row.orderNo(),
-                normalizeDefault(row.paymentChannel(), "WECHAT"),
-                payNo,
-                row.payableAmountCent(),
-                paidAt,
-                Map.of("paymentBypassed", "true", "source", "TICKET_DIRECT_ISSUE")
-        ));
-        lifecycleMapper.insertStatusEvent(
-                row.orderNo(),
-                "PAYMENT_BYPASSED",
-                row.orderStatus(),
-                "PAID",
-                "SYSTEM",
-                "order-service",
-                toJson(jsonPayload(
-                        "payNo", payNo,
-                        "amountCent", row.payableAmountCent(),
-                        "sceneType", row.sceneType()
-                ))
-        );
-        fulfillAfterPaid(row.orderNo(), row.sceneType());
-        return true;
     }
 
     @Transactional
