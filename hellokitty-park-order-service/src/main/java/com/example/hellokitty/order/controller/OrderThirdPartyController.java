@@ -114,12 +114,12 @@ public class OrderThirdPartyController {
      * 查询智游宝订单核销状态，用于订单履约状态同步。
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/check-status")
-    @Operation(summary = "查询智游宝核销状态", description = "查询智游宝订单核销状态，用于订单履约状态同步。")
+    @Operation(summary = "查询并同步智游宝核销状态", description = "查询智游宝订单核销状态，并将核销次数同步到本地票务履约。")
     public ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCheckStatus(
             @PathVariable("orderCode") String orderCode
     ) {
         log.info("order.thirdparty.http.zhiyoubao.check-status orderCode={}", orderCode);
-        return ApiResponse.ok(orderThirdPartyService.queryZhiyoubaoCheckStatus(orderCode));
+        return ApiResponse.ok(unifiedOrderService.syncZhiyoubaoCheckStatus(orderCode));
     }
 
     /**
