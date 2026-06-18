@@ -1100,8 +1100,9 @@ public class UnifiedOrderService {
             return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
+        String returnOrderCode = zhiyoubaoReturnOrderCode(row);
         ZhiyoubaoGatewayResponse response = thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
-                row.orderNo(),
+                returnOrderCode,
                 totalQuantity,
                 refundNo
         ));
@@ -1112,10 +1113,30 @@ public class UnifiedOrderService {
         return jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "success", response.success(),
+                "returnOrderCode", returnOrderCode,
                 "code", response.code(),
                 "description", response.description(),
                 "fields", response.fields() == null ? Map.of() : response.fields()
         );
+    }
+
+    private String zhiyoubaoReturnOrderCode(OrderLifecycleMapper.OrderRow row) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                "ZHIYOUBAO"
+        );
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            String orderCode = firstNonBlank(
+                    fulfillment.voucherCode(),
+                    fulfillment.lineNo(),
+                    fulfillment.vendorOrderNo()
+            );
+            if (StringUtils.hasText(orderCode)) {
+                return orderCode;
+            }
+        }
+        return row.orderNo();
     }
 
     private Map<String, Object> refundShendaAfterPay(
