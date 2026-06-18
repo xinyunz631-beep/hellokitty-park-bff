@@ -1289,7 +1289,7 @@ public class UnifiedOrderService {
             boolean refund
     ) {
         Map<String, Object> pay = new LinkedHashMap<>();
-        pay.put("PayTypeCode", normalizeDefault(row.paymentChannel(), "WECHAT"));
+        pay.put("PayTypeCode", ShendaPaymentType.codeOf(row.paymentChannel()));
         pay.put("PaySum", yuan(refund ? -amountCent : amountCent).toPlainString());
         return List.of(pay);
     }
