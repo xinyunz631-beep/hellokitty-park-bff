@@ -81,6 +81,10 @@ public class UnifiedOrderService {
 
     private final String zhiyoubaoOrderStatusCallbackUrl;
 
+    private final String shendaDefaultLocationCode;
+
+    private final String shendaDefaultStorageCode;
+
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
             OrderLifecycleMapper lifecycleMapper,
@@ -88,7 +92,9 @@ public class UnifiedOrderService {
             OrderPayClient payClient,
             OrderThirdPartyService thirdPartyService,
             ObjectMapper objectMapper,
-            @Value("${hellokitty.order.zhiyoubao.order-status-callback-url:}") String zhiyoubaoOrderStatusCallbackUrl
+            @Value("${hellokitty.order.zhiyoubao.order-status-callback-url:}") String zhiyoubaoOrderStatusCallbackUrl,
+            @Value("${hellokitty.order.shenda.default-location-code:PARK}") String shendaDefaultLocationCode,
+            @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode
     ) {
         this.catalogMapper = catalogMapper;
         this.lifecycleMapper = lifecycleMapper;
@@ -97,6 +103,8 @@ public class UnifiedOrderService {
         this.thirdPartyService = thirdPartyService;
         this.objectMapper = objectMapper;
         this.zhiyoubaoOrderStatusCallbackUrl = zhiyoubaoOrderStatusCallbackUrl;
+        this.shendaDefaultLocationCode = shendaDefaultLocationCode;
+        this.shendaDefaultStorageCode = shendaDefaultStorageCode;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -1293,7 +1301,7 @@ public class UnifiedOrderService {
                 context.get("locationCode"),
                 context.get("storeCode"),
                 context.get("merchantId"),
-                "PARK"
+                shendaDefaultLocationCode
         );
     }
 
@@ -1315,7 +1323,7 @@ public class UnifiedOrderService {
                 context.get("storageCode"),
                 context.get("warehouseId"),
                 itemStorage,
-                "PARK"
+                shendaDefaultStorageCode
         );
     }
 

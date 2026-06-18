@@ -60,6 +60,9 @@ hellokitty:
   order:
     zhiyoubao:
       order-status-callback-url: ${ORDER_ZHIYOUBAO_ORDER_STATUS_CALLBACK_URL:}
+    shenda:
+      default-location-code: ${ORDER_SHENDA_DEFAULT_LOCATION_CODE:PARK}
+      default-storage-code: ${ORDER_SHENDA_DEFAULT_STORAGE_CODE:PARK}
     mq:
       exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}
