@@ -407,7 +407,7 @@ X-Body-Sha256
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
 - 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；已直连出票的 `TICKET` 门票订单再次调用 `/pay` 时返回 `prepay.paymentSkipped=true`，不再调用 pay-service。
 - 票务订单创建成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票使用后台票务 SKU 配置的 `zhiyoubaoGoodsCode` 作为智游宝 `<goodsCode>`；未配置时创建订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，不生成失败订单。智游宝业务拒绝时，免支付订单会释放库存和优惠锁并关闭，不返回可用票码。
-- 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
+- 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
 - 票务退款先向智游宝退票，再走支付退款和本地库存/履约/订单状态更新；票务退款 payload 不包含 `shenda`，不调用深大退款。非票务退款继续保留现有深大退款上报/补偿逻辑。
@@ -480,7 +480,7 @@ X-Body-Sha256
 | `BffHotelInventoryDayView` | `inventoryId`、`hotelId`、`hotelName`、`roomTypeId`、`roomTypeTitle`、`ratePlanId`、`ratePlanTitle`、`date`、`price`、`marketPrice`、`totalStock`、`soldStock`、`lockedStock`、`availableStock`、`safetyStock`、`saleStatus`、`stopSell`、`closedToArrival`、`closedToDeparture`、`minLos`、`maxLos`、`restrictionReason` |
 | `BffHotelDetailResponse` | `profile` 为 `BffHotelProfileView`；`rooms` 为 `List<BffHotelRoomView>` |
 | `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`items`、`ticketVouchers`、`createdAt`；不包含 `userId` |
-| `ticketVouchers[]` | 仅票务订单有值；字段含 `source=ZHIYOUBAO`、`orderCode`、`subOrderCode`、`ticketCode`、`voucherCode`、`codeImage`、`qrImage`、`qrCodeUrl`、`ticketStatus`、`usedNum`、`totalNum`、`rawFields`。二维码/票码只来自智游宝出票、二维码查询或订单状态回调 |
+| `ticketVouchers[]` | 仅票务订单有值；字段含 `source=ZHIYOUBAO`、`orderCode`、`subOrderCode`、`ticketCode`、`voucherCode`、`codeImage`、`qrImage`、`qrCodeUrl`、`ticketStatus`、`usedNum`、`totalNum`、`rawFields`。二维码/票码只来自智游宝出票、二维码查询或订单状态回调；智游宝二维码查询字段 `img` 会映射到既有 `codeImage/qrImage`，`rawFields.img` 仅用于排查 |
 | `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
 | `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
 | `BffOrderCreateResponse` | `order`、`confirmation`、`promotionLock` |
