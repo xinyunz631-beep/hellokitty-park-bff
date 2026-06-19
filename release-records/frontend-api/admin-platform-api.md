@@ -523,7 +523,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - 列表统一支持 `page/current`、`size/pageSize`，默认 `1/20`，最大 `200`。
 - 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；`POST /issue-tasks` 同时写 `admin_marketing_issue_task` 快照和真实 `crm_coupon_issue_task`。
 - `POST/PUT /marketing/coupons` 保存模板时，如果前端只传 `applicableObjectIds` 未显式传 `targetScope`，后端会按对象集合推导并同步 promotion `target_scope/target_ids`；`stackingPolicyId` 也会回退同步到 `promotion_coupon_template.mutual_group_code`，保证小程序可用券过滤和互斥组试算使用真实模板口径。
-- `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；大批量或无显式小批量收件人的任务返回 `taskStatus=ready`、`syncStatus=READY`，等待后续 worker，不伪造成成功。
+- `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；当前版本未启用异步发券 worker，大批量或无显式小批量收件人的任务直接返回 `400 ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED`，不再落 `READY/PENDING` 假闭环。
+- 该行为已随 `3cdc8b4` 发布到 UAT；`GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`，匿名 `GET /api/admin-config/marketing/issue-tasks?page=1&size=1` 和匿名 `PATCH /api/admin-config/marketing/issue-tasks/task-smoke/operation` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
 - `POST /member-coupon-assets/{memberNo}/grant`、`POST /coupon-packages/{id}/grant`：目标会员若缺少小程序身份 `externalUserId`，直接返回 `400 ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED`，不再继续生成只存在于 CRM 表、但小程序不可见的券资产。
 - `PATCH /issue-tasks/{id}/operation`：同步执行任务命中未绑定小程序身份的会员时，收件人会记为 `FAILED`，失败原因固定为“目标会员未绑定小程序身份，不能同步小程序券资产”，不再静默当成功。
