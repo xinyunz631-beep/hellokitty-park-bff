@@ -853,12 +853,7 @@ public class MarketingAdminRepository {
         marketingAdminMapper.upsertPromotionCouponTemplate(
                 templateNo,
                 title(RecordType.COUPON_TEMPLATE, payload),
-                crmSceneTypeForWrite(firstNonBlank(
-                        text(payload.get("sceneType")),
-                        text(payload.get("businessType")),
-                        firstListText(payload.get("applicableBusinessTypes")),
-                        firstListText(payload.get("applicableSceneTypes"))
-                )),
+                promotionSceneTypeForWrite(payload),
                 promotionCouponType(text(payload.get("couponType"))),
                 promotionTemplateStatus(payload),
                 longValue(firstNonNull(
@@ -947,6 +942,29 @@ public class MarketingAdminRepository {
             return null;
         }
         return writeJsonValue(targetIds, List.of());
+    }
+
+    private String promotionSceneTypeForWrite(Map<String, Object> payload) {
+        LinkedHashSet<String> sceneTypes = new LinkedHashSet<>();
+        addSceneType(sceneTypes, text(payload.get("sceneType")));
+        addSceneType(sceneTypes, text(payload.get("businessType")));
+        stringList(payload.get("applicableBusinessTypes")).forEach(value -> addSceneType(sceneTypes, value));
+        stringList(payload.get("applicableSceneTypes")).forEach(value -> addSceneType(sceneTypes, value));
+        if (sceneTypes.isEmpty() || sceneTypes.contains("ALL") || sceneTypes.size() > 1) {
+            return "ALL";
+        }
+        return sceneTypes.iterator().next();
+    }
+
+    private void addSceneType(Set<String> sceneTypes, String value) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return;
+        }
+        String normalized = crmSceneTypeForWrite(trimmed);
+        if (StringUtils.hasText(normalized)) {
+            sceneTypes.add(normalized);
+        }
     }
 
     private BigDecimal promotionDiscountPercent(Map<String, Object> payload) {

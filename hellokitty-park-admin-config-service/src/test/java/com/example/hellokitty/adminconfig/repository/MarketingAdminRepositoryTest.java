@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -322,6 +323,58 @@ class MarketingAdminRepositoryTest {
         assertThat(mutualGroupCaptor.getValue()).isEqualTo("mutex_default");
         assertThat(discountPercentCaptor.getValue()).isEqualByComparingTo("85.00");
         assertThat(maxDiscountCentCaptor.getValue()).isEqualTo(18000L);
+    }
+
+    @Test
+    void createCouponTemplateWithMultipleBusinessTypesSyncsAllSceneType() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertPromotionCouponTemplate(
+                anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), anyString(),
+                anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+        )).thenReturn(1);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("couponTemplateId", "coupon_tpl_multi_scene");
+        payload.put("title", "多业态通用券");
+        payload.put("couponType", "amount");
+        payload.put("amount", 1200);
+        payload.put("thresholdAmount", 5000);
+        payload.put("applicableBusinessTypes", List.of("mall", "ticket"));
+        payload.put("publishStatus", "published");
+        payload.put("effectiveAt", "2026-06-19 10:00:00");
+        payload.put("expiredAt", "2026-12-31 23:59:59");
+
+        repository.create(
+                MarketingAdminRepository.RecordType.COUPON_TEMPLATE,
+                payload
+        );
+
+        verify(mapper).upsertPromotionCouponTemplate(
+                eq("coupon_tpl_multi_scene"),
+                eq("多业态通用券"),
+                eq("ALL"),
+                eq("AMOUNT"),
+                eq("ENABLED"),
+                eq(5000L),
+                eq(1200L),
+                any(),
+                any(),
+                eq("ORDER"),
+                isNull(),
+                any(),
+                eq("STACKABLE"),
+                eq(true),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyString(),
+                anyString(),
+                any()
+        );
     }
 
     @Test
