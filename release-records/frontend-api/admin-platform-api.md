@@ -525,6 +525,9 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `POST/PUT /marketing/coupons` 保存模板时，如果前端只传 `applicableObjectIds` 未显式传 `targetScope`，后端会按对象集合推导并同步 promotion `target_scope/target_ids`；`stackingPolicyId` 也会回退同步到 `promotion_coupon_template.mutual_group_code`，保证小程序可用券过滤和互斥组试算使用真实模板口径。
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；大批量或无显式小批量收件人的任务返回 `taskStatus=ready`、`syncStatus=READY`，等待后续 worker，不伪造成成功。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
+- `POST /member-coupon-assets/{memberNo}/grant`、`POST /coupon-packages/{id}/grant`：目标会员若缺少小程序身份 `externalUserId`，直接返回 `400 ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED`，不再继续生成只存在于 CRM 表、但小程序不可见的券资产。
+- `PATCH /issue-tasks/{id}/operation`：同步执行任务命中未绑定小程序身份的会员时，收件人会记为 `FAILED`，失败原因固定为“目标会员未绑定小程序身份，不能同步小程序券资产”，不再静默当成功。
+- 该行为已随 `bcee91a` 发布到 UAT；当前外部匿名探针 `GET /api/admin-config/marketing/coupon-packages?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，服务健康检查 `GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`。
 - 券实例字段为 `couponNo/memberNo/memberName/memberPhone/couponTemplateId/batchId/issueTaskId/couponStatus/claimAt/lockedAt/redeemedAt/expiredAt/source`，其中 `memberPhone` 脱敏。
 - 三方券库存接口是管理后台库存域：写入 `admin_third_party_coupon_*` 表，不写 `crm_member_coupon_instance`、不创建 CRM 发券任务、不触发 BFF worker，也不对接智游宝/深大供应商 API。
 - 三方券批次 POST 只导入请求中真实提供的 `codes/codeRows/rows/items[]`，不会自动生成或 mock 券码；导入失败明细和码清单导出会生成真实 CSV 文件并记录导出任务。
