@@ -891,7 +891,7 @@ public class CrmMemberRepository {
                                    stock_available, extra_payload
                               FROM crm_entry_config_item
                              WHERE item_no = ?
-                               AND item_type IN ('EXCHANGE', 'COUPON')
+                               AND item_type = 'EXCHANGE'
                                AND status = 'ENABLED'
                                AND deleted = FALSE
                                AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
