@@ -4,6 +4,7 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
+import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.core.JacksonException;
@@ -91,7 +92,7 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
-    void executeLargeIssueTaskMovesToReadyWithoutSyncInstances() throws Exception {
+    void executeLargeIssueTaskRejectsAsyncWorkerFallback() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_issue_task", "task_large"),
                 new LinkedHashMap<>(Map.of(
@@ -109,24 +110,22 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
                 anyString(), any())).thenReturn(1);
-        when(mapper.upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
-                eq(10_000_000), eq(0), eq(0), any())).thenReturn(1);
-        when(mapper.insertIssueFlowLog(anyString(), eq("task_large"), any(), any(), eq("TASK_READY"),
-                eq("READY"), anyString(), anyString(), anyString(), any())).thenReturn(1);
 
-        Map<String, Object> response = repository.patchStatus(
+        assertThatThrownBy(() -> repository.patchStatus(
                 MarketingAdminRepository.RecordType.ISSUE_TASK,
                 "task_large",
                 Map.of("operation", "execute")
-        );
+        ))
+                .isInstanceOf(BizException.class)
+                .hasMessage("当前版本未启用异步发券 worker，请缩小到小批量同步任务后再执行")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED");
 
-        assertThat(response.get("taskStatus")).isEqualTo("ready");
-        assertThat(response.get("syncStatus")).isEqualTo("READY");
-        assertThat(response.get("workerRequired")).isEqualTo(true);
         verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
-        verify(mapper).upsertIssueShard(eq("task_large"), eq(0), eq("PENDING"),
-                eq(10_000_000), eq(0), eq(0), any());
+        verify(mapper, never()).upsertIssueShard(anyString(), anyInt(), anyString(), anyInt(), anyInt(), anyInt(), any());
+        verify(mapper, never()).insertIssueFlowLog(anyString(), eq("task_large"), any(), any(), eq("TASK_READY"),
+                eq("READY"), anyString(), anyString(), anyString(), any());
     }
 
     @Test

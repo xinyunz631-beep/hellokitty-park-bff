@@ -50,6 +50,10 @@ public class MarketingAdminRepository {
 
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE = "目标会员未绑定小程序身份，不能同步小程序券资产";
 
+    private static final String ISSUE_TASK_ASYNC_WORKER_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED";
+
+    private static final String ISSUE_TASK_ASYNC_WORKER_REQUIRED_MESSAGE = "当前版本未启用异步发券 worker，请缩小到小批量同步任务后再执行";
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -698,42 +702,7 @@ public class MarketingAdminRepository {
         String issueMode = normalizedIssueMode(payload, phones.size());
         int estimatedMembers = estimatedMembers(payload, phones.size());
         if (requiresWorker(issueMode, phones, estimatedMembers)) {
-            payload.put("issueMode", issueMode);
-            payload.put("taskStatus", "ready");
-            payload.put("syncStatus", "READY");
-            payload.put("workerRequired", true);
-            payload.put("readyReason", "P0 仅同步处理 SINGLE 或小批量 IMPORT/SEGMENT，当前任务等待异步 worker");
-            payload.put("successCount", 0);
-            payload.put("failCount", 0);
-            payload.put("skippedCount", 0);
-            payload.put("estimatedMembers", estimatedMembers);
-            appendOperation(RecordType.ISSUE_TASK, payload, operationDescription(operation), text(payload.get("readyReason")));
-            MarketingAdminRecords.MarketingRecord record = persist(RecordType.ISSUE_TASK, taskId, payload, now, false);
-            upsertCrmIssueTask(taskId, record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
-            if (estimatedMembers > 0) {
-                marketingAdminMapper.upsertIssueShard(
-                        taskId,
-                        0,
-                        "PENDING",
-                        estimatedMembers,
-                        0,
-                        0,
-                        now
-                );
-            }
-            marketingAdminMapper.insertIssueFlowLog(
-                    newFlowNo(),
-                    taskId,
-                    null,
-                    null,
-                    "TASK_READY",
-                    "READY",
-                    text(record.get("readyReason")),
-                    writeCrmJson(record),
-                    normalizeOperator(text(record.get("operator"))),
-                    now
-            );
-            return record;
+            throw new BizException(ISSUE_TASK_ASYNC_WORKER_REQUIRED_CODE, ISSUE_TASK_ASYNC_WORKER_REQUIRED_MESSAGE);
         }
         if (phones.isEmpty()) {
             throw new BizException("ADMIN_MARKETING_ISSUE_RECIPIENT_REQUIRED", "SINGLE 发券任务必须提供会员手机号");
