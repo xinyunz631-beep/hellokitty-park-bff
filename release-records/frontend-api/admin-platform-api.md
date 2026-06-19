@@ -634,6 +634,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
 - `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/channelUsers/cardAssets/transactionRecords/levelChangeRecords/benefitRecords/pointsRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords/storedValueRecords/cardStateRecords`。
 - `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
+- `GET /profiles/lookup` 和 `POST /profiles` 的手机号匹配口径现在会同时使用 `phoneCountryCode + phone`；当前端显式传区号时，跨区号同号会员不会再被误判成同一人。
 - `pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
 - `channelUsers` 来自 `crm_member_profile.platform/app_id/external_user_id`，只返回脱敏 `openId/externalUserId`，不作为运营主查询标识。
 - `transactionRecords` 来自 `park_order`，按 `memberNo` 和会员主表 `externalUserId` 匹配订单 `user_id/external_user_id`，返回 `transactionNo/type/source/storeName/occurredAt/amountCent/payMethod/orderNo`。
