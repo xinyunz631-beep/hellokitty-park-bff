@@ -44,14 +44,25 @@
 - APK 编译通过：
   - `export JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home'; ./gradlew testDebugUnitTest assembleDebug`
 
-## 待发布验证
+## UAT 发布结果
 
-- 需要发布模块：
+- 后端提交：`79c14fc feat(multi): 新增快速通自产码与商米票码核销链路`
+- 发布方式：服务器侧 Jenkins job shell fallback
+  - `python3 ~/.codex/skills/hellokitty-jenkins-deploy/scripts/run_server_job_shell.py --branch uat --module order --module admin-config --module bff --build-number codex-fast-pass-local-verifier-79c14fc`
+  - 说明：这次走的是 Jenkins 维护的服务器侧 shell 构建，不会生成普通 Jenkins Web 队列/Build 记录。
+- 已发布模块：
   - `hellokitty-park-order-service`
   - `hellokitty-park-admin-config-service`
   - `hellokitty-park-bff-service`
+- 运行验证：
+  - `https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`
+  - `GET /api/bff/verifier/ticket-verifications?page=1&pageSize=1&deviceNo=uat-smoke-device` 返回 `200 OK` 空列表
+  - `GET /api/admin-config/ticket-verifications?page=1&pageSize=1&deviceNo=uat-smoke-device` 返回 `200 OK` 空列表
+
+## 待 APK/业务联调复测
+
 - 商米 APK 需要重新打包安装。
-- UAT 重点复测：
+- 还需用真实快速通订单补 3 组业务复测：
   1. 快速通下单支付成功后，订单详情直接返回本地票码和二维码。
   2. 商米扫码核销后，订单详情 `ticketStatus/usedNum` 立即变化。
   3. 后台 `ticket/instances`、`ticket-verifications`、`orders/fulfillment/ticket-verifications` 与小程序订单详情同单一致。
