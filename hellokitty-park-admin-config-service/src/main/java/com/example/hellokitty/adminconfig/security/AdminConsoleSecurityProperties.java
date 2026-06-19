@@ -21,6 +21,8 @@ public class AdminConsoleSecurityProperties {
             "/api/admin-config/defaults",
             "/api/admin-config/coupon-verifications",
             "/api/admin-config/coupon-verifications/**",
+            "/api/admin-config/ticket-verifications",
+            "/api/admin-config/ticket-verifications/**",
             "/api/admin-config/cms/resources/active",
             "/api/admin-config/cms/resources/**",
             "/swagger-ui.html",

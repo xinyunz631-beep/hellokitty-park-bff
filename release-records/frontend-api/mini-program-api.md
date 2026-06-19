@@ -114,6 +114,13 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 文件 | POST | `/api/bff/files/images` | 登录 | `multipart/form-data`，part 名称 `file` | `BffImageUploadResponse` | 上传 JPEG、PNG、GIF、WebP 图片，最大 10MB，只返回图片 URL |
 
+### 商米票码核销
+
+| 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 商米核销 | POST | `/api/bff/verifier/ticket-verifications/verify` | 公开 | `BffVerifyCouponRequest`，字段仍为 `couponCode/deviceNo` | `BffCouponVerificationResponse` | 商米设备核销快速通自产票码；BFF 转发 admin-config 本地票码核销链路，不调用智游宝 |
+| 商米核销 | GET | `/api/bff/verifier/ticket-verifications` | 公开 | query `deviceNo`, `page=1`, `pageSize=100` | `List<BffCouponVerificationResponse>` | 按设备号查询快速通票码核销记录，返回本机最近核销明细 |
+
 ### 会员 CRM
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
@@ -192,7 +199,7 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
-| 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId` |
+| 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
 | 支付 | POST | `/api/bff/pay/prepay` | 登录 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
 | 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 

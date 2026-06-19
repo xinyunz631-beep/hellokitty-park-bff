@@ -170,6 +170,7 @@ public interface TicketAdminMapper {
             @Param("ticketNo") String ticketNo,
             @Param("orderNo") String orderNo,
             @Param("operationType") String operationType,
+            @Param("operatorType") String operatorType,
             @Param("operatorName") String operatorName,
             @Param("verifyPoint") String verifyPoint,
             @Param("beforeStatus") String beforeStatus,
@@ -185,14 +186,37 @@ public interface TicketAdminMapper {
 
     long countTicketVerificationRows(
             @Param("keyword") String keyword,
-            @Param("status") String status
+            @Param("status") String status,
+            @Param("verifyPoint") String verifyPoint
     );
 
     List<TicketVerificationRow> findTicketVerificationRows(
             @Param("keyword") String keyword,
             @Param("status") String status,
+            @Param("verifyPoint") String verifyPoint,
             @Param("limit") int limit,
             @Param("offset") int offset
+    );
+
+    TicketVerificationRow findLatestTicketVerificationRow(
+            @Param("ticketNo") String ticketNo,
+            @Param("verifyPoint") String verifyPoint
+    );
+
+    int updateLocalFulfillmentAfterVerify(
+            @Param("ticketNo") String ticketNo,
+            @Param("fulfillmentStatus") String fulfillmentStatus,
+            @Param("ticketStatus") String ticketStatus,
+            @Param("usedNum") int usedNum,
+            @Param("totalNum") int totalNum,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateLocalOrderStatusAfterVerify(
+            @Param("orderNo") String orderNo,
+            @Param("orderStatus") String orderStatus,
+            @Param("fulfillmentStatus") String fulfillmentStatus,
+            @Param("now") OffsetDateTime now
     );
 
     record TicketProductRow(

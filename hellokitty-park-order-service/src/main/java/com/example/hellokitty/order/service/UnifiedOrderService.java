@@ -26,6 +26,12 @@ import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRe
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoTicketOrder;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,14 +42,22 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +83,8 @@ public class UnifiedOrderService {
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
+
+    private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
 
     private final OrderCatalogMapper catalogMapper;
 
@@ -369,18 +385,21 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
                 row.orderNo(),
                 "TICKET",
-                "ZHIYOUBAO"
+                null
         );
+        OffsetDateTime now = OffsetDateTime.now();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(voucherPayload);
             fields.put("status", "REFUNDED");
             fields.put("ticketStatus", "REFUNDED");
-            Object responseFields = thirdpartyPayload.get("fields");
-            if (responseFields instanceof Map<?, ?> responseFieldMap) {
-                Object retreatBatchNo = responseFieldMap.get("retreatBatchNo");
-                if (retreatBatchNo != null) {
-                    fields.put("retreatBatchNo", String.valueOf(retreatBatchNo));
+            if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+                Object responseFields = thirdpartyPayload.get("fields");
+                if (responseFields instanceof Map<?, ?> responseFieldMap) {
+                    Object retreatBatchNo = responseFieldMap.get("retreatBatchNo");
+                    if (retreatBatchNo != null) {
+                        fields.put("retreatBatchNo", String.valueOf(retreatBatchNo));
+                    }
                 }
             }
             voucherPayload.put("fields", fields);
@@ -393,6 +412,28 @@ public class UnifiedOrderService {
                     toJson(voucherPayload),
                     null
             );
+        }
+        if (useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo()))) {
+            for (OrderLifecycleMapper.TicketInstanceRow ticketInstance : lifecycleMapper.findTicketInstancesByOrderNo(row.orderNo())) {
+                lifecycleMapper.updateTicketInstanceRefunded(ticketInstance.ticketNo(), "order-service", now);
+                lifecycleMapper.insertTicketInstanceOperationLog(
+                        nextBusinessNo("TL"),
+                        ticketInstance.ticketNo(),
+                        row.orderNo(),
+                        "refund",
+                        "success",
+                        "system",
+                        "order-service",
+                        "",
+                        ticketInstance.status(),
+                        "refunded",
+                        "ORDER_REFUND",
+                        "快速通票码退款关闭",
+                        toJson(jsonPayload("orderNo", row.orderNo(), "ticketNo", ticketInstance.ticketNo())),
+                        toJson(jsonPayload("status", "refunded", "refundStatus", "succeeded")),
+                        now
+                );
+            }
         }
     }
 
@@ -1019,6 +1060,10 @@ public class UnifiedOrderService {
     private void fulfillTicket(String orderNo) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
+        if (useLocalFastPassFulfillmentRows(items)) {
+            fulfillLocalFastPassTicket(row, items);
+            return;
+        }
         String fulfillmentNo = nextBusinessNo("FF");
         lifecycleMapper.insertFulfillment(
                 fulfillmentNo,
@@ -1080,6 +1125,115 @@ public class UnifiedOrderService {
                 "SYSTEM",
                 "thirdparty-service",
                 toJson(Map.of("vendor", "ZHIYOUBAO", "success", true))
+        );
+    }
+
+    private void fulfillLocalFastPassTicket(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int issuedCount = 0;
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            LocalDate visitDate = localDate(
+                    firstNonBlank(attributes.get("visitDate"), valueFromContext(row, "visitDate", null)),
+                    "快速通票务履约缺少 visitDate"
+            );
+            int totalUseTimes = positiveQuantity(item.quantity());
+            String ticketNo = nextBusinessNo("TK");
+            String qrCodePayload = ticketNo;
+            String codeImage = generateLocalTicketQrCodeImage(qrCodePayload);
+            String fulfillmentNo = nextBusinessNo("FF");
+            lifecycleMapper.insertFulfillment(
+                    fulfillmentNo,
+                    row.orderNo(),
+                    item.lineNo(),
+                    "TICKET",
+                    "TICKET_CODE",
+                    "WAIT_USE",
+                    "LOCAL",
+                    ticketNo,
+                    ticketNo,
+                    toJson(localTicketVoucherPayload(row, item, ticketNo, qrCodePayload, codeImage, visitDate, totalUseTimes)),
+                    null
+            );
+            lifecycleMapper.insertTicketInstance(
+                    ticketNo,
+                    row.orderNo(),
+                    item.lineNo(),
+                    firstNonBlank(attributes.get("productId"), attributes.get("productCode"), item.itemId()),
+                    firstNonBlank(attributes.get("productCode"), item.itemId()),
+                    item.itemName(),
+                    firstNonBlank(attributes.get("skuId"), ""),
+                    firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
+                    valueFromContext(row, "memberNo", ""),
+                    maskedName(firstNonBlank(valueFromContext(row, "memberName", ""), row.contactName())),
+                    maskedName(firstNonBlank(row.contactName(), valueFromContext(row, "contactName", ""))),
+                    maskedMobile(firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))),
+                    maskedCertificateNo(firstNonBlank(
+                            valueFromContext(row, "certificateNo", ""),
+                            valueFromContext(row, "idCard", ""),
+                            valueFromContext(row, "idNo", ""),
+                            valueFromContext(row, "cardNo", ""),
+                            firstNonBlank(attributes.get("certificateNo"), attributes.get("idCard"), attributes.get("idNo"),
+                                    attributes.get("cardNo"))
+                    )),
+                    toJson(localTicketTravelerSnapshot(row, attributes)),
+                    visitDate,
+                    visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
+                    visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                    "unused",
+                    qrCodePayload,
+                    totalUseTimes,
+                    totalUseTimes,
+                    0,
+                    "none",
+                    "miniProgram",
+                    "",
+                    now,
+                    toJson(jsonPayload(
+                            "source", "LOCAL_FAST_PASS",
+                            "fulfillmentNo", fulfillmentNo,
+                            "lineNo", item.lineNo()
+                    )),
+                    "order-service"
+            );
+            lifecycleMapper.insertTicketInstanceOperationLog(
+                    nextBusinessNo("TL"),
+                    ticketNo,
+                    row.orderNo(),
+                    "issue",
+                    "success",
+                    "system",
+                    "order-service",
+                    "",
+                    null,
+                    "unused",
+                    "LOCAL_FAST_PASS_ISSUE",
+                    "快速通自产码出票",
+                    toJson(jsonPayload("ticketNo", ticketNo, "orderNo", row.orderNo(), "lineNo", item.lineNo())),
+                    toJson(jsonPayload("status", "unused", "totalUseTimes", totalUseTimes)),
+                    now
+            );
+            issuedCount++;
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("vendor", "LOCAL", "success", true, "issuedCount", issuedCount))
         );
     }
 
@@ -1285,6 +1439,13 @@ public class UnifiedOrderService {
     ) {
         if (!"TICKET".equals(row.sceneType())) {
             return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
+        }
+        if (useLocalFastPassFulfillmentRows(items)) {
+            return jsonPayload(
+                    "vendor", "LOCAL",
+                    "status", "SKIPPED",
+                    "reason", "LOCAL_FAST_PASS"
+            );
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         String returnOrderCode = zhiyoubaoReturnOrderCode(row);
@@ -1696,11 +1857,11 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
                 row.orderNo(),
                 "TICKET",
-                "ZHIYOUBAO"
+                null
         );
         if (fulfillments.isEmpty()) {
             if (requireTicketVoucherImage && ticketVoucherShouldBeAvailable(row.orderStatus())) {
-                throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "智游宝票务凭证不存在");
+                throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
             }
             return List.of();
         }
@@ -1710,13 +1871,14 @@ public class UnifiedOrderService {
             Map<String, String> fields = voucherFields(payload);
             if (requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
-                    && !StringUtils.hasText(ticketVoucherImage(fields))) {
+                    && !StringUtils.hasText(ticketVoucherImage(fields))
+                    && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 fields = ensureTicketVoucherImage(fulfillment, payload, fields);
             }
             if (requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && !StringUtils.hasText(ticketVoucherImage(fields))) {
-                throw new BizException("ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE", "智游宝未返回可用门票二维码");
+                throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
             vouchers.add(ticketVoucher(fulfillment, fields));
         }
@@ -1734,10 +1896,11 @@ public class UnifiedOrderService {
         Map<String, Object> voucher = new LinkedHashMap<>();
         String ticketCode = firstNonBlank(fulfillment.voucherCode(),
                 firstField(fields, "ticketCode", "voucherCode", "couponCode", "code"));
-        voucher.put("source", "ZHIYOUBAO");
+        voucher.put("source", firstNonBlank(fulfillment.vendor(), "INTERNAL"));
         voucher.put("orderCode", firstNonBlank(firstField(fields, "orderCode", "orderNo"), fulfillment.vendorOrderNo(),
                 fulfillment.orderNo()));
         voucher.put("subOrderCode", firstNonBlank(firstField(fields, "subOrderCode", "subOrderNo"), fulfillment.lineNo()));
+        voucher.put("qrCodePayload", firstNonBlank(firstField(fields, "qrCodePayload", "payload", "voucherCode", "ticketCode"), ticketCode));
         voucher.put("ticketCode", ticketCode);
         voucher.put("voucherCode", firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
         voucher.put("codeImage", normalizeTicketVoucherImage(ticketVoucherImage(fields)));
@@ -1838,6 +2001,103 @@ public class UnifiedOrderService {
             return "data:image/jpeg;base64," + compactText;
         }
         return text;
+    }
+
+    private Map<String, Object> localTicketVoucherPayload(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.OrderItemRow item,
+            String ticketNo,
+            String qrCodePayload,
+            String codeImage,
+            LocalDate visitDate,
+            int totalUseTimes
+    ) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("ticketCode", ticketNo);
+        fields.put("voucherCode", ticketNo);
+        fields.put("qrCodePayload", qrCodePayload);
+        fields.put("codeImage", codeImage);
+        fields.put("ticketStatus", "WAIT_USE");
+        fields.put("usedNum", "0");
+        fields.put("totalNum", String.valueOf(totalUseTimes));
+        fields.put("orderCode", row.orderNo());
+        fields.put("subOrderCode", item.lineNo());
+        fields.put("visitDate", visitDate.toString());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("source", "LOCAL_FAST_PASS");
+        payload.put("ticketCode", ticketNo);
+        payload.put("voucherCode", ticketNo);
+        payload.put("qrCodePayload", qrCodePayload);
+        payload.put("fields", fields);
+        return payload;
+    }
+
+    private Map<String, Object> localTicketTravelerSnapshot(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> attributes
+    ) {
+        return jsonPayload(
+                "holderNameMasked", maskedName(firstNonBlank(row.contactName(), valueFromContext(row, "contactName", ""))),
+                "holderMobileMasked", maskedMobile(firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))),
+                "holderIdCardMasked", maskedCertificateNo(firstNonBlank(
+                        valueFromContext(row, "certificateNo", ""),
+                        valueFromContext(row, "idCard", ""),
+                        valueFromContext(row, "idNo", ""),
+                        valueFromContext(row, "cardNo", ""),
+                        firstNonBlank(attributes.get("certificateNo"), attributes.get("idCard"), attributes.get("idNo"),
+                                attributes.get("cardNo"))
+                ))
+        );
+    }
+
+    private String generateLocalTicketQrCodeImage(String payload) {
+        try {
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.MARGIN, 1);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            BitMatrix matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 320, 320, hints);
+            BufferedImage image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
+            for (int x = 0; x < matrix.getWidth(); x++) {
+                for (int y = 0; y < matrix.getHeight(); y++) {
+                    image.setRGB(x, y, matrix.get(x, y) ? Color.BLACK.getRGB() : Color.WHITE.getRGB());
+                }
+            }
+            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", outputStream);
+            return Base64.getEncoder().encodeToString(outputStream.toByteArray());
+        } catch (WriterException | java.io.IOException exception) {
+            throw new BizException("ORDER_TICKET_QR_CODE_GENERATE_FAILED", "快速通二维码生成失败");
+        }
+    }
+
+    private String maskedName(String value) {
+        String text = normalizeBlank(value);
+        if (text == null) {
+            return "";
+        }
+        if (text.length() <= 1) {
+            return "*";
+        }
+        if (text.length() == 2) {
+            return text.charAt(0) + "*";
+        }
+        return text.charAt(0) + "*" + text.charAt(text.length() - 1);
+    }
+
+    private String maskedMobile(String value) {
+        String text = normalizeBlank(value);
+        if (text == null || text.length() < 7) {
+            return "";
+        }
+        return text.substring(0, 3) + "****" + text.substring(text.length() - 4);
+    }
+
+    private String maskedCertificateNo(String value) {
+        String text = normalizeBlank(value);
+        if (text == null || text.length() < 8) {
+            return "";
+        }
+        return text.substring(0, 4) + "********" + text.substring(text.length() - 4);
     }
 
     private Map<String, String> voucherFields(Map<String, Object> payload) {
@@ -2087,6 +2347,9 @@ public class UnifiedOrderService {
         if (!"TICKET".equals(sceneType)) {
             return;
         }
+        if (useLocalFastPassFulfillmentItems(items)) {
+            return;
+        }
         for (OrderSubmitItem item : items) {
             Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
             String goodsCode = firstNonBlank(
@@ -2101,6 +2364,23 @@ public class UnifiedOrderService {
                 );
             }
         }
+    }
+
+    private boolean useLocalFastPassFulfillmentRows(List<OrderLifecycleMapper.OrderItemRow> items) {
+        return !items.isEmpty() && items.stream().allMatch(item -> isFastPassCategory(item.categoryId()));
+    }
+
+    private boolean useLocalFastPassFulfillmentItems(List<OrderSubmitItem> items) {
+        return !items.isEmpty() && items.stream().allMatch(item -> isFastPassCategory(item.categoryId()));
+    }
+
+    private boolean isFastPassCategory(String categoryId) {
+        String normalized = normalizeBlank(categoryId);
+        if (normalized == null) {
+            return false;
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        return "fastpass".equals(lower) || "fast_pass".equals(lower) || "fast-pass".equals(lower);
     }
 
     private void ensureOwned(OrderLifecycleMapper.OrderRow row, String userId) {

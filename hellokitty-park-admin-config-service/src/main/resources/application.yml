@@ -69,6 +69,8 @@ hellokitty:
         - /api/admin-config/verifier/auth/login
         - /api/admin-config/coupon-verifications
         - /api/admin-config/coupon-verifications/**
+        - /api/admin-config/ticket-verifications
+        - /api/admin-config/ticket-verifications/**
         - /api/admin-config/status
         - /api/admin-config/defaults
         - /api/admin-config/cms/resources/active

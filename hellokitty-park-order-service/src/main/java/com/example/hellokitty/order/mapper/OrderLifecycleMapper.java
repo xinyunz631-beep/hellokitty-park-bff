@@ -131,6 +131,37 @@ public interface OrderLifecycleMapper {
             @Param("errorMessage") String errorMessage
     );
 
+    int insertTicketInstance(
+            @Param("ticketNo") String ticketNo,
+            @Param("orderNo") String orderNo,
+            @Param("orderItemId") String orderItemId,
+            @Param("productId") String productId,
+            @Param("productCode") String productCode,
+            @Param("productName") String productName,
+            @Param("skuId") String skuId,
+            @Param("skuName") String skuName,
+            @Param("memberNo") String memberNo,
+            @Param("memberNameMasked") String memberNameMasked,
+            @Param("holderNameMasked") String holderNameMasked,
+            @Param("holderMobileMasked") String holderMobileMasked,
+            @Param("holderIdCardMasked") String holderIdCardMasked,
+            @Param("travelerSnapshot") String travelerSnapshot,
+            @Param("visitDate") LocalDate visitDate,
+            @Param("validStartAt") OffsetDateTime validStartAt,
+            @Param("validEndAt") OffsetDateTime validEndAt,
+            @Param("status") String status,
+            @Param("qrCodePayload") String qrCodePayload,
+            @Param("totalUseTimes") int totalUseTimes,
+            @Param("remainingUseTimes") int remainingUseTimes,
+            @Param("usedTimes") int usedTimes,
+            @Param("refundStatus") String refundStatus,
+            @Param("channel") String channel,
+            @Param("verifyPoint") String verifyPoint,
+            @Param("issuedAt") OffsetDateTime issuedAt,
+            @Param("extraPayload") String extraPayload,
+            @Param("operator") String operator
+    );
+
     int updateFulfillment(
             @Param("fulfillmentNo") String fulfillmentNo,
             @Param("fulfillmentStatus") String fulfillmentStatus,
@@ -158,6 +189,32 @@ public interface OrderLifecycleMapper {
             @Param("voucherCode") String voucherCode,
             @Param("voucherPayload") String voucherPayload,
             @Param("errorMessage") String errorMessage
+    );
+
+    List<TicketInstanceRow> findTicketInstancesByOrderNo(@Param("orderNo") String orderNo);
+
+    int updateTicketInstanceRefunded(
+            @Param("ticketNo") String ticketNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int insertTicketInstanceOperationLog(
+            @Param("logId") String logId,
+            @Param("ticketNo") String ticketNo,
+            @Param("orderNo") String orderNo,
+            @Param("operationType") String operationType,
+            @Param("operationStatus") String operationStatus,
+            @Param("operatorType") String operatorType,
+            @Param("operatorName") String operatorName,
+            @Param("verifyPoint") String verifyPoint,
+            @Param("beforeStatus") String beforeStatus,
+            @Param("afterStatus") String afterStatus,
+            @Param("reason") String reason,
+            @Param("remark") String remark,
+            @Param("requestSnapshot") String requestSnapshot,
+            @Param("responseSnapshot") String responseSnapshot,
+            @Param("operatedAt") OffsetDateTime operatedAt
     );
 
     int insertRefund(
@@ -245,6 +302,18 @@ public interface OrderLifecycleMapper {
             String voucherCode,
             String voucherPayload,
             String errorMessage
+    ) {
+    }
+
+    record TicketInstanceRow(
+            String ticketNo,
+            String orderNo,
+            String productName,
+            String status,
+            int totalUseTimes,
+            int remainingUseTimes,
+            int usedTimes,
+            String refundStatus
     ) {
     }
 }

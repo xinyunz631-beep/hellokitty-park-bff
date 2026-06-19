@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationResponse;
+import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
@@ -479,6 +481,7 @@ public class TicketAdminRepository {
                 row,
                 "void",
                 operator,
+                "admin",
                 row.verifyPoint(),
                 row.status(),
                 "voided",
@@ -502,6 +505,7 @@ public class TicketAdminRepository {
                 row,
                 "resend",
                 operator,
+                "admin",
                 row.verifyPoint(),
                 row.status(),
                 row.status(),
@@ -517,10 +521,11 @@ public class TicketAdminRepository {
         PageWindow window = pageWindow(page, size);
         String normalizedKeyword = trimToNull(keyword);
         String normalizedStatus = normalizeVerificationStatus(status);
-        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus);
+        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus, null);
         List<Map<String, Object>> list = ticketAdminMapper.findTicketVerificationRows(
                         normalizedKeyword,
                         normalizedStatus,
+                        null,
                         window.limit(),
                         window.offset()
                 )
@@ -536,6 +541,69 @@ public class TicketAdminRepository {
         String verifyPoint = defaultText(firstText(text(payload.get("verifyPoint")), text(payload.get("deviceNo"))), "admin-console");
         String operator = normalizeOperator(text(payload.get("operator")));
         String remark = defaultText(text(payload.get("remark")), "后台人工核销");
+        TicketInstanceRow updatedRow = verifyTicketInstance(
+                ticketNo,
+                verifyPoint,
+                operator,
+                "admin",
+                "后台人工核销",
+                remark,
+                payload
+        );
+        return toTicketInstance(updatedRow, true);
+    }
+
+    public CouponVerificationResponse deviceVerify(VerifyCouponRequest request) {
+        String ticketNo = requireText(text(request.couponCode()), "couponCode");
+        String deviceNo = requireText(text(request.deviceNo()), "deviceNo");
+        String operator = deviceOperatorName(deviceNo);
+        TicketInstanceRow updatedRow = verifyTicketInstance(
+                ticketNo,
+                deviceNo,
+                operator,
+                "device",
+                "商米设备核销",
+                "商米设备核销",
+                Map.of("ticketNo", ticketNo, "deviceNo", deviceNo)
+        );
+        TicketVerificationRow row = ticketAdminMapper.findLatestTicketVerificationRow(updatedRow.ticketNo(), deviceNo);
+        return row == null
+                ? new CouponVerificationResponse(
+                updatedRow.ticketNo(),
+                updatedRow.ticketNo(),
+                firstText(updatedRow.productName(), "快速通票码"),
+                "SUCCESS",
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE).toInstant().toEpochMilli(),
+                "核销成功"
+        )
+                : toDeviceVerificationRecord(row);
+    }
+
+    public List<CouponVerificationResponse> deviceVerificationRecords(String deviceNo, int page, int pageSize) {
+        String normalizedDeviceNo = requireText(trimToNull(deviceNo), "deviceNo");
+        PageWindow window = pageWindow(page, Math.min(pageSize, 100));
+        return ticketAdminMapper.findTicketVerificationRows(
+                        null,
+                        null,
+                        normalizedDeviceNo,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toDeviceVerificationRecord)
+                .toList();
+    }
+
+    private TicketInstanceRow verifyTicketInstance(
+            String ticketNo,
+            String verifyPoint,
+            String operator,
+            String operatorType,
+            String reason,
+            String remark,
+            Map<String, Object> payload
+    ) {
         TicketInstanceRow row = resolveTicketInstance(ticketNo);
         if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
             throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_STATUS_INVALID", "当前票码状态不允许核销");
@@ -556,15 +624,40 @@ public class TicketAdminRepository {
                 row,
                 "verify",
                 operator,
+                operatorType,
                 verifyPoint,
                 row.status(),
                 afterStatus,
-                "后台人工核销",
+                reason,
                 remark,
                 payload,
                 now
         );
-        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
+        TicketInstanceRow updatedRow = resolveTicketInstance(row.ticketNo());
+        syncLocalFastPassVerification(updatedRow, now);
+        return updatedRow;
+    }
+
+    private void syncLocalFastPassVerification(TicketInstanceRow row, OffsetDateTime now) {
+        VerificationTransition ticketTransition = transitionByUsage(row.usedTimes(), row.totalUseTimes());
+        ticketAdminMapper.updateLocalFulfillmentAfterVerify(
+                row.ticketNo(),
+                ticketTransition.fulfillmentStatus(),
+                ticketTransition.ticketStatus(),
+                row.usedTimes(),
+                row.totalUseTimes(),
+                now
+        );
+        List<TicketInstanceRow> orderRows = ticketAdminMapper.findTicketInstances(null, row.orderNo(), null, null, 200, 0);
+        int totalUseTimes = orderRows.stream().mapToInt(TicketInstanceRow::totalUseTimes).sum();
+        int usedTimes = orderRows.stream().mapToInt(TicketInstanceRow::usedTimes).sum();
+        VerificationTransition orderTransition = transitionByUsage(usedTimes, totalUseTimes);
+        ticketAdminMapper.updateLocalOrderStatusAfterVerify(
+                row.orderNo(),
+                orderTransition.orderStatus(),
+                orderTransition.fulfillmentStatus(),
+                now
+        );
     }
 
     private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
@@ -795,6 +888,18 @@ public class TicketAdminRepository {
         return view;
     }
 
+    private CouponVerificationResponse toDeviceVerificationRecord(TicketVerificationRow row) {
+        return new CouponVerificationResponse(
+                row.logId(),
+                row.ticketNo(),
+                firstText(row.productName(), "快速通票码"),
+                toFrontendVerificationStatus(row.operationStatus()),
+                firstText(row.operatorName(), deviceOperatorName(row.verifyPoint())),
+                row.operatedAt() == null ? 0L : row.operatedAt().toInstant().toEpochMilli(),
+                firstText(row.remark(), row.reason(), "核销成功")
+        );
+    }
+
     private TicketInventoryDayView synthesizeInventoryDay(
             TicketProductRow product,
             TicketProductView.SkuRule skuRule,
@@ -851,6 +956,7 @@ public class TicketAdminRepository {
             TicketInstanceRow row,
             String operationType,
             String operator,
+            String operatorType,
             String verifyPoint,
             String beforeStatus,
             String afterStatus,
@@ -870,6 +976,7 @@ public class TicketAdminRepository {
                 row.ticketNo(),
                 row.orderNo(),
                 operationType,
+                operatorType,
                 operator,
                 verifyPoint,
                 beforeStatus,
@@ -1195,6 +1302,10 @@ public class TicketAdminRepository {
         return StringUtils.hasText(value) ? value.trim() : "system";
     }
 
+    private String deviceOperatorName(String deviceNo) {
+        return "设备-" + requireText(deviceNo, "deviceNo");
+    }
+
     private String requireText(String value, String field) {
         if (!StringUtils.hasText(value)) {
             throw new BizException("ADMIN_TICKET_PARAM_INVALID", field + " 不能为空");
@@ -1238,6 +1349,19 @@ public class TicketAdminRepository {
     }
 
     private record PageWindow(int limit, int offset) {
+    }
+
+    private VerificationTransition transitionByUsage(int usedTimes, int totalUseTimes) {
+        if (totalUseTimes > 0 && usedTimes >= totalUseTimes) {
+            return new VerificationTransition("USED", "USED", "FULFILLED");
+        }
+        if (usedTimes > 0) {
+            return new VerificationTransition("PART_USED", "PART_USED", "PART_USED");
+        }
+        return new VerificationTransition("WAIT_USE", "WAIT_USE", "WAIT_USE");
+    }
+
+    private record VerificationTransition(String ticketStatus, String orderStatus, String fulfillmentStatus) {
     }
 
     private record InventoryIdentity(String productCode, String skuId, LocalDate date, String timeSlot) {

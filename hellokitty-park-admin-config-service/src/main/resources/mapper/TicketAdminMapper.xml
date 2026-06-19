@@ -652,7 +652,7 @@
             #{orderNo},
             #{operationType},
             'success',
-            'admin',
+            #{operatorType},
             #{operatorName},
             #{verifyPoint},
             #{beforeStatus},
@@ -690,6 +690,9 @@
         <if test="status != null">
            AND l.operation_status = #{status}
         </if>
+        <if test="verifyPoint != null">
+           AND l.verify_point = #{verifyPoint}
+        </if>
         <if test="keyword != null">
            AND (l.log_id ILIKE CONCAT('%', #{keyword}, '%')
                 OR l.ticket_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -724,4 +727,57 @@
          ORDER BY l.operated_at DESC, l.id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
+
+    <select id="findLatestTicketVerificationRow" resultMap="TicketVerificationRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               t.product_name,
+               l.operation_status,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+         WHERE l.operation_type = 'verify'
+           AND l.ticket_no = #{ticketNo}
+           AND (#{verifyPoint} IS NULL OR #{verifyPoint} = '' OR l.verify_point = #{verifyPoint})
+         ORDER BY l.operated_at DESC, l.id DESC
+         LIMIT 1
+    </select>
+
+    <update id="updateLocalFulfillmentAfterVerify">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               voucher_payload = jsonb_set(
+                   jsonb_set(
+                       jsonb_set(
+                           jsonb_set(COALESCE(voucher_payload, '{}'::jsonb), '{ticketStatus}', to_jsonb(#{ticketStatus}::text), true),
+                           '{fields,ticketStatus}', to_jsonb(#{ticketStatus}::text), true
+                       ),
+                       '{fields,usedNum}', to_jsonb(#{usedNum}::text), true
+                   ),
+                   '{fields,totalNum}', to_jsonb(#{totalNum}::text), true
+               ),
+               updated_at = #{now},
+               version = version + 1
+         WHERE scene_type = 'TICKET'
+           AND vendor = 'LOCAL'
+           AND voucher_code = #{ticketNo}
+    </update>
+
+    <update id="updateLocalOrderStatusAfterVerify">
+        UPDATE park_order
+           SET order_status = #{orderStatus},
+               fulfillment_status = #{fulfillmentStatus},
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           AND order_status IN ('WAIT_USE', 'PART_USED', 'USED')
+    </update>
 </mapper>

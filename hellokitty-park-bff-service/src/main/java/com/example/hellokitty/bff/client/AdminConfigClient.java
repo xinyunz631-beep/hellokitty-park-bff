@@ -236,4 +236,20 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @RequestParam("pageSize") int pageSize,
             @RequestParam("deviceNo") String deviceNo
     );
+
+    /**
+     * 通过后台核销服务核销本地快速通票码，并保留设备核销记录。
+     */
+    @PostMapping("/ticket-verifications/verify")
+    ApiResponse<BffCouponVerificationResponse> verifyTicket(@RequestBody BffVerifyCouponRequest request);
+
+    /**
+     * 按设备号查询后台保存的快速通票码核销记录。
+     */
+    @GetMapping("/ticket-verifications")
+    ApiResponse<List<BffCouponVerificationResponse>> ticketVerificationRecords(
+            @RequestParam("page") int page,
+            @RequestParam("pageSize") int pageSize,
+            @RequestParam("deviceNo") String deviceNo
+    );
 }

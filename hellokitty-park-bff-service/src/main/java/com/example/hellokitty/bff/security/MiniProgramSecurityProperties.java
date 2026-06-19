@@ -20,6 +20,8 @@ public class MiniProgramSecurityProperties {
             "/api/bff/auth/refresh",
             "/api/bff/verifier/coupon-verifications",
             "/api/bff/verifier/coupon-verifications/**",
+            "/api/bff/verifier/ticket-verifications",
+            "/api/bff/verifier/ticket-verifications/**",
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",

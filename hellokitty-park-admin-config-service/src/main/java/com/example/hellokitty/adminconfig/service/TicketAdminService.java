@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.service;
 
+import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationResponse;
+import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
@@ -173,5 +175,16 @@ public class TicketAdminService {
     @RateLimited(resource = "admin-config-ticket-verification-manual")
     public Map<String, Object> manualVerify(Map<String, Object> request) {
         return ticketAdminRepository.manualVerify(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-verification-device")
+    public CouponVerificationResponse verifyByDevice(VerifyCouponRequest request) {
+        return ticketAdminRepository.deviceVerify(request);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-verification-device-list")
+    public List<CouponVerificationResponse> deviceVerificationRecords(String deviceNo, int page, int pageSize) {
+        return ticketAdminRepository.deviceVerificationRecords(deviceNo, page, pageSize);
     }
 }

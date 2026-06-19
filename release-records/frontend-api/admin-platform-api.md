@@ -161,12 +161,14 @@
 - UAT 文件写入 `/opt/hellokitty-park/static/ng`，由 Nginx 的 `/ng/` 路径公开读取。
 - 前端上传成功后使用响应中的 `url` 回填 `imageUrl`、`mobileImageUrl` 等业务字段。
 
-### 商米券码核销
+### 商米核销
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 核销 | POST | `/api/admin-config/coupon-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 抢占 CRM 券码处理权后，本地标记券码已使用，并通过 `thirdparty-service` 上报深大券订单 |
 | 核销记录 | GET | `/api/admin-config/coupon-verifications` | query `deviceNo`, `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询指定设备号的核销记录，单页最大 100 条 |
+| 票码核销 | POST | `/api/admin-config/ticket-verifications/verify` | `VerifyCouponRequest` | `CouponVerificationResponse` | 核销快速通自产票码，并同步 `admin_ticket_instance`、`park_order_fulfillment`、`park_order` 的状态 |
+| 票码核销记录 | GET | `/api/admin-config/ticket-verifications` | query `deviceNo`, `page=1`, `pageSize=100` | `List<CouponVerificationResponse>` | 查询指定设备号的快速通票码核销记录，单页最大 100 条 |
 
 核销规则：
 
@@ -177,6 +179,8 @@
 - APK 只提交券码和设备编号；设备号即交易员展示名，不再要求商米核销登录。
 - APK 只核销小程序 CRM 券：后端从 `admin_marketing_coupon_code` 读取券金额，按实际抵扣金额生成深大券订单；不调用智游宝。
 - 深大券订单上报失败时，核销记录仍按 CRM 本地核销成功返回，`message` 会包含“深大券订单待补偿”；后台补偿链路继续处理三方失败。
+- 快速通自产票码走 `/api/admin-config/ticket-verifications/**`，同样是设备直连公开接口，但它只核销本地票码实例，不写 CRM 券核销表，也不调用智游宝或深大。
+- 快速通票码核销成功后，服务端会同时更新 `admin_ticket_instance`、`admin_ticket_instance_operation_log`、`park_order_fulfillment`、`park_order`，确保小程序订单详情和后台票码实例状态一致。
 
 ### 深大商城库存同步
 

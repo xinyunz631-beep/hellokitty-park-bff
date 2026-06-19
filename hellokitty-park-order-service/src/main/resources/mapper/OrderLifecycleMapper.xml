@@ -62,6 +62,19 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="TicketInstanceRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$TicketInstanceRow">
+        <constructor>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_use_times" javaType="_int"/>
+            <arg column="remaining_use_times" javaType="_int"/>
+            <arg column="used_times" javaType="_int"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <sql id="OrderColumns">
         order_no,
         user_id,
@@ -243,6 +256,26 @@
         )
     </insert>
 
+    <insert id="insertTicketInstance">
+        INSERT INTO admin_ticket_instance (
+            ticket_no, order_no, order_item_id, product_id, product_code, product_name,
+            sku_id, sku_name, member_no, member_name_masked, holder_name_masked,
+            holder_mobile_masked, holder_id_card_masked, traveler_snapshot, visit_date,
+            valid_start_at, valid_end_at, status, qr_code_payload, total_use_times,
+            remaining_use_times, used_times, refund_status, channel, verify_point,
+            issued_at, extra_payload, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{ticketNo}, #{orderNo}, #{orderItemId}, #{productId}, #{productCode}, #{productName},
+            #{skuId}, #{skuName}, #{memberNo}, #{memberNameMasked}, #{holderNameMasked},
+            #{holderMobileMasked}, #{holderIdCardMasked}, CAST(#{travelerSnapshot} AS jsonb), #{visitDate},
+            #{validStartAt}, #{validEndAt}, #{status}, #{qrCodePayload}, #{totalUseTimes},
+            #{remainingUseTimes}, #{usedTimes}, #{refundStatus}, #{channel}, #{verifyPoint},
+            #{issuedAt}, CAST(#{extraPayload} AS jsonb), #{operator}, #{operator}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+            FALSE, 0
+        )
+    </insert>
+
     <update id="updateFulfillment">
         UPDATE park_order_fulfillment
            SET fulfillment_status = #{fulfillmentStatus},
@@ -270,6 +303,14 @@
            <if test="vendor != null and vendor != ''">
              AND vendor = #{vendor}
            </if>
+         ORDER BY id ASC
+    </select>
+
+    <select id="findTicketInstancesByOrderNo" resultMap="TicketInstanceRowMap">
+        SELECT ticket_no, order_no, product_name, status, total_use_times, remaining_use_times, used_times, refund_status
+          FROM admin_ticket_instance
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
          ORDER BY id ASC
     </select>
 
@@ -320,6 +361,57 @@
                version = version + 1
          WHERE fulfillment_no = #{fulfillmentNo}
     </update>
+
+    <update id="updateTicketInstanceRefunded">
+        UPDATE admin_ticket_instance
+           SET status = 'refunded',
+               refund_status = 'succeeded',
+               remaining_use_times = 0,
+               refunded_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertTicketInstanceOperationLog">
+        INSERT INTO admin_ticket_instance_operation_log (
+            log_id,
+            ticket_no,
+            order_no,
+            operation_type,
+            operation_status,
+            operator_type,
+            operator_name,
+            verify_point,
+            before_status,
+            after_status,
+            reason,
+            remark,
+            request_snapshot,
+            response_snapshot,
+            operated_at,
+            created_at
+        ) VALUES (
+            #{logId},
+            #{ticketNo},
+            #{orderNo},
+            #{operationType},
+            #{operationStatus},
+            #{operatorType},
+            #{operatorName},
+            #{verifyPoint},
+            #{beforeStatus},
+            #{afterStatus},
+            #{reason},
+            #{remark},
+            CAST(#{requestSnapshot} AS jsonb),
+            CAST(#{responseSnapshot} AS jsonb),
+            #{operatedAt},
+            #{operatedAt}
+        )
+    </insert>
 
     <insert id="insertRefund">
         INSERT INTO park_order_refund (
