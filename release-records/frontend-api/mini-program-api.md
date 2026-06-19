@@ -134,8 +134,8 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
-| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；不接收 `memberNo/openId/phone/externalUserId/userId` |
-| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源 |
+| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；不接收 `memberNo/openId/phone/externalUserId/userId` |
+| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源；折扣券模板同时返回 `discountPercent/maxDiscountCent` |
 
 ### CRM 会员功能入口
 
