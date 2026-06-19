@@ -28,4 +28,11 @@
 
 ## 验证
 
-- 待发布后补 UAT 验证结果。
+- 本地编译：`mvn -q -DskipTests -pl hellokitty-park-bff-service,hellokitty-park-pay-service -am compile`
+- 已提交 `94d87f6` 并推送 `uat`
+- 已通过服务器侧 Jenkins job shell fallback 发布 `bff,pay`
+- UAT：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` -> `200 UP`
+  - `POST /api/bff/orders/{orderNo}/pay` 匿名带 `appId` 请求 -> `401 AUTH_TOKEN_MISSING`
+  - `POST /api/bff/pay/prepay` 匿名带 `appId` 请求 -> `401 AUTH_TOKEN_MISSING`
+- 说明：当前已证明发布后的 BFF 路由、鉴权和 pay-service 链路在线；真实多小程序 `appId` 预支付主体校验仍需带登录态的真实订单联调。
