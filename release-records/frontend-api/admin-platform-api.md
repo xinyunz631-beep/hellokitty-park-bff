@@ -462,8 +462,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 活动 | PUT | `/api/admin-config/marketing/campaigns/{id}` | `MarketingCampaignPayload` | `MarketingRecord` | 编辑营销活动 |
 | 优惠券模板 | GET | `/api/admin-config/marketing/coupons` | query `keyword?`, `publishStatus?`, `couponType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券面、有效期、适用范围和发放规则 |
 | 优惠券模板 | GET | `/api/admin-config/marketing/coupons/{id}` | path `id=couponTemplateId/dbId` | `MarketingRecord` | 查询优惠券模板详情 |
-| 优惠券模板 | POST | `/api/admin-config/marketing/coupons` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 新增优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板 |
-| 优惠券模板 | PUT | `/api/admin-config/marketing/coupons/{id}` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 编辑优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板 |
+| 优惠券模板 | POST | `/api/admin-config/marketing/coupons` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 新增优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL` |
+| 优惠券模板 | PUT | `/api/admin-config/marketing/coupons/{id}` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 编辑优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL` |
 | 券包 | GET | `/api/admin-config/marketing/coupon-packages` | query `keyword?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券包模板和会员券包记录 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages` | `MarketingCouponPackagePayload` | `MarketingRecord` | 新增券包 |
 | 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包 |
