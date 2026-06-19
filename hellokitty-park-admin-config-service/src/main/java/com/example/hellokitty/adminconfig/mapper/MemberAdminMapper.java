@@ -15,6 +15,8 @@ public interface MemberAdminMapper {
 
     long countProfiles(
             @Param("keyword") String keyword,
+            @Param("memberNoKeyword") String memberNoKeyword,
+            @Param("phoneKeyword") String phoneKeyword,
             @Param("levelCode") String levelCode,
             @Param("memberType") String memberType,
             @Param("sourceChannel") String sourceChannel,
@@ -25,6 +27,8 @@ public interface MemberAdminMapper {
 
     List<MemberProfileRow> findProfileRows(
             @Param("keyword") String keyword,
+            @Param("memberNoKeyword") String memberNoKeyword,
+            @Param("phoneKeyword") String phoneKeyword,
             @Param("levelCode") String levelCode,
             @Param("memberType") String memberType,
             @Param("sourceChannel") String sourceChannel,

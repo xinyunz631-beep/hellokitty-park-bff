@@ -82,6 +82,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * 管理后台会员中心仓库。
@@ -112,6 +113,10 @@ public class MemberAdminRepository {
     private static final Set<String> EXPORT_OBJECTS = Set.of("profile", "profiles", "address", "code", "change", "blacklist", "asset");
 
     private static final Set<String> CHANGE_TYPES = Set.of("phone", "level", "points", "asset", "freeze", "blacklist", "status");
+
+    private static final Pattern PHONE_KEYWORD_PATTERN = Pattern.compile("\\d{7,15}");
+
+    private static final Pattern MEMBER_NO_KEYWORD_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{5,}");
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
@@ -159,8 +164,14 @@ public class MemberAdminRepository {
     ) {
         PageWindow window = pageWindow(page, size);
         String normalizedStatus = normalizeOptionalMemberStatus(status);
+        String normalizedKeyword = trimToNull(keyword);
+        String phoneKeyword = exactPhoneKeyword(normalizedKeyword);
+        String memberNoKeyword = exactMemberNoKeyword(normalizedKeyword);
+        String fuzzyKeyword = phoneKeyword != null || memberNoKeyword != null ? null : normalizedKeyword;
         long total = memberAdminMapper.countProfiles(
-                trimToNull(keyword),
+                fuzzyKeyword,
+                memberNoKeyword,
+                phoneKeyword,
                 trimToNull(levelCode),
                 normalizeOptionalMemberType(memberType),
                 trimToNull(sourceChannel),
@@ -169,7 +180,9 @@ public class MemberAdminRepository {
                 normalizedStatus
         );
         List<ProfileView> list = memberAdminMapper.findProfileRows(
-                        trimToNull(keyword),
+                        fuzzyKeyword,
+                        memberNoKeyword,
+                        phoneKeyword,
                         trimToNull(levelCode),
                         normalizeOptionalMemberType(memberType),
                         trimToNull(sourceChannel),
@@ -2739,6 +2752,23 @@ public class MemberAdminRepository {
 
     private String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String exactPhoneKeyword(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        String compact = normalized.replaceAll("[\\s-]", "");
+        return PHONE_KEYWORD_PATTERN.matcher(compact).matches() ? compact : null;
+    }
+
+    private String exactMemberNoKeyword(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        return MEMBER_NO_KEYWORD_PATTERN.matcher(normalized).matches() ? normalized : null;
     }
 
     private String maskSensitiveId(String value) {

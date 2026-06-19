@@ -497,10 +497,20 @@
 
     <sql id="ProfileFilters">
         WHERE p.deleted = FALSE
-        <if test="keyword != null">
-           AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%')
-                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
-                OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+        <if test="keyword != null or memberNoKeyword != null or phoneKeyword != null">
+           AND (
+                <trim prefixOverrides="OR">
+                    <if test="memberNoKeyword != null">
+                       OR p.member_no = #{memberNoKeyword}
+                    </if>
+                    <if test="phoneKeyword != null">
+                       OR p.phone = #{phoneKeyword}
+                    </if>
+                    <if test="keyword != null">
+                       OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                    </if>
+                </trim>
+           )
         </if>
         <if test="levelCode != null">
            AND p.level_code = #{levelCode}
