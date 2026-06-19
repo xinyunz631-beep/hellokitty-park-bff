@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -210,6 +211,8 @@ public interface MarketingAdminMapper {
             @Param("status") String status,
             @Param("thresholdAmountCent") long thresholdAmountCent,
             @Param("discountAmountCent") long discountAmountCent,
+            @Param("discountPercent") BigDecimal discountPercent,
+            @Param("maxDiscountCent") Long maxDiscountCent,
             @Param("targetScope") String targetScope,
             @Param("targetIds") String targetIds,
             @Param("mutualGroupCode") String mutualGroupCode,

@@ -28,6 +28,8 @@
         <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="stackable" property="stackable"/>
         <result column="holiday_available" property="holidayAvailable"/>
@@ -53,6 +55,8 @@
         <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
         <result column="target_scope" property="targetScope"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="stackable" property="stackable"/>
@@ -126,8 +130,19 @@
         SELECT
             c.coupon_instance_no AS coupon_no,
             c.template_no,
+            ct.template_name AS coupon_name,
             p.external_user_id AS user_id,
             COALESCE(NULLIF(c.scene_type, ''), 'ALL') AS scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.valid_start_at,
+            LEAST(COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
             c.coupon_status,
             c.issued_at,
             c.locked_at,
@@ -179,6 +194,8 @@
                 ct.coupon_type,
                 ct.threshold_amount_cent,
                 ct.discount_amount_cent,
+                ct.discount_percent,
+                ct.max_discount_cent,
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
@@ -226,6 +243,8 @@
                 ct.coupon_type,
                 ct.threshold_amount_cent,
                 ct.discount_amount_cent,
+                ct.discount_percent,
+                ct.max_discount_cent,
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
@@ -262,6 +281,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
@@ -298,6 +319,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
@@ -332,6 +355,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
@@ -512,6 +537,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,

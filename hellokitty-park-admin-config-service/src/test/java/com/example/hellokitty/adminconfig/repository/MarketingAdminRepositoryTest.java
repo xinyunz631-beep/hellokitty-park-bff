@@ -11,6 +11,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -257,11 +258,11 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
-    void createCouponTemplateSyncsPromotionTargetIdsAndStackingPolicy() throws Exception {
+    void createCouponTemplateSyncsPromotionTargetIdsStackingPolicyAndDiscountFields() throws Exception {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyLong(), anyLong(), anyString(), any(), anyString(), anyString(),
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), anyString(),
                 anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
@@ -269,9 +270,11 @@ class MarketingAdminRepositoryTest {
         payload.put("couponTemplateId", "coupon_tpl_item");
         payload.put("couponCode", "COUPON_ITEM");
         payload.put("title", "指定商品券");
-        payload.put("couponType", "amount");
-        payload.put("amount", 1800);
+        payload.put("couponType", "discount");
+        payload.put("amount", 0);
         payload.put("thresholdAmount", 6800);
+        payload.put("discountRate", 8.5);
+        payload.put("discountUpperAmount", 18000);
         payload.put("applicableBusinessTypes", List.of("mall"));
         payload.put("applicableObjectIds", List.of("mall_spu_001", "mall_spu_001", "ticket_family_day_2026"));
         payload.put("stackingPolicyId", "mutex_default");
@@ -287,14 +290,18 @@ class MarketingAdminRepositoryTest {
         ArgumentCaptor<String> targetScopeCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> targetIdsCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> mutualGroupCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<BigDecimal> discountPercentCaptor = ArgumentCaptor.forClass(BigDecimal.class);
+        ArgumentCaptor<Long> maxDiscountCentCaptor = ArgumentCaptor.forClass(Long.class);
         verify(mapper).upsertPromotionCouponTemplate(
                 eq("coupon_tpl_item"),
                 eq("指定商品券"),
                 eq("MALL"),
-                eq("AMOUNT"),
+                eq("PERCENT"),
                 eq("ENABLED"),
                 eq(6800L),
-                eq(1800L),
+                eq(0L),
+                discountPercentCaptor.capture(),
+                maxDiscountCentCaptor.capture(),
                 targetScopeCaptor.capture(),
                 targetIdsCaptor.capture(),
                 mutualGroupCaptor.capture(),
@@ -313,6 +320,8 @@ class MarketingAdminRepositoryTest {
         assertThat(targetScopeCaptor.getValue()).isEqualTo("ITEM");
         assertThat(targetIdsCaptor.getValue()).isEqualTo("[\"mall_spu_001\",\"ticket_family_day_2026\"]");
         assertThat(mutualGroupCaptor.getValue()).isEqualTo("mutex_default");
+        assertThat(discountPercentCaptor.getValue()).isEqualByComparingTo("85.00");
+        assertThat(maxDiscountCentCaptor.getValue()).isEqualTo(18000L);
     }
 
     @Test

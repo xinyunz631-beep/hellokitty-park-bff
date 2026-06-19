@@ -22,6 +22,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -872,6 +874,8 @@ public class MarketingAdminRepository {
                         payload.get("amountCent"),
                         payload.get("amount")
                 ), 0L),
+                promotionDiscountPercent(payload),
+                promotionMaxDiscountCent(payload),
                 targetScope,
                 targetIds,
                 trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")), text(payload.get("stackingPolicyId")))),
@@ -943,6 +947,33 @@ public class MarketingAdminRepository {
             return null;
         }
         return writeJsonValue(targetIds, List.of());
+    }
+
+    private BigDecimal promotionDiscountPercent(Map<String, Object> payload) {
+        BigDecimal parsed = decimalValue(firstNonNull(
+                payload.get("discountPercent"),
+                payload.get("discountRate")
+        ));
+        if (parsed == null || parsed.signum() <= 0) {
+            return null;
+        }
+        BigDecimal normalized = parsed.compareTo(BigDecimal.TEN) <= 0
+                ? parsed.multiply(BigDecimal.TEN)
+                : parsed;
+        return normalized.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Long promotionMaxDiscountCent(Map<String, Object> payload) {
+        Object value = firstNonNull(
+                payload.get("maxDiscountCent"),
+                payload.get("discountUpperAmountCent"),
+                payload.get("discountUpperAmount")
+        );
+        if (value == null) {
+            return null;
+        }
+        long parsed = longValue(value, -1L);
+        return parsed >= 0 ? parsed : null;
     }
 
     private void upsertCrmIssueTask(String taskId, Map<String, Object> payload, OffsetDateTime now, String source) {
@@ -2232,6 +2263,27 @@ public class MarketingAdminRepository {
             return Long.parseLong(String.valueOf(value).trim());
         } catch (NumberFormatException ignored) {
             return defaultValue;
+        }
+    }
+
+    private BigDecimal decimalValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+        if (value instanceof Number number) {
+            return BigDecimal.valueOf(number.doubleValue());
+        }
+        String text = trimToNull(String.valueOf(value));
+        if (text == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 

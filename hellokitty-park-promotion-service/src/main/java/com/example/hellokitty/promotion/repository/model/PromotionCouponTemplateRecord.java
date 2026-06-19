@@ -1,5 +1,6 @@
 package com.example.hellokitty.promotion.repository.model;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 /**
@@ -13,6 +14,8 @@ public class PromotionCouponTemplateRecord {
     private String couponType;
     private Long thresholdAmountCent;
     private Long discountAmountCent;
+    private BigDecimal discountPercent;
+    private Long maxDiscountCent;
     private String targetScope;
     private String mutualGroupCode;
     private Boolean stackable;
@@ -72,6 +75,22 @@ public class PromotionCouponTemplateRecord {
 
     public void setDiscountAmountCent(Long discountAmountCent) {
         this.discountAmountCent = discountAmountCent;
+    }
+
+    public BigDecimal getDiscountPercent() {
+        return discountPercent;
+    }
+
+    public void setDiscountPercent(BigDecimal discountPercent) {
+        this.discountPercent = discountPercent;
+    }
+
+    public Long getMaxDiscountCent() {
+        return maxDiscountCent;
+    }
+
+    public void setMaxDiscountCent(Long maxDiscountCent) {
+        this.maxDiscountCent = maxDiscountCent;
     }
 
     public String getTargetScope() {
