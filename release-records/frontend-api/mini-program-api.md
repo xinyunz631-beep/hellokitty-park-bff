@@ -134,7 +134,7 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
-| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；不接收 `memberNo/openId/phone/externalUserId/userId` |
+| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；不接收 `memberNo/openId/phone/externalUserId/userId` |
 | 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源 |
 
 ### CRM 会员功能入口
@@ -446,7 +446,8 @@ X-Body-Sha256
 
 - `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
 - `GET /api/bff/promotion/coupons/available`：前端只传业务条件 `sceneType/orderAmountCent/itemIds/skuIds/visitDate/checkInDate/checkOutDate`，当前用户由 BFF 从 token 派生。`itemIds/skuIds` 可重复 query 或逗号分隔；后端按 `promotion_coupon_template.target_scope=ITEM/SKU` 和 `target_ids` 过滤目标商品券，整单券不受影响。管理端券模板若只传 `applicableObjectIds`，后端会在保存时推导并同步真实 `target_scope/target_ids`，不再默认写成 `ORDER`。
-- `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。
+- `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。`member/coupons` 读取前会把当前 token 用户缺失在 `promotion_member_coupon`、但仍存在于 CRM 券实例表的历史券按用户懒同步。
+- `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/coupons/refund-return`：同样先以当前 token 用户做历史 CRM 券懒同步，再继续可用券过滤或退款退券，不要求前端补任何用户标识。
 - `POST /api/bff/promotion/lock|confirm|release|coupons/claim|coupons/exchange|coupons/refund-return`：前端只传业务字段；BFF 会移除顶层 `userId/memberNo/openId/phone/externalUserId` 后注入当前 token 用户，promotion-service 会校验快照或券资产归属。
 - `POST /api/bff/promotion/coupons/exchange` 依赖 promotion-service `promotion_coupon_exchange_code` 真实兑换码表；没有可用兑换码时返回 `PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE`，不 mock 兑换成功。
 - `POST /api/bff/pay/prepay`：前端不传 `userUuid`、`channelOpenId`、`payerId`；BFF 内部根据 token 写入微信 openId 或支付宝 userId。
