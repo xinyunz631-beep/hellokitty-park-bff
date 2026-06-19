@@ -59,8 +59,8 @@ public class MarketingAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-marketing-code-generate")
-    public List<MarketingAdminRecords.MarketingRecord> generateCodes(Map<String, Object> payload) {
-        return marketingAdminRepository.generateCodes(payload);
+    public MarketingAdminRecords.MarketingRecord generateCodesResult(Map<String, Object> payload) {
+        return marketingAdminRepository.generateCodesResult(payload);
     }
 
     @Transactional
@@ -73,6 +73,24 @@ public class MarketingAdminService {
     @RateLimited(resource = "admin-config-marketing-package-grant")
     public MarketingAdminRecords.MarketingRecord grantPackage(String id, Map<String, Object> payload) {
         return marketingAdminRepository.grantPackage(id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-package-copy")
+    public MarketingAdminRecords.MarketingRecord copyCouponPackage(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.copyCouponPackage(id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-package-operation")
+    public MarketingAdminRecords.MarketingRecord operateCouponPackage(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.operateCouponPackage(id, payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-package-batch-create")
+    public MarketingAdminRecords.MarketingRecord createCouponPackageBatch(String id, Map<String, Object> payload) {
+        return marketingAdminRepository.createCouponPackageBatch(id, payload);
     }
 
     @RateLimited(resource = "admin-config-marketing-task-recipient-list")

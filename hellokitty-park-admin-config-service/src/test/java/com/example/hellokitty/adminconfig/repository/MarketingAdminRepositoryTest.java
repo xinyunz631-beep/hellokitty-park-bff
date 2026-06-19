@@ -88,9 +88,132 @@ class MarketingAdminRepositoryTest {
         verify(mapper).insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
                 eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
                 anyString(), any());
-        assertThat(response.get("availableStock")).isEqualTo(9);
-        assertThat(response.get("instanceCount")).isEqualTo(1);
+        Map<String, Object> packageView = repository.detail(MarketingAdminRepository.RecordType.COUPON_PACKAGE, "package_1");
+        assertThat(packageView.get("availableStock")).isEqualTo(9);
+        assertThat(packageView.get("instanceCount")).isEqualTo(1);
+        assertThat(response.get("successCount")).isEqualTo(1);
+        assertThat(response.get("packageNos")).asList().hasSize(1);
         assertThat(response).doesNotContainKeys("openId", "externalUserId", "memberId");
+    }
+
+    @Test
+    void generateCodesResultReturnsSummaryObject() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> response = repository.generateCodesResult(Map.of(
+                "batchId", "batch_1",
+                "codePrefix", "FAST",
+                "generateTotal", 2
+        ));
+
+        assertThat(response.get("batchId")).isEqualTo("batch_1");
+        assertThat(response.get("codeBatchId")).isEqualTo("batch_1");
+        assertThat(response.get("codePrefix")).isEqualTo("FAST");
+        assertThat(response.get("taskStatus")).isEqualTo("completed");
+        assertThat(response.get("syncStatus")).isEqualTo("COMPLETED");
+        assertThat(response.get("createdCount")).isEqualTo(2);
+        assertThat(response.get("successCount")).isEqualTo(2);
+        assertThat(response.get("failCount")).isEqualTo(0);
+        assertThat(response.get("createdCodeRecordIds")).asList().hasSize(2);
+    }
+
+    @Test
+    void copyCouponPackageResetsPackageStateAndItems() throws Exception {
+        Map<String, Object> packagePayload = new LinkedHashMap<>();
+        packagePayload.put("packageId", "package_1");
+        packagePayload.put("packageCode", "package_1");
+        packagePayload.put("packageName", "生日券包");
+        packagePayload.put("packageStatus", "active");
+        packagePayload.put("lockStatus", "batchRelated");
+        packagePayload.put("totalStock", 20);
+        packagePayload.put("availableStock", 8);
+        packagePayload.put("batchCount", 3);
+        packagePayload.put("instanceCount", 5);
+        packagePayload.put("issuedPackageCount", 5);
+        packagePayload.put("linkedBatchIds", List.of("batch_1"));
+        packagePayload.put("memberRecords", List.of(Map.of("packageNo", "PKG001")));
+        packagePayload.put("riskTags", List.of("需要复核"));
+        packagePayload.put("packageItems", List.of(Map.of(
+                "itemId", "pkg_item_old",
+                "couponTemplateId", "coupon_tpl_1",
+                "batchId", "batch_1",
+                "quantity", 1
+        )));
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                packagePayload
+        ));
+
+        Map<String, Object> response = repository.copyCouponPackage("package_1", Map.of(
+                "packageName", "生日券包副本"
+        ));
+
+        assertThat(response.get("packageId")).isNotEqualTo("package_1");
+        assertThat(response.get("packageName")).isEqualTo("生日券包副本");
+        assertThat(response.get("packageStatus")).isEqualTo("draft");
+        assertThat(response.get("lockStatus")).isEqualTo("editable");
+        assertThat(response.get("availableStock")).isEqualTo(20);
+        assertThat(response.get("batchCount")).isEqualTo(0);
+        assertThat(response.get("instanceCount")).isEqualTo(0);
+        assertThat(response.get("issuedPackageCount")).isEqualTo(0);
+        assertThat(response.get("linkedBatchIds")).asList().isEmpty();
+        assertThat(response.get("memberRecords")).asList().isEmpty();
+        assertThat(response.get("riskTags")).asList().isEmpty();
+        assertThat(response.get("packageItems")).asList().hasSize(1);
+        assertThat(((Map<?, ?>) ((List<?>) response.get("packageItems")).get(0)).get("itemId")).isNotEqualTo("pkg_item_old");
+    }
+
+    @Test
+    void operateCouponPackageChangesPackageStatusFlow() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStatus", "active",
+                        "publishStatus", "published",
+                        "availableStock", 12,
+                        "riskTags", List.of("原始标签")
+                ))
+        ));
+
+        Map<String, Object> response = repository.operateCouponPackage("package_1", Map.of(
+                "operationType", "void",
+                "remark", "运营作废"
+        ));
+
+        assertThat(response.get("packageStatus")).isEqualTo("voided");
+        assertThat(response.get("publishStatus")).isEqualTo("offline");
+        assertThat(response.get("availableStock")).isEqualTo(0);
+        assertThat(response.get("riskTags")).asList().contains("原始标签", "人工作废");
+    }
+
+    @Test
+    void createCouponPackageBatchLinksPackageAndLocksTemplate() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStatus", "draft",
+                        "lockStatus", "editable",
+                        "batchCount", 0,
+                        "linkedBatchIds", List.of()
+                ))
+        ));
+
+        Map<String, Object> batch = repository.createCouponPackageBatch("package_1", Map.of(
+                "batchName", "618券包批次",
+                "remark", "运营建批"
+        ));
+
+        assertThat(batch.get("templateId")).isEqualTo("package_1");
+        assertThat(batch.get("templateTitle")).isEqualTo("生日券包");
+        Map<String, Object> packageView = repository.detail(MarketingAdminRepository.RecordType.COUPON_PACKAGE, "package_1");
+        assertThat(packageView.get("packageStatus")).isEqualTo("active");
+        assertThat(packageView.get("lockStatus")).isEqualTo("batchRelated");
+        assertThat(packageView.get("batchCount")).isEqualTo(1);
+        assertThat(packageView.get("linkedBatchIds")).asList().hasSize(1);
     }
 
     @Test

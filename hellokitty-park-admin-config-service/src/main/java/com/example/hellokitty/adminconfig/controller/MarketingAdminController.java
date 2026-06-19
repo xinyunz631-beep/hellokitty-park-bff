@@ -137,14 +137,34 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.grantPackage(id, payload));
     }
 
-    @PatchMapping("/coupon-packages/{id}/operation")
-    @Operation(summary = "运营会员券包实例", description = "按 packageNo 聚合包内真实会员券实例，支持作废、标记过期和释放锁定。")
-    @RateLimited(resource = "admin-config-http-marketing-package-operation")
-    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateCouponPackageInstance(
+    @PostMapping("/coupon-packages/{id}/copy")
+    @Operation(summary = "复制券包模板", description = "复制券包主数据和包内券配置，重置关联批次、会员实例和风险标签。")
+    @RateLimited(resource = "admin-config-http-marketing-package-copy")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> copyCouponPackage(
             @PathVariable String id,
             @RequestBody(required = false) Map<String, Object> payload
     ) {
-        return ApiResponse.ok(marketingAdminService.operateCouponPackageInstance(id, payload));
+        return ApiResponse.ok(marketingAdminService.copyCouponPackage(id, payload));
+    }
+
+    @PatchMapping("/coupon-packages/{id}/operation")
+    @Operation(summary = "操作券包模板状态", description = "支持停用、作废、恢复和归档券包模板，保留历史投放和会员券包实例记录。")
+    @RateLimited(resource = "admin-config-http-marketing-package-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateCouponPackage(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.operateCouponPackage(id, payload));
+    }
+
+    @PostMapping("/coupon-packages/{id}/batches")
+    @Operation(summary = "创建券包批次", description = "基于券包模板创建券包批次，并同步回写模板的关联批次和冻结状态。")
+    @RateLimited(resource = "admin-config-http-marketing-package-batch-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createCouponPackageBatch(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.createCouponPackageBatch(id, payload));
     }
 
     @GetMapping("/coupon-package-instances")
@@ -159,6 +179,16 @@ public class MarketingAdminController {
     @RateLimited(resource = "admin-config-http-marketing-package-instance-detail")
     public ApiResponse<MarketingAdminRecords.MarketingRecord> couponPackageInstance(@PathVariable String packageNo) {
         return ApiResponse.ok(marketingAdminService.couponPackageInstance(packageNo));
+    }
+
+    @PatchMapping("/coupon-package-instances/{packageNo}/operation")
+    @Operation(summary = "运营会员券包实例", description = "按 packageNo 聚合包内真实会员券实例，支持作废、标记过期和释放锁定。")
+    @RateLimited(resource = "admin-config-http-marketing-package-instance-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateCouponPackageInstance(
+            @PathVariable String packageNo,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.operateCouponPackageInstance(packageNo, payload));
     }
 
     @GetMapping("/coupon-instances")
@@ -272,10 +302,10 @@ public class MarketingAdminController {
     @PostMapping("/coupon-codes/generate")
     @Operation(summary = "生成自有券码")
     @RateLimited(resource = "admin-config-http-marketing-code-generate")
-    public ApiResponse<List<MarketingAdminRecords.MarketingRecord>> generateCouponCodes(
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> generateCouponCodes(
             @RequestBody(required = false) Map<String, Object> payload
     ) {
-        return ApiResponse.ok(marketingAdminService.generateCodes(payload == null ? Map.of() : payload));
+        return ApiResponse.ok(marketingAdminService.generateCodesResult(payload == null ? Map.of() : payload));
     }
 
     @PostMapping("/coupon-codes/import")

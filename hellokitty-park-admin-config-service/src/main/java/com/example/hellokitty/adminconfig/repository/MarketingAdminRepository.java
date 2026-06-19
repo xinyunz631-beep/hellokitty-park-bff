@@ -167,9 +167,32 @@ public class MarketingAdminRepository {
         return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
     }
 
-    public List<MarketingAdminRecords.MarketingRecord> generateCodes(Map<String, Object> payload) {
+    public MarketingAdminRecords.MarketingRecord generateCodesResult(Map<String, Object> payload) {
         int count = boundedCount(intValue(payload.get("generateTotal"), intValue(payload.get("successCount"), 1)));
-        return createCouponCodes(payload, count, "self", "generate");
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Object> request = mutablePayload(payload);
+        String batchNo = firstText(text(request.get("batchNo")), text(request.get("importBatchNo")), "GEN_" + now.toInstant().toEpochMilli());
+        request.put("importBatchNo", batchNo);
+        List<MarketingAdminRecords.MarketingRecord> records = createCouponCodes(request, count, "self", "generate");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("batchId", text(request.get("batchId")));
+        result.put("codeBatchId", firstText(text(request.get("batchId")), batchNo));
+        result.put("batchNo", batchNo);
+        result.put("codePrefix", firstText(text(request.get("codePrefix")), "HKP"));
+        result.put("taskStatus", "completed");
+        result.put("syncStatus", "COMPLETED");
+        result.put("generateTotal", count);
+        result.put("createdCount", records.size());
+        result.put("successCount", records.size());
+        result.put("failCount", 0);
+        result.put("duplicateCount", 0);
+        result.put("skippedCount", 0);
+        result.put("createdCodeRecordIds", records.stream()
+                .map(record -> text(record.get("codeRecordId")))
+                .filter(StringUtils::hasText)
+                .toList());
+        result.put("createdAt", formatTime(now));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(result));
     }
 
     public List<MarketingAdminRecords.MarketingRecord> importCodes(Map<String, Object> payload) {
@@ -213,15 +236,108 @@ public class MarketingAdminRepository {
         upsertCrmIssueTask(taskId, completedRecord, now, "PACKAGE_GRANT");
 
         next.put("issuedPackageCount", intValue(next.get("issuedPackageCount"), 0) + sendNumber);
-        next.put("instanceCount", intValue(next.get("instanceCount"), 0) + result.successCount());
+        next.put("instanceCount", intValue(next.get("instanceCount"), 0) + sendNumber);
         if ("finite".equals(text(next.get("packageStockMode")))) {
-            next.put("availableStock", Math.max(0, intValue(next.get("availableStock"), 0) - result.successCount()));
+            next.put("availableStock", Math.max(0, intValue(next.get("availableStock"), 0) - sendNumber));
         }
         List<Object> memberRecords = listValue(next.get("memberRecords"));
         memberRecords.add(packageGrantRecord(row.recordId(), packageNo, taskId, request, member, result.successCount(), now));
         next.put("memberRecords", memberRecords);
         appendOperation(type, next, "赠送券包", text(request.get("remark")));
-        return persist(type, row.recordId(), next, now, false);
+        persist(type, row.recordId(), next, now, false);
+        return couponPackageGrantResult(taskId, packageNo, member, sendNumber, result, completedRecord, now);
+    }
+
+    public MarketingAdminRecords.MarketingRecord copyCouponPackage(String identity, Map<String, Object> payload) {
+        RecordType type = RecordType.COUPON_PACKAGE;
+        MarketingRow row = resolve(type, identity);
+        Map<String, Object> source = readPayload(row.payload());
+        Map<String, Object> request = mutablePayload(payload);
+        OffsetDateTime now = OffsetDateTime.now();
+        String recordId = type.prefix() + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> next = new LinkedHashMap<>(source);
+        next.put("packageId", recordId);
+        next.put("packageCode", recordId);
+        next.put("packageName", firstText(text(request.get("packageName")), title(type, source) + "副本"));
+        next.put("packageStatus", "draft");
+        next.put("lockStatus", "editable");
+        next.put("availableStock", intValue(source.get("totalStock"), 0));
+        next.put("batchCount", 0);
+        next.put("instanceCount", 0);
+        next.put("issuedPackageCount", 0);
+        next.put("redeemedPackageCount", 0);
+        next.put("linkedBatchIds", List.of());
+        next.put("linkedActivityIds", List.of());
+        next.put("linkedCampaignIds", List.of());
+        next.put("memberRecords", List.of());
+        next.put("riskTags", List.of());
+        next.put("publishStatus", "draft");
+        next.put("packageItems", cloneCouponPackageItems(source.get("packageItems")));
+        next.put("auditRecords", List.of(operationRecord("copy", "复制券包模板")));
+        return persist(type, recordId, next, now, true);
+    }
+
+    public MarketingAdminRecords.MarketingRecord operateCouponPackage(String identity, Map<String, Object> payload) {
+        RecordType type = RecordType.COUPON_PACKAGE;
+        MarketingRow row = resolve(type, identity);
+        Map<String, Object> next = readPayload(row.payload());
+        Map<String, Object> request = mutablePayload(payload);
+        String operation = normalizeCouponPackageOperation(request);
+        next.putAll(request);
+        next.put("operationType", operation);
+        switch (operation) {
+            case "stop" -> {
+                next.put("packageStatus", "stopped");
+                next.put("publishStatus", "offline");
+            }
+            case "void" -> {
+                next.put("packageStatus", "voided");
+                next.put("publishStatus", "offline");
+                next.put("availableStock", 0);
+                List<String> riskTags = new ArrayList<>(new LinkedHashSet<>(stringList(next.get("riskTags"))));
+                riskTags.add("人工作废");
+                next.put("riskTags", riskTags);
+            }
+            case "restore" -> {
+                next.put("packageStatus", "active");
+                next.put("publishStatus", "published");
+            }
+            case "archive" -> {
+                next.put("packageStatus", "archived");
+                next.put("publishStatus", "archived");
+            }
+            default -> throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_OPERATION_INVALID", "券包模板动作不支持：" + operation);
+        }
+        appendOperation(type, next, couponPackageOperationDescription(operation), firstText(text(request.get("remark")), text(request.get("voidReason"))));
+        return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
+    }
+
+    public MarketingAdminRecords.MarketingRecord createCouponPackageBatch(String identity, Map<String, Object> payload) {
+        MarketingRow row = resolve(RecordType.COUPON_PACKAGE, identity);
+        Map<String, Object> packagePayload = readPayload(row.payload());
+        Map<String, Object> request = mutablePayload(payload);
+        OffsetDateTime now = OffsetDateTime.now();
+        String batchId = RecordType.COUPON_BATCH.prefix() + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> batchPayload = new LinkedHashMap<>(request);
+        batchPayload.put("batchId", batchId);
+        batchPayload.putIfAbsent("templateId", row.recordId());
+        batchPayload.putIfAbsent("templateTitle", title(RecordType.COUPON_PACKAGE, packagePayload));
+        MarketingAdminRecords.MarketingRecord batch = persist(RecordType.COUPON_BATCH, batchId, batchPayload, now, true);
+
+        Map<String, Object> nextPackage = new LinkedHashMap<>(packagePayload);
+        if ("draft".equals(text(nextPackage.get("packageStatus")))) {
+            nextPackage.put("packageStatus", "active");
+        }
+        if ("editable".equals(text(nextPackage.get("lockStatus")))) {
+            nextPackage.put("lockStatus", "batchRelated");
+        }
+        nextPackage.put("batchCount", intValue(nextPackage.get("batchCount"), 0) + 1);
+        List<String> linkedBatchIds = new ArrayList<>(new LinkedHashSet<>(stringList(nextPackage.get("linkedBatchIds"))));
+        linkedBatchIds.add(firstText(text(batch.get("batchId")), batchId));
+        nextPackage.put("linkedBatchIds", linkedBatchIds);
+        appendOperation(RecordType.COUPON_PACKAGE, nextPackage, "创建券包批次", firstText(text(request.get("remark")), "券包批次已创建"));
+        persist(RecordType.COUPON_PACKAGE, row.recordId(), nextPackage, now, false);
+        return batch;
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> recipients(String identity, Map<String, String> query) {
@@ -2016,6 +2132,45 @@ public class MarketingAdminRepository {
         return record;
     }
 
+    private MarketingAdminRecords.MarketingRecord couponPackageGrantResult(
+            String taskId,
+            String packageNo,
+            MemberProfileRow member,
+            int sendNumber,
+            IssueExecutionResult issueResult,
+            MarketingAdminRecords.MarketingRecord taskRecord,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("taskId", taskId);
+        result.put("memberNo", member.memberNo());
+        result.put("memberName", member.memberName());
+        result.put("memberPhone", member.memberPhone());
+        result.put("packageNos", issueResult.successCount() > 0 ? List.of(packageNo) : List.of());
+        result.put("successCount", issueResult.failCount() > 0 ? 0 : sendNumber);
+        result.put("failCount", issueResult.failCount() > 0 ? sendNumber : 0);
+        result.put("skippedCount", issueResult.skippedCount());
+        result.put("taskStatus", taskRecord.get("taskStatus"));
+        result.put("syncStatus", taskRecord.get("syncStatus"));
+        result.put("createdAt", formatTime(now));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(result));
+    }
+
+    private List<Object> cloneCouponPackageItems(Object value) {
+        List<Object> items = listValue(value);
+        List<Object> cloned = new ArrayList<>();
+        for (Object item : items) {
+            if (item instanceof Map<?, ?> map) {
+                Map<String, Object> next = stringMap(map);
+                next.put("itemId", "pkg_item_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+                cloned.add(next);
+            } else {
+                cloned.add(item);
+            }
+        }
+        return cloned;
+    }
+
     private Map<String, Object> operationRecord(String action, String description) {
         Map<String, Object> record = new LinkedHashMap<>();
         record.put("id", "marketing_op_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
@@ -2441,6 +2596,28 @@ public class MarketingAdminRepository {
         };
     }
 
+    private String normalizeCouponPackageOperation(Map<String, Object> payload) {
+        String value = firstNonBlank(
+                text(payload.get("operationType")),
+                text(payload.get("operation")),
+                text(payload.get("action")),
+                text(payload.get("operateType")),
+                text(payload.get("packageStatus")),
+                text(payload.get("status"))
+        );
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_OPERATION_REQUIRED", "operationType 不能为空");
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return switch (normalized) {
+            case "stop", "stopped", "offline", "disable", "disabled" -> "stop";
+            case "void", "voided", "cancel", "canceled", "cancelled" -> "void";
+            case "restore", "resume", "recover", "active", "published" -> "restore";
+            case "archive", "archived" -> "archive";
+            default -> throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_OPERATION_INVALID", "券包模板动作不支持：" + value);
+        };
+    }
+
     private String normalizeCouponInstanceOperation(Map<String, Object> payload) {
         String value = firstNonBlank(
                 text(payload.get("operationType")),
@@ -2495,6 +2672,16 @@ public class MarketingAdminRepository {
             case "unfreeze" -> "解冻券实例";
             case "refundReturn" -> "人工退款返还";
             default -> "操作券实例";
+        };
+    }
+
+    private String couponPackageOperationDescription(String operation) {
+        return switch (operation) {
+            case "stop" -> "停用券包";
+            case "void" -> "作废券包";
+            case "restore" -> "恢复券包";
+            case "archive" -> "归档券包";
+            default -> "操作券包";
         };
     }
 
