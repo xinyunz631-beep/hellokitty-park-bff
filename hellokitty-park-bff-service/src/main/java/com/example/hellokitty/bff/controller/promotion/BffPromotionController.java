@@ -3,22 +3,28 @@ package com.example.hellokitty.bff.controller.promotion;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * BFF 促销接口，只做安全校验后的内部转发。
@@ -29,6 +35,8 @@ import java.util.Set;
 public class BffPromotionController {
 
     private static final Logger log = LoggerFactory.getLogger(BffPromotionController.class);
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
 
     private static final Set<String> FRONTEND_IDENTITY_FIELDS = Set.of(
             "userId",
@@ -39,9 +47,11 @@ public class BffPromotionController {
     );
 
     private final PromotionClient promotionClient;
+    private final ObjectMapper objectMapper;
 
-    public BffPromotionController(PromotionClient promotionClient) {
+    public BffPromotionController(PromotionClient promotionClient, ObjectMapper objectMapper) {
         this.promotionClient = promotionClient;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -56,7 +66,7 @@ public class BffPromotionController {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.quote sceneType={} itemCount={}",
                 payload.get("sceneType"), collectionSize(payload.get("items")));
-        return promotionClient.quote(payload);
+        return promotionResponse(() -> promotionClient.quote(payload), "PROMOTION_QUOTE_FAILED", "促销试算服务暂不可用");
     }
 
     /**
@@ -71,7 +81,7 @@ public class BffPromotionController {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.lock quoteSnapshotNo={} orderNo={}",
                 payload.get("quoteSnapshotNo"), payload.get("orderNo"));
-        return promotionClient.lock(payload);
+        return promotionResponse(() -> promotionClient.lock(payload), "PROMOTION_LOCK_FAILED", "促销锁定服务暂不可用");
     }
 
     /**
@@ -86,7 +96,7 @@ public class BffPromotionController {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.confirm promotionSnapshotNo={} orderNo={} payNo={}",
                 payload.get("promotionSnapshotNo"), payload.get("orderNo"), payload.get("payNo"));
-        return promotionClient.confirm(payload);
+        return promotionResponse(() -> promotionClient.confirm(payload), "PROMOTION_CONFIRM_FAILED", "促销核销服务暂不可用");
     }
 
     /**
@@ -101,7 +111,7 @@ public class BffPromotionController {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.release promotionSnapshotNo={} orderNo={} reason={}",
                 payload.get("promotionSnapshotNo"), payload.get("orderNo"), payload.get("reason"));
-        return promotionClient.release(payload);
+        return promotionResponse(() -> promotionClient.release(payload), "PROMOTION_RELEASE_FAILED", "促销释放服务暂不可用");
     }
 
     /**
@@ -115,7 +125,11 @@ public class BffPromotionController {
     ) {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.coupons.claim templateNo={}", payload.get("templateNo"));
-        return hideCurrentUser(promotionClient.claimCoupon(payload));
+        return hideCurrentUser(promotionResponse(
+                () -> promotionClient.claimCoupon(payload),
+                "PROMOTION_COUPON_CLAIM_FAILED",
+                "优惠券领取服务暂不可用"
+        ));
     }
 
     /**
@@ -129,7 +143,11 @@ public class BffPromotionController {
     ) {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.coupons.exchange");
-        return hideCurrentUser(promotionClient.exchangeCoupon(payload));
+        return hideCurrentUser(promotionResponse(
+                () -> promotionClient.exchangeCoupon(payload),
+                "PROMOTION_COUPON_EXCHANGE_FAILED",
+                "优惠券兑换服务暂不可用"
+        ));
     }
 
     /**
@@ -144,7 +162,11 @@ public class BffPromotionController {
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.coupons.refund-return orderNo={} refundNo={}",
                 payload.get("orderNo"), payload.get("refundNo"));
-        return hideCurrentUser(promotionClient.refundReturnCoupons(payload));
+        return hideCurrentUser(promotionResponse(
+                () -> promotionClient.refundReturnCoupons(payload),
+                "PROMOTION_COUPON_REFUND_RETURN_FAILED",
+                "退款退券服务暂不可用"
+        ));
     }
 
     /**
@@ -193,6 +215,50 @@ public class BffPromotionController {
             sanitized.remove("userId");
         }
         return new ApiResponse<>(response.success(), response.code(), response.message(), sanitized);
+    }
+
+    private <T> ApiResponse<T> promotionResponse(
+            Supplier<ApiResponse<T>> supplier,
+            String fallbackCode,
+            String fallbackMessage
+    ) {
+        try {
+            return supplier.get();
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, fallbackCode, fallbackMessage);
+        }
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), fallbackCode);
+            String message = firstText(asString(response.get("message")), fallbackMessage);
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return fallbackEmpty();
+    }
+
+    private String fallbackEmpty() {
+        return "";
     }
 
     private int collectionSize(Object value) {

@@ -25,6 +25,10 @@ public record CrmEntryConfigItemView(
         OffsetDateTime startAt,
         OffsetDateTime endAt,
         String extraPayload,
+        String templateNo,
+        String couponTemplateId,
+        String exchangeCode,
+        Integer couponQuantity,
         String description,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt

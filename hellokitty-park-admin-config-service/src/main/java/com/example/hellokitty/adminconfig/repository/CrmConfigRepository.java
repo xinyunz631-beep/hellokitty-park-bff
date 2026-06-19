@@ -12,6 +12,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -19,7 +20,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -554,6 +557,21 @@ public class CrmConfigRepository {
     }
 
     private CrmEntryConfigItemView mapEntryConfigItem(ResultSet rs, int rowNum) throws SQLException {
+        String extraPayloadText = rs.getString("extra_payload");
+        Map<String, Object> extraPayload = readExtraPayload(extraPayloadText);
+        String couponTemplateId = firstText(
+                stringValue(extraPayload.get("couponTemplateId")),
+                stringValue(extraPayload.get("exchangeCouponTemplateId"))
+        );
+        String templateNo = firstText(
+                stringValue(extraPayload.get("templateNo")),
+                couponTemplateId
+        );
+        String exchangeCode = firstText(stringValue(extraPayload.get("exchangeCode")));
+        Integer couponQuantity = positiveInteger(firstNonNull(
+                extraPayload.get("couponQuantity"),
+                extraPayload.get("exchangeCouponQuantity")
+        ));
         return new CrmEntryConfigItemView(
                 rs.getString("item_no"),
                 rs.getString("item_type"),
@@ -573,11 +591,66 @@ public class CrmConfigRepository {
                 rs.getString("status"),
                 rs.getObject("start_at", OffsetDateTime.class),
                 rs.getObject("end_at", OffsetDateTime.class),
-                rs.getString("extra_payload"),
+                extraPayloadText,
+                templateNo,
+                couponTemplateId,
+                exchangeCode,
+                couponQuantity,
                 rs.getString("description"),
                 rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("updated_at", OffsetDateTime.class)
         );
+    }
+
+    private Map<String, Object> readExtraPayload(String payload) {
+        if (!StringUtils.hasText(payload)) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(payload, new TypeReference<LinkedHashMap<String, Object>>() {
+            });
+        } catch (JacksonException exception) {
+            log.warn("解析 CRM 入口 extraPayload 失败 message={}", exception.getMessage());
+            return Map.of();
+        }
+    }
+
+    private Object firstNonNull(Object... values) {
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private Integer positiveInteger(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            int parsed = Integer.parseInt(String.valueOf(value));
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private String stringValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     private Long nullableLong(ResultSet rs, String column) throws SQLException {

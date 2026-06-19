@@ -671,9 +671,9 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| CRM 入口 | GET | `/api/admin-config/crm/entries/items` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询会员功能入口全量配置 |
-| CRM 入口 | GET | `/api/admin-config/crm/entries/items/active` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询启用会员功能入口配置，前台展示使用 |
-| CRM 入口 | GET | `/api/admin-config/crm/entries/items/{itemNo}` | path `itemNo` | `CrmEntryConfigItemView` | 查询会员功能入口配置详情 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询会员功能入口全量配置；券类/兑换类入口会显式回填 `templateNo/couponTemplateId/exchangeCode/couponQuantity`，不用只靠 `extraPayload` 排查动作字段 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items/active` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 查询启用会员功能入口配置，前台展示使用；券类/兑换类入口同样显式返回动作字段 |
+| CRM 入口 | GET | `/api/admin-config/crm/entries/items/{itemNo}` | path `itemNo` | `CrmEntryConfigItemView` | 查询会员功能入口配置详情；券类/兑换类详情显式返回 `templateNo/couponTemplateId/exchangeCode/couponQuantity` |
 | CRM 入口 | POST | `/api/admin-config/crm/entries/items` | `CrmEntryConfigItemUpsertRequest` | `CrmEntryConfigItemView` | 新增或更新商城、领券、兑换、酒店、服务入口配置 |
 | CRM 入口 | DELETE | `/api/admin-config/crm/entries/items/{itemNo}` | path `itemNo` | `null` | 软删除会员功能入口配置 |
 | CRM 入口 P1 兼容 | GET | `/api/admin-config/crm/p1/items` | query `itemType=SERVICE` | `List<CrmEntryConfigItemView>` | 兼容 hkp-admin fbfd497；等价于 `/crm/entries/items` |
@@ -683,6 +683,15 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | CRM 入口 P1 兼容 | DELETE | `/api/admin-config/crm/p1/items/{itemNo}` | path `itemNo` | `null` | 兼容 hkp-admin fbfd497；等价于 `/crm/entries/items/{itemNo}` |
 
 兼容说明：`/api/admin-config/crm/p1/items/**` 仅作为管理后台旧路径别名保留，业务逻辑、请求/响应模型、限流资源和 API 权限均复用 `CRM_ENTRY_ITEM` / `/api/admin-config/crm/entries/items/**`。
+
+`CrmEntryConfigItemView` 当前除展示字段外，新增动作字段：
+
+- `templateNo`：领券中心直接领取时使用的 promotion 模板号
+- `couponTemplateId`：CRM 配置所指向的券模板编号
+- `exchangeCode`：兑换码模式下的显式兑换码
+- `couponQuantity`：单次动作应发放的券数量
+
+这些字段由后端从 `extraPayload` 解析后显式回填；`extraPayload` 仍保留原始 JSON 便于兼容旧前端和排查。
 
 ### 促销发布
 
