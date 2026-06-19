@@ -645,8 +645,9 @@
                        MAX(p.updated_at) AS sort_at
                   FROM crm_member_profile p
                  WHERE p.deleted = FALSE
-                   AND (NULLIF(p.join_store_id, '') IS NOT NULL OR NULLIF(p.join_store_name, '') IS NOT NULL)
-                 GROUP BY NULLIF(p.join_store_id, ''), NULLIF(p.join_store_name, '')
+                   AND p.join_store_name IS NOT NULL
+                   AND p.join_store_name &lt;&gt; ''
+                 GROUP BY p.join_store_id, p.join_store_name
                 UNION ALL
                 SELECT DISTINCT
                        NULLIF(i.pickup_store_id, '') AS store_id,
@@ -656,8 +657,9 @@
                        MAX(i.updated_at) AS sort_at
                   FROM admin_mall_inventory_record i
                  WHERE i.deleted = FALSE
-                   AND NULLIF(i.pickup_store_id, '') IS NOT NULL
-                 GROUP BY NULLIF(i.pickup_store_id, '')
+                   AND i.pickup_store_id IS NOT NULL
+                   AND i.pickup_store_id &lt;&gt; ''
+                 GROUP BY i.pickup_store_id
                 UNION ALL
                 SELECT DISTINCT
                        NULLIF(s.warehouse_id, '') AS store_id,
@@ -673,7 +675,8 @@
                        MAX(s.updated_at) AS sort_at
                   FROM admin_mall_sku s
                  WHERE s.deleted = FALSE
-                   AND NULLIF(s.warehouse_id, '') IS NOT NULL
+                   AND s.warehouse_id IS NOT NULL
+                   AND s.warehouse_id &lt;&gt; ''
                  GROUP BY NULLIF(s.warehouse_id, ''), s.warehouse_id
                ) stores
          WHERE store_name IS NOT NULL
