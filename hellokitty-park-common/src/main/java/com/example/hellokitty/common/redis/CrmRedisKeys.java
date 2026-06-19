@@ -18,6 +18,10 @@ public final class CrmRedisKeys {
         return PREFIX + ":member:addresses:" + memberNo;
     }
 
+    public static String memberFavorites(String memberNo) {
+        return PREFIX + ":member:favorites:" + memberNo;
+    }
+
     public static String memberCode(String memberNo) {
         return PREFIX + ":member:code:" + memberNo;
     }
