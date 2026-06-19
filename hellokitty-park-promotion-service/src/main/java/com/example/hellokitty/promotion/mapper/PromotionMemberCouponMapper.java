@@ -100,6 +100,7 @@ public interface PromotionMemberCouponMapper {
             @Param("templateNo") String templateNo,
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,
+            @Param("issuedAt") OffsetDateTime issuedAt,
             @Param("expiredAt") OffsetDateTime expiredAt,
             @Param("source") String source,
             @Param("sourceName") String sourceName

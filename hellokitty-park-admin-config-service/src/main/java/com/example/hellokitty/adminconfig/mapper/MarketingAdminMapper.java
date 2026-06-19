@@ -213,6 +213,8 @@ public interface MarketingAdminMapper {
             @Param("discountAmountCent") long discountAmountCent,
             @Param("discountPercent") BigDecimal discountPercent,
             @Param("maxDiscountCent") Long maxDiscountCent,
+            @Param("validityType") String validityType,
+            @Param("validDaysAfterClaim") Integer validDaysAfterClaim,
             @Param("targetScope") String targetScope,
             @Param("targetIds") String targetIds,
             @Param("mutualGroupCode") String mutualGroupCode,

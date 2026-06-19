@@ -16,6 +16,8 @@ public class PromotionCouponTemplateRecord {
     private Long discountAmountCent;
     private BigDecimal discountPercent;
     private Long maxDiscountCent;
+    private String validityType;
+    private Integer validDaysAfterClaim;
     private String targetScope;
     private String mutualGroupCode;
     private Boolean stackable;
@@ -91,6 +93,22 @@ public class PromotionCouponTemplateRecord {
 
     public void setMaxDiscountCent(Long maxDiscountCent) {
         this.maxDiscountCent = maxDiscountCent;
+    }
+
+    public String getValidityType() {
+        return validityType;
+    }
+
+    public void setValidityType(String validityType) {
+        this.validityType = validityType;
+    }
+
+    public Integer getValidDaysAfterClaim() {
+        return validDaysAfterClaim;
+    }
+
+    public void setValidDaysAfterClaim(Integer validDaysAfterClaim) {
+        this.validDaysAfterClaim = validDaysAfterClaim;
     }
 
     public String getTargetScope() {

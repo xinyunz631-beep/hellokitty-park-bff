@@ -31,6 +31,8 @@ import java.util.Optional;
 @ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "false", matchIfMissing = true)
 public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
+    private static final String VALIDITY_TYPE_AFTER_CLAIM = "AFTER_CLAIM";
+
     private final PromotionActivityMapper activityMapper;
 
     private final PromotionMemberCouponMapper memberCouponMapper;
@@ -133,12 +135,14 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         if (stockAffected == 0) {
             throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
         }
+        OffsetDateTime issuedAt = OffsetDateTime.now();
         int inserted = memberCouponMapper.insertMemberCoupon(
                 couponNo,
                 template.getTemplateNo(),
                 userId,
                 template.getSceneType(),
-                template.getValidEndAt(),
+                issuedAt,
+                resolveExpiredAt(template, issuedAt),
                 source,
                 sourceName
         );
@@ -286,5 +290,15 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
     private long value(Long value) {
         return value == null ? 0 : value;
+    }
+
+    private OffsetDateTime resolveExpiredAt(PromotionCouponTemplateRecord template, OffsetDateTime issuedAt) {
+        if (VALIDITY_TYPE_AFTER_CLAIM.equalsIgnoreCase(template.getValidityType())) {
+            Integer validDaysAfterClaim = template.getValidDaysAfterClaim();
+            if (validDaysAfterClaim != null && validDaysAfterClaim > 0) {
+                return issuedAt.plusDays(validDaysAfterClaim);
+            }
+        }
+        return template.getValidEndAt();
     }
 }

@@ -57,6 +57,8 @@
         <result column="discount_amount_cent" property="discountAmountCent"/>
         <result column="discount_percent" property="discountPercent"/>
         <result column="max_discount_cent" property="maxDiscountCent"/>
+        <result column="validity_type" property="validityType"/>
+        <result column="valid_days_after_claim" property="validDaysAfterClaim"/>
         <result column="target_scope" property="targetScope"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="stackable" property="stackable"/>
@@ -95,7 +97,11 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
-            LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
             mc.coupon_status
         FROM promotion_member_coupon mc
         INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
@@ -105,8 +111,13 @@
           AND ct.status = 'ENABLED'
           AND ct.deleted = FALSE
           AND ct.threshold_amount_cent &lt;= #{orderAmountCent}
-          AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
-          AND (mc.expired_at IS NULL OR mc.expired_at >= #{bizTime})
+          AND (
+                (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' AND COALESCE(mc.expired_at, ct.valid_end_at) >= #{bizTime})
+                OR
+                (COALESCE(ct.validity_type, 'FIXED') &lt;&gt; 'AFTER_CLAIM'
+                    AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
+                    AND COALESCE(mc.expired_at, ct.valid_end_at) >= #{bizTime})
+          )
           AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)
         <if test="targetIds != null and targetIds.size() > 0">
           AND (
@@ -141,8 +152,16 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
-            ct.valid_start_at,
-            LEAST(COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(c.issued_at, ct.valid_start_at)
+                ELSE ct.valid_start_at
+            END AS valid_start_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
             c.coupon_status,
             c.issued_at,
             c.locked_at,
@@ -199,11 +218,25 @@
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
-                ct.valid_start_at,
-                LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(mc.issued_at, ct.valid_start_at)
+                    ELSE ct.valid_start_at
+                END AS valid_start_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                END AS valid_end_at,
                 CASE
                     WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
-                         AND LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) &lt; #{bizTime}
+                         AND (
+                             CASE
+                                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                                 THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                             END
+                         ) &lt; #{bizTime}
                     THEN 'EXPIRED'
                     ELSE mc.coupon_status
                 END AS coupon_status,
@@ -248,11 +281,25 @@
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
-                ct.valid_start_at,
-                LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(mc.issued_at, ct.valid_start_at)
+                    ELSE ct.valid_start_at
+                END AS valid_start_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                END AS valid_end_at,
                 CASE
                     WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
-                         AND LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) &lt; #{bizTime}
+                         AND (
+                             CASE
+                                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                                 THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                             END
+                         ) &lt; #{bizTime}
                     THEN 'EXPIRED'
                     ELSE mc.coupon_status
                 END AS coupon_status,
@@ -283,14 +330,16 @@
             ct.discount_amount_cent,
             ct.discount_percent,
             ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
             ct.issue_start_at,
             ct.issue_end_at,
-            ct.valid_start_at,
-            ct.valid_end_at,
+            CASE WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' THEN NULL ELSE ct.valid_start_at END AS valid_start_at,
+            CASE WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' THEN NULL ELSE ct.valid_end_at END AS valid_end_at,
             ct.total_stock,
             ct.issued_stock,
             ct.per_user_limit,
@@ -321,6 +370,8 @@
             ct.discount_amount_cent,
             ct.discount_percent,
             ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
@@ -357,6 +408,8 @@
             ct.discount_amount_cent,
             ct.discount_percent,
             ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
             ct.target_scope,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
@@ -382,7 +435,7 @@
           AND (ec.expired_at IS NULL OR ec.expired_at &gt;= #{bizTime})
           AND ct.status = 'ENABLED'
           AND ct.deleted = FALSE
-          AND ct.valid_end_at &gt;= #{bizTime}
+          AND (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' OR ct.valid_end_at &gt;= #{bizTime})
         FOR UPDATE OF ec, ct
     </select>
 
@@ -402,7 +455,7 @@
             coupon_no, template_no, user_id, scene_type, coupon_status, issued_at, expired_at,
             source, source_name, refund_return_status
         ) VALUES (
-            #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', CURRENT_TIMESTAMP, #{expiredAt},
+            #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', #{issuedAt}, #{expiredAt},
             #{source}, #{sourceName}, 'none'
         )
     </insert>
@@ -542,10 +595,24 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
-            ct.valid_start_at,
-            LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
             CASE
-                WHEN LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) &lt; #{bizTime}
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(mc.issued_at, ct.valid_start_at)
+                ELSE ct.valid_start_at
+            END AS valid_start_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
+            CASE
+                WHEN (
+                    CASE
+                        WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                        THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    END
+                ) &lt; #{bizTime}
                 THEN 'EXPIRED'
                 ELSE mc.coupon_status
             END AS coupon_status,
@@ -570,7 +637,13 @@
     <update id="refundReturnCoupons">
         UPDATE promotion_member_coupon mc
         SET coupon_status = CASE
-                WHEN LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) &lt; CURRENT_TIMESTAMP
+                WHEN (
+                    CASE
+                        WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                        THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    END
+                ) &lt; CURRENT_TIMESTAMP
                 THEN 'EXPIRED'
                 ELSE 'AVAILABLE'
             END,

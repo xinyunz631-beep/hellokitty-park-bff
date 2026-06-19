@@ -263,8 +263,8 @@ class MarketingAdminRepositoryTest {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), anyString(),
-                anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
+                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -293,6 +293,8 @@ class MarketingAdminRepositoryTest {
         ArgumentCaptor<String> mutualGroupCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<BigDecimal> discountPercentCaptor = ArgumentCaptor.forClass(BigDecimal.class);
         ArgumentCaptor<Long> maxDiscountCentCaptor = ArgumentCaptor.forClass(Long.class);
+        ArgumentCaptor<String> validityTypeCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Integer> validDaysAfterClaimCaptor = ArgumentCaptor.forClass(Integer.class);
         verify(mapper).upsertPromotionCouponTemplate(
                 eq("coupon_tpl_item"),
                 eq("指定商品券"),
@@ -303,6 +305,8 @@ class MarketingAdminRepositoryTest {
                 eq(0L),
                 discountPercentCaptor.capture(),
                 maxDiscountCentCaptor.capture(),
+                validityTypeCaptor.capture(),
+                validDaysAfterClaimCaptor.capture(),
                 targetScopeCaptor.capture(),
                 targetIdsCaptor.capture(),
                 mutualGroupCaptor.capture(),
@@ -323,6 +327,8 @@ class MarketingAdminRepositoryTest {
         assertThat(mutualGroupCaptor.getValue()).isEqualTo("mutex_default");
         assertThat(discountPercentCaptor.getValue()).isEqualByComparingTo("85.00");
         assertThat(maxDiscountCentCaptor.getValue()).isEqualTo(18000L);
+        assertThat(validityTypeCaptor.getValue()).isEqualTo("FIXED");
+        assertThat(validDaysAfterClaimCaptor.getValue()).isNull();
     }
 
     @Test
@@ -330,8 +336,8 @@ class MarketingAdminRepositoryTest {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), anyString(),
-                anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
+                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -360,6 +366,64 @@ class MarketingAdminRepositoryTest {
                 eq(1200L),
                 any(),
                 any(),
+                eq("FIXED"),
+                isNull(),
+                eq("ORDER"),
+                isNull(),
+                any(),
+                eq("STACKABLE"),
+                eq(true),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyString(),
+                anyString(),
+                any()
+        );
+    }
+
+    @Test
+    void createCouponTemplateWithAfterClaimValiditySyncsRelativeValidityFields() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertPromotionCouponTemplate(
+                anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
+                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+        )).thenReturn(1);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("couponTemplateId", "coupon_tpl_after_claim");
+        payload.put("title", "领取后七天有效券");
+        payload.put("couponType", "amount");
+        payload.put("amount", 1500);
+        payload.put("thresholdAmount", 6800);
+        payload.put("validityType", "afterClaim");
+        payload.put("validDaysAfterClaim", 7);
+        payload.put("applicableBusinessTypes", List.of("mall"));
+        payload.put("publishStatus", "published");
+        payload.put("effectiveAt", "2026-06-19 10:00:00");
+        payload.put("expiredAt", "2026-12-31 23:59:59");
+
+        repository.create(
+                MarketingAdminRepository.RecordType.COUPON_TEMPLATE,
+                payload
+        );
+
+        verify(mapper).upsertPromotionCouponTemplate(
+                eq("coupon_tpl_after_claim"),
+                eq("领取后七天有效券"),
+                eq("MALL"),
+                eq("AMOUNT"),
+                eq("ENABLED"),
+                eq(6800L),
+                eq(1500L),
+                any(),
+                any(),
+                eq("AFTER_CLAIM"),
+                eq(7),
                 eq("ORDER"),
                 isNull(),
                 any(),

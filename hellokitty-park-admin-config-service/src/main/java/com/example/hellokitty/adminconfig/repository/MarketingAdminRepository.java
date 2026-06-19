@@ -871,6 +871,8 @@ public class MarketingAdminRepository {
                 ), 0L),
                 promotionDiscountPercent(payload),
                 promotionMaxDiscountCent(payload),
+                promotionValidityType(payload),
+                positiveOptionalInt(firstNonNull(payload.get("validDaysAfterClaim"), payload.get("validDaysAfterIssue"))),
                 targetScope,
                 targetIds,
                 trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")), text(payload.get("stackingPolicyId")))),
@@ -886,6 +888,14 @@ public class MarketingAdminRepository {
                 normalizeOperator(text(payload.get("operator"))),
                 now
         );
+    }
+
+    private String promotionValidityType(Map<String, Object> payload) {
+        String validityType = trimToNull(text(payload.get("validityType")));
+        if (!StringUtils.hasText(validityType)) {
+            return "FIXED";
+        }
+        return "afterClaim".equalsIgnoreCase(validityType) ? "AFTER_CLAIM" : "FIXED";
     }
 
     private String promotionTargetScope(Map<String, Object> payload) {
