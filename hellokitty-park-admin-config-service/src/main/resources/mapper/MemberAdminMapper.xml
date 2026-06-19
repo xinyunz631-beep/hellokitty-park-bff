@@ -574,7 +574,11 @@
          WHERE p.deleted = FALSE
            AND (
                 (#{memberNo} IS NOT NULL AND p.member_no = #{memberNo})
-                OR (#{phone} IS NOT NULL AND p.phone = #{phone})
+                OR (
+                    #{phone} IS NOT NULL
+                    AND p.phone = #{phone}
+                    AND (#{phoneCountryCode} IS NULL OR p.phone_country_code = #{phoneCountryCode})
+                )
                 OR (#{cardNo} IS NOT NULL AND p.primary_card_no = #{cardNo})
                 OR (
                     #{keyword} IS NOT NULL

@@ -1,13 +1,16 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -159,6 +162,50 @@ class MemberAdminRepositoryTest {
         assertThat(response.get("schemeName")).isEqualTo("亲子成长方案");
     }
 
+    @Test
+    void lookupProfileShouldPassPhoneCountryCodeToMapper() {
+        repository.lookupProfile(null, null, "+852", "13800138000", null);
+
+        verify(mapper).findProfileRowForLookup(null, null, "852", "13800138000", null);
+    }
+
+    @Test
+    void createProfileDuplicateCheckShouldRespectPhoneCountryCode() {
+        when(mapper.findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null))
+                .thenReturn(memberProfileRow("MBR-852", "852", "13800138000"));
+
+        assertThatThrownBy(() -> repository.createProfile(new ProfileCreateRequest(
+                "MEM-EXIST",
+                null,
+                "+852",
+                "13800138000",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_MEMBER_PROFILE_DUPLICATED");
+
+        verify(mapper).findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null);
+    }
+
     private MemberExportTaskRow exportTaskRow(String downloadUrl) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
         return new MemberExportTaskRow(
@@ -196,6 +243,74 @@ class MemberAdminRepositoryTest {
                 "retain",
                 "autoIssue",
                 "运营A",
+                now,
+                now
+        );
+    }
+
+    private MemberProfileRow memberProfileRow(String memberNo, String phoneCountryCode, String phone) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberProfileRow(
+                memberNo,
+                "WECHAT",
+                null,
+                null,
+                "member",
+                "顾悠悠",
+                null,
+                phoneCountryCode,
+                phone,
+                null,
+                null,
+                null,
+                null,
+                (LocalDate) null,
+                null,
+                null,
+                null,
+                null,
+                "offlineManual",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "L1",
+                "普通会员",
+                1,
+                null,
+                null,
+                0L,
+                null,
+                null,
+                null,
+                0L,
+                null,
+                null,
+                null,
+                0,
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                0L,
+                null,
+                null,
+                null,
+                false,
+                false,
+                null,
+                "active",
+                null,
+                null,
+                now,
                 now,
                 now
         );

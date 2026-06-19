@@ -206,6 +206,7 @@ public class MemberAdminRepository {
         String normalizedKeyword = trimToNull(keyword);
         String normalizedMemberNo = trimToNull(memberNo);
         String normalizedPhone = trimToNull(phone);
+        String normalizedPhoneCountryCode = normalizedPhone == null ? null : normalizePhoneCountryCode(phoneCountryCode);
         String normalizedCardNo = trimToNull(cardNo);
         if (normalizedKeyword == null && normalizedMemberNo == null && normalizedPhone == null && normalizedCardNo == null) {
             throw new BizException("ADMIN_MEMBER_LOOKUP_PARAM_REQUIRED", "keyword、memberNo、phone、cardNo 至少传一个");
@@ -213,6 +214,7 @@ public class MemberAdminRepository {
         MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(
                 normalizedKeyword,
                 normalizedMemberNo,
+                normalizedPhoneCountryCode,
                 normalizedPhone,
                 normalizedCardNo
         );
@@ -247,7 +249,7 @@ public class MemberAdminRepository {
 
     public Map<String, Object> lookupMemberPhone(String phone, String excludeMemberNo) {
         String normalizedPhone = requireText(phone, "phone");
-        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, normalizedPhone, null);
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, normalizedPhone, null);
         if (row == null || normalizedEquals(row.memberNo(), excludeMemberNo)) {
             return Map.of(
                     "exists", false,
@@ -419,7 +421,7 @@ public class MemberAdminRepository {
             memberNo = nextMemberNo();
         }
         String cardNo = trimToNull(request.cardNo());
-        MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phone, cardNo);
+        MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
         if (duplicated != null) {
             if ("supplementCard".equals(request.supplementMode())) {
                 return supplementMemberCard(duplicated, request);
@@ -2256,7 +2258,7 @@ public class MemberAdminRepository {
 
     private MemberProfileRow resolveProfileByCardNo(String cardNo) {
         String normalizedCardNo = requireText(cardNo, "cardNo");
-        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, normalizedCardNo);
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, null, normalizedCardNo);
         if (row == null) {
             row = memberAdminMapper.findProfileRowByMemberNo(normalizedCardNo);
         }

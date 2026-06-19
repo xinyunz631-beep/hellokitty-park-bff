@@ -44,6 +44,7 @@ public interface MemberAdminMapper {
     MemberProfileRow findProfileRowForLookup(
             @Param("keyword") String keyword,
             @Param("memberNo") String memberNo,
+            @Param("phoneCountryCode") String phoneCountryCode,
             @Param("phone") String phone,
             @Param("cardNo") String cardNo
     );
