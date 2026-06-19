@@ -46,6 +46,10 @@ public class MarketingAdminRepository {
 
     private static final Logger log = LoggerFactory.getLogger(MarketingAdminRepository.class);
 
+    private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE = "ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED";
+
+    private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE = "目标会员未绑定小程序身份，不能同步小程序券资产";
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -179,6 +183,7 @@ public class MarketingAdminRepository {
         if (member == null) {
             throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "手机号未匹配到可用会员");
         }
+        requirePromotionBindableMember(member);
         List<CouponIssueItem> items = couponIssueItems(next, request, sendNumber);
         int instanceCount = totalIssueQuantity(items);
         if (instanceCount > SMALL_SYNC_LIMIT) {
@@ -192,8 +197,8 @@ public class MarketingAdminRepository {
         upsertCrmIssueTask(taskId, taskRecord, now, "PACKAGE_GRANT");
         IssueExecutionResult result = issueCouponInstances(taskId, "PACKAGE_GRANT", List.of(member), items, taskRecord, now);
         Map<String, Object> completedTask = new LinkedHashMap<>(taskRecord);
-        completedTask.put("taskStatus", "completed");
-        completedTask.put("syncStatus", "COMPLETED");
+        completedTask.put("taskStatus", result.failCount() > 0 ? "partiallyCompleted" : "completed");
+        completedTask.put("syncStatus", result.failCount() > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED");
         completedTask.put("successCount", result.successCount());
         completedTask.put("failCount", result.failCount());
         completedTask.put("skippedCount", result.skippedCount());
@@ -529,6 +534,7 @@ public class MarketingAdminRepository {
         if (member == null) {
             throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在或已停用");
         }
+        requirePromotionBindableMember(member);
         Map<String, Object> request = mutablePayload(payload);
         int sendNumber = Math.max(1, intValue(firstNonNull(
                 request.get("sendNumber"),
@@ -1020,6 +1026,12 @@ public class MarketingAdminRepository {
         );
     }
 
+    private void requirePromotionBindableMember(MemberProfileRow member) {
+        if (member == null || !StringUtils.hasText(trimToNull(member.externalUserId()))) {
+            throw new BizException(MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE, MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE);
+        }
+    }
+
     private IssueExecutionResult issueCouponInstances(
             String taskId,
             String source,
@@ -1041,6 +1053,45 @@ public class MarketingAdminRepository {
         for (MemberProfileRow member : members) {
             for (CouponIssueItem item : items) {
                 for (int index = 0; index < item.quantity(); index++) {
+                    if (!StringUtils.hasText(trimToNull(member.externalUserId()))) {
+                        String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
+                        Map<String, Object> failurePayload = new LinkedHashMap<>(taskPayload);
+                        failurePayload.put("recipientId", recipientId);
+                        failurePayload.put("memberNo", member.memberNo());
+                        failurePayload.put("memberPhone", member.memberPhone());
+                        failurePayload.put("couponTemplateId", item.couponTemplateId());
+                        failurePayload.put("batchId", item.batchId());
+                        failurePayload.put("source", source);
+                        failurePayload.put("failureCode", MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE);
+                        failurePayload.put("failureReason", MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE);
+                        marketingAdminMapper.insertIssueRecipient(
+                                recipientId,
+                                taskId,
+                                0,
+                                member.memberNo(),
+                                member.memberPhone(),
+                                null,
+                                item.couponTemplateId(),
+                                "FAILED",
+                                MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE,
+                                writeCrmJson(failurePayload),
+                                now
+                        );
+                        marketingAdminMapper.insertIssueFlowLog(
+                                newFlowNo(),
+                                taskId,
+                                recipientId,
+                                null,
+                                "COUPON_SKIPPED",
+                                "FAILED",
+                                MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE,
+                                writeCrmJson(failurePayload),
+                                operator,
+                                now
+                        );
+                        failCount++;
+                        continue;
+                    }
                     String couponNo = newCouponNo();
                     String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
                     Map<String, Object> payload = new LinkedHashMap<>(item.payload());

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -157,6 +158,103 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("successCount")).isEqualTo(2);
         assertThat(response.get("memberPhone")).isEqualTo("138****8000");
         assertThat(response.get("couponNos")).asList().hasSize(2);
+    }
+
+    @Test
+    void grantMemberCouponAssetRejectsMemberWithoutExternalUserId() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.findMemberProfileByMemberNo("MBR-001"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", null));
+
+        assertThatThrownBy(() -> repository.grantMemberCouponAsset("MBR-001", Map.of(
+                "couponTemplateId", "coupon_tpl_1",
+                "batchId", "batch_1",
+                "quantity", 1
+        )))
+                .isInstanceOf(Exception.class)
+                .hasMessage("目标会员未绑定小程序身份，不能同步小程序券资产")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED");
+
+        verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void grantPackageRejectsMemberWithoutExternalUserId() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStockMode", "finite",
+                        "availableStock", 10,
+                        "issuedPackageCount", 0,
+                        "instanceCount", 0,
+                        "packageItems", List.of(Map.of(
+                                "couponTemplateId", "coupon_tpl_1",
+                                "batchId", "batch_1",
+                                "quantity", 1
+                        ))
+                ))
+        ));
+        when(mapper.findMemberProfileByPhone("13800138000"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", null));
+
+        assertThatThrownBy(() -> repository.grantPackage("package_1", Map.of(
+                "mobile", "13800138000",
+                "sendNumber", 1
+        )))
+                .isInstanceOf(Exception.class)
+                .hasMessage("目标会员未绑定小程序身份，不能同步小程序券资产")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED");
+
+        verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void executeSmallIssueTaskMarksRecipientFailedWhenExternalUserIdMissing() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_issue_task", "task_single"),
+                new LinkedHashMap<>(Map.of(
+                        "taskId", "task_single",
+                        "taskName", "单会员发券",
+                        "issueMode", "SINGLE",
+                        "couponTemplateId", "coupon_tpl_1",
+                        "batchId", "batch_1",
+                        "mobile", "13800138000",
+                        "taskStatus", "waiting",
+                        "approvalStatus", "approved"
+                ))
+        ));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.findMemberProfilesByPhones(List.of("13800138000")))
+                .thenReturn(List.of(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", null)));
+        when(mapper.insertIssueRecipient(anyString(), eq("task_single"), eq(0), eq("MBR-001"),
+                eq("13800138000"), any(), eq("coupon_tpl_1"), eq("FAILED"), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), eq("task_single"), anyString(), any(), eq("COUPON_SKIPPED"),
+                eq("FAILED"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.patchStatus(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                "task_single",
+                Map.of("operation", "execute")
+        );
+
+        assertThat(response.get("taskStatus")).isEqualTo("partiallyCompleted");
+        assertThat(response.get("syncStatus")).isEqualTo("PARTIALLY_COMPLETED");
+        assertThat(response.get("successCount")).isEqualTo(0);
+        assertThat(response.get("failCount")).isEqualTo(1);
+        verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
+        verify(mapper).insertIssueRecipient(anyString(), eq("task_single"), eq(0), eq("MBR-001"),
+                eq("13800138000"), any(), eq("coupon_tpl_1"), eq("FAILED"), anyString(),
+                anyString(), any());
     }
 
     @Test
