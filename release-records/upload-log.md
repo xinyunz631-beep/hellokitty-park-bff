@@ -12,3 +12,4 @@
 | 2026-06-03 | uat | `release-records/uploads/2026-06-03-wechat-login-fix/` | 微信小程序登录 500 修复归档 | 兼容微信 text/plain JSON 响应，关闭 HttpClient wire debug，本次无 SQL |
 | 2026-06-05 | uat | `release-records/uploads/2026-06-05-interface-comments-logs/` | 小程序接口变动说明 | 本次接口契约不变，补齐 OpenAPI 注释、入口日志和调用链路图 |
 | 2026-06-06 | uat | `ops/alerting/` | 飞书发布、服务、服务器和 ERROR 日志告警 | UAT 已启用每分钟监控并完成消息卡片验收 |
+| 2026-06-20 | uat | `release-records/2026-06-20-admin-member-hotel-filter-uat.md` | admin-config/promotion UAT 发布和小程序版本上传记录 | 后端发布至 `c937798`，小程序上传 `c9257ea` 版本 `0.3.1` |
