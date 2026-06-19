@@ -462,8 +462,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 活动 | PUT | `/api/admin-config/marketing/campaigns/{id}` | `MarketingCampaignPayload` | `MarketingRecord` | 编辑营销活动 |
 | 优惠券模板 | GET | `/api/admin-config/marketing/coupons` | query `keyword?`, `publishStatus?`, `couponType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券面、有效期、适用范围和发放规则 |
 | 优惠券模板 | GET | `/api/admin-config/marketing/coupons/{id}` | path `id=couponTemplateId/dbId` | `MarketingRecord` | 查询优惠券模板详情 |
-| 优惠券模板 | POST | `/api/admin-config/marketing/coupons` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 新增优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL` |
-| 优惠券模板 | PUT | `/api/admin-config/marketing/coupons/{id}` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 编辑优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL` |
+| 优惠券模板 | POST | `/api/admin-config/marketing/coupons` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 新增优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL`；若配置 `validityType=afterClaim` 和 `validDaysAfterClaim`，promotion 同源模板会保存相对有效期规则 |
+| 优惠券模板 | PUT | `/api/admin-config/marketing/coupons/{id}` | `MarketingCouponTemplatePayload` | `MarketingRecord` | 编辑优惠券模板；折扣券保存时会把 `discountPercent/maxDiscountCent` 同步到 promotion 同源模板；若同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，promotion 同源模板会写成 `sceneType=ALL`；若配置 `validityType=afterClaim` 和 `validDaysAfterClaim`，promotion 同源模板会保存相对有效期规则 |
 | 券包 | GET | `/api/admin-config/marketing/coupon-packages` | query `keyword?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券包模板和会员券包记录 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages` | `MarketingCouponPackagePayload` | `MarketingRecord` | 新增券包 |
 | 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包 |
@@ -523,6 +523,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - 列表统一支持 `page/current`、`size/pageSize`，默认 `1/20`，最大 `200`。
 - 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；`POST /issue-tasks` 同时写 `admin_marketing_issue_task` 快照和真实 `crm_coupon_issue_task`。
 - `POST/PUT /marketing/coupons` 保存模板时，如果前端只传 `applicableObjectIds` 未显式传 `targetScope`，后端会按对象集合推导并同步 promotion `target_scope/target_ids`；`stackingPolicyId` 也会回退同步到 `promotion_coupon_template.mutual_group_code`，保证小程序可用券过滤和互斥组试算使用真实模板口径。
+- `POST/PUT /marketing/coupons` 保存模板时，如果配置 `validityType=afterClaim` 和 `validDaysAfterClaim`，后端会同步写入 promotion `validity_type/valid_days_after_claim`；后续小程序领券生成的会员券有效期按领取时刻计算，不再只依赖模板固定 `validStartAt/validEndAt`。
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；当前版本未启用异步发券 worker，大批量或无显式小批量收件人的任务直接返回 `400 ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED`，不再落 `READY/PENDING` 假闭环。
 - 该行为已随 `3cdc8b4` 发布到 UAT；`GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`，匿名 `GET /api/admin-config/marketing/issue-tasks?page=1&size=1` 和匿名 `PATCH /api/admin-config/marketing/issue-tasks/task-smoke/operation` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。

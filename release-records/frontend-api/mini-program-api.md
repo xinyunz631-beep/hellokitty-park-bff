@@ -134,8 +134,8 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
 | CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
-| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；不接收 `memberNo/openId/phone/externalUserId/userId` |
-| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源；折扣券模板同时返回 `discountPercent/maxDiscountCent` |
+| 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；若后台券模板配置 `validityType=afterClaim`，会员券回显 `validStartAt/validEndAt` 按实际领取时刻和 `validDaysAfterClaim` 计算，不再静默回落到模板固定时间窗；不接收 `memberNo/openId/phone/externalUserId/userId` |
+| 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户可领取券包；promotion 券模板与后台优惠券模板保持同源；折扣券模板同时返回 `discountPercent/maxDiscountCent`；若模板配置 `validityType=afterClaim`，领券中心继续走原路径，但领取后生成的会员券有效期会按领取时刻计算 |
 
 ### CRM 会员功能入口
 
@@ -186,7 +186,7 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
 | 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId`；后台多业态券模板若配置多个 `applicableBusinessTypes/applicableSceneTypes`，保存后会同步成 promotion `sceneType=ALL`，不再静默收窄成首项场景 |
-| 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制；下游 promotion 的业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR` |
+| 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户领取 promotion 券模板；校验库存和单用户领取限制；若模板配置 `validityType=afterClaim`，出券 `expiredAt` 按领取时刻加 `validDaysAfterClaim` 计算；下游 promotion 的业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR` |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误；下游 promotion 业务错误不再统一包装成 BFF `INTERNAL_ERROR` |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；传 `idempotencyKey` 时同一用户重复提交会复用首次退券响应，不会因券已返还而返回 0 |
 | K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额；响应不返回 `memberNo/memberId/openId/externalUserId/phone` |
