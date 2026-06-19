@@ -467,9 +467,13 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券包 | GET | `/api/admin-config/marketing/coupon-packages` | query `keyword?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询券包模板和会员券包记录 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages` | `MarketingCouponPackagePayload` | `MarketingRecord` | 新增券包 |
 | 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包 |
-| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回会员内部标识 |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回会员内部标识；响应返回发放汇总 `taskId/memberNo/memberName/memberPhone/packageNos/successCount/failCount/skippedCount/taskStatus/syncStatus` |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/copy` | `{ packageName?, remark?, operator? }` | `MarketingRecord` | 复制券包模板；复制包内券配置并重置 `linkedBatchIds/memberRecords/riskTags/instanceCount/issuedPackageCount` 等运行态字段 |
+| 券包 | PATCH | `/api/admin-config/marketing/coupon-packages/{id}/operation` | `{ operationType=stop/void/restore/archive, remark?, voidReason?, operator? }` | `MarketingRecord` | 操作券包模板状态；`void` 会把模板 `availableStock` 置 0 并补 `人工作废` 风险标签 |
+| 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 基于券包模板创建券包批次；会把模板 `batchCount/linkedBatchIds` 回写，并把 `draft/editable` 模板切到 `active/batchRelated` |
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances` | query `keyword?`, `memberNo?`, `packageNo?`, `packageId/couponPackageId?`, `source?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 从 CRM 会员券实例按 `packageNo` 聚合，返回 `packageNo/packageId/packageName/memberNo/memberPhone/source/sourceId/sourceName/couponNos/packageStatus/claimAt/expiredAt/operationRecords` |
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances/{packageNo}` | path `packageNo` | `MarketingRecord` | 按券包实例号回查包内券实例；不存在返回 `ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND` |
+| 券包实例 | PATCH | `/api/admin-config/marketing/coupon-package-instances/{packageNo}/operation` | `{ operationType=void/expire/unlock, reason?, remark?, operator? }` | `MarketingRecord` | 按 `packageNo` 聚合包内真实会员券实例执行作废、标记过期或释放锁定；不存在返回 `ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND` |
 | 券实例 | GET | `/api/admin-config/marketing/coupon-instances` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `couponTemplateId?`, `batchId?`, `issueTaskId?`, `activityId?`, `packageNo?`, `source?`, `orderNo?`, `businessType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询会员券实例，支持活动、券包、订单号和业态精确过滤；`memberPhone` 已脱敏 |
 | 券实例 | GET | `/api/admin-config/marketing/coupon-instances/statistics` | query 同券实例列表过滤参数 | `MarketingRecord` | 基于真实 CRM 券实例统计 `totalCount/availableCount/lockedCount/usedCount/expiredCount/voidedCount/memberCount/packageCount/redeemRate` |
 | 券实例 | POST | `/api/admin-config/marketing/coupon-instances/export` | body `filters?`, `columns?`, `exportFormat=xlsx/csv`, `operator?` | `MarketingRecord` | 创建 queued 导出任务，落库筛选快照和当前匹配总数；文件由异步 worker 生成，不返回假下载链接 |
@@ -483,7 +487,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/status` | `MarketingCouponBatchStatusPayload` | `MarketingRecord` | 暂停、恢复、终止和作废类状态调整 |
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/stock` | `MarketingCouponBatchStockPayload` | `MarketingRecord` | 增减批次总库存和可用库存 |
 | 券码 | GET | `/api/admin-config/marketing/coupon-codes` | query `keyword?`, `codeType?`, `codeStatus?`, `couponTemplateId?`, `batchId?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询自有券码、三方券码、核销和退款返还状态 |
-| 券码 | POST | `/api/admin-config/marketing/coupon-codes/generate` | `MarketingCouponCodeBatchGeneratePayload` | `MarketingRecord[]` | 系统生成自有券码，单次最多生成 500 条 |
+| 券码 | POST | `/api/admin-config/marketing/coupon-codes/generate` | `MarketingCouponCodeBatchGeneratePayload` | `MarketingRecord` | 系统生成自有券码，单次最多生成 500 条；响应返回批量生成汇总 `batchId/codeBatchId/batchNo/codePrefix/taskStatus/syncStatus/generateTotal/createdCount/successCount/failCount/duplicateCount/skippedCount/createdCodeRecordIds` |
 | 券码 | POST | `/api/admin-config/marketing/coupon-codes/import` | `MarketingCouponCodeImportPayload` | `MarketingRecord[]` | 导入三方券码码包，单次最多写入 500 条 |
 | 券码 | PATCH | `/api/admin-config/marketing/coupon-codes/{id}/status` | `MarketingCouponCodeStatusPayload` | `MarketingRecord` | 作废、退款返还、三方券同步重试等状态调整 |
 | 三方券模板 | GET | `/api/admin-config/marketing/third-party-coupons` | query `keyword?`, `providerCode?`, `templateStatus/status?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 分页查询三方兑换券模板和库存汇总 |
@@ -527,6 +531,12 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；当前版本未启用异步发券 worker，大批量或无显式小批量收件人的任务直接返回 `400 ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED`，不再落 `READY/PENDING` 假闭环。
 - 该行为已随 `3cdc8b4` 发布到 UAT；`GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`，匿名 `GET /api/admin-config/marketing/issue-tasks?page=1&size=1` 和匿名 `PATCH /api/admin-config/marketing/issue-tasks/task-smoke/operation` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
+- `POST /coupon-packages/{id}/grant` 的响应已收紧为“发放汇总对象”，不再把券包模板详情和本次发放结果混在一层；模板库存和实例数如需刷新，前端应重新读取券包详情/列表。
+- `POST /coupon-packages/{id}/copy` 会复制包内券配置，但重置 `linkedBatchIds/memberRecords/riskTags/instanceCount/issuedPackageCount/redeemedPackageCount` 等运行态字段；复制后的模板初始 `packageStatus=draft`、`lockStatus=editable`。
+- `PATCH /coupon-packages/{id}/operation` 是券包模板状态流，不再复用会员券包实例操作；支持 `stop/void/restore/archive`，其中 `void` 会把模板 `availableStock` 置 0 并追加 `人工作废` 风险标签。
+- `POST /coupon-packages/{id}/batches` 会创建真实券包批次，并把模板 `batchCount/linkedBatchIds` 回写；模板若仍是 `draft/editable`，会同步切到 `active/batchRelated`。
+- `PATCH /coupon-package-instances/{packageNo}/operation` 是会员券包实例运营入口，按聚合后的 `packageNo` 驱动包内真实会员券实例执行 `void/expire/unlock`。
+- `POST /coupon-codes/generate` 现在返回“批量生成汇总对象”，不是逐条 `MarketingRecord[]`；前端若要刷新新生成的单条券码明细，应再调券码列表或按 `createdCodeRecordIds` 做跳转。
 - `POST /member-coupon-assets/{memberNo}/grant`、`POST /coupon-packages/{id}/grant`：目标会员若缺少小程序身份 `externalUserId`，直接返回 `400 ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED`，不再继续生成只存在于 CRM 表、但小程序不可见的券资产。
 - `PATCH /issue-tasks/{id}/operation`：同步执行任务命中未绑定小程序身份的会员时，收件人会记为 `FAILED`，失败原因固定为“目标会员未绑定小程序身份，不能同步小程序券资产”，不再静默当成功。
 - 该行为已随 `bcee91a` 发布到 UAT；当前外部匿名探针 `GET /api/admin-config/marketing/coupon-packages?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，服务健康检查 `GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`。

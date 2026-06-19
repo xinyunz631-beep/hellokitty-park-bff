@@ -169,6 +169,9 @@ X-Body-Sha256
 | 商城 | GET | `/api/bff/mall/products/{spuId}` | 登录 | path `spuId` | `Map<String,Object>` | 查询商城商品详情；未发布、下架或未开放小程序渠道返回稳定业务错误 |
 | 商城 | GET | `/api/bff/mall/recommendations` | 登录 | query `placement?`, `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见推荐位 |
 | 商城 | GET | `/api/bff/mall/gifts/available` | 登录 | query `orderAmountCent=0`, `itemIds?`, `skuIds?`, `quantity=0`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询当前订单可用赠品规则；按金额、件数、商品范围和有效期过滤 |
+| 商城收藏 | GET | `/api/bff/mall/favorites` | 登录 | 无 | `FavoritesData` | 查询当前登录用户真实收藏列表；后端从 Redis 读取收藏快照，并结合后台商城商品实时判断 `invalid` 失效态 |
+| 商城收藏 | POST | `/api/bff/mall/favorites` | 登录+签名 | `{ "productId": "..." }` | `FavoriteMutationResult` | 收藏商城商品；后端校验商品已发布、在售且开放 `miniProgram` 渠道 |
+| 商城收藏 | DELETE | `/api/bff/mall/favorites/{productId}` | 登录+签名 | path `productId` | `FavoriteMutationResult` | 取消收藏商城商品；仍只按当前 token 用户处理，不接受会员号或 openId |
 | 商城购物车 | GET | `/api/bff/mall/cart` | 登录 | 无 | `CartData` | 查询当前登录用户真实购物车；BFF 使用 Redis 保存用户购物车行，并按后台商城商品重新水合价格、库存、上下架、配送和售后字段 |
 | 商城购物车 | GET | `/api/bff/mall/cart/count` | 登录 | 无 | `{ "totalQuantity": 0 }` | 查询当前登录用户购物车总件数 |
 | 商城购物车 | POST | `/api/bff/mall/cart/items` | 登录+签名 | `{ "productId": "...", "spuId": "...", "skuId": "...", "skuText": "...", "quantity": 1, "checked": true }` | `CartData` | 加入购物车；`productId/spuId` 二选一，后端校验商品 `published/onSale/miniProgram`、SKU 在售和库存 |
@@ -176,6 +179,39 @@ X-Body-Sha256
 | 商城购物车 | DELETE | `/api/bff/mall/cart/items/{itemId}` | 登录+签名 | path `itemId` | `CartData` | 删除当前登录用户购物车项 |
 
 `CartData.groups[].items[]` 和根字段 `items[]` 均对齐小程序 `MallCartItem`，包含 `id/productId/skuId/title/subtitle/image/price/priceCent/marketPrice/marketPriceCent/tag/salesText/quantity/checked/skuText/merchantName/promotionTags/giftText/canRefund/canAfterSale/shippingRule/stock`。`summary.totalAmount/totalAmount` 为元，`summary.totalAmountCent/totalAmountCent` 为分；前端下单仍需走 `POST /api/bff/orders/confirm` 做价格和库存二次校验。
+
+`FavoritesData` 形状为：
+
+```json
+{
+  "items": [
+    {
+      "id": "spu_001",
+      "title": "商品标题",
+      "subtitle": "商品副标题",
+      "image": {
+        "src": "https://...",
+        "alt": "商品标题"
+      },
+      "price": 48.00,
+      "marketPrice": 58.00,
+      "tag": "新品",
+      "salesText": "已售 20",
+      "invalid": false,
+      "favoritedAt": "2026-06-20 07:30:00"
+    }
+  ],
+  "totalCount": 1
+}
+```
+
+`FavoriteMutationResult` 形状为：
+
+```json
+{
+  "favorited": true
+}
+```
 
 ### 优惠、订单和支付
 
