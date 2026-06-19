@@ -522,6 +522,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `MarketingRecord` 会按前端 `Marketing*` 类型字段原样展开，后端同时保留 `recordId/title/publishStatus/status/payload` 管理索引。
 - 列表统一支持 `page/current`、`size/pageSize`，默认 `1/20`，最大 `200`。
 - 后端保存完整前端配置快照到 JSONB，并抽取业务主键、标题、发布状态、运行状态做筛选索引；`POST /issue-tasks` 同时写 `admin_marketing_issue_task` 快照和真实 `crm_coupon_issue_task`。
+- `POST/PUT /marketing/coupons` 保存模板时，如果前端只传 `applicableObjectIds` 未显式传 `targetScope`，后端会按对象集合推导并同步 promotion `target_scope/target_ids`；`stackingPolicyId` 也会回退同步到 `promotion_coupon_template.mutual_group_code`，保证小程序可用券过滤和互斥组试算使用真实模板口径。
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；大批量或无显式小批量收件人的任务返回 `taskStatus=ready`、`syncStatus=READY`，等待后续 worker，不伪造成成功。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
 - 券实例字段为 `couponNo/memberNo/memberName/memberPhone/couponTemplateId/batchId/issueTaskId/couponStatus/claimAt/lockedAt/redeemedAt/expiredAt/source`，其中 `memberPhone` 脱敏。
