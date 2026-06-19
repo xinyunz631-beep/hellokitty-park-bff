@@ -214,6 +214,7 @@ public class PayService {
         record.setDescription(request.description());
         record.setAmountCent(request.amountCent());
         record.setCurrency("CNY");
+        record.setAppId(request.appId());
         record.setUserUuid(request.userUuid());
         record.setChannelOpenId(resolveChannelOpenId(request));
         record.setPayerId(resolveChannelOpenId(request));
@@ -637,6 +638,7 @@ public class PayService {
         payload.put("amountCent", request.amountCent());
         payload.put("subject", request.subject());
         payload.put("description", request.description());
+        payload.put("appId", request.appId());
         payload.put("userUuid", request.userUuid());
         payload.put("channelOpenId", request.channelOpenId());
         payload.put("payerId", request.payerId());

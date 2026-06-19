@@ -194,7 +194,7 @@ X-Body-Sha256
 | K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons` |
 | 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算，并通过 promotion quote 按商品/SKU/日期目标规则校验已选券 |
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
-| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
+| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
@@ -413,6 +413,7 @@ X-Body-Sha256
 - 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
 - 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；门票支付使用门票场景微信商户配置。已支付、已出票或已完成等非待支付状态再次调用 `/pay` 时返回 `ORDER_PAYMENT_NOT_ALLOWED`。
+- `POST /api/bff/orders/{orderNo}/pay` 支持前端显式传 `appId`；BFF 会优先透传请求里的 `appId` 给 pay-service，未传时回退当前登录态里的 `appId`。多小程序运行时必须传当前真实 `appId`，不要再只依赖历史登录态缓存。
 - 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票使用后台票务 SKU 配置的 `zhiyoubaoGoodsCode` 作为智游宝 `<goodsCode>`；未配置时创建订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，不生成失败订单。智游宝业务拒绝时，已支付订单进入失败退款/补偿链路，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
@@ -449,6 +450,7 @@ X-Body-Sha256
 - `POST /api/bff/promotion/lock|confirm|release|coupons/claim|coupons/exchange|coupons/refund-return`：前端只传业务字段；BFF 会移除顶层 `userId/memberNo/openId/phone/externalUserId` 后注入当前 token 用户，promotion-service 会校验快照或券资产归属。
 - `POST /api/bff/promotion/coupons/exchange` 依赖 promotion-service `promotion_coupon_exchange_code` 真实兑换码表；没有可用兑换码时返回 `PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE`，不 mock 兑换成功。
 - `POST /api/bff/pay/prepay`：前端不传 `userUuid`、`channelOpenId`、`payerId`；BFF 内部根据 token 写入微信 openId 或支付宝 userId。
+- `POST /api/bff/orders/{orderNo}/pay`：前端可传 `appId`，不传时 BFF 回退当前登录态 `appId`；`paymentChannel` 不传默认 `WECHAT`。
 - `GET /api/bff/pay/payments/{payNo}`：pay-service 会校验支付流水归属当前 token 用户。
 
 ### 支付预下单 JSON Map
@@ -461,6 +463,16 @@ X-Body-Sha256
 - `amountCent`
 - `subject`
 - `description`
+- `appId`：建议显式传当前运行小程序 `appId`，pay-service 会优先用它组装微信 JSAPI 下单主体
+
+### `OrderPaymentRequest`
+
+用于 `POST /api/bff/orders/{orderNo}/pay`。
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `paymentChannel` | 否 | 不传时默认 `WECHAT` |
+| `appId` | 否 | 当前运行小程序 `appId`；多小程序运行时建议显式传入，BFF 会优先透传给 pay-service |
 
 旧下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。新酒店、商城、票务订单建议使用 `POST /api/bff/orders` + `POST /api/bff/orders/{orderNo}/pay`。
 

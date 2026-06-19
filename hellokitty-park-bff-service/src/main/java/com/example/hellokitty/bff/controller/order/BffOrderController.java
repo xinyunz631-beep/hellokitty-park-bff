@@ -142,7 +142,7 @@ public class BffOrderController {
 
         Map<String, Object> prepay = null;
         if (!Boolean.FALSE.equals(request.createPayment()) && order.payableAmountCent() > 0) {
-            prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
+            prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
         }
         return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
     }
@@ -197,13 +197,14 @@ public class BffOrderController {
             @RequestBody(required = false) OrderPaymentRequest request
     ) {
         String paymentChannel = normalizeDefault(request == null ? null : request.paymentChannel(), "WECHAT");
-        log.info("bff.order.pay orderNo={} paymentChannel={}", orderNo, paymentChannel);
+        String appId = normalizeDefault(request == null ? null : request.appId(), user.appId());
+        log.info("bff.order.pay orderNo={} paymentChannel={} appId={}", orderNo, paymentChannel, appId);
         try {
             OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
             if (!List.of("PENDING_PAYMENT", "PAYING").contains(order.orderStatus())) {
                 return ApiResponse.failure("ORDER_PAYMENT_NOT_ALLOWED", "当前订单状态不允许发起支付");
             }
-            Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel)), "PAY_PREPAY_FAILED");
+            Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, appId)), "PAY_PREPAY_FAILED");
             String payNo = text(prepay, "payNo");
             OrderView paidOrder = requireOk(orderClient.paymentStarted(
                     orderNo,
@@ -318,7 +319,7 @@ public class BffOrderController {
         return payload;
     }
 
-    private Map<String, Object> prepayRequest(OrderView order, AuthenticatedUser user, String paymentChannel) {
+    private Map<String, Object> prepayRequest(OrderView order, AuthenticatedUser user, String paymentChannel, String appId) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("orderNo", order.orderNo());
         payload.put("sceneType", order.sceneType());
@@ -326,6 +327,7 @@ public class BffOrderController {
         payload.put("amountCent", order.payableAmountCent());
         payload.put("subject", order.sceneType() + "订单 " + order.orderNo());
         payload.put("description", "Hello Kitty Park 小程序订单");
+        payload.put("appId", appId);
         payload.put("userUuid", user.externalUserId());
         payload.put("channelOpenId", user.externalUserId());
         payload.put("payerId", user.externalUserId());

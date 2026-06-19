@@ -66,15 +66,16 @@ public class WechatPaymentProvider implements PaymentProvider {
         }
 
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
-        assertConfigured(wechat, record.getSceneType());
-        log.info("wechat.prepay sceneType={} mchId={}", record.getSceneType(), wechat.getMchId());
+        String appId = firstText(record.getAppId(), wechat.getAppId());
+        assertConfigured(wechat, record.getSceneType(), appId);
+        log.info("wechat.prepay sceneType={} mchId={} appId={}", record.getSceneType(), wechat.getMchId(), appId);
         JsapiServiceExtension service = new JsapiServiceExtension.Builder()
                 .config(wechatConfig(wechat))
                 .build();
 
         com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest request =
                 new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
-        request.setAppid(wechat.getAppId());
+        request.setAppid(appId);
         request.setMchid(wechat.getMchId());
         request.setDescription(record.getSubject());
         request.setOutTradeNo(record.getPayNo());
@@ -113,7 +114,7 @@ public class WechatPaymentProvider implements PaymentProvider {
         }
 
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
-        assertConfigured(wechat, record.getSceneType());
+        assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
         log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={}",
                 record.getSceneType(), wechat.getMchId(), record.getPayNo(), request.refundNo());
 
@@ -158,7 +159,7 @@ public class WechatPaymentProvider implements PaymentProvider {
 
         RuntimeException lastException = null;
         for (PayProperties.Wechat wechat : properties.wechatCandidates()) {
-            if (!isConfigured(wechat)) {
+            if (!isConfigured(wechat, wechat.getAppId())) {
                 continue;
             }
             try {
@@ -187,7 +188,7 @@ public class WechatPaymentProvider implements PaymentProvider {
             );
         }
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
-        assertConfigured(wechat, record.getSceneType());
+        assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
 
         QueryOrderByOutTradeNoRequest request = new QueryOrderByOutTradeNoRequest();
         request.setMchid(wechat.getMchId());
@@ -274,7 +275,7 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     private ChannelPrepayResult mockPrepay(PaymentRecord record) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("appId", "wx-dev-app");
+        params.put("appId", firstText(record.getAppId(), "wx-dev-app"));
         params.put("timeStamp", String.valueOf(System.currentTimeMillis() / 1000));
         params.put("nonceStr", "dev-nonce-" + record.getPayNo());
         params.put("package", "prepay_id=dev_" + record.getPayNo());
@@ -342,20 +343,24 @@ public class WechatPaymentProvider implements PaymentProvider {
         return properties.isMockEnabled();
     }
 
-    private void assertConfigured(PayProperties.Wechat wechat, String sceneType) {
-        if (!isConfigured(wechat)) {
+    private void assertConfigured(PayProperties.Wechat wechat, String sceneType, String resolvedAppId) {
+        if (!isConfigured(wechat, resolvedAppId)) {
             throw new BizException("WECHAT_PAY_CONFIG_MISSING",
                     "微信支付配置不完整" + (StringUtils.hasText(sceneType) ? "，场景：" + sceneType : ""));
         }
     }
 
-    private boolean isConfigured(PayProperties.Wechat wechat) {
+    private boolean isConfigured(PayProperties.Wechat wechat, String resolvedAppId) {
         return wechat != null
-                && StringUtils.hasText(wechat.getAppId())
+                && StringUtils.hasText(resolvedAppId)
                 && StringUtils.hasText(wechat.getMchId())
                 && StringUtils.hasText(wechat.getMerchantSerialNumber())
                 && StringUtils.hasText(wechat.getApiV3Key())
                 && (StringUtils.hasText(wechat.getPrivateKey()) || StringUtils.hasText(wechat.getPrivateKeyPath()));
+    }
+
+    private String firstText(String candidate, String fallback) {
+        return StringUtils.hasText(candidate) ? candidate : fallback;
     }
 
     private String extractPrepayId(String packageValue) {

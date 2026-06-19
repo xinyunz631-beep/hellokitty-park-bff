@@ -14,6 +14,7 @@ import jakarta.validation.constraints.NotNull;
  * @param amountCent  支付金额，单位分
  * @param subject     支付标题
  * @param description 支付描述
+ * @param appId         当前运行小程序 AppID，优先用于微信 JSAPI 下单主体
  * @param userUuid      本系统会员 UUID
  * @param channelOpenId 微信 openid 或支付宝 user_id/open_id
  * @param payerId       兼容字段，未传 channelOpenId 时作为渠道用户标识
@@ -34,6 +35,8 @@ public record PrepayRequest(
         String subject,
 
         String description,
+
+        String appId,
 
         String userUuid,
 

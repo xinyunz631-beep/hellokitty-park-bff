@@ -64,6 +64,7 @@ public class BffPayController {
 
     private Map<String, Object> withCurrentPayer(Map<String, Object> request, AuthenticatedUser user) {
         Map<String, Object> payload = request == null ? new LinkedHashMap<>() : new LinkedHashMap<>(request);
+        payload.putIfAbsent("appId", user.appId());
         payload.put("userUuid", user.externalUserId());
         payload.put("channelOpenId", user.externalUserId());
         payload.put("payerId", user.externalUserId());
