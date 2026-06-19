@@ -17,6 +17,7 @@ import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -65,6 +66,20 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         return memberCouponMapper.selectAvailableCoupons(userId, sceneType.name(), orderAmountCent, bizTime, holidayMode, targetIds).stream()
                 .map(this::toCoupon)
                 .toList();
+    }
+
+    @Override
+    public int backfillMemberCoupons(String userId, PromotionSceneType sceneType) {
+        if (!StringUtils.hasText(userId)) {
+            return 0;
+        }
+        String scene = sceneType == null ? null : sceneType.name();
+        List<PromotionCouponAssetRecord> missingCoupons = memberCouponMapper.selectMissingCrmCouponsForUser(userId.trim(), scene);
+        int repaired = 0;
+        for (PromotionCouponAssetRecord coupon : missingCoupons) {
+            repaired += memberCouponMapper.upsertMemberCouponFromCrm(coupon);
+        }
+        return repaired;
     }
 
     @Override

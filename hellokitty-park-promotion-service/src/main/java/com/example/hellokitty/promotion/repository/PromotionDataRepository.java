@@ -37,6 +37,11 @@ public interface PromotionDataRepository {
     );
 
     /**
+     * 把当前用户缺失在 promotion_member_coupon 的历史 CRM 券实例回填到 promotion 侧。
+     */
+    int backfillMemberCoupons(String userId, PromotionSceneType sceneType);
+
+    /**
      * 查询用户券资产。
      */
     List<PromotionCouponAssetRecord> findMemberCoupons(

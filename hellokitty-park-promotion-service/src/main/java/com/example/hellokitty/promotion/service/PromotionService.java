@@ -218,6 +218,7 @@ public class PromotionService {
             int size
     ) {
         OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(userId, sceneType);
         List<PromotionCouponAssetRecord> allCoupons = dataRepository.findMemberCoupons(userId, sceneType, null, bizTime);
         List<PromotionCouponAssetRecord> filtered = status == null
                 ? allCoupons
@@ -388,6 +389,7 @@ public class PromotionService {
     @Transactional
     public PromotionCouponRefundReturnResponse refundReturnCoupons(PromotionCouponRefundReturnRequest request) {
         OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(request.userId(), null);
         List<String> refundCouponNos = normalizeCouponNos(request.couponNos());
         String idempotencyKey = normalizeRefundReturnIdempotencyKey(request.idempotencyKey());
         if (idempotencyKey != null) {
@@ -674,7 +676,15 @@ public class PromotionService {
             boolean holidayMode,
             List<String> targetIds
     ) {
+        syncMissingMemberCoupons(userId, sceneType);
         return dataRepository.findCoupons(userId, sceneType, orderAmountCent, bizTime, holidayMode, targetIds);
+    }
+
+    private void syncMissingMemberCoupons(String userId, PromotionSceneType sceneType) {
+        int repaired = dataRepository.backfillMemberCoupons(userId, sceneType);
+        if (repaired > 0) {
+            log.info("promotion.member-coupons.backfilled userId={} sceneType={} repaired={}", userId, sceneType, repaired);
+        }
     }
 
     private PromotionCouponAssetView issueCoupon(

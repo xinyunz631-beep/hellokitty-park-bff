@@ -4,6 +4,10 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.promotion.domain.PromotionItemType;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
+import com.example.hellokitty.promotion.domain.MemberCoupon;
+import com.example.hellokitty.promotion.domain.PromotionActivity;
+import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
+import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
@@ -14,14 +18,20 @@ import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
 import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.MockPromotionDataRepository;
+import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.NoopPromotionHolidayCache;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -211,6 +221,44 @@ class PromotionServiceTest {
                 .hasMessageContaining("当前日期不允许使用促销");
     }
 
+    @Test
+    void memberCouponsShouldBackfillMissingCrmCouponsBeforeRead() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        service.memberCoupons(PromotionSceneType.MALL, null, "USER-BACKFILL", 1, 20);
+
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-BACKFILL");
+        assertThat(repository.lastBackfillSceneType).isEqualTo(PromotionSceneType.MALL);
+    }
+
+    @Test
+    void availableCouponsShouldBackfillMissingCrmCouponsBeforeRead() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        service.availableCoupons(PromotionSceneType.MALL, "USER-BACKFILL", 100, List.of(), List.of(), null, null, null);
+
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-BACKFILL");
+        assertThat(repository.lastBackfillSceneType).isEqualTo(PromotionSceneType.MALL);
+    }
+
     private PromotionQuoteRequest mallRequest() {
         return new PromotionQuoteRequest(
                 PromotionSceneType.MALL,
@@ -273,6 +321,137 @@ class PromotionServiceTest {
                 String releaseReason
         ) {
             return 1;
+        }
+    }
+
+    private static class TrackingPromotionDataRepository implements PromotionDataRepository {
+
+        private int backfillCount;
+        private String lastBackfillUserId;
+        private PromotionSceneType lastBackfillSceneType;
+
+        @Override
+        public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
+            return List.of();
+        }
+
+        @Override
+        public List<MemberCoupon> findCoupons(
+                String userId,
+                PromotionSceneType sceneType,
+                long orderAmountCent,
+                OffsetDateTime bizTime,
+                boolean holidayMode,
+                List<String> targetIds
+        ) {
+            return List.of();
+        }
+
+        @Override
+        public int backfillMemberCoupons(String userId, PromotionSceneType sceneType) {
+            backfillCount++;
+            lastBackfillUserId = userId;
+            lastBackfillSceneType = sceneType;
+            return 1;
+        }
+
+        @Override
+        public List<PromotionCouponAssetRecord> findMemberCoupons(
+                String userId,
+                PromotionSceneType sceneType,
+                CouponStatus status,
+                OffsetDateTime bizTime
+        ) {
+            return List.of();
+        }
+
+        @Override
+        public PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime) {
+            return null;
+        }
+
+        @Override
+        public List<PromotionCouponTemplateRecord> findClaimableTemplates(
+                String userId,
+                PromotionSceneType sceneType,
+                OffsetDateTime bizTime
+        ) {
+            return List.of();
+        }
+
+        @Override
+        public PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime) {
+            return null;
+        }
+
+        @Override
+        public PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime) {
+            return null;
+        }
+
+        @Override
+        public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
+        }
+
+        @Override
+        public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+        }
+
+        @Override
+        public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void lockCoupon(String couponNo, String promotionSnapshotNo, String orderNo) {
+        }
+
+        @Override
+        public void useCoupon(String couponNo, String orderNo) {
+        }
+
+        @Override
+        public void releaseCoupon(String couponNo) {
+        }
+
+        @Override
+        public List<PromotionCouponAssetRecord> findUsedCouponsForRefund(String userId, String orderNo, OffsetDateTime bizTime) {
+            return List.of();
+        }
+
+        @Override
+        public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
+            return 0;
+        }
+
+        @Override
+        public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
+            return null;
+        }
+
+        @Override
+        public boolean createRefundReturnOperation(
+                String userId,
+                String idempotencyKey,
+                String orderNo,
+                String refundNo,
+                String requestCouponNos
+        ) {
+            return true;
+        }
+
+        @Override
+        public void completeRefundReturnOperation(
+                String userId,
+                String idempotencyKey,
+                int returnedCount,
+                String returnedCouponNos,
+                OffsetDateTime operatedAt
+        ) {
+        }
+
+        @Override
+        public void decreaseTemplateUsedStock(String templateNo, long count) {
         }
     }
 }

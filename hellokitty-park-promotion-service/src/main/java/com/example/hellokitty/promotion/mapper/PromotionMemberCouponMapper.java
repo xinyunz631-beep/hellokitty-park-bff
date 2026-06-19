@@ -29,6 +29,14 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 查询当前用户仍停留在 CRM、但未桥接到 promotion_member_coupon 的券实例。
+     */
+    List<PromotionCouponAssetRecord> selectMissingCrmCouponsForUser(
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType
+    );
+
+    /**
      * 查询用户券资产。
      */
     List<PromotionCouponAssetRecord> selectMemberCoupons(
@@ -46,6 +54,11 @@ public interface PromotionMemberCouponMapper {
             @Param("couponNo") String couponNo,
             @Param("bizTime") OffsetDateTime bizTime
     );
+
+    /**
+     * 按 CRM 券实例数据回填 promotion_member_coupon。
+     */
+    int upsertMemberCouponFromCrm(PromotionCouponAssetRecord coupon);
 
     /**
      * 查询当前可领取券模板。

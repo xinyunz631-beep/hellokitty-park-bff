@@ -122,6 +122,51 @@
         ORDER BY ct.discount_amount_cent DESC, valid_end_at ASC, mc.id ASC
     </select>
 
+    <select id="selectMissingCrmCouponsForUser" resultMap="PromotionCouponAssetRecordMap">
+        SELECT
+            c.coupon_instance_no AS coupon_no,
+            c.template_no,
+            p.external_user_id AS user_id,
+            COALESCE(NULLIF(c.scene_type, ''), 'ALL') AS scene_type,
+            c.coupon_status,
+            c.issued_at,
+            c.locked_at,
+            c.used_at,
+            COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+            NULLIF(c.lock_order_no, '') AS lock_order_no,
+            NULLIF(c.used_order_no, '') AS used_order_no,
+            COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel, 'manual') AS source,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'sourceName', ''),
+                NULLIF(c.extra_payload ->> 'packageName', ''),
+                NULLIF(c.extra_payload ->> 'couponTemplateName', ''),
+                c.issue_channel,
+                'CRM发券'
+            ) AS source_name,
+            NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no,
+            CASE
+                WHEN c.coupon_status = 'RETURNED' THEN 'returned'
+                WHEN c.coupon_status = 'VOIDED' THEN 'voided'
+                ELSE 'none'
+            END AS refund_return_status
+        FROM crm_member_coupon_instance c
+        INNER JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        INNER JOIN promotion_coupon_template ct
+            ON ct.template_no = c.template_no
+           AND ct.deleted = FALSE
+        LEFT JOIN promotion_member_coupon mc
+            ON mc.coupon_no = c.coupon_instance_no
+        WHERE mc.coupon_no IS NULL
+          AND c.deleted = FALSE
+          AND p.external_user_id = #{userId}
+        <if test="sceneType != null and sceneType != ''">
+          AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')
+        </if>
+        ORDER BY c.issued_at DESC NULLS LAST, c.id DESC
+    </select>
+
     <select id="selectMemberCoupons" resultMap="PromotionCouponAssetRecordMap">
         SELECT *
         FROM (
@@ -335,6 +380,69 @@
             #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', CURRENT_TIMESTAMP, #{expiredAt},
             #{source}, #{sourceName}, 'none'
         )
+    </insert>
+
+    <insert id="upsertMemberCouponFromCrm">
+        INSERT INTO promotion_member_coupon (
+            coupon_no,
+            template_no,
+            user_id,
+            scene_type,
+            coupon_status,
+            lock_order_no,
+            used_order_no,
+            issued_at,
+            locked_at,
+            used_at,
+            expired_at,
+            source,
+            source_name,
+            package_no,
+            refund_return_status,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{templateNo},
+            #{userId},
+            #{sceneType},
+            #{couponStatus},
+            #{lockOrderNo},
+            #{usedOrderNo},
+            COALESCE(#{issuedAt}, CURRENT_TIMESTAMP),
+            #{lockedAt},
+            #{usedAt},
+            #{expiredAt},
+            #{source},
+            #{sourceName},
+            #{packageNo},
+            COALESCE(#{refundReturnStatus}, 'none'),
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP,
+            0
+        )
+        ON CONFLICT (coupon_no) DO UPDATE SET
+            template_no = EXCLUDED.template_no,
+            user_id = EXCLUDED.user_id,
+            scene_type = EXCLUDED.scene_type,
+            coupon_status = CASE
+                WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED')
+                    THEN promotion_member_coupon.coupon_status
+                ELSE EXCLUDED.coupon_status
+            END,
+            lock_order_no = COALESCE(EXCLUDED.lock_order_no, promotion_member_coupon.lock_order_no),
+            used_order_no = COALESCE(EXCLUDED.used_order_no, promotion_member_coupon.used_order_no),
+            issued_at = COALESCE(EXCLUDED.issued_at, promotion_member_coupon.issued_at),
+            locked_at = COALESCE(EXCLUDED.locked_at, promotion_member_coupon.locked_at),
+            used_at = COALESCE(EXCLUDED.used_at, promotion_member_coupon.used_at),
+            expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+            source = COALESCE(EXCLUDED.source, promotion_member_coupon.source),
+            source_name = COALESCE(EXCLUDED.source_name, promotion_member_coupon.source_name),
+            package_no = COALESCE(EXCLUDED.package_no, promotion_member_coupon.package_no),
+            refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+            updated_at = CURRENT_TIMESTAMP,
+            version = promotion_member_coupon.version + 1
     </insert>
 
     <update id="markExchangeCodeUsed">

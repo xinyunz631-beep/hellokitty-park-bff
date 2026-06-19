@@ -60,6 +60,11 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public int backfillMemberCoupons(String userId, PromotionSceneType sceneType) {
+        return 0;
+    }
+
+    @Override
     public List<PromotionCouponAssetRecord> findMemberCoupons(
             String userId,
             PromotionSceneType sceneType,
