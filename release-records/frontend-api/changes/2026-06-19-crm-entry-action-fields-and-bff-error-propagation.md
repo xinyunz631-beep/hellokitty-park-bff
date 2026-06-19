@@ -36,4 +36,11 @@
 
 - 本地编译：`mvn -q -DskipTests -pl hellokitty-park-bff-service,hellokitty-park-admin-config-service -am compile`
 - `git diff --check`
-- 待提交、推送 `uat`、发布 `admin-config,bff` 后补 UAT 验证
+- 运行时代码提交：`a561839 fix(multi): 收紧CRM入口动作字段和券错误透传`
+- 已推送 `origin/uat`
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,bff`
+- UAT 验证：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` -> `200 UP`
+  - 匿名 `GET /api/bff/crm/entries/exchanges` -> `401 AUTH_TOKEN_MISSING`
+  - 匿名 `POST /api/bff/member/kcoin/exchanges` -> `401 AUTH_TOKEN_MISSING`
+  - 匿名 `POST /api/bff/promotion/coupons/claim` -> `401 AUTH_TOKEN_MISSING`
