@@ -143,7 +143,7 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | CRM 入口 | GET | `/api/bff/crm/entries/mall` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 官方商城入口 |
 | CRM 入口 | GET | `/api/bff/crm/entries/coupons` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 领券中心；券类入口会显式返回 `templateNo/couponTemplateId/couponQuantity`，前端不用再只靠 `extraPayload` 猜动作字段 |
-| CRM 入口 | GET | `/api/bff/crm/entries/exchanges` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 兑换专区；兑换类入口会显式返回 `couponTemplateId/exchangeCode/couponQuantity`，前端可直接衔接兑换详情或受控诊断 |
+| CRM 入口 | GET | `/api/bff/crm/entries/exchanges` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 兑换专区；兑换类入口会显式返回 `couponTemplateId/exchangeCode/couponQuantity`，前端可直接衔接兑换详情或受控诊断；2026-06-19 起，`POST /api/bff/member/kcoin/exchanges` 只接受来自 `EXCHANGE` 域的兑换商品，不能再把 `COUPON` 域入口混当 K 币兑换商品 |
 | CRM 入口 | GET | `/api/bff/crm/entries/hotels` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 酒店服务 |
 | CRM 入口 | GET | `/api/bff/crm/entries/services` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 服务工具 |
 | CRM 入口 | GET | `/api/bff/crm/entries/items/{itemNo}` | 登录 | path `itemNo` | `CrmEntryConfigItemView` | 会员功能入口配置详情；券类/兑换类详情同样显式返回 `templateNo/couponTemplateId/exchangeCode/couponQuantity` |
@@ -191,7 +191,7 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；传 `idempotencyKey` 时同一用户重复提交会复用首次退券响应，不会因券已返还而返回 0 |
 | K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额；响应不返回 `memberNo/memberId/openId/externalUserId/phone` |
 | K 币 | GET | `/api/bff/member/kcoin/ledgers` | 登录 | query `page?`, `pageSize?`, `bizType?` | `PageResult<Map<String,Object>>` | 查询当前 token 用户 K 币流水 |
-| K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons`；下游 member-service 业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR` |
+| K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons`；下游 member-service 业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR`；2026-06-19 起该接口只锁定 `itemType=EXCHANGE` 的兑换商品，`COUPON` 域入口不再被误当成 K 币兑换商品消费 |
 | 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算，并通过 promotion quote 按商品/SKU/日期目标规则校验已选券 |
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
