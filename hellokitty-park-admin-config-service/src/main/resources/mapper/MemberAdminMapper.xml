@@ -495,6 +495,13 @@
         LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
     </sql>
 
+    <sql id="ProfileCountFrom">
+        FROM crm_member_profile p
+        <if test="legacyBound != null">
+            LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        </if>
+    </sql>
+
     <sql id="ProfileFilters">
         WHERE p.deleted = FALSE
         <if test="keyword != null or memberNoKeyword != null or phoneKeyword != null">
@@ -549,7 +556,7 @@
 
     <select id="countProfiles" resultType="long">
         SELECT COUNT(*)
-        <include refid="ProfileFrom"/>
+        <include refid="ProfileCountFrom"/>
         <include refid="ProfileFilters"/>
     </select>
 
@@ -572,24 +579,34 @@
         SELECT <include refid="ProfileColumns"/>
         <include refid="ProfileFrom"/>
          WHERE p.deleted = FALSE
-           AND (
-                (#{memberNo} IS NOT NULL AND p.member_no = #{memberNo})
-                OR (
-                    #{phone} IS NOT NULL
-                    AND p.phone = #{phone}
-                    AND (#{phoneCountryCode} IS NULL OR p.phone_country_code = #{phoneCountryCode})
-                )
-                OR (#{cardNo} IS NOT NULL AND p.primary_card_no = #{cardNo})
-                OR (
-                    #{keyword} IS NOT NULL
-                    AND (
-                        p.member_no ILIKE CONCAT('%', #{keyword}, '%')
-                        OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
-                        OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
-                        OR p.primary_card_no ILIKE CONCAT('%', #{keyword}, '%')
-                    )
-                )
-           )
+           AND
+           <choose>
+               <when test="memberNo != null or phone != null or cardNo != null or keyword != null">
+                   <trim prefix="(" suffix=")" prefixOverrides="OR">
+                       <if test="memberNo != null">
+                          OR p.member_no = #{memberNo}
+                       </if>
+                       <if test="phone != null and phoneCountryCode != null">
+                          OR (p.phone = #{phone} AND p.phone_country_code = #{phoneCountryCode})
+                       </if>
+                       <if test="phone != null and phoneCountryCode == null">
+                          OR p.phone = #{phone}
+                       </if>
+                       <if test="cardNo != null">
+                          OR p.primary_card_no = #{cardNo}
+                       </if>
+                       <if test="keyword != null">
+                          OR (
+                              p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.primary_card_no ILIKE CONCAT('%', #{keyword}, '%')
+                          )
+                       </if>
+                   </trim>
+               </when>
+               <otherwise>FALSE</otherwise>
+           </choose>
          ORDER BY p.updated_at DESC, p.id DESC
          LIMIT 1
     </select>
@@ -1126,7 +1143,7 @@
 
     <select id="countBlacklist" resultType="long">
         SELECT COUNT(*)
-        <include refid="BlacklistFrom"/>
+          FROM crm_member_profile p
         <include refid="BlacklistFilters"/>
     </select>
 
@@ -1567,21 +1584,51 @@
     </select>
 
     <select id="findCodeRows" resultMap="MemberCodeRowMap">
+        WITH writeoff_summary AS (
+            SELECT member_no,
+                   COUNT(*)::int AS write_off_count,
+                   MAX(write_off_at) AS last_write_off_at
+              FROM admin_member_code_writeoff
+             WHERE deleted = FALSE
+             GROUP BY member_no
+        ),
+        profile_candidates AS (
+            SELECT p.member_no
+              FROM crm_member_profile p
+             WHERE p.deleted = FALSE
+            <if test="keyword != null">
+               AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+             ORDER BY p.updated_at DESC, p.id DESC
+             LIMIT (#{limit} + #{offset})
+        ),
+        writeoff_candidates AS (
+            SELECT w.member_no
+              FROM writeoff_summary w
+              JOIN crm_member_profile p ON p.member_no = w.member_no
+             WHERE p.deleted = FALSE
+            <if test="keyword != null">
+               AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+             ORDER BY w.last_write_off_at DESC, w.member_no ASC
+             LIMIT (#{limit} + #{offset})
+        ),
+        candidate_members AS (
+            SELECT member_no FROM profile_candidates
+            UNION
+            SELECT member_no FROM writeoff_candidates
+        )
         SELECT p.member_no, p.nick_name,
                CASE WHEN b.member_no IS NULL THEN FALSE ELSE TRUE END AS legacy_bound,
                b.legacy_member_no,
-               COALESCE(MAX(w.write_off_at), p.updated_at) AS last_refresh_at,
-               COUNT(w.id)::int AS write_off_count,
-               MAX(w.write_off_at) AS last_write_off_at
-          FROM crm_member_profile p
+               COALESCE(w.last_write_off_at, p.updated_at) AS last_refresh_at,
+               COALESCE(w.write_off_count, 0) AS write_off_count,
+               w.last_write_off_at
+          FROM candidate_members c
+          JOIN crm_member_profile p ON p.member_no = c.member_no
+          LEFT JOIN writeoff_summary w ON w.member_no = p.member_no
           LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
-          LEFT JOIN admin_member_code_writeoff w ON w.member_no = p.member_no AND w.deleted = FALSE
-         WHERE p.deleted = FALSE
-        <if test="keyword != null">
-           AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
-        </if>
-         GROUP BY p.member_no, p.nick_name, b.member_no, b.legacy_member_no, p.updated_at
-         ORDER BY last_refresh_at DESC, p.member_no ASC
+         ORDER BY COALESCE(w.last_write_off_at, p.updated_at) DESC, p.member_no ASC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
