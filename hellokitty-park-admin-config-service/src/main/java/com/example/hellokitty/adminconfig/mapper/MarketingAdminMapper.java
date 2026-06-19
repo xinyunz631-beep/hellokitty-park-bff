@@ -211,6 +211,7 @@ public interface MarketingAdminMapper {
             @Param("thresholdAmountCent") long thresholdAmountCent,
             @Param("discountAmountCent") long discountAmountCent,
             @Param("targetScope") String targetScope,
+            @Param("targetIds") String targetIds,
             @Param("mutualGroupCode") String mutualGroupCode,
             @Param("stackMode") String stackMode,
             @Param("holidayAvailable") boolean holidayAvailable,

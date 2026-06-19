@@ -17,7 +17,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -158,6 +160,65 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createCouponTemplateSyncsPromotionTargetIdsAndStackingPolicy() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertPromotionCouponTemplate(
+                anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyLong(), anyLong(), anyString(), any(), anyString(), anyString(),
+                anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+        )).thenReturn(1);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("couponTemplateId", "coupon_tpl_item");
+        payload.put("couponCode", "COUPON_ITEM");
+        payload.put("title", "指定商品券");
+        payload.put("couponType", "amount");
+        payload.put("amount", 1800);
+        payload.put("thresholdAmount", 6800);
+        payload.put("applicableBusinessTypes", List.of("mall"));
+        payload.put("applicableObjectIds", List.of("mall_spu_001", "mall_spu_001", "ticket_family_day_2026"));
+        payload.put("stackingPolicyId", "mutex_default");
+        payload.put("publishStatus", "published");
+        payload.put("effectiveAt", "2026-06-19 10:00:00");
+        payload.put("expiredAt", "2026-12-31 23:59:59");
+
+        repository.create(
+                MarketingAdminRepository.RecordType.COUPON_TEMPLATE,
+                payload
+        );
+
+        ArgumentCaptor<String> targetScopeCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> targetIdsCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> mutualGroupCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).upsertPromotionCouponTemplate(
+                eq("coupon_tpl_item"),
+                eq("指定商品券"),
+                eq("MALL"),
+                eq("AMOUNT"),
+                eq("ENABLED"),
+                eq(6800L),
+                eq(1800L),
+                targetScopeCaptor.capture(),
+                targetIdsCaptor.capture(),
+                mutualGroupCaptor.capture(),
+                eq("STACKABLE"),
+                eq(true),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyString(),
+                anyString(),
+                any()
+        );
+        assertThat(targetScopeCaptor.getValue()).isEqualTo("ITEM");
+        assertThat(targetIdsCaptor.getValue()).isEqualTo("[\"mall_spu_001\",\"ticket_family_day_2026\"]");
+        assertThat(mutualGroupCaptor.getValue()).isEqualTo("mutex_default");
+    }
+
+    @Test
     void createCouponInstanceExportPersistsQueuedTaskWithRealCount() {
         when(mapper.countCouponInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(12L);
@@ -193,7 +254,7 @@ class MarketingAdminRepositoryTest {
         for (Map.Entry<String, Map<String, Object>> entry : seed.entrySet()) {
             payloadStore.put(entry.getKey(), objectMapper.writeValueAsString(entry.getValue()));
         }
-        when(mapper.upsertRecord(anyString(), anyString(), anyString(), anyString(), anyString(),
+        when(mapper.upsertRecord(anyString(), anyString(), anyString(), anyString(), any(),
                 anyString(), anyString(), any())).thenAnswer(invocation -> {
             payloadStore.put(
                     key(invocation.getArgument(0), invocation.getArgument(1)),

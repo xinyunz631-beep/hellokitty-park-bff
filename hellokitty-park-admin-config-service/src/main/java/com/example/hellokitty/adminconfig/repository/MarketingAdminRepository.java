@@ -840,6 +840,8 @@ public class MarketingAdminRepository {
                 text(payload.get("templateId")),
                 recordId
         );
+        String targetScope = promotionTargetScope(payload);
+        String targetIds = promotionTargetIdsJson(payload, targetScope);
         OffsetDateTime issueStartAt = firstApiTime(
                 now.minusMinutes(1),
                 text(payload.get("issueStartAt")),
@@ -895,8 +897,9 @@ public class MarketingAdminRepository {
                         payload.get("amountCent"),
                         payload.get("amount")
                 ), 0L),
-                firstText(text(payload.get("targetScope")), "ORDER"),
-                trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")))),
+                targetScope,
+                targetIds,
+                trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")), text(payload.get("stackingPolicyId")))),
                 booleanValue(payload.get("stackable"), true) ? "STACKABLE" : "EXCLUSIVE",
                 booleanValue(payload.get("holidayAvailable"), true),
                 issueStartAt,
@@ -909,6 +912,62 @@ public class MarketingAdminRepository {
                 normalizeOperator(text(payload.get("operator"))),
                 now
         );
+    }
+
+    private String promotionTargetScope(Map<String, Object> payload) {
+        String explicit = normalizePromotionTargetScope(text(payload.get("targetScope")));
+        if (StringUtils.hasText(explicit)) {
+            return explicit;
+        }
+        List<String> targetIds = stringList(firstNonNull(payload.get("targetIds"), payload.get("applicableObjectIds")));
+        if (targetIds.isEmpty()) {
+            return "delivery".equalsIgnoreCase(text(payload.get("couponType"))) ? "FREIGHT" : "ORDER";
+        }
+        return inferPromotionTargetScope(targetIds, text(payload.get("couponType")));
+    }
+
+    private String normalizePromotionTargetScope(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        return switch (normalized.toUpperCase(Locale.ROOT)) {
+            case "ORDER", "ITEM", "SKU", "CATEGORY", "BRAND", "FREIGHT" -> normalized.toUpperCase(Locale.ROOT);
+            default -> null;
+        };
+    }
+
+    private String inferPromotionTargetScope(List<String> targetIds, String couponType) {
+        if ("delivery".equalsIgnoreCase(couponType)) {
+            return "FREIGHT";
+        }
+        for (String targetId : targetIds) {
+            String normalized = targetId == null ? "" : targetId.toLowerCase(Locale.ROOT);
+            if (normalized.contains("sku")) {
+                return "SKU";
+            }
+            if (normalized.contains("category") || normalized.contains("cat_")) {
+                return "CATEGORY";
+            }
+            if (normalized.contains("brand")) {
+                return "BRAND";
+            }
+            if (normalized.contains("freight") || normalized.contains("delivery") || normalized.contains("shipping")) {
+                return "FREIGHT";
+            }
+        }
+        return "ITEM";
+    }
+
+    private String promotionTargetIdsJson(Map<String, Object> payload, String targetScope) {
+        List<String> targetIds = new ArrayList<>(new LinkedHashSet<>(stringList(firstNonNull(
+                payload.get("targetIds"),
+                payload.get("applicableObjectIds")
+        ))));
+        if (targetIds.isEmpty() || "ORDER".equals(targetScope)) {
+            return null;
+        }
+        return writeJsonValue(targetIds, List.of());
     }
 
     private void upsertCrmIssueTask(String taskId, Map<String, Object> payload, OffsetDateTime now, String source) {
