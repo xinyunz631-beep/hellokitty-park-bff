@@ -37,4 +37,9 @@
 
 ## UAT 验证
 
-- 待发布后回填
+- 已提交 `a118861 fix(admin-config): 收口营销系统身份字段回写`
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`
+- 部署脚本内 `127.0.0.1:8086/actuator/health` 返回 `{"groups":["liveness","readiness"],"status":"UP"}`
+- 匿名 `GET /api/admin-config/marketing/campaigns?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+- 匿名 `POST /api/admin-config/marketing/claim-activities` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
+- 匿名 `POST /api/admin-config/marketing/issue-tasks` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
