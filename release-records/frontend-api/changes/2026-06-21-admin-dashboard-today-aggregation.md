@@ -4,7 +4,7 @@
 
 - 日期：2026-06-21
 - 分支：uat
-- 提交：6a8101a
+- 提交：6a8101a、c13ab2b
 - 发布环境：UAT
 - 影响端：后端管理平台、hkp-admin
 - 变更类型：行为变更 / 响应数据来源修复 / 无新增路径
@@ -58,3 +58,8 @@
 - 请求：登录态 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/dashboard/overview`
 - 结果：`200 success=true`，`metrics=9`、`trafficTrend=48`、`channelOrders=5`、`businessRevenue=4`、`attractionRanks=0`、`moduleHealth=5`、`todos=2`；当前当日事实数据为今日订单 `7`、支付订单 `0`、支付金额 `0`、售后待审 `3`。
 - 备注：后端 `6a8101a` 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`，进程 `hellokitty-admin-config` 重启后健康检查返回 `UP`。
+
+- 环境：UAT 性能复测
+- 请求：登录态 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/dashboard/overview`
+- 结果：定位到 `dashboardSummary` 中 `crm_member_profile` 今日新增会员统计对约 49 万行会员档案做 Parallel Seq Scan，单子查询优化前 `Execution Time 1559ms`；`c13ab2b` 新增 `idx_crm_member_profile_created` 后改为 Index Only Scan，单子查询 `Execution Time 0.065ms`。
+- 备注：UAT 当前未启用 Flyway schema history 自动迁移，已将 `V46__optimize_dashboard_member_created_index.sql` 同内容索引直接执行到 UAT 并 `ANALYZE crm_member_profile`；接口公网连续复测 `total=0.491s/0.206s/0.091s/0.095s/0.106s`，稳定请求约 100ms。
