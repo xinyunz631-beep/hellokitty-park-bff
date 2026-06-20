@@ -127,6 +127,41 @@ public final class BffTicketRecords {
     ) {
     }
 
+    public record CalendarBatchRequest(
+            String channel,
+            List<String> productCodes,
+            String startDate,
+            String endDate,
+            String visitDate
+    ) {
+        public List<String> safeProductCodes() {
+            return productCodes == null ? List.of() : productCodes;
+        }
+    }
+
+    public record CalendarBatchResponse(
+            String traceId,
+            List<ProductCalendar> calendars
+    ) {
+    }
+
+    public record ProductCalendar(
+            String productCode,
+            String status,
+            String message,
+            List<CalendarDay> days
+    ) {
+    }
+
+    public record CalendarDay(
+            String date,
+            long minPriceCent,
+            int availableStock,
+            String saleStatus,
+            String restrictionReason
+    ) {
+    }
+
     public record QuoteRequest(
             List<QuoteItem> items,
             String channel,

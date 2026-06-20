@@ -1,8 +1,11 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInventoryRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceOperationLogRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceRow;
+import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketProductRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
@@ -170,6 +173,76 @@ class TicketAdminRepositoryTest {
         assertThat(response.get("status")).isEqualTo("unused");
     }
 
+    @Test
+    void calendarBatchShouldAggregateProductsWithoutLoopingSingleCalendarQuery() {
+        when(mapper.findProductsForInventoryBatch(List.of("TICKET_001", "TICKET_002")))
+                .thenReturn(List.of(
+                        productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L, 5800L)),
+                        productRow("TICKET_002", skuRulesJson("TICKET_002", 7800L))
+                ));
+        when(mapper.findInventoryRowsByProductCodes(
+                eq(List.of("TICKET_001", "TICKET_002")),
+                eq(null),
+                eq(LocalDate.parse("2026-06-21")),
+                eq(LocalDate.parse("2026-06-21")),
+                eq(null),
+                eq(null)
+        )).thenReturn(List.of(
+                inventoryRow("TICKET_001", "adult", "2026-06-21", 6800L, 100, "onSale", null),
+                inventoryRow("TICKET_001", "child", "2026-06-21", 5800L, 0, "onSale", null),
+                inventoryRow("TICKET_002", "adult", "2026-06-21", 7800L, 0, "restricted", "当前日期停售")
+        ));
+
+        var response = repository.findInventoryCalendarBatch(new TicketCalendarBatchRequest(
+                "MINI_PROGRAM",
+                List.of(" TICKET_001 ", "TICKET_002"),
+                "2026-06-21",
+                "2026-06-21",
+                "2026-06-21"
+        ));
+
+        assertThat(response.traceId()).startsWith("ticket-calendar-batch-");
+        assertThat(response.calendars()).hasSize(2);
+        assertThat(response.calendars().get(0).status()).isEqualTo("SUCCESS");
+        assertThat(response.calendars().get(0).days()).singleElement()
+                .satisfies(day -> {
+                    assertThat(day.saleStatus()).isEqualTo("ON_SALE");
+                    assertThat(day.availableStock()).isEqualTo(100);
+                    assertThat(day.minPriceCent()).isEqualTo(6800L);
+                });
+        assertThat(response.calendars().get(1).days()).singleElement()
+                .satisfies(day -> {
+                    assertThat(day.saleStatus()).isEqualTo("NOT_SALEABLE");
+                    assertThat(day.restrictionReason()).isEqualTo("当前日期停售");
+                });
+        verify(mapper).findInventoryRowsByProductCodes(
+                eq(List.of("TICKET_001", "TICKET_002")),
+                eq(null),
+                eq(LocalDate.parse("2026-06-21")),
+                eq(LocalDate.parse("2026-06-21")),
+                eq(null),
+                eq(null)
+        );
+        verify(mapper, never()).findInventoryRows(anyString(), anyString(), any(), any(), any(), any());
+    }
+
+    @Test
+    void calendarBatchShouldRejectTooManyProducts() {
+        List<String> productCodes = java.util.stream.IntStream.rangeClosed(1, 21)
+                .mapToObj(index -> "TICKET_" + index)
+                .toList();
+
+        assertThatThrownBy(() -> repository.findInventoryCalendarBatch(new TicketCalendarBatchRequest(
+                "MINI_PROGRAM",
+                productCodes,
+                "2026-06-21",
+                "2026-06-21",
+                "2026-06-21"
+        ))).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_LIMIT_EXCEEDED");
+    }
+
     private TicketInstanceRow ticketRow(String status) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
         return new TicketInstanceRow(
@@ -224,5 +297,93 @@ class TicketAdminRepositoryTest {
                 "操作备注",
                 OffsetDateTime.parse("2026-06-12T10:10:00+08:00")
         );
+    }
+
+    private TicketProductRow productRow(String productCode, String skuRules) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-21T02:40:00+08:00");
+        return new TicketProductRow(
+                productCode,
+                productCode,
+                productCode + "标题",
+                "副标题",
+                "singleDay",
+                "ticket",
+                "single",
+                "daily",
+                "[]",
+                "[]",
+                null,
+                5800L,
+                7800L,
+                "daily",
+                now.minusDays(1),
+                now.plusDays(30),
+                LocalDate.parse("2026-06-01"),
+                LocalDate.parse("2026-07-31"),
+                "[]",
+                "上海",
+                "021-12345678",
+                "说明",
+                "支持退",
+                false,
+                null,
+                "[]",
+                "[]",
+                "[]",
+                false,
+                false,
+                false,
+                "[]",
+                "[]",
+                skuRules,
+                "published",
+                "[\"miniProgram\"]",
+                now.minusDays(1),
+                now.plusDays(30),
+                "tester",
+                now
+        );
+    }
+
+    private TicketInventoryRow inventoryRow(
+            String productCode,
+            String skuId,
+            String date,
+            long price,
+            int availableStock,
+            String saleStatus,
+            String restrictionReason
+    ) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-21T02:41:00+08:00");
+        return new TicketInventoryRow(
+                productCode + "-" + skuId,
+                productCode + "~" + skuId + "~" + date + "~default",
+                productCode,
+                skuId,
+                LocalDate.parse(date),
+                null,
+                price,
+                availableStock,
+                0,
+                0,
+                0,
+                "published",
+                saleStatus,
+                restrictionReason,
+                "tester",
+                now
+        );
+    }
+
+    private String skuRulesJson(String productCode, long... prices) {
+        if (prices.length == 1) {
+            return """
+                    [{"id":"adult","productId":"%s","variantCode":"adult","name":"成人票","audience":"adult","basePrice":%d,"marketPrice":%d,"minQuantity":1,"maxQuantity":5,"travelerSlotMode":"perTicket","travelerRoles":["adult"],"requiredFields":[],"mobileRequired":false,"certificateRequired":false,"qualificationRule":null,"verificationMethod":"ticketCode","offlineIdentityRequired":false,"refundRule":"支持退"}]
+                    """.formatted(productCode, prices[0], prices[0]);
+        }
+        return """
+                [{"id":"adult","productId":"%s","variantCode":"adult","name":"成人票","audience":"adult","basePrice":%d,"marketPrice":%d,"minQuantity":1,"maxQuantity":5,"travelerSlotMode":"perTicket","travelerRoles":["adult"],"requiredFields":[],"mobileRequired":false,"certificateRequired":false,"qualificationRule":null,"verificationMethod":"ticketCode","offlineIdentityRequired":false,"refundRule":"支持退"},
+                 {"id":"child","productId":"%s","variantCode":"child","name":"儿童票","audience":"child","basePrice":%d,"marketPrice":%d,"minQuantity":1,"maxQuantity":5,"travelerSlotMode":"perTicket","travelerRoles":["child"],"requiredFields":[],"mobileRequired":false,"certificateRequired":false,"qualificationRule":null,"verificationMethod":"ticketCode","offlineIdentityRequired":false,"refundRule":"支持退"}]
+                """.formatted(productCode, prices[0], prices[0], productCode, prices[1], prices[1]);
     }
 }

@@ -88,6 +88,7 @@ hellokitty:
         - /api/bff/orders
         - /api/bff/orders/*/pay
         - /api/bff/pay/prepay
+        - /api/bff/tickets/products/calendar-batch
     mini-program:
       mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:false}
       wechat:

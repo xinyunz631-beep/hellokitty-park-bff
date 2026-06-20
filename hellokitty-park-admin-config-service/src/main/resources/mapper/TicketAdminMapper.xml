@@ -236,6 +236,17 @@
          ORDER BY p.updated_at DESC, p.id DESC
     </select>
 
+    <select id="findProductsForInventoryBatch" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE p.deleted = FALSE
+           AND p.product_code IN
+           <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
+               #{productCode}
+           </foreach>
+         ORDER BY p.updated_at DESC, p.id DESC
+    </select>
+
     <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">
         SELECT <include refid="TicketProductColumns"/>
           FROM admin_ticket_product p
@@ -416,6 +427,32 @@
         <if test="productCode != null">
            AND i.product_code = #{productCode}
         </if>
+        <if test="skuId != null">
+           AND i.sku_id = #{skuId}
+        </if>
+        <if test="startDate != null">
+           AND i.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND i.inventory_date &lt;= #{endDate}
+        </if>
+        <if test="publishStatus != null">
+           AND i.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND i.sale_status = #{saleStatus}
+        </if>
+         ORDER BY i.inventory_date ASC, i.product_code ASC, i.sku_id ASC, i.time_slot ASC NULLS FIRST
+    </select>
+
+    <select id="findInventoryRowsByProductCodes" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.deleted = FALSE
+           AND i.product_code IN
+           <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
+               #{productCode}
+           </foreach>
         <if test="skuId != null">
            AND i.sku_id = #{skuId}
         </if>

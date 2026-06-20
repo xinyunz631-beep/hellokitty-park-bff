@@ -2,6 +2,8 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationResponse;
 import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
@@ -123,6 +125,11 @@ public class TicketAdminService {
             int size
     ) {
         return ticketAdminRepository.findInventoryDays(productId, skuId, startDate, endDate, publishStatus, saleStatus, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-calendar-batch")
+    public TicketCalendarBatchResponse inventoryCalendarBatch(TicketCalendarBatchRequest request) {
+        return ticketAdminRepository.findInventoryCalendarBatch(request);
     }
 
     @Transactional

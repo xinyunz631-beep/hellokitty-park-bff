@@ -35,6 +35,8 @@ public interface TicketAdminMapper {
 
     List<TicketProductRow> findProductsForInventory(@Param("productCode") String productCode);
 
+    List<TicketProductRow> findProductsForInventoryBatch(@Param("productCodes") List<String> productCodes);
+
     TicketProductRow findProductRowByIdentity(@Param("identity") String identity);
 
     int upsertProduct(
@@ -88,6 +90,15 @@ public interface TicketAdminMapper {
 
     List<TicketInventoryRow> findInventoryRows(
             @Param("productCode") String productCode,
+            @Param("skuId") String skuId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("publishStatus") String publishStatus,
+            @Param("saleStatus") String saleStatus
+    );
+
+    List<TicketInventoryRow> findInventoryRowsByProductCodes(
+            @Param("productCodes") List<String> productCodes,
             @Param("skuId") String skuId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,

@@ -158,6 +158,14 @@ public interface AdminConfigClient extends ModuleStatusClient {
     );
 
     /**
+     * 批量查询小程序票务库存日历摘要。
+     */
+    @PostMapping("/mini-program/tickets/products/calendar-batch")
+    ApiResponse<BffTicketRecords.CalendarBatchResponse> miniProgramTicketCalendarBatch(
+            @RequestBody BffTicketRecords.CalendarBatchRequest request
+    );
+
+    /**
      * 查询小程序可见商城商品列表。
      */
     @GetMapping("/mini-program/mall/products")

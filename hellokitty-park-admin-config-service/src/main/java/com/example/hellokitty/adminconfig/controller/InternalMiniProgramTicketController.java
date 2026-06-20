@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.controller;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
 import com.example.hellokitty.adminconfig.service.TicketAdminService;
@@ -9,10 +11,13 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -101,6 +106,20 @@ public class InternalMiniProgramTicketController {
                 page,
                 size
         ));
+    }
+
+    @PostMapping("/products/calendar-batch")
+    @Operation(summary = "批量查询小程序票务库存日历", description = "BFF 使用，一次返回多个票务商品的日期库存摘要，避免门票预定页按商品逐个查询 calendar。")
+    @RateLimited(resource = "admin-config-http-mini-program-ticket-calendar-batch")
+    public ApiResponse<TicketCalendarBatchResponse> calendarBatch(
+            @Valid @RequestBody TicketCalendarBatchRequest request
+    ) {
+        log.info("内部批量查询小程序票务日历 productCount={} startDate={} endDate={} visitDate={}",
+                request == null ? 0 : request.safeProductCodes().size(),
+                request == null ? null : request.startDate(),
+                request == null ? null : request.endDate(),
+                request == null ? null : request.visitDate());
+        return ApiResponse.ok(ticketAdminService.inventoryCalendarBatch(request));
     }
 
     private TicketProductView requireDisplayableProduct(String productCode) {

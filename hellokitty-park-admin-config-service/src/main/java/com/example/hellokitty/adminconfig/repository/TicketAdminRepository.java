@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchResponse;
 import com.example.hellokitty.adminconfig.dto.verifier.CouponVerificationResponse;
 import com.example.hellokitty.adminconfig.dto.verifier.VerifyCouponRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,6 +74,12 @@ public class TicketAdminRepository {
     private static final Set<String> TICKET_INSTANCE_STATUSES = Set.of("unused", "used", "partiallyUsed", "refunded", "voided", "expired");
 
     private static final Set<String> TICKET_INSTANCE_VOIDABLE_STATUSES = Set.of("unused", "partiallyUsed");
+
+    private static final int MAX_CALENDAR_BATCH_PRODUCTS = 20;
+
+    private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
+
+    private static final String MINI_PROGRAM_CHANNEL = "miniProgram";
 
     private static final TypeReference<List<TicketProductView.ImageAsset>> IMAGE_LIST_TYPE = new TypeReference<>() {
     };
@@ -359,6 +368,38 @@ public class TicketAdminRepository {
         int from = Math.min(window.offset(), result.size());
         int to = Math.min(from + window.limit(), result.size());
         return new PageResult<>(result.size(), result.subList(from, to));
+    }
+
+    public TicketCalendarBatchResponse findInventoryCalendarBatch(TicketCalendarBatchRequest request) {
+        List<String> productCodes = normalizeCalendarBatchProductCodes(request == null ? List.of() : request.safeProductCodes());
+        LocalDate start = resolveCalendarBatchStartDate(request);
+        LocalDate end = resolveCalendarBatchEndDate(request, start);
+        validateCalendarBatchDateRange(start, end);
+
+        List<TicketProductRow> productRows = ticketAdminMapper.findProductsForInventoryBatch(productCodes);
+        Map<String, TicketProductRow> productMap = new LinkedHashMap<>();
+        for (TicketProductRow productRow : productRows) {
+            productMap.putIfAbsent(productRow.productCode(), productRow);
+        }
+
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRowsByProductCodes(
+                productCodes,
+                null,
+                start,
+                end,
+                null,
+                null
+        );
+        Map<String, TicketInventoryDayView> persisted = new LinkedHashMap<>();
+        for (TicketInventoryRow row : persistedRows) {
+            persisted.put(row.inventoryNo(), toInventoryView(row));
+        }
+
+        List<TicketCalendarBatchResponse.ProductCalendarView> calendars = new ArrayList<>();
+        for (String productCode : productCodes) {
+            calendars.add(buildCalendarBatchProduct(productCode, productMap.get(productCode), start, end, persisted));
+        }
+        return new TicketCalendarBatchResponse(nextCalendarBatchTraceId(), calendars);
     }
 
     public TicketInventoryDayView updateInventoryDay(String identity, TicketInventoryDayUpdateRequest request) {
@@ -930,6 +971,124 @@ public class TicketAdminRepository {
         );
     }
 
+    private TicketCalendarBatchResponse.ProductCalendarView buildCalendarBatchProduct(
+            String productCode,
+            TicketProductRow product,
+            LocalDate startDate,
+            LocalDate endDate,
+            Map<String, TicketInventoryDayView> persisted
+    ) {
+        if (product == null) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品不存在",
+                    List.of()
+            );
+        }
+        if (!visibleInMiniProgram(product)) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品对当前渠道不可见",
+                    List.of()
+            );
+        }
+        if (!"published".equals(product.publishStatus())) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品未发布",
+                    List.of()
+            );
+        }
+        List<TicketProductView.SkuRule> skuRules = readList(
+                product.skuRules(),
+                SKU_LIST_TYPE,
+                defaultSkuRules(product.productCode(), product.minPrice())
+        );
+        if (skuRules.isEmpty()) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品暂无可售票种",
+                    List.of()
+            );
+        }
+        List<String> blackoutDates = readList(product.blackoutDates(), STRING_LIST_TYPE, List.of());
+        List<TicketCalendarBatchResponse.CalendarDayView> days = new ArrayList<>();
+        LocalDate cursor = startDate;
+        while (!cursor.isAfter(endDate)) {
+            List<TicketInventoryDayView> skuDays = new ArrayList<>();
+            for (TicketProductView.SkuRule skuRule : skuRules) {
+                String inventoryNo = buildInventoryNo(product.productCode(), skuRule.id(), cursor, null);
+                TicketInventoryDayView dayView = persisted.getOrDefault(
+                        inventoryNo,
+                        synthesizeInventoryDay(product, skuRule, cursor, blackoutDates)
+                );
+                skuDays.add(dayView);
+            }
+            days.add(summarizeCalendarBatchDay(cursor, skuDays));
+            cursor = cursor.plusDays(1);
+        }
+        return new TicketCalendarBatchResponse.ProductCalendarView(productCode, "SUCCESS", "", days);
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView summarizeCalendarBatchDay(
+            LocalDate date,
+            List<TicketInventoryDayView> skuDays
+    ) {
+        long minAvailablePrice = 0L;
+        long minOnSalePrice = 0L;
+        int availableStock = 0;
+        String restrictionReason = "";
+        boolean hasOnSale = false;
+        boolean hasAvailable = false;
+        for (TicketInventoryDayView skuDay : skuDays) {
+            if ("onSale".equals(skuDay.saleStatus())) {
+                hasOnSale = true;
+                if (skuDay.price() > 0 && (minOnSalePrice <= 0 || skuDay.price() < minOnSalePrice)) {
+                    minOnSalePrice = skuDay.price();
+                }
+                if (skuDay.availableStock() > 0) {
+                    hasAvailable = true;
+                    availableStock += skuDay.availableStock();
+                    if (minAvailablePrice <= 0 || skuDay.price() < minAvailablePrice) {
+                        minAvailablePrice = skuDay.price();
+                    }
+                }
+            }
+            if (!StringUtils.hasText(restrictionReason) && StringUtils.hasText(skuDay.restrictionReason())) {
+                restrictionReason = skuDay.restrictionReason().trim();
+            }
+        }
+        if (hasAvailable) {
+            return new TicketCalendarBatchResponse.CalendarDayView(
+                    date.toString(),
+                    minAvailablePrice,
+                    availableStock,
+                    "ON_SALE",
+                    ""
+            );
+        }
+        if (hasOnSale) {
+            return new TicketCalendarBatchResponse.CalendarDayView(
+                    date.toString(),
+                    minOnSalePrice,
+                    0,
+                    "SOLD_OUT",
+                    defaultText(restrictionReason, "当前日期库存不足")
+            );
+        }
+        return new TicketCalendarBatchResponse.CalendarDayView(
+                date.toString(),
+                0L,
+                0,
+                "NOT_SALEABLE",
+                defaultText(restrictionReason, "当前日期不可售")
+        );
+    }
+
     private boolean matchesInventory(TicketInventoryDayView view, String publishStatus, String saleStatus) {
         boolean publishMatched = publishStatus == null || publishStatus.equals(view.publishStatus());
         boolean saleMatched = saleStatus == null || saleStatus.equals(view.saleStatus());
@@ -942,6 +1101,11 @@ public class TicketAdminRepository {
             throw new BizException("ADMIN_TICKET_PRODUCT_NOT_FOUND", "票务商品不存在");
         }
         return row;
+    }
+
+    private boolean visibleInMiniProgram(TicketProductRow product) {
+        List<String> channels = readList(product.channels(), STRING_LIST_TYPE, List.of(MINI_PROGRAM_CHANNEL));
+        return channels.contains(MINI_PROGRAM_CHANNEL);
     }
 
     private TicketInstanceRow resolveTicketInstance(String ticketNo) {
@@ -1287,6 +1451,36 @@ public class TicketAdminRepository {
         return parsed == null ? defaultValue : parsed;
     }
 
+    private LocalDate resolveCalendarBatchStartDate(TicketCalendarBatchRequest request) {
+        String startDate = request == null ? null : firstText(request.startDate(), request.visitDate());
+        LocalDate start = parseDate(startDate);
+        if (start == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "startDate 不能为空");
+        }
+        return start;
+    }
+
+    private LocalDate resolveCalendarBatchEndDate(TicketCalendarBatchRequest request, LocalDate startDate) {
+        String endDate = request == null ? null : firstText(request.endDate(), request.visitDate(), request.startDate());
+        LocalDate end = parseDate(endDate);
+        if (end == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能为空");
+        }
+        return end;
+    }
+
+    private void validateCalendarBatchDateRange(LocalDate startDate, LocalDate endDate) {
+        if (endDate.isBefore(startDate)) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能早于 startDate");
+        }
+        if (endDate.isAfter(startDate.plusDays(MAX_CALENDAR_BATCH_RANGE_DAYS - 1L))) {
+            throw new BizException(
+                    "ADMIN_TICKET_INVENTORY_DATE_INVALID",
+                    "日期范围不能超过 " + MAX_CALENDAR_BATCH_RANGE_DAYS + " 天"
+            );
+        }
+    }
+
     private String formatTime(OffsetDateTime value) {
         if (value == null) {
             return null;
@@ -1317,6 +1511,26 @@ public class TicketAdminRepository {
         return StringUtils.hasText(value) ? value.trim() : defaultValue;
     }
 
+    private List<String> normalizeCalendarBatchProductCodes(List<String> productCodes) {
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String productCode : productCodes) {
+            String candidate = trimToNull(productCode);
+            if (candidate != null) {
+                normalized.add(candidate);
+            }
+        }
+        if (normalized.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_REQUIRED", "批量日历至少需要一个商品");
+        }
+        if (normalized.size() > MAX_CALENDAR_BATCH_PRODUCTS) {
+            throw new BizException(
+                    "ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_LIMIT_EXCEEDED",
+                    "单次最多查询 " + MAX_CALENDAR_BATCH_PRODUCTS + " 个商品"
+            );
+        }
+        return List.copyOf(normalized);
+    }
+
     private String trimToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
@@ -1332,6 +1546,10 @@ public class TicketAdminRepository {
 
     private long value(Long value) {
         return value == null ? 0L : value;
+    }
+
+    private String nextCalendarBatchTraceId() {
+        return "ticket-calendar-batch-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 
     private int value(Integer value) {
