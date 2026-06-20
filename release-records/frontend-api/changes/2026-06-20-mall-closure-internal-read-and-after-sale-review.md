@@ -115,6 +115,10 @@
 - 现网旁证：
   - `GET /api/bff/crm/profile`、`GET /api/bff/crm/addresses`、`GET /api/bff/crm/center` 均为 `200`
   - 说明当前不是整个 member/BFF 鉴权面挂掉，而是收藏专用链路仍有运行时问题
+- 发布侧旁证：
+  - 历史 `01752bc` 的“收藏发布”只通过 Jenkins fallback 发布了 `admin-config`、`bff`
+  - 收藏专用 `member-service` endpoint、`CrmMemberFavorite*` 公共 DTO 和 `V44__create_crm_member_favorite_product.sql` 是跟着 `6cca4bc` 一起进入 `origin/uat`
+  - 因此当前收藏统一 `500` 的最强怀疑已进一步收紧为：member 侧收藏实现、对应迁移或该次发布在 UAT 的实际落地状态仍存在断点
 - 高概率后续排障方向：
   - `crm_member_favorite_product` 迁移/表状态
   - `crm/favorites*` 专用 member-service 运行时
