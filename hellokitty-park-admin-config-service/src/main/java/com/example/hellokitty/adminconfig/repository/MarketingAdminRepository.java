@@ -958,6 +958,7 @@ public class MarketingAdminRepository {
             sanitizeIssueTaskPayload(next);
             validateIssueTaskCreatePayload(next);
         } else if (type == RecordType.CLAIM_ACTIVITY) {
+            sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
             validateClaimActivityCreatePayload(next);
         }
@@ -973,9 +974,20 @@ public class MarketingAdminRepository {
         } else if (type == RecordType.ISSUE_TASK) {
             sanitizeIssueTaskPayload(next);
         } else if (type == RecordType.CLAIM_ACTIVITY) {
+            sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
         }
         return next;
+    }
+
+    private void sanitizeClaimActivityCreatePayload(Map<String, Object> payload) {
+        payload.remove("pagePath");
+        payload.remove("sharePath");
+        payload.remove("miniCodeUrl");
+        payload.remove("scene");
+        payload.remove("envVersion");
+        payload.remove("entryGeneratedAt");
+        payload.remove("entryStatus");
     }
 
     private void sanitizeCouponPackagePayload(Map<String, Object> payload, boolean create) {
@@ -1306,7 +1318,6 @@ public class MarketingAdminRepository {
                 CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
                 CLAIM_ACTIVITY_FIELD_INVALID_CODE
         ));
-        payload.put("pagePath", requireFieldText(payload, "pagePath", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
         String eligibilityType = requireFieldEnum(
                 payload,
                 "eligibilityType",
@@ -1712,7 +1723,7 @@ public class MarketingAdminRepository {
     ) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         next.put(type.idKey(), recordId);
-        applyDefaults(type, next, now, create);
+        applyDefaults(type, recordId, next, now, create);
         String title = title(type, next);
         String publishStatus = normalizePublishStatus(firstNonBlank(text(next.get("publishStatus")), "draft"));
         String status = trimToNull(status(type, next));
@@ -2481,7 +2492,7 @@ public class MarketingAdminRepository {
         );
     }
 
-    private void applyDefaults(RecordType type, Map<String, Object> payload, OffsetDateTime now, boolean create) {
+    private void applyDefaults(RecordType type, String recordId, Map<String, Object> payload, OffsetDateTime now, boolean create) {
         String nowText = formatTime(now);
         payload.putIfAbsent("operator", "当前用户");
         payload.put("updatedAt", nowText);
@@ -2581,6 +2592,7 @@ public class MarketingAdminRepository {
             case CLAIM_ACTIVITY -> {
                 payload.putIfAbsent("batchId", "batch_default");
                 payload.putIfAbsent("batchTitle", "发券批次");
+                payload.putIfAbsent("activityCode", recordId);
                 payload.putIfAbsent("activityName", title(type, payload));
                 payload.putIfAbsent("placement", "couponCenter");
                 payload.putIfAbsent("displayTab", "recommend");
@@ -2590,6 +2602,7 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("sortOrder", 1);
                 payload.putIfAbsent("startAt", nowText);
                 payload.putIfAbsent("activityStatus", "draft");
+                applyClaimActivityEntryDefaults(payload, recordId, now);
             }
             case ISSUE_TASK -> {
                 applyIssueTaskContentDefaults(payload);
@@ -2654,6 +2667,67 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("operationRecords", List.of(operationRecord(create ? "create" : "update", "保存共享互斥方案")));
             }
         }
+    }
+
+    private void applyClaimActivityEntryDefaults(Map<String, Object> payload, String activityId, OffsetDateTime now) {
+        String placement = firstText(text(payload.get("placement")), "couponCenter");
+        String displayTab = firstText(text(payload.get("displayTab")), "recommend");
+        String claimMethod = firstText(text(payload.get("claimMethod")), "manualClaim");
+        String pagePath = generateClaimActivityPagePath(placement, displayTab, claimMethod, activityId);
+        if (!StringUtils.hasText(pagePath)) {
+            payload.remove("pagePath");
+            payload.remove("sharePath");
+            payload.remove("miniCodeUrl");
+            payload.remove("scene");
+            payload.remove("envVersion");
+            payload.remove("entryGeneratedAt");
+            payload.put("entryStatus", "notGenerated");
+            return;
+        }
+        payload.put("pagePath", pagePath);
+        payload.put("sharePath", pagePath);
+        payload.put("scene", activityId);
+        payload.put("envVersion", "release");
+        payload.put("entryStatus", "generated");
+        payload.put("entryGeneratedAt", formatTime(now));
+        payload.putIfAbsent("miniCodeUrl", null);
+    }
+
+    private String generateClaimActivityPagePath(
+            String placement,
+            String displayTab,
+            String claimMethod,
+            String activityId
+    ) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("activityId", activityId);
+        query.put("tab", displayTab);
+        if (!"manualClaim".equals(claimMethod)) {
+            query.put("claimMethod", claimMethod);
+        }
+        return switch (placement) {
+            case "couponCenter" -> appendMiniProgramQuery("/pkg-member/pages/coupon-center/index", query);
+            case "homeMemberBenefits" -> {
+                query.put("entry", "memberBenefits");
+                yield appendMiniProgramQuery("/pkg-member/pages/index/index", query);
+            }
+            default -> null;
+        };
+    }
+
+    private String appendMiniProgramQuery(String path, Map<String, String> query) {
+        List<String> parts = new ArrayList<>();
+        for (Map.Entry<String, String> entry : query.entrySet()) {
+            String key = trimToNull(entry.getKey());
+            String value = trimToNull(entry.getValue());
+            if (StringUtils.hasText(key) && StringUtils.hasText(value)) {
+                parts.add(key + "=" + value);
+            }
+        }
+        if (parts.isEmpty()) {
+            return path;
+        }
+        return path + "?" + String.join("&", parts);
     }
 
     private void applyOperationDefaults(RecordType type, Map<String, Object> payload) {

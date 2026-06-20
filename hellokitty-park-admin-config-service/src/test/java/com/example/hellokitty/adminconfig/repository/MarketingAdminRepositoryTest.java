@@ -618,6 +618,43 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createClaimActivityGeneratesCanonicalEntryPath() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = baseClaimActivityPayload();
+        payload.remove("pagePath");
+        payload.put("sharePath", "/fake/share/path");
+
+        Map<String, Object> response = repository.create(MarketingAdminRepository.RecordType.CLAIM_ACTIVITY, payload);
+
+        String activityId = String.valueOf(response.get("activityId"));
+        assertThat(response.get("activityCode")).isEqualTo(activityId);
+        assertThat(response.get("pagePath")).isEqualTo("/pkg-member/pages/coupon-center/index?activityId=" + activityId + "&tab=recommend");
+        assertThat(response.get("sharePath")).isEqualTo(response.get("pagePath"));
+        assertThat(response.get("scene")).isEqualTo(activityId);
+        assertThat(response.get("envVersion")).isEqualTo("release");
+        assertThat(response.get("entryStatus")).isEqualTo("generated");
+        assertThat(response.get("entryGeneratedAt")).isNotNull();
+        assertThat(response.get("miniCodeUrl")).isNull();
+    }
+
+    @Test
+    void createClaimActivityMarksDetailPlacementEntryNotGeneratedWithoutTargetObject() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = baseClaimActivityPayload();
+        payload.put("placement", "ticketDetail");
+        payload.remove("pagePath");
+
+        Map<String, Object> response = repository.create(MarketingAdminRepository.RecordType.CLAIM_ACTIVITY, payload);
+
+        assertThat(response.get("entryStatus")).isEqualTo("notGenerated");
+        assertThat(response.containsKey("pagePath")).isFalse();
+        assertThat(response.containsKey("sharePath")).isFalse();
+        assertThat(response.containsKey("scene")).isFalse();
+    }
+
+    @Test
     void createClaimActivityRejectsMissingPlacement() throws Exception {
         installRecordStore(Map.of());
 
