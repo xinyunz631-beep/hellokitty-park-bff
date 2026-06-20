@@ -123,8 +123,8 @@ public class MallAdminService {
     }
 
     @RateLimited(resource = "admin-config-mall-rule-conflict-list")
-    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(String keyword, int page, int size) {
-        return mallAdminRepository.ruleConflicts(keyword, page, size);
+    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(MallAdminRecords.RuleConflictQuery query, int page, int size) {
+        return mallAdminRepository.ruleConflicts(query, page, size);
     }
 
     @RateLimited(resource = "admin-config-mall-ticket-options")

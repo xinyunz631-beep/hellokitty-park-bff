@@ -204,13 +204,24 @@ public class MallAdminRepository {
 
     public MallAdminRecords.ProductView updateProductStatus(String identity, MallAdminRecords.ProductStatusUpdateRequest request) {
         ProductRow row = resolveProduct(identity);
+        String operator = normalizeOperator(request.operator());
+        OffsetDateTime now = OffsetDateTime.now();
         String publishStatus = StringUtils.hasText(request.publishStatus())
                 ? normalizePublishStatus(request.publishStatus())
                 : row.publishStatus();
         String saleStatus = StringUtils.hasText(request.saleStatus())
                 ? normalizeSaleStatus(request.saleStatus())
                 : row.saleStatus();
-        int affected = mallAdminMapper.updateProductStatus(row.spuId(), publishStatus, saleStatus, normalizeOperator(request.operator()), OffsetDateTime.now());
+        List<MallAdminRecords.AuditRecord> audits = new ArrayList<>(readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of()));
+        audits.add(buildProductStatusAuditRecord(row, publishStatus, saleStatus, operator, now, trimToNull(request.reasonText())));
+        int affected = mallAdminMapper.updateProductStatus(
+                row.spuId(),
+                publishStatus,
+                saleStatus,
+                writeJson(audits, List.of()),
+                operator,
+                now
+        );
         if (affected <= 0) {
             throw new BizException("ADMIN_MALL_PRODUCT_NOT_FOUND", "商城商品不存在");
         }
@@ -265,7 +276,7 @@ public class MallAdminRepository {
                 "delivery",
                 "配送配置",
                 hasDeliveryConfig(product),
-                "快递或自提配送配置不完整",
+                "第三方配送模板配置不完整或当前商品不支持配送方式",
                 "delivery"
         );
         addPublishCheck(
@@ -299,19 +310,26 @@ public class MallAdminRepository {
     public MallAdminRecords.DeliveryOptions deliveryOptions() {
         return new MallAdminRecords.DeliveryOptions(
                 List.of(
-                        new MallAdminRecords.DeliveryOption("standardExpress", "标准快递模板", false),
-                        new MallAdminRecords.DeliveryOption("freeShipping", "包邮模板", false),
-                        new MallAdminRecords.DeliveryOption("selfPickupOnly", "仅自提模板", false)
+                        new MallAdminRecords.DeliveryOption("thirdPartyStandardExpress", "第三方标准快递模板", false),
+                        new MallAdminRecords.DeliveryOption("thirdPartyFreeShipping", "第三方包邮模板", false)
                 ),
-                List.of(
-                        new MallAdminRecords.DeliveryOption("parkStore", "园区门店", false),
-                        new MallAdminRecords.DeliveryOption("hotelConcierge", "酒店礼宾部", false),
-                        new MallAdminRecords.DeliveryOption("pickupPoint", "园区自提点", false)
-                )
+                List.of()
         );
     }
 
-    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(String keyword, int page, int size) {
+    public PageResult<MallAdminRecords.RuleConflictRecord> ruleConflicts(MallAdminRecords.RuleConflictQuery query, int page, int size) {
+        String scene = query == null ? null : trimToNull(query.scene());
+        if (scene == null) {
+            return legacyRuleConflicts(query == null ? null : query.keyword(), page, size);
+        }
+        return switch (scene) {
+            case "recommendation" -> recommendationRuleConflicts(query, page, size);
+            case "gift" -> giftRuleConflicts(query, page, size);
+            default -> throw new BizException("ADMIN_MALL_RULE_CONFLICT_SCENE_INVALID", "scene 不合法");
+        };
+    }
+
+    private PageResult<MallAdminRecords.RuleConflictRecord> legacyRuleConflicts(String keyword, int page, int size) {
         String normalizedKeyword = trimToNull(keyword);
         List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
         List<RecommendationRow> recommendations = mallAdminMapper.findRecommendationRows(null, null, 500, 0);
@@ -359,6 +377,75 @@ public class MallAdminRepository {
         int from = Math.min(window.offset(), conflicts.size());
         int to = Math.min(from + window.limit(), conflicts.size());
         return new PageResult<>(conflicts.size(), conflicts.subList(from, to));
+    }
+
+    private PageResult<MallAdminRecords.RuleConflictRecord> recommendationRuleConflicts(
+            MallAdminRecords.RuleConflictQuery query,
+            int page,
+            int size
+    ) {
+        String publishStatus = normalizeOptionalPublishStatus(query.publishStatus());
+        if (publishStatus != null && !isActiveRule(publishStatus)) {
+            return new PageResult<>(0, List.of());
+        }
+        String placement = requireText(query.placement(), "placement");
+        String sourceType = requireText(query.sourceType(), "sourceType");
+        OffsetDateTime startAt = parseApiTime(query.startAt());
+        OffsetDateTime endAt = parseApiTime(query.endAt());
+        String excludeId = trimToNull(query.excludeId());
+        String keyword = trimToNull(query.keyword());
+        Set<String> linkedProductIds = normalizeConflictIds(query.linkedProductIds());
+        List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
+        for (RecommendationRow row : mallAdminMapper.findRecommendationRows(null, null, 500, 0)) {
+            if (!isActiveRule(row.publishStatus())
+                    || !sameText(placement, row.placement())
+                    || isSameBusinessIdentity(excludeId, row.poolId())
+                    || !timeOverlaps(startAt, endAt, row.startAt(), row.endAt())
+                    || !matchesRecommendationConflict(sourceType, keyword, linkedProductIds, row)) {
+                continue;
+            }
+            conflicts.add(new MallAdminRecords.RuleConflictRecord(
+                    "REC_" + firstText(excludeId, "CURRENT") + "_" + row.poolId(),
+                    row.title(),
+                    buildRecommendationConflictReason(sourceType, keyword, linkedProductIds, row)
+            ));
+        }
+        return pageConflicts(conflicts, page, size);
+    }
+
+    private PageResult<MallAdminRecords.RuleConflictRecord> giftRuleConflicts(
+            MallAdminRecords.RuleConflictQuery query,
+            int page,
+            int size
+    ) {
+        String publishStatus = normalizeOptionalPublishStatus(query.publishStatus());
+        if (publishStatus != null && !isActiveRule(publishStatus)) {
+            return new PageResult<>(0, List.of());
+        }
+        String conditionType = requireText(query.conditionType(), "conditionType");
+        OffsetDateTime startAt = parseApiTime(query.startAt());
+        OffsetDateTime endAt = parseApiTime(query.endAt());
+        String excludeId = trimToNull(query.excludeId());
+        Set<String> applicableProductIds = normalizeConflictIds(query.applicableProductIds());
+        Set<String> giftProductIds = normalizeConflictIds(query.giftProductIds());
+        List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
+        for (GiftRuleRow row : mallAdminMapper.findGiftRuleRows(null, null, 500, 0)) {
+            Set<String> existingApplicableProductIds = normalizeConflictIds(readList(row.applicableProductIds(), STRING_LIST_TYPE, List.of()));
+            if (!isActiveRule(row.publishStatus())
+                    || !sameText(conditionType, row.conditionType())
+                    || isSameBusinessIdentity(excludeId, row.giftRuleId())
+                    || !timeOverlaps(startAt, endAt, row.startAt(), row.endAt())
+                    || !hasIntersection(applicableProductIds, existingApplicableProductIds)) {
+                continue;
+            }
+            Set<String> existingGiftProductIds = normalizeConflictIds(readList(row.giftProductIds(), STRING_LIST_TYPE, List.of()));
+            conflicts.add(new MallAdminRecords.RuleConflictRecord(
+                    "GIFT_" + firstText(excludeId, "CURRENT") + "_" + row.giftRuleId(),
+                    row.title(),
+                    buildGiftConflictReason(giftProductIds, existingGiftProductIds, row)
+            ));
+        }
+        return pageConflicts(conflicts, page, size);
     }
 
     public MallAdminRecords.CategoryView upsertCategory(MallAdminRecords.CategoryUpsertRequest request) {
@@ -605,10 +692,10 @@ public class MallAdminRepository {
         if ("none".equals(mode)) {
             return true;
         }
-        if ("pickup".equals(mode)) {
-            return StringUtils.hasText(rule.pickupStoreId());
+        if (!"express".equals(mode)) {
+            return false;
         }
-        return SHIPPING_MODES.contains(mode);
+        return StringUtils.hasText(rule.deliveryTemplateId());
     }
 
     private boolean hasValidTicketLink(MallAdminRecords.ProductView product) {
@@ -646,6 +733,149 @@ public class MallAdminRepository {
         return conflict.conflictId().contains(keyword)
                 || conflict.ruleTitle().contains(keyword)
                 || conflict.conflictReason().contains(keyword);
+    }
+
+    private MallAdminRecords.AuditRecord buildProductStatusAuditRecord(
+            ProductRow row,
+            String publishStatus,
+            String saleStatus,
+            String operator,
+            OffsetDateTime now,
+            String reasonText
+    ) {
+        return new MallAdminRecords.AuditRecord(
+                "MALL_AUDIT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                buildProductStatusAuditAction(row, publishStatus, saleStatus),
+                operator,
+                formatTime(now),
+                buildProductStatusAuditRemark(row, publishStatus, saleStatus, reasonText)
+        );
+    }
+
+    private String buildProductStatusAuditAction(ProductRow row, String publishStatus, String saleStatus) {
+        if (!sameText(row.saleStatus(), saleStatus)) {
+            if ("offSale".equals(saleStatus)) {
+                return "下架商品";
+            }
+            if ("onSale".equals(saleStatus)) {
+                return "上架商品";
+            }
+            return "变更售卖状态";
+        }
+        if (!sameText(row.publishStatus(), publishStatus)) {
+            return "变更发布状态";
+        }
+        return "更新商品状态";
+    }
+
+    private String buildProductStatusAuditRemark(ProductRow row, String publishStatus, String saleStatus, String reasonText) {
+        List<String> segments = new ArrayList<>();
+        if (!sameText(row.publishStatus(), publishStatus)) {
+            segments.add("发布状态：" + defaultText(row.publishStatus(), "draft") + " -> " + publishStatus);
+        }
+        if (!sameText(row.saleStatus(), saleStatus)) {
+            segments.add("售卖状态：" + defaultText(row.saleStatus(), "offSale") + " -> " + saleStatus);
+        }
+        if (StringUtils.hasText(reasonText)) {
+            segments.add("原因：" + reasonText);
+        }
+        if (segments.isEmpty()) {
+            return "管理后台同步商城商品状态";
+        }
+        return String.join("；", segments);
+    }
+
+    private boolean matchesRecommendationConflict(
+            String sourceType,
+            String keyword,
+            Set<String> linkedProductIds,
+            RecommendationRow row
+    ) {
+        if (!sameText(sourceType, row.sourceType())) {
+            return false;
+        }
+        return switch (sourceType) {
+            case "manual" -> hasIntersection(linkedProductIds, normalizeConflictIds(readList(row.linkedProductIds(), STRING_LIST_TYPE, List.of())));
+            case "search", "coupon", "category" -> sameText(keyword, row.keyword());
+            default -> false;
+        };
+    }
+
+    private String buildRecommendationConflictReason(
+            String sourceType,
+            String keyword,
+            Set<String> linkedProductIds,
+            RecommendationRow row
+    ) {
+        return switch (sourceType) {
+            case "manual" -> "推荐位 " + row.placement() + " 在投放时间内存在商品池重叠，冲突规则：" + row.title()
+                    + "，重叠商品数至少 " + overlapCount(linkedProductIds, normalizeConflictIds(readList(row.linkedProductIds(), STRING_LIST_TYPE, List.of()))) + " 个";
+            case "search" -> "推荐位 " + row.placement() + " 的热搜词 “" + defaultText(keyword, row.keyword()) + "” 已被规则 " + row.title() + " 占用";
+            case "coupon" -> "推荐位 " + row.placement() + " 的优惠券来源标识 “" + defaultText(keyword, row.keyword()) + "” 与规则 " + row.title() + " 重叠";
+            case "category" -> "推荐位 " + row.placement() + " 的分类来源标识 “" + defaultText(keyword, row.keyword()) + "” 与规则 " + row.title() + " 重叠";
+            default -> "推荐位规则与 " + row.title() + " 存在冲突";
+        };
+    }
+
+    private String buildGiftConflictReason(Set<String> giftProductIds, Set<String> existingGiftProductIds, GiftRuleRow row) {
+        if (hasIntersection(giftProductIds, existingGiftProductIds)) {
+            return "同一触发条件下，适用商品和赠品商品在有效期内都与规则 " + row.title() + " 重叠";
+        }
+        return "同一触发条件下，适用商品在有效期内与规则 " + row.title() + " 重叠";
+    }
+
+    private PageResult<MallAdminRecords.RuleConflictRecord> pageConflicts(
+            List<MallAdminRecords.RuleConflictRecord> conflicts,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), conflicts.size());
+        int to = Math.min(from + window.limit(), conflicts.size());
+        return new PageResult<>(conflicts.size(), conflicts.subList(from, to));
+    }
+
+    private boolean isSameBusinessIdentity(String expected, String actual) {
+        return sameText(expected, actual);
+    }
+
+    private Set<String> normalizeConflictIds(List<String> values) {
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        if (values == null) {
+            return normalized;
+        }
+        for (String value : values) {
+            String item = trimToNull(value);
+            if (item != null) {
+                normalized.add(item);
+            }
+        }
+        return normalized;
+    }
+
+    private boolean hasIntersection(Set<String> left, Set<String> right) {
+        if (left == null || right == null || left.isEmpty() || right.isEmpty()) {
+            return false;
+        }
+        for (String item : left) {
+            if (right.contains(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int overlapCount(Set<String> left, Set<String> right) {
+        if (left == null || right == null || left.isEmpty() || right.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (String item : left) {
+            if (right.contains(item)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private void persistSkus(String spuId, String operator, OffsetDateTime now, List<MallAdminRecords.Sku> skus) {
@@ -731,7 +961,7 @@ public class MallAdminRepository {
     }
 
     private MallAdminRecords.ProductView toProductView(ProductRow row) {
-        return new MallAdminRecords.ProductView(
+        return MallRuntimeSanitizer.sanitizeProductView(new MallAdminRecords.ProductView(
                 row.spuId(),
                 row.productCode(),
                 row.title(),
@@ -779,11 +1009,11 @@ public class MallAdminRepository {
                 formatTime(row.expiredAt()),
                 row.operator(),
                 formatTime(row.updatedAt())
-        );
+        ));
     }
 
     private MallAdminRecords.CategoryView toCategoryView(CategoryRow row) {
-        return new MallAdminRecords.CategoryView(
+        return MallRuntimeSanitizer.sanitizeCategoryView(new MallAdminRecords.CategoryView(
                 row.categoryId(),
                 row.parentId(),
                 row.title(),
@@ -797,11 +1027,11 @@ public class MallAdminRepository {
                 formatTime(row.expiredAt()),
                 row.operator(),
                 formatTime(row.updatedAt())
-        );
+        ));
     }
 
     private MallAdminRecords.RecommendationView toRecommendationView(RecommendationRow row) {
-        return new MallAdminRecords.RecommendationView(
+        return MallRuntimeSanitizer.sanitizeRecommendationView(new MallAdminRecords.RecommendationView(
                 row.poolId(),
                 row.title(),
                 row.placement(),
@@ -817,11 +1047,11 @@ public class MallAdminRepository {
                 formatTime(row.expiredAt()),
                 row.operator(),
                 formatTime(row.updatedAt())
-        );
+        ));
     }
 
     private MallAdminRecords.GiftRuleView toGiftRuleView(GiftRuleRow row) {
-        return new MallAdminRecords.GiftRuleView(
+        return MallRuntimeSanitizer.sanitizeGiftRuleView(new MallAdminRecords.GiftRuleView(
                 row.giftRuleId(),
                 row.title(),
                 row.conditionType(),
@@ -839,11 +1069,11 @@ public class MallAdminRepository {
                 formatTime(row.expiredAt()),
                 row.operator(),
                 formatTime(row.updatedAt())
-        );
+        ));
     }
 
     private MallAdminRecords.InventoryRecordView toInventoryView(InventoryRow row) {
-        return new MallAdminRecords.InventoryRecordView(
+        return MallRuntimeSanitizer.sanitizeInventoryRecordView(new MallAdminRecords.InventoryRecordView(
                 row.inventoryId(),
                 row.spuId(),
                 row.skuId(),
@@ -868,7 +1098,7 @@ public class MallAdminRepository {
                 row.reasonText(),
                 row.operator(),
                 formatTime(row.updatedAt())
-        );
+        ));
     }
 
     private ProductRow resolveProduct(String identity) {
@@ -968,19 +1198,22 @@ public class MallAdminRepository {
         if (shippingRule == null) {
             return fallback;
         }
+        String shippingMode = normalizeShippingMode(defaultText(shippingRule.shippingMode(), fallback.shippingMode()));
         return new MallAdminRecords.ShippingRule(
-                normalizeShippingMode(defaultText(shippingRule.shippingMode(), fallback.shippingMode())),
+                shippingMode,
                 shippingRule.freightAmount(),
                 shippingRule.freeShippingThreshold(),
+                "express".equals(shippingMode) ? trimToNull(shippingRule.deliveryTemplateId()) : null,
                 defaultList(shippingRule.supportedRegionKeywords(), List.of()),
                 defaultList(shippingRule.unsupportedRegionKeywords(), List.of()),
-                trimToNull(shippingRule.pickupStoreId()),
+                "pickup".equals(shippingMode) ? trimToNull(shippingRule.pickupStoreId()) : null,
+                "pickup".equals(shippingMode) ? defaultList(shippingRule.pickupPointIds(), List.of()) : List.of(),
                 trimToNull(shippingRule.reasonText())
         );
     }
 
     private MallAdminRecords.ShippingRule defaultShippingRule() {
-        return new MallAdminRecords.ShippingRule("express", 0, null, List.of(), List.of(), null, null);
+        return new MallAdminRecords.ShippingRule("express", 0, null, null, List.of(), List.of(), null, List.of(), null);
     }
 
     private List<String> normalizeTicketProductCodes(List<String> productCodes, List<MallAdminRecords.TicketBundleRule> rules) {

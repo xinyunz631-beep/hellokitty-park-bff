@@ -9,6 +9,9 @@ import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -40,11 +43,20 @@ public interface MemberClient extends ModuleStatusClient {
     @PostMapping("/crm/addresses")
     ApiResponse<List<CrmMemberAddressView>> addresses(@RequestBody CrmMemberIdentity identity);
 
+    @PostMapping("/crm/favorites")
+    ApiResponse<List<CrmMemberFavoriteView>> favorites(@RequestBody CrmMemberIdentity identity);
+
     @PostMapping("/crm/addresses/save")
     ApiResponse<CrmMemberAddressView> saveAddress(@RequestBody CrmMemberAddressSaveRequest request);
 
+    @PostMapping("/crm/favorites/save")
+    ApiResponse<CrmMemberFavoriteView> saveFavorite(@RequestBody CrmMemberFavoriteSaveRequest request);
+
     @PostMapping("/crm/addresses/delete")
     ApiResponse<Void> deleteAddress(@RequestBody CrmMemberAddressActionRequest request);
+
+    @PostMapping("/crm/favorites/delete")
+    ApiResponse<Void> deleteFavorite(@RequestBody CrmMemberFavoriteActionRequest request);
 
     @PostMapping("/crm/addresses/default")
     ApiResponse<CrmMemberAddressView> setDefaultAddress(@RequestBody CrmMemberAddressActionRequest request);

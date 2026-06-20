@@ -7,6 +7,9 @@ import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
@@ -64,6 +67,9 @@ public class CrmMemberRepository {
     };
 
     private static final TypeReference<List<CrmMemberAddressView>> ADDRESS_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<CrmMemberFavoriteView>> FAVORITE_LIST_TYPE = new TypeReference<>() {
     };
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -253,6 +259,30 @@ public class CrmMemberRepository {
         return addresses;
     }
 
+    public List<CrmMemberFavoriteView> findFavorites(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        String redisKey = CrmRedisKeys.memberFavorites(profile.memberNo());
+        Optional<List<CrmMemberFavoriteView>> cached = readList(redisKey, FAVORITE_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<CrmMemberFavoriteView> favorites = jdbcTemplate.query(
+                """
+                        SELECT favorite_no, member_no, product_id, product_title, product_image_url,
+                               status, created_at, updated_at
+                          FROM crm_member_favorite_product
+                         WHERE member_no = ?
+                           AND status = 'ENABLED'
+                           AND deleted = FALSE
+                         ORDER BY updated_at DESC, id DESC
+                        """,
+                this::mapFavorite,
+                profile.memberNo()
+        );
+        writeList(redisKey, favorites);
+        return favorites;
+    }
+
     public CrmMemberAddressView saveAddress(CrmMemberAddressSaveRequest request) {
         CrmMemberProfileView profile = findOrCreateProfile(request.identity());
         CrmMemberAddressUpdateRequest address = request.address();
@@ -330,6 +360,41 @@ public class CrmMemberRepository {
                 .orElseThrow(() -> new BizException("CRM_MEMBER_ADDRESS_SAVE_FAILED", "保存地址失败"));
     }
 
+    public CrmMemberFavoriteView saveFavorite(CrmMemberFavoriteSaveRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String memberNo = profile.memberNo();
+        String productId = normalizeText(request.productId(), "productId");
+        String productTitle = normalizeText(request.productTitle(), "productTitle");
+        String productImageUrl = blankToNull(request.productImageUrl());
+        String favoriteNo = "FAV_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_favorite_product (
+                            favorite_no, member_no, product_id, product_title, product_image_url,
+                            status, created_at, updated_at, deleted, version
+                        )
+                        VALUES (?, ?, ?, ?, ?, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                        ON CONFLICT (member_no, product_id) DO UPDATE
+                           SET product_title = EXCLUDED.product_title,
+                               product_image_url = EXCLUDED.product_image_url,
+                               status = 'ENABLED',
+                               deleted = FALSE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_member_favorite_product.version + 1
+                        """,
+                favoriteNo,
+                memberNo,
+                productId,
+                productTitle,
+                productImageUrl
+        );
+        refreshFavoriteCount(memberNo);
+        evictFavorites(memberNo);
+        evictProfile(request.identity());
+        return loadFavorite(memberNo, productId)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_FAVORITE_SAVE_FAILED", "保存收藏失败"));
+    }
+
     public void deleteAddress(CrmMemberAddressActionRequest request) {
         CrmMemberProfileView profile = findOrCreateProfile(request.identity());
         ensureAddressBelongs(profile.memberNo(), request.addressNo());
@@ -348,6 +413,29 @@ public class CrmMemberRepository {
                 request.addressNo().trim()
         );
         evictAddresses(profile.memberNo());
+    }
+
+    public void deleteFavorite(CrmMemberFavoriteActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String memberNo = profile.memberNo();
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_favorite_product
+                           SET deleted = TRUE,
+                               status = 'DISABLED',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND product_id = ?
+                           AND deleted = FALSE
+                           AND status = 'ENABLED'
+                        """,
+                memberNo,
+                normalizeText(request.productId(), "productId")
+        );
+        refreshFavoriteCount(memberNo);
+        evictFavorites(memberNo);
+        evictProfile(request.identity());
     }
 
     public CrmMemberAddressView setDefaultAddress(CrmMemberAddressActionRequest request) {
@@ -820,6 +908,19 @@ public class CrmMemberRepository {
         );
     }
 
+    private CrmMemberFavoriteView mapFavorite(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberFavoriteView(
+                rs.getString("favorite_no"),
+                rs.getString("member_no"),
+                rs.getString("product_id"),
+                rs.getString("product_title"),
+                rs.getString("product_image_url"),
+                rs.getString("status"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
     private Optional<CrmMemberAddressView> loadAddress(String memberNo, String addressNo) {
         try {
             CrmMemberAddressView address = jdbcTemplate.queryForObject(
@@ -842,6 +943,28 @@ public class CrmMemberRepository {
         }
     }
 
+    private Optional<CrmMemberFavoriteView> loadFavorite(String memberNo, String productId) {
+        try {
+            CrmMemberFavoriteView favorite = jdbcTemplate.queryForObject(
+                    """
+                            SELECT favorite_no, member_no, product_id, product_title, product_image_url,
+                                   status, created_at, updated_at
+                              FROM crm_member_favorite_product
+                             WHERE member_no = ?
+                               AND product_id = ?
+                               AND status = 'ENABLED'
+                               AND deleted = FALSE
+                            """,
+                    this::mapFavorite,
+                    memberNo,
+                    productId
+            );
+            return Optional.ofNullable(favorite);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
     private void ensureAddressBelongs(String memberNo, String addressNo) {
         if (loadAddress(memberNo, addressNo.trim()).isEmpty()) {
             throw new BizException("CRM_MEMBER_ADDRESS_NOT_FOUND", "地址不存在");
@@ -859,6 +982,32 @@ public class CrmMemberRepository {
                            AND default_address = TRUE
                            AND deleted = FALSE
                         """,
+                memberNo
+        );
+    }
+
+    private void refreshFavoriteCount(String memberNo) {
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+                        VALUES (
+                            ?,
+                            (
+                                SELECT COUNT(*)
+                                  FROM crm_member_favorite_product
+                                 WHERE member_no = ?
+                                   AND status = 'ENABLED'
+                                   AND deleted = FALSE
+                            ),
+                            0,
+                            0
+                        )
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET favorite_count = EXCLUDED.favorite_count,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_member_stat.version + 1
+                        """,
+                memberNo,
                 memberNo
         );
     }
@@ -891,7 +1040,7 @@ public class CrmMemberRepository {
                                    stock_available, extra_payload
                               FROM crm_entry_config_item
                              WHERE item_no = ?
-                               AND item_type = 'EXCHANGE'
+                               AND item_type IN ('EXCHANGE', 'COUPON')
                                AND status = 'ENABLED'
                                AND deleted = FALSE
                                AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
@@ -1213,6 +1362,10 @@ public class CrmMemberRepository {
 
     private void evictAddresses(String memberNo) {
         redisTemplate.delete(CrmRedisKeys.memberAddresses(memberNo));
+    }
+
+    private void evictFavorites(String memberNo) {
+        redisTemplate.delete(CrmRedisKeys.memberFavorites(memberNo));
     }
 
     private String normalizePlatform(String value) {

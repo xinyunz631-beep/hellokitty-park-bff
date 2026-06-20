@@ -98,6 +98,25 @@ public class OrderAdminService {
         return orderAdminRepository.updateReview(id, request);
     }
 
+    @RateLimited(resource = "admin-config-mini-program-order-review-list")
+    public PageResult<Map<String, Object>> miniProgramReviews(
+            String memberNo,
+            String orderNo,
+            String itemId,
+            String businessType,
+            String reviewStatus,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.miniProgramReviews(memberNo, orderNo, itemId, businessType, reviewStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mini-program-order-review-create")
+    public Map<String, Object> createMiniProgramReview(Map<String, Object> request) {
+        return orderAdminRepository.createMiniProgramReview(request);
+    }
+
     @RateLimited(resource = "admin-config-analytics-insight-list")
     public PageResult<Map<String, Object>> analyticsInsights(String keyword, String category, String status) {
         return orderAdminRepository.analyticsInsights(keyword, category, status);

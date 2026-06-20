@@ -8,6 +8,7 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
@@ -101,7 +104,8 @@ public class MallAdminController {
             @PathVariable String id,
             @Valid @RequestBody MallAdminRecords.ProductStatusUpdateRequest request
     ) {
-        log.info("变更商城商品状态 id={} publishStatus={} saleStatus={}", id, request.publishStatus(), request.saleStatus());
+        log.info("变更商城商品状态 id={} publishStatus={} saleStatus={} reasonText={}",
+                id, request.publishStatus(), request.saleStatus(), request.reasonText());
         return ApiResponse.ok(mallAdminService.updateProductStatus(id, request));
     }
 
@@ -280,7 +284,7 @@ public class MallAdminController {
     }
 
     @GetMapping("/delivery/options")
-    @Operation(summary = "查询商城配送选项", description = "返回商城可绑定的配送模板和自提点选项。")
+    @Operation(summary = "查询商城配送选项", description = "返回商城可绑定的第三方配送模板；当前商城中心不开放自提配置。")
     @RateLimited(resource = "admin-config-http-mall-delivery-options")
     public ApiResponse<MallAdminRecords.DeliveryOptions> deliveryOptions() {
         log.info("查询商城配送选项");
@@ -291,7 +295,16 @@ public class MallAdminController {
     @Operation(summary = "查询商城规则冲突", description = "返回推荐位和赠品规则中已识别的时间、位置或适用范围冲突。")
     @RateLimited(resource = "admin-config-http-mall-rule-conflict-list")
     public ApiResponse<PageResult<MallAdminRecords.RuleConflictRecord>> ruleConflicts(
+            HttpServletRequest request,
+            @RequestParam(required = false) String scene,
+            @RequestParam(required = false) String excludeId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String placement,
+            @RequestParam(required = false) String sourceType,
+            @RequestParam(required = false) String conditionType,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -299,8 +312,23 @@ public class MallAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询商城规则冲突 keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
-        return ApiResponse.ok(mallAdminService.ruleConflicts(keyword, resolvedPage, resolvedSize));
+        MallAdminRecords.RuleConflictQuery query = new MallAdminRecords.RuleConflictQuery(
+                scene,
+                excludeId,
+                keyword,
+                placement,
+                sourceType,
+                readListQuery(request, "linkedProductIds"),
+                conditionType,
+                readListQuery(request, "applicableProductIds"),
+                readListQuery(request, "giftProductIds"),
+                publishStatus,
+                startAt,
+                endAt
+        );
+        log.info("查询商城规则冲突 scene={} excludeId={} placement={} sourceType={} conditionType={} page={} size={}",
+                scene, excludeId, placement, sourceType, conditionType, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.ruleConflicts(query, resolvedPage, resolvedSize));
     }
 
     @GetMapping("/ticket-options")
@@ -312,5 +340,24 @@ public class MallAdminController {
     ) {
         log.info("查询商城可关联票务商品 keyword={} limit={}", keyword, limit);
         return ApiResponse.ok(mallAdminService.ticketProductOptions(keyword, limit));
+    }
+
+    private List<String> readListQuery(HttpServletRequest request, String name) {
+        LinkedHashSet<String> values = new LinkedHashSet<>();
+        appendParameterValues(values, request.getParameterValues(name));
+        appendParameterValues(values, request.getParameterValues(name + "[]"));
+        return new ArrayList<>(values);
+    }
+
+    private void appendParameterValues(LinkedHashSet<String> target, String[] values) {
+        if (values == null) {
+            return;
+        }
+        for (String value : values) {
+            if (value == null || value.isBlank()) {
+                continue;
+            }
+            target.add(value.trim());
+        }
     }
 }

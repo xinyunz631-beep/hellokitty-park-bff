@@ -86,6 +86,7 @@ public interface MallAdminMapper {
             @Param("spuId") String spuId,
             @Param("publishStatus") String publishStatus,
             @Param("saleStatus") String saleStatus,
+            @Param("auditRecords") String auditRecords,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
     );

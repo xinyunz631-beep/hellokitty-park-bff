@@ -85,6 +85,16 @@ hellokitty:
         - /api/admin-config/content/mini-program/slots/**
         - /api/admin-config/mini-program/hotels
         - /api/admin-config/mini-program/hotels/**
+        - /api/admin-config/mini-program/mall/products
+        - /api/admin-config/mini-program/mall/products/**
+        - /api/admin-config/mini-program/mall/categories
+        - /api/admin-config/mini-program/mall/categories/**
+        - /api/admin-config/mini-program/mall/recommendations
+        - /api/admin-config/mini-program/mall/recommendations/**
+        - /api/admin-config/mini-program/mall/gifts
+        - /api/admin-config/mini-program/mall/gifts/**
+        - /api/admin-config/mini-program/orders/reviews
+        - /api/admin-config/mini-program/orders/reviews/**
         - /api/admin-config/mini-program/tickets/products
         - /api/admin-config/mini-program/tickets/products/**
         - /error

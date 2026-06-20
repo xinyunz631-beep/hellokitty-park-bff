@@ -692,6 +692,94 @@
            AND deleted = FALSE
     </update>
 
+    <sql id="MiniProgramReviewFilters">
+        WHERE deleted = FALSE
+        <if test="memberNo != null">
+            AND payload -&gt;&gt; 'memberNo' = #{memberNo}
+        </if>
+        <if test="orderNo != null">
+            AND order_no = #{orderNo}
+        </if>
+        <if test="itemId != null">
+            AND item_id = #{itemId}
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="reviewStatus != null">
+            AND review_status = #{reviewStatus}
+        </if>
+    </sql>
+
+    <select id="countMiniProgramReviews" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_review
+        <include refid="MiniProgramReviewFilters"/>
+    </select>
+
+    <select id="findMiniProgramReviews" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+        <include refid="MiniProgramReviewFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findReviewByOrderAndItem" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+         WHERE deleted = FALSE
+           AND order_no = #{orderNo}
+           AND item_id = #{itemId}
+        <if test="memberNo != null">
+           AND payload -&gt;&gt; 'memberNo' = #{memberNo}
+        </if>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertReview">
+        INSERT INTO admin_order_review (
+            review_id,
+            order_no,
+            item_id,
+            business_type,
+            review_status,
+            payload,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at
+        ) VALUES (
+            #{reviewId},
+            #{orderNo},
+            #{itemId},
+            #{businessType},
+            #{reviewStatus},
+            #{payload}::jsonb,
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now}
+        )
+    </insert>
+
     <select id="workbenchSummary" resultMap="WorkbenchSummaryRowMap">
         SELECT COALESCE((
                    SELECT COUNT(1)

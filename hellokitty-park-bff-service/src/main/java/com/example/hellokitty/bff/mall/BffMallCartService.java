@@ -9,6 +9,7 @@ import com.example.hellokitty.bff.mall.BffMallCartRecords.CartMerchantGroup;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartSummary;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.UpdateCartItemRequest;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -52,8 +53,6 @@ public class BffMallCartService {
     private static final int SOURCE_SIZE = 500;
 
     private static final int MAX_ITEM_QUANTITY = 99;
-
-    private static final String DEFAULT_MERCHANT_NAME = "Hello Kitty 官方商城";
 
     private final StringRedisTemplate redisTemplate;
 
@@ -183,7 +182,7 @@ public class BffMallCartService {
                 .filter(Objects::nonNull)
                 .toList();
         Map<String, List<CartItem>> grouped = items.stream().collect(Collectors.groupingBy(
-                item -> firstText(item.merchantName(), DEFAULT_MERCHANT_NAME),
+                item -> firstText(item.merchantName()),
                 LinkedHashMap::new,
                 Collectors.toList()
         ));
@@ -232,7 +231,7 @@ public class BffMallCartService {
     private CartItem toCartItem(Map<String, Object> product, CartLine line, SkuSnapshot sku) {
         String title = firstText(text(product.get("title")), text(product.get("productName")), text(product.get("name")));
         String subtitle = firstText(text(product.get("subtitle")), text(product.get("sellingPoint")), sku.skuText());
-        String merchantName = firstText(text(product.get("merchantName")), text(product.get("shopName")), text(product.get("brandName")), DEFAULT_MERCHANT_NAME);
+        String merchantName = firstText(text(product.get("merchantName")), text(product.get("shopName")), text(product.get("brandName")));
         String imageUrl = firstText(sku.imageUrl(), text(product.get("mainImageUrl")), firstImageUrl(product));
         Long marketPriceCent = firstNumber(sku.marketPrice(), number(product.get("marketMinPrice")), number(product.get("marketPrice")));
         return new CartItem(
@@ -250,7 +249,7 @@ public class BffMallCartService {
                 text(product.get("salesText")),
                 line.quantity(),
                 line.checked(),
-                firstText(sku.skuText(), "默认规格"),
+                firstText(sku.skuText()),
                 merchantName,
                 promotionTags(product),
                 sku.giftText(),
@@ -262,11 +261,11 @@ public class BffMallCartService {
     }
 
     private Map<String, Object> availableProduct(String productId) {
-        Map<String, Object> data = requireOk(adminConfigClient.mallProduct(productId));
+        Map<String, Object> data = requireOk(adminConfigClient.miniProgramMallProduct(productId));
         if (data == null || !visibleProduct(data)) {
             throw new BizException("BFF_MALL_PRODUCT_NOT_AVAILABLE", "商城商品未发布、未在售或未开放小程序渠道");
         }
-        return new LinkedHashMap<>(data);
+        return MallRuntimeSanitizer.sanitizeMap(new LinkedHashMap<>(data));
     }
 
     private SkuSnapshot resolveSku(Map<String, Object> product, String requestedSkuId, String requestedSkuText) {
@@ -276,7 +275,7 @@ public class BffMallCartService {
             Long marketPrice = firstNumber(number(product.get("marketMinPrice")), number(product.get("marketPrice")));
             return new SkuSnapshot(
                     firstText(requestedSkuId, ""),
-                    firstText(requestedSkuText, "默认规格"),
+                    firstText(requestedSkuText),
                     price,
                     marketPrice,
                     null,
@@ -294,7 +293,7 @@ public class BffMallCartService {
         }
         return new SkuSnapshot(
                 text(selected.get("skuId")),
-                firstText(text(selected.get("skuText")), requestedSkuText, "默认规格"),
+                firstText(text(selected.get("skuText")), requestedSkuText),
                 firstNumber(number(selected.get("price")), number(product.get("minPrice")), 0L),
                 firstNumber(number(selected.get("marketPrice")), number(product.get("marketMinPrice")), number(product.get("marketPrice"))),
                 integer(selected.get("stock")),
@@ -328,7 +327,7 @@ public class BffMallCartService {
 
     private List<Map<String, Object>> recommendProducts() {
         try {
-            return sourceList(adminConfigClient.mallProducts(null, "published", "onSale", null, null, 1, SOURCE_SIZE)).stream()
+            return sourceList(adminConfigClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)).stream()
                     .filter(this::visibleProduct)
                     .limit(12)
                     .map(this::summaryProduct)
@@ -363,7 +362,7 @@ public class BffMallCartService {
             return List.of();
         }
         return page.list().stream()
-                .<Map<String, Object>>map(LinkedHashMap::new)
+                .<Map<String, Object>>map(item -> MallRuntimeSanitizer.sanitizeMap(new LinkedHashMap<>(item)))
                 .toList();
     }
 
