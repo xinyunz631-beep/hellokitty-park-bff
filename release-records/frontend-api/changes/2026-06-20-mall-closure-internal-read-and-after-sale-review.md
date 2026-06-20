@@ -95,26 +95,37 @@
 ## 发布前必须知道的事实
 
 - 当前补丁分支：`origin/mall-closure-isolation-20260620`
-- 当前头提交：`06f71d5 feat(mall): 补齐商城内部读链路与售后评价能力`
-- 该分支已 rebase 到最新 `origin/uat@4079b21`
-- 老分支 `origin/feature/mall-favorites-closure-20260620` 只覆盖收藏接口，不包含本次内部只读链路、评价、物流、售后与去 mock 收口
+- 当前分支头提交：`e246200 docs(release): 补充商城闭环补丁发布说明`
+- 当前分支最新运行时代码：`06f71d5 feat(mall): 补齐商城内部读链路与售后评价能力`
+- 该补丁运行时代码已进入 `origin/uat@6cca4bc`；`origin/uat` 最新文档头为 `bd8187b docs(frontend-api): 回填商城真实链路 UAT验证结果`
+- 并行老分支 `origin/feature/mall-favorites-closure-20260620@6fb8218` 不是 `origin/uat` 祖先，只覆盖独立收藏特性，不包含本次内部只读链路、评价、物流、售后与去 mock 收口
 
 ## 当前 UAT 真实阻塞
 
-- 管理后台商品列表已有 `total=100` 已发布商品，但小程序商城列表仍 `total=0`
-- 无鉴权访问 `GET /api/admin-config/mini-program/mall/products?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`
-- 带后台 token 访问同路径返回 `500 /api/admin-config/mini-program/mall/products failed`
-- 小程序商品详情对后台真实样本 `SHENDA_11219009625` 仍返回 `500 /api/bff/mall/products/SHENDA_11219009625 failed`
-- 后台真实商品样本仍回出：
-  - `promotionText=UAT商城联调商品`
-  - 精确 `默认规格`
-  - `/mock-20260610/` 图片资源
+- `2026-06-20 13:26 CST` 再次执行统一验收 `node scripts/accept-mall-closure.mjs` 后，商城主链路已恢复：
+  - 后台商品 `total=100`
+  - 内部只读商品 `total=100`
+  - 小程序首页聚合 `categories=8/products=20/recommendations=1/gifts=1`
+  - 小程序商品列表 `total=100`
+  - 商品详情、购物车读写、确认单全部 `200`
+- 当前唯一剩余阻塞只剩收藏子链路：
+  - `GET /api/bff/mall/favorites` 返回 `500 INTERNAL_ERROR`
+  - `POST /api/bff/mall/favorites` 返回 `500 INTERNAL_ERROR`
+  - `DELETE /api/bff/mall/favorites/{productId}` 返回 `500 INTERNAL_ERROR`
+- 现网旁证：
+  - `GET /api/bff/crm/profile`、`GET /api/bff/crm/addresses`、`GET /api/bff/crm/center` 均为 `200`
+  - 说明当前不是整个 member/BFF 鉴权面挂掉，而是收藏专用链路仍有运行时问题
+- 高概率后续排障方向：
+  - `crm_member_favorite_product` 迁移/表状态
+  - `crm/favorites*` 专用 member-service 运行时
+  - 收藏快照读写与商品水合链路
 
 ## 前端验收口径
 
 - 统一验收命令：`node scripts/accept-mall-closure.mjs`
-- 当前验收结论：静态去 mock 扫描通过，但 UAT 真链路探针失败，商城未闭环。
-- 因此发布这条补丁时，不能只看 `origin/uat` 是否有新提交；必须确认这条分支对应代码已真正部署，并且真实商品样本已完成清洗。
+- 当前验收脚本默认包含去 mock、收藏增删、购物车增删和确认单探针。
+- 当前验收结论：静态去 mock 扫描通过，商城主链路探针已恢复，但收藏读写仍失败，所以商城仍未闭环。
+- 因此当前不能再按“内部只读链路是否发布”来判定是否完成；要以收藏子链路 `500` 是否消失作为新的最后门槛。
 
 ## 本地验证
 
