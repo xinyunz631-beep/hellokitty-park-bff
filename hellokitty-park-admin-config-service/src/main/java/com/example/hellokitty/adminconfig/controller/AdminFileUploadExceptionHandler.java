@@ -5,6 +5,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,14 +27,25 @@ public class AdminFileUploadExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ApiResponse<Void> handleMaxUploadSize(MaxUploadSizeExceededException exception) {
+    public ApiResponse<Void> handleMaxUploadSize(MaxUploadSizeExceededException exception, HttpServletRequest request) {
         long maxMegabytes = properties.getMaxFileSize() / 1024L / 1024L;
-        return ApiResponse.failure("ADMIN_FILE_TOO_LARGE", "图片大小不能超过 " + maxMegabytes + "MB");
+        return ApiResponse.failure("ADMIN_FILE_TOO_LARGE", subject(request) + "大小不能超过 " + maxMegabytes + "MB");
     }
 
     @ExceptionHandler(MissingServletRequestPartException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ApiResponse<Void> handleMissingPart(MissingServletRequestPartException exception) {
-        return ApiResponse.failure("ADMIN_FILE_EMPTY", "请选择需要上传的图片");
+    public ApiResponse<Void> handleMissingPart(MissingServletRequestPartException exception, HttpServletRequest request) {
+        return ApiResponse.failure("ADMIN_FILE_EMPTY", "请选择需要上传的" + subject(request));
+    }
+
+    private String subject(HttpServletRequest request) {
+        if (request == null) {
+            return "文件";
+        }
+        String requestUri = request.getRequestURI();
+        if (requestUri != null && requestUri.contains("/api/admin-config/files/images")) {
+            return "图片";
+        }
+        return "文件";
     }
 }

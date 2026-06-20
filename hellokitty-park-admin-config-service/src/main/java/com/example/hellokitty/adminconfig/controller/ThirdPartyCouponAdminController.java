@@ -9,15 +9,18 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
@@ -105,6 +108,19 @@ public class ThirdPartyCouponAdminController {
     ) {
         log.info("创建三方券导入批次 thirdPartyCouponId={}", thirdPartyCouponId);
         return ApiResponse.ok(service.createBatch(thirdPartyCouponId, request == null ? Map.of() : request));
+    }
+
+    @PostMapping(value = "/third-party-coupons/{thirdPartyCouponId}/batches:upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "上传文件创建三方券导入批次", description = "接收 XLSX 文件，服务端保存文件、解析券码、落上传记录和三方券库存。")
+    @RateLimited(resource = "admin-config-http-third-party-coupon-batch-upload")
+    public ApiResponse<ThirdPartyCouponRecords.ThirdPartyCouponRecord> createBatchByUpload(
+            @PathVariable String thirdPartyCouponId,
+            @RequestParam Map<String, String> request,
+            @RequestPart("file") MultipartFile file
+    ) {
+        log.info("上传文件创建三方券导入批次 thirdPartyCouponId={} fileName={}",
+                thirdPartyCouponId, file == null ? null : file.getOriginalFilename());
+        return ApiResponse.ok(service.createBatchByUpload(thirdPartyCouponId, request == null ? Map.of() : request, file));
     }
 
     @PatchMapping("/third-party-coupon-batches/{batchId}/operation")

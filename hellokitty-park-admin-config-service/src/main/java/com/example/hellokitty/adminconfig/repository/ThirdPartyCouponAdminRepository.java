@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.AdminFileUploadResponse;
 import com.example.hellokitty.adminconfig.dto.marketing.ThirdPartyCouponRecords;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.BatchRow;
@@ -8,19 +9,28 @@ import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.Exp
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.StatisticsRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
+import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -64,6 +74,8 @@ public class ThirdPartyCouponAdminRepository {
 
     private static final Set<String> CODE_STATUSES = Set.of("available", "locked", "used", "voided", "expired", "failed");
 
+    private static final DataFormatter EXCEL_DATA_FORMATTER = new DataFormatter(Locale.SIMPLIFIED_CHINESE);
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -74,15 +86,19 @@ public class ThirdPartyCouponAdminRepository {
 
     private final ObjectMapper objectMapper;
 
+    private final AdminFileStorageService fileStorageService;
+
     private final AdminThirdPartyCouponExportStorage exportStorage;
 
     public ThirdPartyCouponAdminRepository(
             ThirdPartyCouponAdminMapper mapper,
             ObjectMapper objectMapper,
+            AdminFileStorageService fileStorageService,
             AdminThirdPartyCouponExportStorage exportStorage
     ) {
         this.mapper = mapper;
         this.objectMapper = objectMapper;
+        this.fileStorageService = fileStorageService;
         this.exportStorage = exportStorage;
     }
 
@@ -199,29 +215,92 @@ public class ThirdPartyCouponAdminRepository {
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatch(String thirdPartyCouponId, Map<String, Object> request) {
         TemplateRow template = resolveTemplate(thirdPartyCouponId);
         Map<String, Object> payload = sanitizeCreateBatchPayload(mutable(request));
+        return createBatchInternal(
+                template,
+                payload,
+                List.of(),
+                defaultText(firstNonBlank(text(payload.get("batchName")), text(payload.get("title")), text(payload.get("importBatchName"))), ""),
+                defaultText(firstNonBlank(text(payload.get("providerBatchNo")), text(payload.get("externalBatchNo"))), ""),
+                null,
+                null,
+                null
+        );
+    }
+
+    public ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatchByUpload(
+            String thirdPartyCouponId,
+            Map<String, String> request,
+            MultipartFile file
+    ) {
+        TemplateRow template = resolveTemplate(thirdPartyCouponId);
+        Map<String, Object> payload = sanitizeCreateBatchPayload(stringObjectMap(request == null ? Map.of() : request));
+        payload.put("createMode", "upload");
+        AdminFileUploadResponse storedFile = fileStorageService.uploadImportFile(file);
+        List<Object> uploadRows = parseWorkbookRows(file);
+        payload.put("uploadRows", uploadRows);
+        payload.put("fileId", storedFile.objectKey());
+        payload.put("fileName", storedFile.originalName());
+        payload.put("importFileName", storedFile.originalName());
+        payload.put("storedFileName", storedFile.fileName());
+        payload.put("fileUrl", storedFile.url());
+        payload.put("fileHash", storedFile.sha256());
+        payload.put("contentType", storedFile.contentType());
+        payload.put("fileSize", storedFile.size());
+        return createBatchInternal(
+                template,
+                payload,
+                uploadRows,
+                requiredText(firstNonBlank(text(payload.get("batchName")), text(payload.get("title")), text(payload.get("importBatchName"))), "batchName"),
+                defaultText(firstNonBlank(text(payload.get("providerBatchNo")), text(payload.get("externalBatchNo"))), ""),
+                storedFile.originalName(),
+                storedFile.objectKey(),
+                storedFile.url()
+        );
+    }
+
+    private ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatchInternal(
+            TemplateRow template,
+            Map<String, Object> payload,
+            List<Object> rows,
+            String batchName,
+            String providerBatchNo,
+            String importFileName,
+            String fileId,
+            String fileUrl
+    ) {
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
-        String batchId = firstText(
-                text(payload.get("batchId")),
-                text(payload.get("importBatchId")),
-                "tpcb_" + UUID.randomUUID().toString().replace("-", "")
-        );
-        String uploadRecordId = firstText(
-                text(payload.get("uploadRecordId")),
-                "tpcu_" + UUID.randomUUID().toString().replace("-", "")
-        );
+        String normalizedBatchName = requiredText(batchName, "batchName");
+        String batchId = "tpcb_" + UUID.randomUUID().toString().replace("-", "");
+        String uploadRecordId = "tpcu_" + UUID.randomUUID().toString().replace("-", "");
         String operator = normalizeOperator(text(payload.get("operator")));
         payload.put("batchId", batchId);
+        payload.put("id", batchId);
+        payload.put("importBatchNo", batchId);
         payload.put("thirdPartyCouponId", template.thirdPartyCouponId());
         payload.put("uploadRecordId", uploadRecordId);
+        payload.put("importTaskId", uploadRecordId);
+        payload.put("traceId", batchId);
         payload.putIfAbsent("createdAt", formatTime(now));
-        payload.putIfAbsent("batchStatus", "draft");
-        payload.putIfAbsent("uploadStatus", "processing");
+        payload.put("batchStatus", "draft");
+        payload.put("uploadStatus", "processing");
+        payload.put("taskStatus", "processing");
+        payload.put("parseStatus", "processing");
+        payload.put("codeInventoryUrl", "/api/admin-config/marketing/third-party-coupon-batches/" + batchId + "/codes");
+        payload.put("nextActions", List.of("查看批次台账", "查看券码库存", "导出失败明细"));
+        payload.put("fileId", fileId);
+        payload.put("fileUrl", fileUrl);
+        payload.put("fileName", importFileName);
+        payload.put("importFileName", importFileName);
+        if (!rows.isEmpty()) {
+            payload.put("uploadRows", rows);
+        }
+
         int affected = mapper.insertBatch(
                 batchId,
                 template.thirdPartyCouponId(),
-                requiredText(firstNonBlank(text(payload.get("batchName")), text(payload.get("title")), text(payload.get("importBatchName"))), "batchName"),
-                defaultText(firstNonBlank(text(payload.get("providerBatchNo")), text(payload.get("externalBatchNo"))), ""),
-                defaultText(firstNonBlank(text(payload.get("fileName")), text(payload.get("importFileName"))), ""),
+                normalizedBatchName,
+                defaultText(providerBatchNo, ""),
+                defaultText(importFileName, ""),
                 "draft",
                 "processing",
                 writeJson(payload),
@@ -231,15 +310,27 @@ public class ThirdPartyCouponAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_THIRD_PARTY_COUPON_BATCH_SAVE_FAILED", "保存三方券批次失败");
         }
+
         ImportResult result = importCodes(batchId, template.thirdPartyCouponId(), payload, operator, now);
         String uploadStatus = uploadStatus(result);
         String batchStatus = result.successCount() > 0 ? "active" : "draft";
+        StoredExport failedRowsExport = result.failures().isEmpty()
+                ? null
+                : exportStorage.writeCsv("third-party-coupon-upload-failures-" + uploadRecordId, failureCsv(new ArrayList<>(result.failures())));
         payload.put("batchStatus", batchStatus);
         payload.put("uploadStatus", uploadStatus);
+        payload.put("taskStatus", uploadStatus);
+        payload.put("parseStatus", uploadStatus);
         payload.put("totalCount", result.totalCount());
+        payload.put("importTotal", result.totalCount());
         payload.put("successCount", result.successCount());
         payload.put("failCount", result.failCount());
-        payload.put("failureCount", result.failCount());
+        payload.put("failedCount", result.failCount());
+        payload.put("duplicateCount", result.duplicateCount());
+        payload.put("skippedCount", result.skippedCount());
+        payload.put("failureRows", result.failures());
+        payload.put("failedFileId", failedRowsExport == null ? null : failedRowsExport.objectKey());
+        payload.put("failedDownloadUrl", failedRowsExport == null ? null : failedRowsExport.downloadUrl());
         payload.put("finishedAt", formatTime(now));
         payload.put("operationRecords", List.of(operationRecord("import", "三方券码导入完成", now, operator)));
         mapper.updateBatchImportResult(
@@ -256,8 +347,8 @@ public class ThirdPartyCouponAdminRepository {
         mapper.insertUploadRecord(
                 uploadRecordId,
                 batchId,
-                defaultText(firstNonBlank(text(payload.get("fileName")), text(payload.get("importFileName"))), ""),
-                text(payload.get("fileUrl")),
+                defaultText(importFileName, ""),
+                fileUrl,
                 uploadStatus,
                 result.totalCount(),
                 result.successCount(),
@@ -268,6 +359,113 @@ public class ThirdPartyCouponAdminRepository {
                 now
         );
         return toBatchRecord(resolveBatch(batchId));
+    }
+
+    private List<Object> parseWorkbookRows(MultipartFile file) {
+        try (InputStream inputStream = file.getInputStream();
+             XSSFWorkbook workbook = new XSSFWorkbook(inputStream)) {
+            if (workbook.getNumberOfSheets() <= 0) {
+                throw new BizException("ADMIN_THIRD_PARTY_COUPON_UPLOAD_FILE_INVALID", "三方券上传文件缺少工作表");
+            }
+            Sheet sheet = workbook.getSheetAt(0);
+            if (sheet == null) {
+                throw new BizException("ADMIN_THIRD_PARTY_COUPON_UPLOAD_FILE_INVALID", "三方券上传文件缺少工作表");
+            }
+            List<Object> rows = new ArrayList<>();
+            Map<Integer, String> headers = null;
+            int expectedRowNo = 0;
+            for (int rowIndex = sheet.getFirstRowNum(); rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                Row row = sheet.getRow(rowIndex);
+                if (row == null) {
+                    continue;
+                }
+                if (headers == null) {
+                    headers = resolveHeaders(row);
+                    if (headers.containsValue("couponCode")) {
+                        continue;
+                    }
+                    headers = Map.of();
+                }
+                expectedRowNo++;
+                rows.add(parseWorkbookRow(row, headers, rowIndex + 1, expectedRowNo));
+            }
+            return rows;
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_THIRD_PARTY_COUPON_UPLOAD_FILE_INVALID", "三方券上传文件读取失败");
+        }
+    }
+
+    private Map<Integer, String> resolveHeaders(Row row) {
+        Map<Integer, String> headers = new LinkedHashMap<>();
+        short lastCellNum = row.getLastCellNum();
+        if (lastCellNum < 0) {
+            return headers;
+        }
+        for (int cellIndex = 0; cellIndex < lastCellNum; cellIndex++) {
+            String rawHeader = trimToNull(cellText(row.getCell(cellIndex)));
+            if (rawHeader == null) {
+                continue;
+            }
+            headers.put(cellIndex, switch (normalizeHeader(rawHeader)) {
+                case "couponcode", "code", "couponno", "券码", "码值", "兑换码" -> "couponCode";
+                case "couponpassword", "password", "pass", "券密", "密码" -> "couponPassword";
+                case "externalcouponno", "供应商券码", "外部券码" -> "externalCouponNo";
+                case "validstartat", "startat", "生效时间", "开始时间" -> "validStartAt";
+                case "validendat", "expiredat", "失效时间", "结束时间", "有效期至" -> "validEndAt";
+                case "remark", "备注" -> "remark";
+                default -> "column" + cellIndex;
+            });
+        }
+        return headers;
+    }
+
+    private Map<String, Object> parseWorkbookRow(Row row, Map<Integer, String> headers, int excelRowNo, int expectedRowNo) {
+        LinkedHashMap<String, Object> parsed = new LinkedHashMap<>();
+        parsed.put("rowNo", expectedRowNo);
+        parsed.put("excelRowNo", excelRowNo);
+        short lastCellNum = row.getLastCellNum();
+        if (lastCellNum < 0) {
+            parsed.put("skipImport", true);
+            return parsed;
+        }
+        boolean hasValue = false;
+        for (int cellIndex = 0; cellIndex < lastCellNum; cellIndex++) {
+            Cell cell = row.getCell(cellIndex);
+            String value = trimToNull(cellText(cell));
+            if (value == null) {
+                continue;
+            }
+            hasValue = true;
+            String key = headers.getOrDefault(cellIndex, positionalColumnKey(cellIndex));
+            parsed.put(key, value);
+        }
+        if (!hasValue) {
+            parsed.put("skipImport", true);
+        }
+        return parsed;
+    }
+
+    private String positionalColumnKey(int cellIndex) {
+        return switch (cellIndex) {
+            case 0 -> "couponCode";
+            case 1 -> "couponPassword";
+            case 2 -> "externalCouponNo";
+            case 3 -> "validStartAt";
+            case 4 -> "validEndAt";
+            case 5 -> "remark";
+            default -> "column" + cellIndex;
+        };
+    }
+
+    private String normalizeHeader(String rawHeader) {
+        return rawHeader.replaceAll("[\\s_\\-:：/()（）]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private String cellText(Cell cell) {
+        if (cell == null) {
+            return null;
+        }
+        return EXCEL_DATA_FORMATTER.formatCellValue(cell);
     }
 
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord operateBatch(String batchId, Map<String, Object> request) {
@@ -453,17 +651,25 @@ public class ThirdPartyCouponAdminRepository {
         List<Map<String, Object>> failures = new ArrayList<>();
         int totalCount = rows.size();
         int successCount = 0;
+        int failCount = 0;
+        int duplicateCount = 0;
+        int skippedCount = 0;
         int rowNo = 0;
         for (Object rawRow : rows) {
             rowNo++;
             Map<String, Object> row = sanitizeImportRow(importRow(rawRow, rowNo));
+            if (Boolean.TRUE.equals(row.get("skipImport"))) {
+                skippedCount++;
+                continue;
+            }
             String couponCode = trimToNull(firstNonBlank(
                     text(row.get("couponCode")),
                     text(row.get("code")),
                     text(row.get("externalCouponNo"))
             ));
             if (couponCode == null) {
-                failures.add(failure(rowNo, "", "券码不能为空", row));
+                failCount++;
+                failures.add(failure(rowNo, "", "ADMIN_THIRD_PARTY_COUPON_CODE_REQUIRED", "券码不能为空", row, false));
                 continue;
             }
             Map<String, Object> payload = new LinkedHashMap<>(row);
@@ -476,6 +682,16 @@ public class ThirdPartyCouponAdminRepository {
                     "tpcc_" + UUID.randomUUID().toString().replace("-", "")
             );
             String codeStatus = normalizeCodeStatus(firstNonBlank(text(row.get("codeStatus")), text(row.get("status"))));
+            OffsetDateTime validStartAt;
+            OffsetDateTime validEndAt;
+            try {
+                validStartAt = parseApiTime(text(row.get("validStartAt")));
+                validEndAt = parseApiTime(firstNonBlank(text(row.get("validEndAt")), text(row.get("expiredAt"))));
+            } catch (BizException exception) {
+                failCount++;
+                failures.add(failure(rowNo, couponCode, exception.code(), exception.getMessage(), row, false));
+                continue;
+            }
             int inserted = mapper.insertCode(
                     codeRecordId,
                     batchId,
@@ -484,8 +700,8 @@ public class ThirdPartyCouponAdminRepository {
                     text(firstNonNull(row.get("couponPassword"), row.get("password"), row.get("pass"))),
                     text(row.get("externalCouponNo")),
                     codeStatus,
-                    parseApiTime(text(row.get("validStartAt"))),
-                    parseApiTime(firstNonBlank(text(row.get("validEndAt")), text(row.get("expiredAt")))),
+                    validStartAt,
+                    validEndAt,
                     writeJson(payload),
                     operator,
                     now
@@ -493,10 +709,11 @@ public class ThirdPartyCouponAdminRepository {
             if (inserted > 0) {
                 successCount++;
             } else {
-                failures.add(failure(rowNo, couponCode, "券码重复，未导入", row));
+                duplicateCount++;
+                failures.add(failure(rowNo, couponCode, "ADMIN_THIRD_PARTY_COUPON_CODE_DUPLICATED", "券码重复，未导入", row, true));
             }
         }
-        return new ImportResult(totalCount, successCount, failures.size(), failures);
+        return new ImportResult(totalCount, successCount, failCount, duplicateCount, skippedCount, failures);
     }
 
     private ThirdPartyCouponRecords.ThirdPartyCouponRecord createExportTask(
@@ -582,6 +799,7 @@ public class ThirdPartyCouponAdminRepository {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>(readMap(row.payload()));
         view.put("batchId", row.batchId());
         view.put("id", row.batchId());
+        view.putIfAbsent("importBatchNo", row.batchId());
         view.put("thirdPartyCouponId", row.thirdPartyCouponId());
         view.put("couponName", row.couponName());
         view.put("providerCode", row.providerCode());
@@ -593,9 +811,14 @@ public class ThirdPartyCouponAdminRepository {
         view.put("batchStatus", row.batchStatus());
         view.put("status", row.batchStatus());
         view.put("uploadStatus", row.uploadStatus());
+        view.put("taskStatus", row.uploadStatus());
         view.put("totalCount", row.totalCount());
+        view.put("importTotal", row.totalCount());
         view.put("successCount", row.successCount());
         view.put("failCount", row.failCount());
+        view.putIfAbsent("failedCount", row.failCount());
+        view.putIfAbsent("duplicateCount", 0);
+        view.putIfAbsent("skippedCount", 0);
         view.put("availableCount", row.availableCount());
         view.put("lockedCount", row.lockedCount());
         view.put("usedCount", row.usedCount());
@@ -607,7 +830,8 @@ public class ThirdPartyCouponAdminRepository {
     }
 
     private ThirdPartyCouponRecords.ThirdPartyCouponRecord toUploadRecord(UploadRecordRow row) {
-        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        LinkedHashMap<String, Object> submitPayload = new LinkedHashMap<>(readMap(row.submitPayload()));
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>(submitPayload);
         view.put("uploadRecordId", row.uploadRecordId());
         view.put("id", row.uploadRecordId());
         view.put("batchId", row.batchId());
@@ -615,12 +839,17 @@ public class ThirdPartyCouponAdminRepository {
         view.put("fileUrl", row.fileUrl());
         view.put("status", row.status());
         view.put("uploadStatus", row.status());
+        view.put("taskStatus", row.status());
         view.put("totalCount", row.totalCount());
+        view.put("importTotal", row.totalCount());
         view.put("successCount", row.successCount());
         view.put("failCount", row.failCount());
         view.put("failureCount", row.failCount());
+        view.putIfAbsent("failedCount", row.failCount());
+        view.putIfAbsent("duplicateCount", 0);
+        view.putIfAbsent("skippedCount", 0);
         view.put("failureRows", readList(row.failureSnapshot()));
-        view.put("submitPayload", readMap(row.submitPayload()));
+        view.put("submitPayload", submitPayload);
         view.put("operator", row.operator());
         view.put("submittedAt", formatTime(row.submittedAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
@@ -700,12 +929,15 @@ public class ThirdPartyCouponAdminRepository {
 
     private String failureCsv(List<Object> failures) {
         StringBuilder builder = new StringBuilder();
-        builder.append("rowNo,couponCode,errorMessage,rawData\n");
+        builder.append("rowNo,couponCode,failureCode,failureReason,errorMessage,canRetry,rawData\n");
         for (Object failure : failures) {
             Map<String, Object> row = failure instanceof Map<?, ?> map ? stringMap(map) : Map.of("rawData", failure);
             builder.append(csv(text(row.get("rowNo")))).append(',')
                     .append(csv(text(row.get("couponCode")))).append(',')
-                    .append(csv(text(row.get("errorMessage")))).append(',')
+                    .append(csv(text(row.get("failureCode")))).append(',')
+                    .append(csv(text(row.get("failureReason")))).append(',')
+                    .append(csv(text(firstNonBlank(text(row.get("errorMessage")), text(row.get("failureReason")))))).append(',')
+                    .append(csv(text(row.get("canRetry")))).append(',')
                     .append(csv(writeJson(row.get("rawData")))).append('\n');
         }
         return builder.toString();
@@ -736,11 +968,22 @@ public class ThirdPartyCouponAdminRepository {
         return safe;
     }
 
-    private Map<String, Object> failure(int rowNo, String couponCode, String message, Map<String, Object> rawData) {
+    private Map<String, Object> failure(
+            int rowNo,
+            String couponCode,
+            String failureCode,
+            String message,
+            Map<String, Object> rawData,
+            boolean canRetry
+    ) {
         LinkedHashMap<String, Object> failure = new LinkedHashMap<>();
         failure.put("rowNo", rowNo);
         failure.put("couponCode", couponCode);
+        failure.put("failureCode", failureCode);
+        failure.put("failureReason", message);
         failure.put("errorMessage", message);
+        failure.put("canRetry", canRetry);
+        failure.put("externalCouponNo", text(rawData.get("externalCouponNo")));
         failure.put("rawData", rawData);
         return failure;
     }
@@ -757,20 +1000,42 @@ public class ThirdPartyCouponAdminRepository {
 
     private Map<String, Object> sanitizeCreateBatchPayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("batchId");
+        next.remove("importBatchId");
+        next.remove("uploadRecordId");
+        next.remove("fileId");
+        next.remove("fileName");
+        next.remove("importFileName");
+        next.remove("fileUrl");
+        next.remove("fileHash");
+        next.remove("traceId");
+        next.remove("taskStatus");
+        next.remove("parseStatus");
+        next.remove("operator");
         next.remove("defaultCodeStatus");
         next.remove("uploadStatus");
         next.remove("syncStatus");
         next.remove("successCount");
         next.remove("failCount");
         next.remove("failureCount");
-        List<Object> codes = firstList(next.get("codes"));
-        if (!codes.isEmpty()) {
-            List<Object> sanitizedCodes = new ArrayList<>(codes.size());
-            for (int index = 0; index < codes.size(); index++) {
-                Object rawRow = codes.get(index);
+        List<Object> rawCodes = firstList(
+                next.get("codes"),
+                next.get("codeRows"),
+                next.get("rows"),
+                next.get("items"),
+                next.get("uploadRows")
+        );
+        if (!rawCodes.isEmpty()) {
+            List<Object> sanitizedCodes = new ArrayList<>(rawCodes.size());
+            for (int index = 0; index < rawCodes.size(); index++) {
+                Object rawRow = rawCodes.get(index);
                 sanitizedCodes.add(sanitizeImportRow(importRow(rawRow, index + 1)));
             }
             next.put("codes", sanitizedCodes);
+            next.remove("codeRows");
+            next.remove("rows");
+            next.remove("items");
+            next.remove("uploadRows");
         }
         return next;
     }
@@ -793,6 +1058,15 @@ public class ThirdPartyCouponAdminRepository {
 
     private Map<String, Object> mutable(Map<String, Object> value) {
         return value == null ? new LinkedHashMap<>() : new LinkedHashMap<>(value);
+    }
+
+    private Map<String, Object> stringObjectMap(Map<String, String> value) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (value == null) {
+            return result;
+        }
+        value.forEach(result::put);
+        return result;
     }
 
     private Map<String, Object> readMap(String json) {
@@ -828,7 +1102,8 @@ public class ThirdPartyCouponAdminRepository {
     }
 
     private String uploadStatus(ImportResult result) {
-        if (result.failCount() == 0) {
+        int exceptionCount = result.failCount() + result.duplicateCount() + result.skippedCount();
+        if (exceptionCount == 0) {
             return "completed";
         }
         return result.successCount() > 0 ? "partialFailed" : "failed";
@@ -1053,6 +1328,13 @@ public class ThirdPartyCouponAdminRepository {
     private record PageWindow(int page, int limit, int offset) {
     }
 
-    private record ImportResult(int totalCount, int successCount, int failCount, List<Map<String, Object>> failures) {
+    private record ImportResult(
+            int totalCount,
+            int successCount,
+            int failCount,
+            int duplicateCount,
+            int skippedCount,
+            List<Map<String, Object>> failures
+    ) {
     }
 }

@@ -49,7 +49,7 @@ public class AdminFileStorageService {
             throw new IllegalStateException("文件上传大小限制必须大于 0");
         }
         if (file.getSize() > properties.getMaxFileSize()) {
-            throw tooLarge();
+            throw tooLarge("图片");
         }
 
         Path root = properties.getRootDirectory().toAbsolutePath().normalize();
@@ -99,6 +99,64 @@ public class AdminFileStorageService {
         }
     }
 
+    public AdminFileUploadResponse uploadImportFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BizException("ADMIN_FILE_EMPTY", "请选择需要上传的文件");
+        }
+        if (properties.getMaxFileSize() <= 0) {
+            throw new IllegalStateException("文件上传大小限制必须大于 0");
+        }
+        if (file.getSize() > properties.getMaxFileSize()) {
+            throw tooLarge("文件");
+        }
+
+        String originalName = cleanOriginalName(file.getOriginalFilename());
+        if (!originalName.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            throw new BizException("ADMIN_FILE_TYPE_NOT_ALLOWED", "仅支持 XLSX 文件");
+        }
+
+        Path root = properties.getRootDirectory().toAbsolutePath().normalize();
+        String datePath = DATE_PATH.format(LocalDate.now());
+        String objectPrefix = "imports/third-party-coupons/" + datePath;
+        Path directory = root.resolve(objectPrefix).normalize();
+        if (!directory.startsWith(root)) {
+            throw new IllegalStateException("文件存储目录配置非法");
+        }
+
+        String temporaryName = ".upload-" + UUID.randomUUID() + ".tmp";
+        Path temporaryFile = directory.resolve(temporaryName);
+        try {
+            Files.createDirectories(directory);
+            StoredFile storedFile = writeTemporaryFile(file, temporaryFile);
+            String fileName = UUID.randomUUID().toString().replace("-", "") + ".xlsx";
+            Path targetFile = directory.resolve(fileName).normalize();
+            if (!targetFile.startsWith(root)) {
+                throw new IllegalStateException("文件目标路径配置非法");
+            }
+            moveAtomically(temporaryFile, targetFile);
+
+            String objectKey = objectPrefix + "/" + fileName;
+            return new AdminFileUploadResponse(
+                    "LOCAL",
+                    objectKey,
+                    fileName,
+                    originalName,
+                    buildPublicUrl(objectKey),
+                    StringUtils.hasText(file.getContentType())
+                            ? file.getContentType()
+                            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    storedFile.size(),
+                    storedFile.sha256()
+            );
+        } catch (BizException exception) {
+            deleteQuietly(temporaryFile);
+            throw exception;
+        } catch (IOException exception) {
+            deleteQuietly(temporaryFile);
+            throw new BizException("ADMIN_FILE_STORAGE_ERROR", "文件保存失败，请稍后重试");
+        }
+    }
+
     private StoredFile writeTemporaryFile(MultipartFile file, Path temporaryFile) throws IOException {
         MessageDigest digest = sha256Digest();
         byte[] header = new byte[HEADER_LENGTH];
@@ -116,7 +174,7 @@ public class AdminFileStorageService {
             while ((read = input.read(buffer)) != -1) {
                 total += read;
                 if (total > properties.getMaxFileSize()) {
-                    throw tooLarge();
+                    throw tooLarge("图片");
                 }
                 if (headerLength < HEADER_LENGTH) {
                     int copyLength = Math.min(read, HEADER_LENGTH - headerLength);
@@ -172,7 +230,12 @@ public class AdminFileStorageService {
 
     private BizException tooLarge() {
         long maxMegabytes = properties.getMaxFileSize() / 1024L / 1024L;
-        return new BizException("ADMIN_FILE_TOO_LARGE", "图片大小不能超过 " + maxMegabytes + "MB");
+        return tooLarge("图片");
+    }
+
+    private BizException tooLarge(String subject) {
+        long maxMegabytes = properties.getMaxFileSize() / 1024L / 1024L;
+        return new BizException("ADMIN_FILE_TOO_LARGE", subject + "大小不能超过 " + maxMegabytes + "MB");
     }
 
     private void deleteQuietly(Path path) {

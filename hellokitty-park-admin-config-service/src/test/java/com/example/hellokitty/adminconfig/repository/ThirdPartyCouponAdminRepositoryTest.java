@@ -1,21 +1,27 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.AdminFileUploadResponse;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.BatchRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
+import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockMultipartFile;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -31,11 +37,14 @@ class ThirdPartyCouponAdminRepositoryTest {
 
     private final ThirdPartyCouponAdminMapper mapper = mock(ThirdPartyCouponAdminMapper.class);
 
+    private final AdminFileStorageService fileStorageService = mock(AdminFileStorageService.class);
+
     private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private final ThirdPartyCouponAdminRepository repository = new ThirdPartyCouponAdminRepository(mapper, objectMapper, exportStorage);
+    private final ThirdPartyCouponAdminRepository repository =
+            new ThirdPartyCouponAdminRepository(mapper, objectMapper, fileStorageService, exportStorage);
 
     @Test
     void createBatchImportsProvidedCodesAndRecordsFailures() {
@@ -48,9 +57,9 @@ class ThirdPartyCouponAdminRepositoryTest {
         when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-DUP"), any(), any(),
                 eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(0);
         when(mapper.updateBatchImportResult(anyString(), eq("active"), eq("partialFailed"),
-                eq(3), eq(1), eq(2), anyString(), anyString(), any())).thenReturn(1);
+                eq(3), eq(1), eq(1), anyString(), anyString(), any())).thenReturn(1);
         when(mapper.insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
-                eq(3), eq(1), eq(2), anyString(), anyString(), anyString(), any())).thenReturn(1);
+                eq(3), eq(1), eq(1), anyString(), anyString(), anyString(), any())).thenReturn(1);
         when(mapper.findBatchByIdentity(anyString())).thenReturn(batchRow(now));
 
         repository.createBatch("tpc_1", Map.of(
@@ -68,8 +77,12 @@ class ThirdPartyCouponAdminRepositoryTest {
                 eq("available"), any(), any(), anyString(), anyString(), any());
         ArgumentCaptor<String> failureSnapshot = ArgumentCaptor.forClass(String.class);
         verify(mapper).insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
-                eq(3), eq(1), eq(2), failureSnapshot.capture(), anyString(), anyString(), any());
-        assertThat(failureSnapshot.getValue()).contains("券码重复").contains("券码不能为空");
+                eq(3), eq(1), eq(1), failureSnapshot.capture(), anyString(), anyString(), any());
+        assertThat(failureSnapshot.getValue())
+                .contains("券码重复")
+                .contains("券码不能为空")
+                .contains("ADMIN_THIRD_PARTY_COUPON_CODE_DUPLICATED")
+                .contains("ADMIN_THIRD_PARTY_COUPON_CODE_REQUIRED");
     }
 
     @Test
@@ -147,8 +160,134 @@ class ThirdPartyCouponAdminRepositoryTest {
 
         ArgumentCaptor<String> csv = ArgumentCaptor.forClass(String.class);
         verify(exportStorage).writeCsv(eq("third-party-coupon-failures-upload_1"), csv.capture());
-        assertThat(csv.getValue()).contains("rowNo,couponCode,errorMessage,rawData").contains("券码不能为空");
+        assertThat(csv.getValue()).contains("rowNo,couponCode,failureCode,failureReason,errorMessage,canRetry,rawData")
+                .contains("券码不能为空");
         assertThat(response.get("downloadUrl")).isEqualTo("https://example.test/failures.csv");
+    }
+
+    @Test
+    void createBatchByUploadParsesWorkbookAndReturnsFileMetadata() throws Exception {
+        OffsetDateTime now = OffsetDateTime.now();
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "third-party-codes.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                workbookBytes(List.of(
+                        List.of("券码", "券密", "外部券码"),
+                        List.of("CODE-001", "PWD-001", "EXT-001"),
+                        List.of("CODE-002", "PWD-002", "EXT-002")
+                ))
+        );
+        when(mapper.findTemplateByIdentity("tpc_1")).thenReturn(templateRow(now));
+        when(fileStorageService.uploadImportFile(any())).thenReturn(new AdminFileUploadResponse(
+                "LOCAL",
+                "imports/third-party-coupons/2026/06/20/codes.xlsx",
+                "codes.xlsx",
+                "third-party-codes.xlsx",
+                "https://example.test/ng/imports/third-party-coupons/2026/06/20/codes.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                file.getSize(),
+                "sha256-demo"
+        ));
+        when(mapper.insertBatch(anyString(), eq("tpc_1"), anyString(), anyString(), eq("third-party-codes.xlsx"),
+                eq("draft"), eq("processing"), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), anyString(), any(), any(),
+                eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.updateBatchImportResult(anyString(), eq("active"), eq("completed"),
+                eq(2), eq(2), eq(0), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertUploadRecord(anyString(), anyString(), eq("third-party-codes.xlsx"),
+                eq("https://example.test/ng/imports/third-party-coupons/2026/06/20/codes.xlsx"), eq("completed"),
+                eq(2), eq(2), eq(0), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.findBatchByIdentity(anyString())).thenReturn(batchRow(now));
+
+        Map<String, Object> response = repository.createBatchByUpload("tpc_1", Map.of("batchName", "文件导入批次"), file);
+
+        verify(fileStorageService).uploadImportFile(any());
+        verify(mapper).insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-001"), eq("PWD-001"), eq("EXT-001"),
+                eq("available"), any(), any(), anyString(), anyString(), any());
+        verify(mapper).insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-002"), eq("PWD-002"), eq("EXT-002"),
+                eq("available"), any(), any(), anyString(), anyString(), any());
+        ArgumentCaptor<String> batchPayloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertBatch(anyString(), eq("tpc_1"), anyString(), anyString(), eq("third-party-codes.xlsx"),
+                eq("draft"), eq("processing"), batchPayloadCaptor.capture(), anyString(), any());
+        Map<String, Object> batchPayload = objectMapper.readValue(batchPayloadCaptor.getValue(), MAP_TYPE);
+        assertThat(batchPayload.get("fileId")).isEqualTo("imports/third-party-coupons/2026/06/20/codes.xlsx");
+        assertThat(batchPayload.get("fileHash")).isEqualTo("sha256-demo");
+        assertThat(batchPayload.get("uploadRecordId")).isNotNull();
+        assertThat(batchPayload.get("traceId")).isNotNull();
+        assertThat(batchPayload.get("uploadRows")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).hasSize(2);
+        assertThat(response.get("batchId")).isEqualTo("batch_1");
+    }
+
+    @Test
+    void createBatchByUploadRecordsFailuresAndFailureFile() throws Exception {
+        OffsetDateTime now = OffsetDateTime.now();
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "third-party-codes.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                workbookBytes(List.of(
+                        List.of("券码"),
+                        List.of("CODE-001"),
+                        List.of("CODE-DUP"),
+                        List.of("")
+                ))
+        );
+        when(mapper.findTemplateByIdentity("tpc_1")).thenReturn(templateRow(now));
+        when(fileStorageService.uploadImportFile(any())).thenReturn(new AdminFileUploadResponse(
+                "LOCAL", "imports/file.xlsx", "file.xlsx", "third-party-codes.xlsx", "https://example.test/file.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.getSize(), "sha256-demo"
+        ));
+        when(mapper.insertBatch(anyString(), eq("tpc_1"), anyString(), anyString(), anyString(),
+                eq("draft"), eq("processing"), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-001"), any(), any(),
+                eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-DUP"), any(), any(),
+                eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(0);
+        when(exportStorage.writeCsv(anyString(), anyString()))
+                .thenReturn(new StoredExport("exports/failures.csv", "/tmp/failures.csv", "https://example.test/failures.csv"));
+        when(mapper.updateBatchImportResult(anyString(), eq("active"), eq("partialFailed"),
+                eq(3), eq(1), eq(0), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
+                eq(3), eq(1), eq(0), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.findBatchByIdentity(anyString())).thenReturn(batchRow(now));
+
+        repository.createBatchByUpload("tpc_1", Map.of("batchName", "文件导入批次"), file);
+
+        ArgumentCaptor<String> failureSnapshot = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
+                eq(3), eq(1), eq(0), failureSnapshot.capture(), anyString(), anyString(), any());
+        assertThat(failureSnapshot.getValue()).contains("ADMIN_THIRD_PARTY_COUPON_CODE_DUPLICATED");
+        ArgumentCaptor<String> csv = ArgumentCaptor.forClass(String.class);
+        verify(exportStorage).writeCsv(anyString(), csv.capture());
+        assertThat(csv.getValue()).contains("failureCode").contains("canRetry").contains("券码重复");
+    }
+
+    @Test
+    void createBatchByUploadRejectsNonXlsxFile() {
+        MockMultipartFile file = new MockMultipartFile("file", "codes.csv", "text/csv", "couponCode\nCODE-001\n".getBytes());
+        when(mapper.findTemplateByIdentity("tpc_1")).thenReturn(templateRow(OffsetDateTime.now()));
+        when(fileStorageService.uploadImportFile(any()))
+                .thenThrow(new com.example.hellokitty.common.error.BizException("ADMIN_FILE_TYPE_NOT_ALLOWED", "仅支持 XLSX 文件"));
+
+        assertThatThrownBy(() -> repository.createBatchByUpload("tpc_1", Map.of("batchName", "文件导入批次"), file))
+                .hasMessageContaining("仅支持 XLSX 文件");
+    }
+
+    private byte[] workbookBytes(List<List<String>> rows) throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("sheet1");
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                var row = sheet.createRow(rowIndex);
+                List<String> columns = rows.get(rowIndex);
+                for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+                    row.createCell(columnIndex).setCellValue(columns.get(columnIndex));
+                }
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
     }
 
     private TemplateRow templateRow(OffsetDateTime now) {

@@ -6,6 +6,7 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
@@ -58,6 +59,16 @@ public class ThirdPartyCouponAdminService {
     @RateLimited(resource = "admin-config-third-party-coupon-batch-create")
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatch(String thirdPartyCouponId, Map<String, Object> request) {
         return repository.createBatch(thirdPartyCouponId, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-third-party-coupon-batch-upload")
+    public ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatchByUpload(
+            String thirdPartyCouponId,
+            Map<String, String> request,
+            MultipartFile file
+    ) {
+        return repository.createBatchByUpload(thirdPartyCouponId, request, file);
     }
 
     @Transactional
