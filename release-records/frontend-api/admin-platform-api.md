@@ -40,7 +40,7 @@
 | 核销认证 | POST | `/api/admin-config/verifier/auth/login` | 公开 | `VerifierLoginRequest` | `AdminConsoleTokenResponse` | 商米核销 App 使用账号密码登录，不要求图形验证码，但账号必须拥有启用的 `VERIFIER_OPERATOR` 角色 |
 | 认证 | POST | `/api/admin-config/auth/refresh` | 公开 | `AdminConsoleRefreshRequest` | `AdminConsoleTokenResponse` | 使用 `refreshToken` 轮换新的 `accessToken` 和 `refreshToken` |
 | 认证 | POST | `/api/admin-config/auth/logout` | 登录 | `AdminConsoleLogoutRequest?` | `null` | 当前 `accessToken` 立即失效，可选同时失效 `refreshToken` |
-| 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessAccountPermissionView` | 查询当前登录账号、角色和权限资源 |
+| 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessSessionView` | 查询当前登录账号、角色编码和权限编码；认证初始化专用轻量响应 |
 | 认证 | POST | `/api/admin-config/auth/password/change` | 登录 | `AdminConsolePasswordChangeRequest` | `null` | 当前账号校验原密码后修改本人密码 |
 | 认证 | PUT | `/api/admin-config/auth/me/profile` | 登录 | `AdminConsoleProfileUpdateRequest` | `AdminAccessAccountView` | 当前账号更新展示名称、手机号和邮箱 |
 
@@ -860,7 +860,32 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | `expiresIn` | accessToken 有效秒数，UAT 默认为 1800 |
 | `refreshToken` | 刷新令牌 |
 | `refreshExpiresIn` | refreshToken 有效秒数，UAT 默认为 43200 |
-| `user` | `AdminAccessAccountPermissionView`，包含当前账号、角色和权限资源 |
+| `user` | `AdminAccessSessionView`，包含当前账号、启用角色和启用权限编码 |
+
+### `AdminAccessSessionView`
+
+认证初始化专用轻量视图，用于 `POST /api/admin-config/auth/login`、`POST /api/admin-config/auth/refresh` 和 `GET /api/admin-config/auth/me`。权限管理页面如需完整角色权限资源详情，继续调用 `/api/admin-config/access/accounts/{accountNo}/permissions`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `account` | `AdminAccessAccountView`，当前账号基础信息 |
+| `roles` | `AdminAccessSessionRoleView[]`，仅返回启用角色的 `roleCode/roleName/roleType/status` |
+| `permissions` | `AdminAccessSessionPermissionView[]`，仅返回启用权限编码 |
+
+### `AdminAccessSessionRoleView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `roleCode` | 角色编码 |
+| `roleName` | 角色名称 |
+| `roleType` | 角色类型 |
+| `status` | 角色状态 |
+
+### `AdminAccessSessionPermissionView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `permissionCode` | 权限编码 |
 
 ### `AdminFileUploadResponse`
 
