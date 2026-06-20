@@ -25,5 +25,9 @@ UAT 管理后台首页实时总览仍请求旧公共路径 `GET /api/dashboard/o
 
 ## 验证
 
-- 本地待执行：`hellokitty-park-admin-config-service` compile。
-- UAT 待执行：发布 `admin-config` 后，用后台登录态请求 `GET /api/admin-config/dashboard/overview` 应返回 `success=true`，不再触发旧公共路径的 `401`。
+- 本地后端：`mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile` 通过。
+- 本地前端：`corepack yarn check:routes`、`corepack yarn typecheck`、`NODE_OPTIONS=--openssl-legacy-provider corepack yarn build` 通过。
+- UAT 后端：已提交并推送 `3c869f4` 到 `uat`，通过服务器侧 Jenkins job shell fallback 发布 `admin-config`，`127.0.0.1:8086/actuator/health` 返回 `UP`。
+- UAT 前端：已提交并推送 hkp-admin `2dd1af8` 到 `feature/admin-business-platform`，GitHub Actions `27874679294` 发布成功，当前 release 为 `/opt/hellokitty-park/static/hkp-admin/releases/16-2dd1af8deeb6`。
+- UAT 接口：后台登录态请求 `GET /api/admin-config/dashboard/overview` 返回 HTTP `200`、`success=true`、`code=OK`，响应包含 `metrics/trafficTrend/channelOrders/businessRevenue/attractionRanks/moduleHealth/todos/updatedAt`。
+- UAT 前端产物：`/admin/` 返回 HTTP `200`，`p__dashboard__index.64f3cbd0.async.js` 包含 `admin-config/dashboard/overview`，旧 `/dashboard/overview` 字符串仅保留在全局 mock bundle 中。
