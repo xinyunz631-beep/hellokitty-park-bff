@@ -126,6 +126,41 @@ public interface OrderAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    long countMiniProgramReviews(
+            @Param("memberNo") String memberNo,
+            @Param("orderNo") String orderNo,
+            @Param("itemId") String itemId,
+            @Param("businessType") String businessType,
+            @Param("reviewStatus") String reviewStatus
+    );
+
+    List<ReviewRow> findMiniProgramReviews(
+            @Param("memberNo") String memberNo,
+            @Param("orderNo") String orderNo,
+            @Param("itemId") String itemId,
+            @Param("businessType") String businessType,
+            @Param("reviewStatus") String reviewStatus,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    ReviewRow findReviewByOrderAndItem(
+            @Param("orderNo") String orderNo,
+            @Param("itemId") String itemId,
+            @Param("memberNo") String memberNo
+    );
+
+    int insertReview(
+            @Param("reviewId") String reviewId,
+            @Param("orderNo") String orderNo,
+            @Param("itemId") String itemId,
+            @Param("businessType") String businessType,
+            @Param("reviewStatus") String reviewStatus,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     AnalyticsSummaryRow analyticsSummary();
 
     WorkbenchSummaryRow workbenchSummary(

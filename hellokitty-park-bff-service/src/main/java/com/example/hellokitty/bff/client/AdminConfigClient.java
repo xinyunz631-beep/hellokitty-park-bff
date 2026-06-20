@@ -158,6 +158,55 @@ public interface AdminConfigClient extends ModuleStatusClient {
     );
 
     /**
+     * 查询小程序可见商城商品列表。
+     */
+    @GetMapping("/mini-program/mall/products")
+    ApiResponse<PageResult<Map<String, Object>>> miniProgramMallProducts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "categoryId", required = false) String categoryId,
+            @RequestParam(value = "merchantId", required = false) String merchantId,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见商城商品详情。
+     */
+    @GetMapping("/mini-program/mall/products/{id}")
+    ApiResponse<Map<String, Object>> miniProgramMallProduct(@PathVariable("id") String id);
+
+    /**
+     * 查询小程序可见商城分类树。
+     */
+    @GetMapping("/mini-program/mall/categories/tree")
+    ApiResponse<PageResult<Map<String, Object>>> miniProgramMallCategoryTree(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见商城推荐位。
+     */
+    @GetMapping("/mini-program/mall/recommendations")
+    ApiResponse<PageResult<Map<String, Object>>> miniProgramMallRecommendations(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "placement", required = false) String placement,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询小程序可见商城赠品规则。
+     */
+    @GetMapping("/mini-program/mall/gifts")
+    ApiResponse<PageResult<Map<String, Object>>> miniProgramMallGifts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
      * 查询商城商品配置。
      */
     @GetMapping("/mall/products")
@@ -220,6 +269,26 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @RequestParam("page") int page,
             @RequestParam("size") int size
     );
+
+    /**
+     * 查询小程序商城订单评价。
+     */
+    @GetMapping("/mini-program/orders/reviews")
+    ApiResponse<PageResult<Map<String, Object>>> miniProgramOrderReviews(
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "orderNo", required = false) String orderNo,
+            @RequestParam(value = "itemId", required = false) String itemId,
+            @RequestParam(value = "businessType", required = false) String businessType,
+            @RequestParam(value = "reviewStatus", required = false) String reviewStatus,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 提交小程序商城订单评价。
+     */
+    @PostMapping("/mini-program/orders/reviews")
+    ApiResponse<Map<String, Object>> createMiniProgramOrderReview(@RequestBody Map<String, Object> request);
 
     /**
      * 通过后台核销服务调用智游宝核销电子券，并保留设备核销记录。

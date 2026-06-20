@@ -68,9 +68,11 @@ public final class MallAdminRecords {
             String shippingMode,
             long freightAmount,
             Long freeShippingThreshold,
+            String deliveryTemplateId,
             List<String> supportedRegionKeywords,
             List<String> unsupportedRegionKeywords,
             String pickupStoreId,
+            List<String> pickupPointIds,
             String reasonText
     ) {
     }
@@ -202,6 +204,7 @@ public final class MallAdminRecords {
     public record ProductStatusUpdateRequest(
             String publishStatus,
             String saleStatus,
+            String reasonText,
             String operator
     ) {
     }
@@ -238,6 +241,22 @@ public final class MallAdminRecords {
             String conflictId,
             String ruleTitle,
             String conflictReason
+    ) {
+    }
+
+    public record RuleConflictQuery(
+            String scene,
+            String excludeId,
+            String keyword,
+            String placement,
+            String sourceType,
+            List<String> linkedProductIds,
+            String conditionType,
+            List<String> applicableProductIds,
+            List<String> giftProductIds,
+            String publishStatus,
+            String startAt,
+            String endAt
     ) {
     }
 

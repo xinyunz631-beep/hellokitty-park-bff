@@ -10,6 +10,9 @@ import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -103,6 +106,16 @@ public class MemberController {
     }
 
     /**
+     * 查询会员收藏列表。
+     */
+    @PostMapping("/crm/favorites")
+    @Operation(summary = "查询会员收藏列表", description = "按小程序身份查询当前会员的收藏商品列表。")
+    public ApiResponse<List<CrmMemberFavoriteView>> favorites(@Valid @RequestBody CrmMemberIdentity identity) {
+        log.info("member.crm.favorites platform={} appId={}", identity.platform(), identity.appId());
+        return ApiResponse.ok(memberService.favorites(identity));
+    }
+
+    /**
      * 新增或更新会员地址。
      */
     @PostMapping("/crm/addresses/save")
@@ -114,6 +127,17 @@ public class MemberController {
     }
 
     /**
+     * 新增会员收藏。
+     */
+    @PostMapping("/crm/favorites/save")
+    @Operation(summary = "保存会员收藏", description = "新增或恢复会员收藏商品，并同步 favorite_count。")
+    public ApiResponse<CrmMemberFavoriteView> saveFavorite(@Valid @RequestBody CrmMemberFavoriteSaveRequest request) {
+        log.info("member.crm.favorites.save platform={} appId={} productId={}",
+                request.identity().platform(), request.identity().appId(), request.productId());
+        return ApiResponse.ok(memberService.saveFavorite(request));
+    }
+
+    /**
      * 逻辑删除会员地址。
      */
     @PostMapping("/crm/addresses/delete")
@@ -122,6 +146,18 @@ public class MemberController {
         log.info("member.crm.addresses.delete platform={} appId={} addressNo={}",
                 request.identity().platform(), request.identity().appId(), request.addressNo());
         memberService.deleteAddress(request);
+        return ApiResponse.ok(null);
+    }
+
+    /**
+     * 取消会员收藏。
+     */
+    @PostMapping("/crm/favorites/delete")
+    @Operation(summary = "删除会员收藏", description = "按商品编号取消会员收藏，并同步 favorite_count。")
+    public ApiResponse<Void> deleteFavorite(@Valid @RequestBody CrmMemberFavoriteActionRequest request) {
+        log.info("member.crm.favorites.delete platform={} appId={} productId={}",
+                request.identity().platform(), request.identity().appId(), request.productId());
+        memberService.deleteFavorite(request);
         return ApiResponse.ok(null);
     }
 

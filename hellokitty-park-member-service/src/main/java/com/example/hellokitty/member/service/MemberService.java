@@ -10,6 +10,9 @@ import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
@@ -63,14 +66,31 @@ public class MemberService {
         return crmMemberRepository.findAddresses(identity);
     }
 
+    @RateLimited(resource = "member-service-crm-favorites")
+    public List<CrmMemberFavoriteView> favorites(CrmMemberIdentity identity) {
+        return crmMemberRepository.findFavorites(identity);
+    }
+
     @RateLimited(resource = "member-service-crm-address-save")
     public CrmMemberAddressView saveAddress(CrmMemberAddressSaveRequest request) {
         return crmMemberRepository.saveAddress(request);
     }
 
+    @Transactional
+    @RateLimited(resource = "member-service-crm-favorite-save")
+    public CrmMemberFavoriteView saveFavorite(CrmMemberFavoriteSaveRequest request) {
+        return crmMemberRepository.saveFavorite(request);
+    }
+
     @RateLimited(resource = "member-service-crm-address-delete")
     public void deleteAddress(CrmMemberAddressActionRequest request) {
         crmMemberRepository.deleteAddress(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "member-service-crm-favorite-delete")
+    public void deleteFavorite(CrmMemberFavoriteActionRequest request) {
+        crmMemberRepository.deleteFavorite(request);
     }
 
     @RateLimited(resource = "member-service-crm-address-default")

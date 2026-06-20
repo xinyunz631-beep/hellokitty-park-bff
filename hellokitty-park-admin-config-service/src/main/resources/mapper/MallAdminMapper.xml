@@ -370,6 +370,7 @@
         UPDATE admin_mall_product
            SET publish_status = #{publishStatus},
                sale_status = #{saleStatus},
+               audit_records = CAST(#{auditRecords} AS jsonb),
                operator_name = #{operator},
                updated_by = #{operator},
                updated_at = #{now},

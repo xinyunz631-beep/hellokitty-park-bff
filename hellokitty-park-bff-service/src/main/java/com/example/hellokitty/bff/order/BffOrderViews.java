@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.order;
 
+import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.order.OrderView;
 
 import java.util.List;
@@ -16,27 +17,28 @@ public final class BffOrderViews {
         if (view == null) {
             return null;
         }
+        OrderView sanitizedView = MallRuntimeSanitizer.sanitizeMallOrder(view);
         return new BffOrderView(
-                view.orderNo(),
-                view.sceneType(),
-                view.orderStatus(),
-                view.paymentChannel(),
-                view.channel(),
-                view.originalAmountCent(),
-                view.freightAmountCent(),
-                view.discountAmountCent(),
-                view.freightDiscountCent(),
-                view.payableAmountCent(),
-                view.quoteSnapshotNo(),
-                view.promotionSnapshotNo(),
-                view.contactName(),
-                view.contactPhone(),
-                view.remark(),
-                view.context(),
-                view.items(),
-                view.ticketVouchers(),
-                view.createdAt(),
-                view.updatedAt()
+                sanitizedView.orderNo(),
+                sanitizedView.sceneType(),
+                sanitizedView.orderStatus(),
+                sanitizedView.paymentChannel(),
+                sanitizedView.channel(),
+                sanitizedView.originalAmountCent(),
+                sanitizedView.freightAmountCent(),
+                sanitizedView.discountAmountCent(),
+                sanitizedView.freightDiscountCent(),
+                sanitizedView.payableAmountCent(),
+                sanitizedView.quoteSnapshotNo(),
+                sanitizedView.promotionSnapshotNo(),
+                sanitizedView.contactName(),
+                sanitizedView.contactPhone(),
+                sanitizedView.remark(),
+                sanitizedView.context(),
+                sanitizedView.items(),
+                sanitizedView.ticketVouchers(),
+                sanitizedView.createdAt(),
+                sanitizedView.updatedAt()
         );
     }
 

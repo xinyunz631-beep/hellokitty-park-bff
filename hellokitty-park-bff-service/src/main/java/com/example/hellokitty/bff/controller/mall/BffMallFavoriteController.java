@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 小程序商城收藏 BFF。
  */
-@Tag(name = "BFF 商城收藏接口", description = "小程序我的收藏读取和维护入口")
+@Tag(name = "BFF 商城收藏接口", description = "小程序商城收藏列表、收藏和取消收藏入口")
 @RestController
 @RequestMapping("/api/bff/mall/favorites")
 public class BffMallFavoriteController {
@@ -37,32 +37,34 @@ public class BffMallFavoriteController {
     }
 
     @GetMapping
-    @Operation(summary = "查询商城收藏", description = "按当前登录用户返回 Redis 中真实收藏列表，并结合后台商城商品实时判断失效态。")
+    @Operation(summary = "查询商城收藏列表", description = "按当前登录用户返回真实收藏记录，并实时水合商品可售状态。")
     @RateLimited(resource = "bff-mall-favorite-list")
     public ApiResponse<FavoritesData> favorites(@AuthenticationPrincipal AuthenticatedUser user) {
-        log.info("bff.mall.favorite.list");
+        log.info("bff.mall.favorites.list");
         return ApiResponse.ok(bffMallFavoriteService.favorites(user));
     }
 
     @PostMapping
-    @Operation(summary = "收藏商城商品", description = "按当前登录用户收藏商品，后端校验商品发布状态、小程序渠道和在售状态。")
+    @Operation(summary = "收藏商城商品", description = "按当前登录用户收藏已发布、在售且开放小程序渠道的商品。")
     @RateLimited(resource = "bff-mall-favorite-add")
     public ApiResponse<FavoriteMutationResult> add(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody AddFavoriteRequest request
     ) {
-        log.info("bff.mall.favorite.add productId={}", request == null ? null : request.productId());
+        log.info("bff.mall.favorites.add productId={} spuId={}",
+                request == null ? null : request.productId(),
+                request == null ? null : request.spuId());
         return ApiResponse.ok(bffMallFavoriteService.add(user, request));
     }
 
     @DeleteMapping("/{productId}")
-    @Operation(summary = "取消收藏商城商品", description = "按当前登录用户取消指定商品收藏，不要求前端传任何会员身份字段。")
+    @Operation(summary = "取消收藏商城商品", description = "按当前登录用户取消指定商品收藏。")
     @RateLimited(resource = "bff-mall-favorite-delete")
     public ApiResponse<FavoriteMutationResult> delete(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String productId
     ) {
-        log.info("bff.mall.favorite.delete productId={}", productId);
+        log.info("bff.mall.favorites.delete productId={}", productId);
         return ApiResponse.ok(bffMallFavoriteService.delete(user, productId));
     }
 }

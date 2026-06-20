@@ -340,6 +340,98 @@ public class OrderAdminRepository {
         return toReview(resolveReview(row.reviewId()));
     }
 
+    public PageResult<Map<String, Object>> miniProgramReviews(
+            String memberNo,
+            String orderNo,
+            String itemId,
+            String businessType,
+            String reviewStatus,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedStatus = normalizeOptional(reviewStatus, REVIEW_STATUSES, "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
+        long total = orderAdminMapper.countMiniProgramReviews(
+                trimToNull(memberNo),
+                trimToNull(orderNo),
+                trimToNull(itemId),
+                normalizedBusinessType,
+                normalizedStatus
+        );
+        List<Map<String, Object>> list = orderAdminMapper.findMiniProgramReviews(
+                        trimToNull(memberNo),
+                        trimToNull(orderNo),
+                        trimToNull(itemId),
+                        normalizedBusinessType,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toReview)
+                .toList();
+        return new PageResult<>(total, list, page, size);
+    }
+
+    public Map<String, Object> createMiniProgramReview(Map<String, Object> request) {
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String orderNo = requireText(payload.get("orderNo"), "ADMIN_ORDER_REVIEW_ORDER_REQUIRED", "订单号不能为空");
+        String itemId = requireText(payload.get("itemId"), "ADMIN_ORDER_REVIEW_ITEM_REQUIRED", "商品编号不能为空");
+        String businessType = normalizeRequired(firstText(text(payload.get("businessType")), "mall"), BUSINESS_TYPES,
+                "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String reviewStatus = normalizeRequired(firstText(text(payload.get("reviewStatus")), "pendingReview"), REVIEW_STATUSES,
+                "ADMIN_ORDER_REVIEW_STATUS_INVALID", "评价状态不合法");
+        String memberNo = requireText(payload.get("memberNo"), "ADMIN_ORDER_REVIEW_MEMBER_REQUIRED", "会员编号不能为空");
+        String memberName = firstText(text(payload.get("memberName")), memberNo);
+        String itemTitle = firstText(text(payload.get("itemTitle")), itemId);
+        int rating = normalizeRating(payload.get("rating"));
+        String content = requireText(payload.get("content"), "ADMIN_ORDER_REVIEW_CONTENT_REQUIRED", "评价内容不能为空");
+        List<String> tags = stringList(payload.get("tags"));
+        List<String> imageUrls = stringList(payload.get("imageUrls"));
+        boolean anonymous = boolValue(payload.get("anonymous"));
+        String operator = firstText(text(payload.get("operator")), memberName, memberNo, "小程序提交");
+        ReviewRow existing = orderAdminMapper.findReviewByOrderAndItem(orderNo, itemId, memberNo);
+        if (existing != null) {
+            throw new BizException("ADMIN_ORDER_REVIEW_ALREADY_EXISTS", "该商品已提交评价，请勿重复提交");
+        }
+
+        String reviewId = "RV-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
+        payload.put("reviewId", reviewId);
+        payload.put("orderNo", orderNo);
+        payload.put("itemId", itemId);
+        payload.put("businessType", businessType);
+        payload.put("reviewStatus", reviewStatus);
+        payload.put("memberNo", memberNo);
+        payload.put("memberName", memberName);
+        payload.put("avatarUrl", firstText(text(payload.get("avatarUrl")), ""));
+        payload.put("itemTitle", itemTitle);
+        payload.put("rating", rating);
+        payload.put("tags", tags);
+        payload.put("content", content);
+        payload.put("imageUrls", imageUrls);
+        payload.put("anonymous", anonymous);
+        payload.put("operator", operator);
+        payload.put("createdAt", formatTime(now));
+        payload.put("updatedAt", formatTime(now));
+
+        int affected = orderAdminMapper.insertReview(
+                reviewId,
+                orderNo,
+                itemId,
+                businessType,
+                reviewStatus,
+                writeJson(payload),
+                operator,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_REVIEW_CREATE_FAILED", "评价提交失败");
+        }
+        return toReview(resolveReview(reviewId));
+    }
+
     public PageResult<Map<String, Object>> analyticsInsights(String keyword, String category, String status) {
         String normalizedCategory = normalizeOptional(category, Set.of("realtime", "funnel", "member"),
                 "ADMIN_ANALYTICS_CATEGORY_INVALID", "分析分类不合法");
@@ -397,7 +489,7 @@ public class OrderAdminRepository {
                 "success",
                 order.createdAt(),
                 "member",
-                firstText(order.contactName(), "游客"),
+                orderOperator(order.contactName(), order.userId()),
                 order.orderNo(),
                 order.payableAmountCent(),
                 "订单提交"
@@ -938,7 +1030,7 @@ public class OrderAdminRepository {
         view.put("fulfillmentStatus", row.fulfillmentStatus());
         view.put("channel", row.frontendChannel());
         view.put("memberNo", memberNo(row.userId()));
-        view.put("memberName", firstText(row.contactName(), "游客"));
+        view.put("memberName", firstText(row.contactName(), memberNo(row.userId())));
         view.put("memberPhone", maskPhone(row.contactPhone()));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
@@ -952,6 +1044,9 @@ public class OrderAdminRepository {
         view.put("operator", operatorByBusiness(row.businessType()));
         view.put("riskFlags", riskFlags(row));
         view.put("operationLogs", operationLogs(row));
+        if ("mall".equals(row.businessType())) {
+            view.put("items", items.stream().map(MallRuntimeSanitizer::sanitizeObjectMap).toList());
+        }
         return view;
     }
 
@@ -973,7 +1068,7 @@ public class OrderAdminRepository {
         view.put("giftText", text(attributes.get("giftText")));
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
-        return view;
+        return "mall".equals(order.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
     private List<Map<String, Object>> amountFields(OrderRow row) {
@@ -1003,7 +1098,10 @@ public class OrderAdminRepository {
         }
         attributes.forEach((key, value) -> {
             if (value != null && !List.of("skuName", "specName", "imageUrl", "giftText").contains(key)) {
-                fields.add(labelValue(key, String.valueOf(value)));
+                String sanitizedValue = MallRuntimeSanitizer.sanitizeText(String.valueOf(value));
+                if (StringUtils.hasText(sanitizedValue)) {
+                    fields.add(labelValue(key, sanitizedValue));
+                }
             }
         });
         return fields;
@@ -1018,7 +1116,7 @@ public class OrderAdminRepository {
         view.put("businessType", row.businessType());
         view.put("aftersaleType", row.aftersaleType());
         view.put("aftersaleStatus", row.aftersaleStatus());
-        view.putIfAbsent("memberName", "游客");
+        view.putIfAbsent("memberName", "");
         view.putIfAbsent("memberPhone", "");
         view.putIfAbsent("reason", "");
         view.putIfAbsent("requestedAmount", 0);
@@ -1028,7 +1126,7 @@ public class OrderAdminRepository {
         view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.putIfAbsent("progress", List.of());
-        return view;
+        return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
     private Map<String, Object> toLogistics(LogisticsRow row) {
@@ -1038,7 +1136,7 @@ public class OrderAdminRepository {
         view.put("businessType", row.businessType());
         view.put("logisticsStatus", row.logisticsStatus());
         view.put("statusText", row.statusText());
-        view.putIfAbsent("memberName", "游客");
+        view.putIfAbsent("memberName", "");
         view.putIfAbsent("receiverName", "");
         view.putIfAbsent("receiverMobile", "");
         view.putIfAbsent("receiverAddress", "");
@@ -1047,7 +1145,7 @@ public class OrderAdminRepository {
         view.putIfAbsent("traces", List.of());
         view.putIfAbsent("operator", row.operator());
         view.put("updatedAt", formatTime(row.updatedAt()));
-        return view;
+        return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
     private Map<String, Object> toReview(ReviewRow row) {
@@ -1057,15 +1155,14 @@ public class OrderAdminRepository {
         view.put("itemId", row.itemId());
         view.put("businessType", row.businessType());
         view.put("reviewStatus", row.reviewStatus());
-        view.putIfAbsent("memberName", "游客");
-        view.putIfAbsent("rating", 5);
+        view.putIfAbsent("memberName", "");
         view.putIfAbsent("tags", List.of());
         view.putIfAbsent("content", "");
         view.putIfAbsent("imageUrls", List.of());
         view.putIfAbsent("anonymous", false);
         view.putIfAbsent("createdAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
-        return view;
+        return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
     private Map<String, Object> realtimeInsight(AnalyticsSummaryRow summary) {
@@ -1306,7 +1403,7 @@ public class OrderAdminRepository {
 
     private List<Map<String, Object>> operationLogs(OrderRow row) {
         List<Map<String, Object>> logs = new ArrayList<>();
-        logs.add(operationLog("order_created_" + row.id(), "订单创建", "游客", row.createdAt(), "小程序提交订单"));
+        logs.add(operationLog("order_created_" + row.id(), "订单创建", orderOperator(row.contactName(), row.userId()), row.createdAt(), "小程序提交订单"));
         if (row.paidAt() != null) {
             logs.add(operationLog("order_paid_" + row.id(), "支付成功", "支付系统", row.paidAt(), paymentChannelName(row.paymentChannel()) + "回调确认"));
         }
@@ -1445,13 +1542,15 @@ public class OrderAdminRepository {
         };
     }
 
+    private String orderOperator(String contactName, String userId) {
+        return firstText(contactName, memberNo(userId), "小程序用户");
+    }
+
     private String memberNo(String userId) {
         if (!StringUtils.hasText(userId)) {
-            return "MBR-UNKNOWN";
+            return "";
         }
-        String normalized = userId.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
-        String suffix = normalized.length() <= 8 ? normalized : normalized.substring(normalized.length() - 8);
-        return "MBR-" + suffix;
+        return userId.trim();
     }
 
     private String maskPhone(String value) {
@@ -1501,6 +1600,49 @@ public class OrderAdminRepository {
             throw new BizException(code, message + "：" + value);
         }
         return normalized;
+    }
+
+    private int normalizeRating(Object value) {
+        if (value == null || !StringUtils.hasText(String.valueOf(value))) {
+            throw new BizException("ADMIN_ORDER_REVIEW_RATING_INVALID", "请选择评价分数");
+        }
+        int rating;
+        if (value instanceof Number number) {
+            rating = number.intValue();
+        } else {
+            try {
+                rating = Integer.parseInt(String.valueOf(value).trim());
+            } catch (NumberFormatException exception) {
+                throw new BizException("ADMIN_ORDER_REVIEW_RATING_INVALID", "评价分数不合法");
+            }
+        }
+        if (rating < 1 || rating > 5) {
+            throw new BizException("ADMIN_ORDER_REVIEW_RATING_INVALID", "评价分数必须在 1 到 5 之间");
+        }
+        return rating;
+    }
+
+    private boolean boolValue(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value == null) {
+            return false;
+        }
+        return "true".equalsIgnoreCase(String.valueOf(value).trim())
+                || "1".equals(String.valueOf(value).trim())
+                || "yes".equalsIgnoreCase(String.valueOf(value).trim());
+    }
+
+    private List<String> stringList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream()
+                .map(this::text)
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .toList();
     }
 
     private String operator(Map<String, Object> payload) {
