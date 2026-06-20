@@ -507,7 +507,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动 |
 | 领券活动 | PATCH | `/api/admin-config/marketing/claim-activities/{id}/operation` | `MarketingClaimActivityOperationPayload` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步 |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks` | query `keyword?`, `taskStatus?`, `approvalStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询定向、分群、导入和自动化发券任务 |
-| 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务 |
+| 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务；`SINGLE` 单会员模式支持直接提交 `targetMobile`/`mobile`，后端会按手机号解析收件会员，不再要求前端显式填写会员编号 |
 | 发券任务 | PATCH | `/api/admin-config/marketing/issue-tasks/{id}/operation` | `MarketingIssueTaskOperationPayload` | `MarketingRecord` | 提交审批、审批通过、执行、暂停、重试和取消 |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks/{id}/recipients` | query `page/current=1`, `size/pageSize=20`, `status?`, `keyword?`, `chunkNo?` | `PageResult<MarketingRecord>` | 分页查询发券任务收件人，响应 `{ total, list }` |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks/{id}/failures` | query `page/current=1`, `size/pageSize=20`, `keyword?`, `chunkNo?` | `PageResult<MarketingRecord>` | 分页查询失败收件人，返回 `recipientStatus/failureReason/retryCount/couponNos/packageNos` |
@@ -530,6 +530,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `POST/PUT /marketing/coupons` 保存模板时，如果配置 `validityType=afterClaim` 和 `validDaysAfterClaim`，后端会同步写入 promotion `validity_type/valid_days_after_claim`；后续小程序领券生成的会员券有效期按领取时刻计算，不再只依赖模板固定 `validStartAt/validEndAt`。
 - `PATCH /issue-tasks/{id}/operation` 支持 `operation`、`operationType`、`action` 兼容字段。`execute/retry` 仅同步处理 `SINGLE` 和小批量 `IMPORT/SEGMENT`；当前版本未启用异步发券 worker，大批量或无显式小批量收件人的任务直接返回 `400 ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED`，不再落 `READY/PENDING` 假闭环。
 - 该行为已随 `3cdc8b4` 发布到 UAT；`GET http://47.99.149.184:8086/actuator/health` 返回 `200 UP`，匿名 `GET /api/admin-config/marketing/issue-tasks?page=1&size=1` 和匿名 `PATCH /api/admin-config/marketing/issue-tasks/task-smoke/operation` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
+- `POST /issue-tasks`、`PATCH /issue-tasks/{id}/operation` 的单会员发券模式现在支持直接从 `targetMobile` 解析收件人手机号；前端隐藏的 `targetMemberNo/targetMemberName` 只保留为上下文信息，后端执行时不再要求必须显式传 `mobile` 才能创建或执行单会员发券任务。
+- 该行为已随 `5183e35` 发布到 UAT；部署脚本内 `127.0.0.1:8086/actuator/health` 返回 `UP`，匿名 `GET /api/admin-config/marketing/issue-tasks?page=1&size=1` 和匿名 `PATCH /api/admin-config/marketing/issue-tasks/task-smoke/operation` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 - `POST /coupon-packages/{id}/grant` 仍只要求手机号和发放参数；后端按手机号查询 `crm_member_profile`，创建 `PACKAGE_GRANT` 小任务，并同步生成 `crm_member_coupon_instance`、收件人和发放流水。
 - `POST /coupon-packages/{id}/grant` 的响应已收紧为“发放汇总对象”，不再把券包模板详情和本次发放结果混在一层；模板库存和实例数如需刷新，前端应重新读取券包详情/列表。
 - `POST /coupon-packages`、`PUT /coupon-packages/{id}` 现在会忽略 `publishStatus/packageStatus/lockStatus/availableStock/batchCount/instanceCount/issuedPackageCount/redeemedPackageCount/linked*/riskTags/memberRecords/auditRecords` 这类服务端事实字段；券包模板创建/编辑只承接运营配置，状态、库存和实例关系继续由后端生成或专用接口维护。
