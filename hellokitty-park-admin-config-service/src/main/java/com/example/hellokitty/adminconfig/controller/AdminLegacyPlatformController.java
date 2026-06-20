@@ -120,8 +120,8 @@ public class AdminLegacyPlatformController {
         return ApiResponse.ok(toContentRecord(systemConfigRepository.update(normalizeContentId(resourceType, id), payload, "admin")));
     }
 
-    @GetMapping("/api/domains/summary")
-    @Operation(summary = "兼容业务域摘要", description = "返回管理平台全版本领域入口摘要。")
+    @GetMapping({"/api/domains/summary", "/api/admin-config/domains/summary"})
+    @Operation(summary = "兼容业务域摘要", description = "返回管理平台全版本领域入口摘要，支持 admin-config 标准路径。")
     public ApiResponse<List<Map<String, Object>>> domainSummaries() {
         log.info("兼容查询业务域摘要");
         return ApiResponse.ok(List.of(
@@ -136,8 +136,8 @@ public class AdminLegacyPlatformController {
         ));
     }
 
-    @GetMapping("/api/domains/publish-statuses")
-    @Operation(summary = "兼容发布状态选项", description = "返回统一发布生命周期枚举。")
+    @GetMapping({"/api/domains/publish-statuses", "/api/admin-config/domains/publish-statuses"})
+    @Operation(summary = "兼容发布状态选项", description = "返回统一发布生命周期枚举，支持 admin-config 标准路径。")
     public ApiResponse<List<Map<String, Object>>> publishStatuses() {
         log.info("兼容查询发布状态选项");
         return ApiResponse.ok(List.of(
@@ -149,8 +149,8 @@ public class AdminLegacyPlatformController {
         ));
     }
 
-    @GetMapping("/api/dashboard/overview")
-    @Operation(summary = "兼容管理端首页概览", description = "返回真实接口结构，空数据由后端明确给出。")
+    @GetMapping({"/api/dashboard/overview", "/api/admin-config/dashboard/overview"})
+    @Operation(summary = "兼容管理端首页概览", description = "返回真实接口结构，空数据由后端明确给出，支持 admin-config 标准路径。")
     public ApiResponse<Map<String, Object>> dashboardOverview() {
         log.info("兼容查询管理端首页概览");
         Map<String, Object> overview = new LinkedHashMap<>();
@@ -165,8 +165,8 @@ public class AdminLegacyPlatformController {
         return ApiResponse.ok(overview);
     }
 
-    @GetMapping("/api/modules/{moduleKey}/records")
-    @Operation(summary = "兼容模块业务记录列表", description = "复用系统配置 tasks 快照保存模块扩展记录。")
+    @GetMapping({"/api/modules/{moduleKey}/records", "/api/admin-config/modules/{moduleKey}/records"})
+    @Operation(summary = "兼容模块业务记录列表", description = "复用系统配置 tasks 快照保存模块扩展记录，支持 admin-config 标准路径。")
     public ApiResponse<PageResult<Map<String, Object>>> moduleRecords(
             @PathVariable String moduleKey,
             @RequestParam(required = false) String keyword,
@@ -189,8 +189,8 @@ public class AdminLegacyPlatformController {
         return ApiResponse.ok(page(records, resolvedPage, resolvedSize));
     }
 
-    @PostMapping("/api/modules/{moduleKey}/records")
-    @Operation(summary = "兼容新增模块业务记录", description = "保存到系统配置 tasks 快照，支持刷新后继续读取。")
+    @PostMapping({"/api/modules/{moduleKey}/records", "/api/admin-config/modules/{moduleKey}/records"})
+    @Operation(summary = "兼容新增模块业务记录", description = "保存到系统配置 tasks 快照，支持刷新后继续读取，支持 admin-config 标准路径。")
     public ApiResponse<Map<String, Object>> createModuleRecord(
             @PathVariable String moduleKey,
             @RequestBody Map<String, Object> request
