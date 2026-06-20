@@ -1553,6 +1553,8 @@ public class MemberAdminRepository {
                 row.storeName(),
                 row.operatorName(),
                 row.businessType(),
+                row.businessNo(),
+                row.businessNo(),
                 row.businessNo()
         );
     }
@@ -1743,6 +1745,7 @@ public class MemberAdminRepository {
                 formatTime(row.occurredAt()),
                 row.payableAmountCent(),
                 row.paymentChannel(),
+                row.orderNo(),
                 row.orderNo()
         );
     }
@@ -1799,6 +1802,7 @@ public class MemberAdminRepository {
                         defaultText(row.changeType(), "increase"),
                         defaultLong(row.pointsValue(), 0),
                         defaultLong(row.balanceAfter(), 0),
+                        row.bizNo(),
                         row.bizNo()
                 ))
                 .toList();
@@ -1937,6 +1941,7 @@ public class MemberAdminRepository {
                 row.recordId(),
                 row.memberNo(),
                 row.bizType(),
+                row.bizNo(),
                 row.bizNo(),
                 row.title(),
                 row.growthValue(),

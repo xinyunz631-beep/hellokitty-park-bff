@@ -353,6 +353,7 @@ public final class MemberAdminRecords {
             String memberNo,
             String bizType,
             String bizNo,
+            String bizNoDisplay,
             String title,
             long growthValue,
             Long pointsValue,
@@ -589,7 +590,9 @@ public final class MemberAdminRecords {
             String storeName,
             String operatorName,
             String businessType,
-            String businessNo
+            String businessNo,
+            String orderNo,
+            String orderNoDisplay
     ) {
     }
 
@@ -637,7 +640,7 @@ public final class MemberAdminRecords {
     public record RightsCard(String rightsCardNo, String brandName, String planName, String validUntil, String cardStatus, List<String> linkedBenefitNos) {
     }
 
-    public record TransactionRecord(String transactionNo, String cardNo, String type, String source, String storeName, String occurredAt, long amountCent, String payMethod, String orderNo) {
+    public record TransactionRecord(String transactionNo, String cardNo, String type, String source, String storeName, String occurredAt, long amountCent, String payMethod, String orderNo, String orderNoDisplay) {
     }
 
     public record LevelChangeRecord(String changeNo, String cardNo, String beforeLevelName, String afterLevelName, String planName, String changeType, String operatorName, String changedAt, Long paidAmountCent, String remark) {
@@ -652,7 +655,7 @@ public final class MemberAdminRecords {
     public record BenefitGrantBatch(String batchNo, String benefitNo, String benefitTitle, String fileName, boolean needRegister, String memberSchemeName, String cardLevelName, String shopName, String submittedAt, String finishedAt, String resultStatus, int successCount, int failCount, long totalAmountCent, String operatorName, String failFileName) {
     }
 
-    public record PointLedgerRecord(String pointNo, String cardNo, String planName, String occurredAt, String source, String changeType, long pointsValue, long balanceAfter, String orderNo) {
+    public record PointLedgerRecord(String pointNo, String cardNo, String planName, String occurredAt, String source, String changeType, long pointsValue, long balanceAfter, String orderNo, String orderNoDisplay) {
     }
 
     public record FreezeRecord(String freezeNo, String assetNo, String freezeType, String frozenAt, String deadlineAt, String reason, String status, String unfrozenAt) {

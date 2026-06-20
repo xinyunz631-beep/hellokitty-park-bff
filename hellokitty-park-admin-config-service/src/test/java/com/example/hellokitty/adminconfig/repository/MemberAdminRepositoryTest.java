@@ -3,8 +3,11 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberGrowthRecordRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponHoldingRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -18,6 +21,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -204,6 +208,110 @@ class MemberAdminRepositoryTest {
                 .isEqualTo("ADMIN_MEMBER_PROFILE_DUPLICATED");
 
         verify(mapper).findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null);
+    }
+
+    @Test
+    void findProfileShouldExposeDisplayAliasesForDetailSubtables() {
+        when(mapper.findProfileRowByMemberNo("MBR-1")).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
+        when(mapper.findProfileCouponHoldingRows("MBR-1")).thenReturn(List.of(new MemberProfileCouponHoldingRow(
+                "CI-1",
+                "CCR-1",
+                "CPN-1",
+                null,
+                "TPL-1",
+                "满减券",
+                "available",
+                "¥30",
+                "满100可用",
+                "长期有效",
+                OffsetDateTime.parse("2026-06-20T10:00:00+08:00"),
+                null,
+                null,
+                "BATCH-1",
+                "批次1",
+                "batch",
+                "商城活动",
+                "园区门店",
+                "运营A",
+                "mallOrder",
+                "ORD-COUPON-1"
+        )));
+        when(mapper.findMemberTransactionRows("MBR-1", null, 20)).thenReturn(List.of(new MemberTransactionRow(
+                "ORD-TXN-1",
+                "MALL",
+                "WECHAT",
+                "miniProgram",
+                "园区门店",
+                19900L,
+                OffsetDateTime.parse("2026-06-20T11:00:00+08:00")
+        )));
+        when(mapper.findGrowthRecordRowsByMemberNo("MBR-1", 20)).thenReturn(List.of(new MemberGrowthRecordRow(
+                "GR-1",
+                "MBR-1",
+                "mallOrder",
+                "ORD-POINT-1",
+                "积分变动",
+                20L,
+                10L,
+                "increase",
+                "active",
+                200L,
+                null,
+                "园区门店",
+                "运营A",
+                "POS-1",
+                OffsetDateTime.parse("2026-06-20T12:00:00+08:00"),
+                null
+        )));
+        when(mapper.findChangeRecordRows(eq("MBR-1"), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(List.of());
+        when(mapper.findBenefitRows(null, null, 200, 0)).thenReturn(List.of());
+        when(mapper.findProfileCouponPackageRows("MBR-1")).thenReturn(List.of());
+
+        var profile = repository.findProfile("MBR-1");
+
+        assertThat(profile.couponHoldings()).singleElement().satisfies(item -> {
+            assertThat(item.businessNo()).isEqualTo("ORD-COUPON-1");
+            assertThat(item.orderNo()).isEqualTo("ORD-COUPON-1");
+            assertThat(item.orderNoDisplay()).isEqualTo("ORD-COUPON-1");
+        });
+        assertThat(profile.transactionRecords()).singleElement().satisfies(item -> {
+            assertThat(item.orderNo()).isEqualTo("ORD-TXN-1");
+            assertThat(item.orderNoDisplay()).isEqualTo("ORD-TXN-1");
+        });
+        assertThat(profile.pointsRecords()).singleElement().satisfies(item -> {
+            assertThat(item.orderNo()).isEqualTo("ORD-POINT-1");
+            assertThat(item.orderNoDisplay()).isEqualTo("ORD-POINT-1");
+        });
+    }
+
+    @Test
+    void findGrowthRecordsShouldExposeBizNoDisplayAlias() {
+        when(mapper.countGrowthRecords("订单")).thenReturn(1L);
+        when(mapper.findGrowthRecordRows("订单", 1, 0)).thenReturn(List.of(new MemberGrowthRecordRow(
+                "GR-2",
+                "MBR-2",
+                "mallOrder",
+                "ORD-GROWTH-1",
+                "成长值记录",
+                30L,
+                15L,
+                "increase",
+                "active",
+                300L,
+                null,
+                "园区门店",
+                "运营B",
+                "POS-2",
+                OffsetDateTime.parse("2026-06-20T13:00:00+08:00"),
+                "备注"
+        )));
+
+        var result = repository.findGrowthRecords("订单", 1, 1);
+
+        assertThat(result.list()).singleElement().satisfies(item -> {
+            assertThat(item.bizNo()).isEqualTo("ORD-GROWTH-1");
+            assertThat(item.bizNoDisplay()).isEqualTo("ORD-GROWTH-1");
+        });
     }
 
     private MemberExportTaskRow exportTaskRow(String downloadUrl) {
