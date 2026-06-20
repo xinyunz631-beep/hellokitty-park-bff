@@ -483,7 +483,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 会员券资产 | GET | `/api/admin-config/marketing/member-coupon-assets` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `couponTemplateId?`, `source?`, `businessType?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 按会员聚合 CRM 券实例，返回会员脱敏手机号、状态分布和最新券资产 |
 | 会员券资产 | POST | `/api/admin-config/marketing/member-coupon-assets/{memberNo}/grant` | `couponTemplateId/templateId`, `batchId?`, `sendNumber/quantity/count?`, `issueItems?`, `couponItems?`, `operator?`, `remark?` | `MarketingRecord` | 基于真实会员档案创建 CRM 发券任务、收件人和会员券实例；普通优惠券即时发券支持 `issueItems[]`，返回本次生成 `couponNos` |
 | 券批次 | GET | `/api/admin-config/marketing/coupon-batches` | query `keyword?`, `batchStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询发券批次、库存、预算和活动占用 |
-| 券批次 | POST | `/api/admin-config/marketing/coupon-batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 新增券批次 |
+| 券批次 | POST | `/api/admin-config/marketing/coupon-batches` | `MarketingCouponBatchPayload` | `MarketingRecord` | 新增券批次；请求只接收运营显式确认的批次业务配置，后端不再静默补默认 `batchName/batchType/stockLimitMode/sendNumber/budgetAmount/validityType/effectType/channels/startAt`；`finite` 库存模式缺 `totalStock`、`afterIssue` 缺 `validDaysAfterIssue`、`fixedHour/afterDays` 缺对应延迟字段时返回稳定业务校验错误；`templateTitle` 统一按 `templateId` 回填真实券模板标题 |
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/status` | `MarketingCouponBatchStatusPayload` | `MarketingRecord` | 暂停、恢复、终止和作废类状态调整 |
 | 券批次 | PATCH | `/api/admin-config/marketing/coupon-batches/{id}/stock` | `MarketingCouponBatchStockPayload` | `MarketingRecord` | 增减批次总库存和可用库存 |
 | 券码 | GET | `/api/admin-config/marketing/coupon-codes` | query `keyword?`, `codeType?`, `codeStatus?`, `couponTemplateId?`, `batchId?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询自有券码、三方券码、核销和退款返还状态 |
@@ -546,6 +546,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `PATCH /coupon-packages/{id}/operation` 是券包模板状态流，不再复用会员券包实例操作；支持 `stop/void/restore/archive`，其中 `void` 会把模板 `availableStock` 置 0 并追加 `人工作废` 风险标签。
 - `POST /coupon-packages/{id}/batches` 会创建真实券包批次，并把模板 `batchCount/linkedBatchIds` 回写；模板若仍是 `draft/editable`，会同步切到 `active/batchRelated`。
 - `POST /coupon-packages/{id}/batches` 现在只接收券包批次 DTO 字段；旧前端即使误传普通发券批次字段 `templateId/templateTitle/couponTemplateId/batchType/externalBatchNo`，或误传 `availableStock/lockedStock/approvalStatus/batchStatus/riskLevel/linkedActivityIds/linkedTaskIds/auditRecords` 这类服务端事实字段，后端也会直接忽略，并继续按路径里的 `packageId` 和模板事实生成批次。
+- `POST /coupon-batches` 现在不再静默补默认批次业务决策。创建请求必须显式提交 `templateId/batchName/batchType/stockLimitMode/sendNumber/budgetAmount/validityType/effectType/startAt/channels`；`stockLimitMode=finite` 时必须提交 `totalStock`，`validityType=afterIssue` 时必须提交 `validDaysAfterIssue`，`effectType=fixedHour/afterDays` 时必须提交对应延迟字段。缺字段统一返回 `400 ADMIN_MARKETING_COUPON_BATCH_FIELD_REQUIRED`，非法枚举或非正数返回 `400 ADMIN_MARKETING_COUPON_BATCH_FIELD_INVALID`。
+- `POST /coupon-batches` 的 `templateTitle` 不再接受前端默认或伪传值，后端会按 `templateId` 读取真实券模板标题后再落库和回响应。
 - `POST /claim-activities` 当前版本不接受 `giftItems[].giftType=couponPackage`；如果旧前端或手工请求继续提交只选券包模板、但没有券包批次和包内券快照的礼品项，后端会直接返回 `400 ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED`，要求先使用普通优惠券批次礼品。
 - `PATCH /coupon-package-instances/{packageNo}/operation` 是会员券包实例运营入口，按聚合后的 `packageNo` 驱动包内真实会员券实例执行 `void/expire/unlock`。
 - `POST /coupon-codes/generate` 现在返回“批量生成汇总对象”，不是逐条 `MarketingRecord[]`；前端若要刷新新生成的单条券码明细，应再调券码列表或按 `createdCodeRecordIds` 做跳转。
