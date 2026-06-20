@@ -565,6 +565,38 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createClaimActivityIgnoresLegacyGiftBatchRuleFields() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = baseClaimActivityPayload();
+        Map<String, Object> legacyGiftItem = new LinkedHashMap<>();
+        legacyGiftItem.put("giftType", "coupon");
+        legacyGiftItem.put("giftObjectId", "batch_1");
+        legacyGiftItem.put("giftTotalCount", 10);
+        legacyGiftItem.put("sendNumber", 1);
+        legacyGiftItem.put("validityType", "followBatch");
+        legacyGiftItem.put("effectType", "immediate");
+        legacyGiftItem.put("validDaysAfterIssue", 30);
+        legacyGiftItem.put("effectDelayHours", 8);
+        legacyGiftItem.put("effectDelayDays", 2);
+        legacyGiftItem.put("effectStartAt", "2026-06-20 10:00");
+        legacyGiftItem.put("effectEndAt", "2026-06-30 10:00");
+        payload.put("giftItems", List.of(legacyGiftItem));
+
+        Map<String, Object> response = repository.create(MarketingAdminRepository.RecordType.CLAIM_ACTIVITY, payload);
+
+        Map<?, ?> giftItem = (Map<?, ?>) ((List<?>) response.get("giftItems")).get(0);
+        assertThat(giftItem.containsKey("validityType")).isFalse();
+        assertThat(giftItem.containsKey("effectType")).isFalse();
+        assertThat(giftItem.containsKey("validDaysAfterIssue")).isFalse();
+        assertThat(giftItem.containsKey("effectDelayHours")).isFalse();
+        assertThat(giftItem.containsKey("effectDelayDays")).isFalse();
+        assertThat(giftItem.containsKey("effectStartAt")).isFalse();
+        assertThat(giftItem.containsKey("effectEndAt")).isFalse();
+        assertThat(giftItem.get("giftObjectId")).isEqualTo("batch_1");
+    }
+
+    @Test
     void createClaimActivityRejectsMissingPlacement() throws Exception {
         installRecordStore(Map.of());
 

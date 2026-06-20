@@ -1248,18 +1248,29 @@ public class MarketingAdminRepository {
         if (!(rawGiftItems instanceof List<?> giftItems)) {
             return;
         }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
         for (Object giftItem : giftItems) {
             if (!(giftItem instanceof Map<?, ?> map)) {
                 continue;
             }
-            String giftType = trimToNull(text(stringMap(map).get("giftType")));
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            String giftType = trimToNull(text(nextItem.get("giftType")));
             if ("couponPackage".equals(giftType)) {
                 throw new BizException(
                         "ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED",
                         "券包礼品需要先开放券包批次选择，当前请先使用优惠券批次礼品"
                 );
             }
+            nextItem.remove("validityType");
+            nextItem.remove("effectType");
+            nextItem.remove("validDaysAfterIssue");
+            nextItem.remove("effectDelayHours");
+            nextItem.remove("effectDelayDays");
+            nextItem.remove("effectStartAt");
+            nextItem.remove("effectEndAt");
+            sanitizedItems.add(nextItem);
         }
+        payload.put("giftItems", sanitizedItems);
     }
 
     private void validateClaimActivityCreatePayload(Map<String, Object> payload) {
