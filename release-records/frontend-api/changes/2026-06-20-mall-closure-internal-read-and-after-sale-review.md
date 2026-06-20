@@ -100,29 +100,32 @@
 - 该补丁运行时代码已进入 `origin/uat@6cca4bc`；`origin/uat` 最新文档头为 `bd8187b docs(frontend-api): 回填商城真实链路 UAT验证结果`
 - 并行老分支 `origin/feature/mall-favorites-closure-20260620@6fb8218` 不是 `origin/uat` 祖先，只覆盖独立收藏特性，不包含本次内部只读链路、评价、物流、售后与去 mock 收口
 
-## 当前 UAT 真实阻塞
+## 当前 UAT 最终结果（2026-06-20 13:53 CST）
 
-- `2026-06-20 13:26 CST` 再次执行统一验收 `node scripts/accept-mall-closure.mjs` 后，商城主链路已恢复：
+- `2026-06-20 13:26 CST` 时，商城主链路已恢复，唯一阻塞只剩收藏子链路 `GET/POST/DELETE /api/bff/mall/favorites* -> 500`。
+- 继续向下排障时，已直接命中运行时根因：
+  - UAT `member-service:8083` 的 OpenAPI 已包含 `/api/member/crm/favorites*`
+  - 直连 `POST /api/member/crm/profile`、`POST /api/member/crm/addresses` 为 `200`
+  - 直连 `POST /api/member/crm/favorites`、`/favorites/save`、`/favorites/delete` 全部 `500`
+  - 进一步直查 UAT 数据库确认 `to_regclass('public.crm_member_favorite_product') = null`，收藏关系表缺失
+- 本轮已按仓库事实源里的 `V44__create_crm_member_favorite_product.sql` 原样补到 UAT 数据库，没有改动任何业务 SQL 语义：
+  - 补表前：`crm_member_favorite_product` 不存在
+  - 补表后：表结构、注释和索引全部补齐
+  - 用于排障的 `wx-debug / debug-user` 测试会员、收藏和统计数据已在验证后清理
+- 补表后再次验证：
+  - `GET /api/member/crm/favorites` -> `200`
+  - `POST /api/member/crm/favorites/save` -> `200`
+  - `POST /api/member/crm/favorites/delete` -> `200`
+  - `GET /api/bff/mall/favorites` -> `200`
+  - `POST /api/bff/mall/favorites` -> `200`
+  - `DELETE /api/bff/mall/favorites/{productId}` -> `200`
+- `2026-06-20 13:53 CST` 再次执行统一验收 `node scripts/accept-mall-closure.mjs`，结果已经闭环：
   - 后台商品 `total=100`
   - 内部只读商品 `total=100`
   - 小程序首页聚合 `categories=8/products=20/recommendations=1/gifts=1`
   - 小程序商品列表 `total=100`
-  - 商品详情、购物车读写、确认单全部 `200`
-- 当前唯一剩余阻塞只剩收藏子链路：
-  - `GET /api/bff/mall/favorites` 返回 `500 INTERNAL_ERROR`
-  - `POST /api/bff/mall/favorites` 返回 `500 INTERNAL_ERROR`
-  - `DELETE /api/bff/mall/favorites/{productId}` 返回 `500 INTERNAL_ERROR`
-- 现网旁证：
-  - `GET /api/bff/crm/profile`、`GET /api/bff/crm/addresses`、`GET /api/bff/crm/center` 均为 `200`
-  - 说明当前不是整个 member/BFF 鉴权面挂掉，而是收藏专用链路仍有运行时问题
-- 发布侧旁证：
-  - 历史 `01752bc` 的“收藏发布”只通过 Jenkins fallback 发布了 `admin-config`、`bff`
-  - 收藏专用 `member-service` endpoint、`CrmMemberFavorite*` 公共 DTO 和 `V44__create_crm_member_favorite_product.sql` 是跟着 `6cca4bc` 一起进入 `origin/uat`
-  - 因此当前收藏统一 `500` 的最强怀疑已进一步收紧为：member 侧收藏实现、对应迁移或该次发布在 UAT 的实际落地状态仍存在断点
-- 高概率后续排障方向：
-  - `crm_member_favorite_product` 迁移/表状态
-  - `crm/favorites*` 专用 member-service 运行时
-  - 收藏快照读写与商品水合链路
+  - 收藏、购物车、确认单主链路全部 `200`
+  - `closure.closed = true`
 
 ## 前端验收口径
 
@@ -140,5 +143,6 @@
 
 ## 当前状态
 
-- 已提交分支，待合入/发布。
+- 商城运行态闭环已完成，最终验收以 `/tmp/hkitty-ticket-closure/accept-mall-closure-latest.json` 为准。
+- 当前补丁分支与 UAT 运行态差异已进一步收敛为文档/提交流转，不再存在商城收藏 500 阻塞。
 - 未在本机执行 Java 编译，因为当前环境没有 `mvn/mvnw`。
