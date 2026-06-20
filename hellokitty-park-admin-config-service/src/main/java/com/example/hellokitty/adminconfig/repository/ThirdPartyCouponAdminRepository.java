@@ -198,7 +198,7 @@ public class ThirdPartyCouponAdminRepository {
 
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord createBatch(String thirdPartyCouponId, Map<String, Object> request) {
         TemplateRow template = resolveTemplate(thirdPartyCouponId);
-        Map<String, Object> payload = mutable(request);
+        Map<String, Object> payload = sanitizeCreateBatchPayload(mutable(request));
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String batchId = firstText(
                 text(payload.get("batchId")),
@@ -456,7 +456,7 @@ public class ThirdPartyCouponAdminRepository {
         int rowNo = 0;
         for (Object rawRow : rows) {
             rowNo++;
-            Map<String, Object> row = importRow(rawRow, rowNo);
+            Map<String, Object> row = sanitizeImportRow(importRow(rawRow, rowNo));
             String couponCode = trimToNull(firstNonBlank(
                     text(row.get("couponCode")),
                     text(row.get("code")),
@@ -753,6 +753,33 @@ public class ThirdPartyCouponAdminRepository {
         row.put("rowNo", rowNo);
         row.put("couponCode", text(rawRow));
         return row;
+    }
+
+    private Map<String, Object> sanitizeCreateBatchPayload(Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("defaultCodeStatus");
+        next.remove("uploadStatus");
+        next.remove("syncStatus");
+        next.remove("successCount");
+        next.remove("failCount");
+        next.remove("failureCount");
+        List<Object> codes = firstList(next.get("codes"));
+        if (!codes.isEmpty()) {
+            List<Object> sanitizedCodes = new ArrayList<>(codes.size());
+            for (int index = 0; index < codes.size(); index++) {
+                Object rawRow = codes.get(index);
+                sanitizedCodes.add(sanitizeImportRow(importRow(rawRow, index + 1)));
+            }
+            next.put("codes", sanitizedCodes);
+        }
+        return next;
+    }
+
+    private Map<String, Object> sanitizeImportRow(Map<String, Object> row) {
+        Map<String, Object> next = new LinkedHashMap<>(row);
+        next.remove("codeStatus");
+        next.remove("status");
+        return next;
     }
 
     private List<Object> firstList(Object... values) {

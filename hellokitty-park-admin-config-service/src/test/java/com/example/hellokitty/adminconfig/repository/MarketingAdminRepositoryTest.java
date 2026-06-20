@@ -138,6 +138,21 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void generateCodesResultIgnoresDefaultCodeStatus() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> response = repository.generateCodesResult(new LinkedHashMap<>(Map.of(
+                "batchId", "batch_1",
+                "generateTotal", 1,
+                "defaultCodeStatus", "used"
+        )));
+
+        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).getFirst());
+        Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
+        assertThat(codeRecord.get("codeStatus")).isEqualTo("unassigned");
+    }
+
+    @Test
     void createCouponPackageIgnoresManagedFieldsAndGeneratesIdentity() throws Exception {
         installRecordStore(Map.of());
 

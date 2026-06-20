@@ -8,6 +8,7 @@ import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportSto
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
@@ -24,6 +25,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ThirdPartyCouponAdminRepositoryTest {
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
 
     private final ThirdPartyCouponAdminMapper mapper = mock(ThirdPartyCouponAdminMapper.class);
 
@@ -66,6 +70,52 @@ class ThirdPartyCouponAdminRepositoryTest {
         verify(mapper).insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
                 eq(3), eq(1), eq(2), failureSnapshot.capture(), anyString(), anyString(), any());
         assertThat(failureSnapshot.getValue()).contains("券码重复").contains("券码不能为空");
+    }
+
+    @Test
+    void createBatchIgnoresRequestedStatusFields() throws Exception {
+        OffsetDateTime now = OffsetDateTime.now();
+        when(mapper.findTemplateByIdentity("tpc_1")).thenReturn(templateRow(now));
+        when(mapper.insertBatch(anyString(), eq("tpc_1"), anyString(), anyString(), anyString(),
+                eq("draft"), eq("processing"), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-001"), any(), any(),
+                eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.updateBatchImportResult(anyString(), eq("active"), eq("completed"),
+                eq(1), eq(1), eq(0), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("completed"),
+                eq(1), eq(1), eq(0), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.findBatchByIdentity(anyString())).thenReturn(batchRow(now));
+
+        repository.createBatch("tpc_1", Map.of(
+                "batchName", "六月三方券导入",
+                "defaultCodeStatus", "voided",
+                "uploadStatus", "completed",
+                "syncStatus", "COMPLETED",
+                "successCount", 99,
+                "failCount", 88,
+                "codes", List.of(
+                        Map.of(
+                                "couponCode", "CODE-001",
+                                "codeStatus", "used",
+                                "status", "locked"
+                        )
+                )
+        ));
+
+        verify(mapper).insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-001"), any(), any(),
+                eq("available"), any(), any(), anyString(), anyString(), any());
+        ArgumentCaptor<String> batchPayloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertBatch(anyString(), eq("tpc_1"), anyString(), anyString(), anyString(),
+                eq("draft"), eq("processing"), batchPayloadCaptor.capture(), anyString(), any());
+        Map<String, Object> batchPayload = objectMapper.readValue(batchPayloadCaptor.getValue(), MAP_TYPE);
+        assertThat(batchPayload)
+                .doesNotContainKeys("defaultCodeStatus", "syncStatus", "successCount", "failCount", "failureCount");
+        assertThat(batchPayload.get("batchStatus")).isEqualTo("draft");
+        assertThat(batchPayload.get("uploadStatus")).isEqualTo("processing");
+        assertThat(batchPayload.get("codes")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .singleElement()
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .doesNotContainKeys("codeStatus", "status");
     }
 
     @Test

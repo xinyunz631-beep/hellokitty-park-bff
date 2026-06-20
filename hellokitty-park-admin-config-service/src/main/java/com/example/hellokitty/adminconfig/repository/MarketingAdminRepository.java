@@ -949,6 +949,7 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("defaultCodeStatus");
         next.remove("successCount");
         next.remove("failedCount");
         next.remove("fileName");
@@ -957,6 +958,7 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeImportPayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("defaultCodeStatus");
         next.remove("fileName");
         next.remove("successCount");
         next.remove("failedCount");
