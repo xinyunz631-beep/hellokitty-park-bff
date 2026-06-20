@@ -4,8 +4,8 @@
 
 - 日期：2026-06-21
 - 分支：uat
-- 提交：未提交
-- 发布环境：本地代码已完成，UAT 待发布
+- 提交：`26fbc2b`
+- 发布环境：UAT 已发布
 - 影响端：小程序
 - 变更类型：新增 / 鉴权变更 / 行为变更
 
@@ -77,5 +77,13 @@
   - compile 通过
   - `TicketAdminRepositoryTest` 通过，覆盖批量聚合和“不是循环旧单商品查询”
   - `BffTicketControllerTest` 通过，覆盖请求规范化和日期范围校验
-- 备注：
-  - UAT 尚未发布，外部 traceId 和真实请求数证据待发布后补回
+- 环境：UAT
+- 请求：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - 匿名 `POST https://hellokitty-uat.yoursite.xin/api/bff/tickets/products/calendar-batch`
+  - `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status`
+- 结果：
+  - 服务器侧 Jenkins job shell fallback 已发布 `admin-config`、`bff`
+  - `/bff/actuator/health` 返回 `200 UP`，`traceId=873e7973068544b9a177f9cf273146d0`
+  - 匿名 `POST /api/bff/tickets/products/calendar-batch` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=d4cea9324e024c1aa9c503744e8e3f6f`，证明新路由已上线且鉴权链路正确
+  - `/api/admin-config/status` 返回 `200 success=true`，`traceId=9b87753bba4248cd9462d2c54f85ef29`
