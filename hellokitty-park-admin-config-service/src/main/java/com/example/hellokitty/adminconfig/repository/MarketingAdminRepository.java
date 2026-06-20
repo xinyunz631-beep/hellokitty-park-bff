@@ -899,6 +899,8 @@ public class MarketingAdminRepository {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         if (type == RecordType.COUPON_PACKAGE) {
             sanitizeCouponPackagePayload(next, true);
+        } else if (type == RecordType.COUPON_TEMPLATE) {
+            sanitizeCouponTemplatePayload(next);
         }
         return next;
     }
@@ -907,6 +909,8 @@ public class MarketingAdminRepository {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         if (type == RecordType.COUPON_PACKAGE) {
             sanitizeCouponPackagePayload(next, false);
+        } else if (type == RecordType.COUPON_TEMPLATE) {
+            sanitizeCouponTemplatePayload(next);
         }
         return next;
     }
@@ -945,6 +949,24 @@ public class MarketingAdminRepository {
             sanitizedItems.add(nextItem);
         }
         payload.put("packageItems", sanitizedItems);
+    }
+
+    private void sanitizeCouponTemplatePayload(Map<String, Object> payload) {
+        Object rawIssueRules = payload.get("issueRules");
+        if (!(rawIssueRules instanceof List<?> issueRules)) {
+            return;
+        }
+        List<Object> sanitizedRules = new ArrayList<>(issueRules.size());
+        for (Object issueRule : issueRules) {
+            if (issueRule instanceof Map<?, ?> map) {
+                Map<String, Object> nextRule = new LinkedHashMap<>(stringMap(map));
+                nextRule.remove("status");
+                sanitizedRules.add(nextRule);
+                continue;
+            }
+            sanitizedRules.add(issueRule);
+        }
+        payload.put("issueRules", sanitizedRules);
     }
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {

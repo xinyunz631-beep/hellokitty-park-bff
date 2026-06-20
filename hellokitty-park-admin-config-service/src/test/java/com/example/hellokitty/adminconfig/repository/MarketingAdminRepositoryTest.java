@@ -586,6 +586,47 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createCouponTemplateDropsIssueRuleStatusInput() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertPromotionCouponTemplate(
+                anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
+                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+        )).thenReturn(1);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("couponTemplateId", "coupon_tpl_issue_rule_status");
+        payload.put("title", "规则状态收口券");
+        payload.put("couponType", "amount");
+        payload.put("amount", 1200);
+        payload.put("thresholdAmount", 5000);
+        payload.put("publishStatus", "published");
+        payload.put("applicableBusinessTypes", List.of("mall"));
+        payload.put("issueRules", List.of(
+                new LinkedHashMap<>(Map.of(
+                        "issueType", "manual",
+                        "status", "published",
+                        "claimLimitPerMember", 1
+                )),
+                new LinkedHashMap<>(Map.of(
+                        "issueType", "points",
+                        "status", "draft",
+                        "pointsCost", 99
+                ))
+        ));
+
+        Map<String, Object> response = repository.create(
+                MarketingAdminRepository.RecordType.COUPON_TEMPLATE,
+                payload
+        );
+
+        List<?> issueRules = (List<?>) response.get("issueRules");
+        assertThat(issueRules).hasSize(2);
+        assertThat(((Map<?, ?>) issueRules.get(0)).containsKey("status")).isFalse();
+        assertThat(((Map<?, ?>) issueRules.get(1)).containsKey("status")).isFalse();
+    }
+
+    @Test
     void createCouponTemplateWithMultipleBusinessTypesSyncsAllSceneType() throws Exception {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
