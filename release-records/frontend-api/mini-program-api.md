@@ -125,8 +125,8 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成商城真实收藏链路 Redis 计数 |
-| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成商城真实收藏链路 Redis 计数 |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值 |
 | CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `BffCrmMemberProfileView` | 保存会员资料；当前会员由 token 决定 |
 | CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<BffCrmMemberAddressView>` | 地址列表；不返回 memberNo |
 | CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `BffCrmMemberAddressView` | 新增或编辑地址 |
@@ -159,7 +159,7 @@ X-Body-Sha256
 
 ### 商城 BFF
 
-2026-06-18 起，商城首页、分类、商品列表、推荐位和可用赠品等展示类读接口在 admin-config 商城源暂不可用、返回非成功响应或当前无数据时返回空数组/空分页，不再返回 500。`GET /api/bff/mall/cart` 在空车或推荐商品源暂不可用时返回 `groups=[]`、`items=[]`、`summary.totalQuantity=0`、`recommendProducts=[]`、`totalQuantity=0`；商品详情、加购、更新数量仍严格校验真实商品/SKU 可售状态。
+2026-06-20 起，商城首页、分类、商品列表、推荐位和可用赠品等展示类读接口统一改走 `admin-config` 内部公开别名 `/api/admin-config/mini-program/mall/**`，并在 BFF 侧统一做 `published/onSale/miniProgram` 过滤与 `MallRuntimeSanitizer` 脏值净化。商城源无响应或返回非成功时，BFF 不再静默降级空数组，而是直接返回稳定业务错误 `BFF_MALL_SOURCE_UNAVAILABLE`；商品详情、收藏、加购、更新数量仍严格校验真实商品/SKU 可售状态。
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -169,8 +169,10 @@ X-Body-Sha256
 | 商城 | GET | `/api/bff/mall/products/{spuId}` | 登录 | path `spuId` | `Map<String,Object>` | 查询商城商品详情；未发布、下架或未开放小程序渠道返回稳定业务错误 |
 | 商城 | GET | `/api/bff/mall/recommendations` | 登录 | query `placement?`, `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见推荐位 |
 | 商城 | GET | `/api/bff/mall/gifts/available` | 登录 | query `orderAmountCent=0`, `itemIds?`, `skuIds?`, `quantity=0`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询当前订单可用赠品规则；按金额、件数、商品范围和有效期过滤 |
-| 商城收藏 | GET | `/api/bff/mall/favorites` | 登录 | 无 | `FavoritesData` | 查询当前登录用户真实收藏列表；后端从 Redis 读取收藏快照，并结合后台商城商品实时判断 `invalid` 失效态 |
-| 商城收藏 | POST | `/api/bff/mall/favorites` | 登录+签名 | `{ "productId": "..." }` | `FavoriteMutationResult` | 收藏商城商品；后端校验商品已发布、在售且开放 `miniProgram` 渠道 |
+| 商城评价 | GET | `/api/bff/mall/reviews` | 登录 | query `productId`, `page?`, `size?` | `MallReviewsData` | 商品详情和评价列表页读取真实商城评价；仅返回审核通过记录，响应文本、标签、头像和图片 URL 会经过 `MallRuntimeSanitizer` 净化 |
+| 商城评价 | GET | `/api/bff/mall/reviews/mine` | 登录 | 无 | `MemberReviewLookupData` | 查询当前 token 用户已提交的商城评价，用于订单页判断是否还处于待评价 |
+| 商城收藏 | GET | `/api/bff/mall/favorites` | 登录 | 无 | `FavoritesData` | 查询当前登录用户真实收藏列表；后端走 member-service 收藏事实链路，并结合后台商城商品实时判断 `invalid` 失效态 |
+| 商城收藏 | POST | `/api/bff/mall/favorites` | 登录+签名 | `{ "productId": "...", "spuId": "..." }`，二选一 | `FavoriteMutationResult` | 收藏商城商品；后端校验商品已发布、在售且开放 `miniProgram` 渠道 |
 | 商城收藏 | DELETE | `/api/bff/mall/favorites/{productId}` | 登录+签名 | path `productId` | `FavoriteMutationResult` | 取消收藏商城商品；仍只按当前 token 用户处理，不接受会员号或 openId |
 | 商城购物车 | GET | `/api/bff/mall/cart` | 登录 | 无 | `CartData` | 查询当前登录用户真实购物车；BFF 使用 Redis 保存用户购物车行，并按后台商城商品重新水合价格、库存、上下架、配送和售后字段 |
 | 商城购物车 | GET | `/api/bff/mall/cart/count` | 登录 | 无 | `{ "totalQuantity": 0 }` | 查询当前登录用户购物车总件数 |
@@ -236,6 +238,14 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
 | 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
+| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
+| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |
+| 订单售后 | POST | `/api/bff/orders/{orderNo}/aftersales` | 登录+签名 | `AftersaleSubmitRequest` | `OrderOperationResponse` | 提交商城订单售后申请；BFF 收口申请原因、备注和退款调用 |
+| 订单售后 | GET | `/api/bff/orders/aftersales` | 登录 | 无 | `AftersaleListData` | 返回当前会员商城售后记录列表 |
+| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/progress` | 登录 | path `orderNo`, query `typeText?`, `reasonText?` | `AftersaleProgressData` | 返回商城订单售后进度页所需的结构化数据 |
+| 订单物流 | GET | `/api/bff/orders/{orderNo}/logistics` | 登录 | path `orderNo` | `LogisticsData` | 返回商城订单物流详情页所需的结构化数据 |
+| 订单评价 | GET | `/api/bff/orders/reviews/draft` | 登录 | query `orderNo`, `itemId?` | `ReviewDraftData` | 返回商城订单评价草稿，只包含当前 token 用户可评价的真实订单商品 |
+| 订单评价 | POST | `/api/bff/orders/reviews` | 登录+签名 | `CreateOrderReviewRequest` | `CreateOrderReviewResponse` | 提交商城订单评价，写入后台审核表并进入待审核状态 |
 | 支付 | POST | `/api/bff/pay/prepay` | 登录 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
 | 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 
