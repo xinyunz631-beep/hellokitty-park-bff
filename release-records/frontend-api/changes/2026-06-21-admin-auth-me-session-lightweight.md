@@ -50,4 +50,4 @@
 - 体积：发布前现状 `100806` 字节未压缩、`11296` 字节 gzip；发布后 `10160` 字节未压缩、`1530` 字节 gzip。
 - 耗时：发布后公网连续请求后续约 `67-165ms`，服务端日志冷启动首个请求 `211ms`，随后稳定 `21-38ms`。
 - 回归：登录态 `GET /api/admin-config/dashboard/overview` 返回 `200 success=true`，后续公网约 `85-134ms`，服务端日志约 `34-43ms`。
-- 备注：本地 `admin-config` 主代码编译通过；认证单测命令被仓库既有 `TicketAdminRepositoryTest` 缺少 `PageResult` 的测试编译问题阻塞，非本次改动引入。
+- 备注：本地 `admin-config` 主代码编译通过；认证目标单测 `AdminConsoleAuthServiceVerifierTest` 通过。
