@@ -193,6 +193,7 @@
            AND r.status = 'ENABLED'
            AND p.deleted = FALSE
            AND p.status = 'ENABLED'
+         ORDER BY p.permission_code ASC
     </select>
 
     <insert id="upsertAccount">
@@ -416,6 +417,17 @@
           JOIN admin_access_role r ON r.role_code = ar.role_code
          WHERE ar.account_no = #{accountNo}
            AND r.deleted = FALSE
+         ORDER BY r.sort_order DESC, r.id DESC
+    </select>
+
+    <select id="findEnabledRoleRowsByAccount" resultMap="RoleRowMap">
+        SELECT r.role_code, r.role_name, r.role_type, r.data_scope, r.sort_order, r.status,
+               r.description, r.created_at, r.updated_at
+          FROM admin_access_account_role ar
+          JOIN admin_access_role r ON r.role_code = ar.role_code
+         WHERE ar.account_no = #{accountNo}
+           AND r.deleted = FALSE
+           AND r.status = 'ENABLED'
          ORDER BY r.sort_order DESC, r.id DESC
     </select>
 

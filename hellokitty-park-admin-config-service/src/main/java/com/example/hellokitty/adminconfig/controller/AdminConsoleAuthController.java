@@ -7,8 +7,8 @@ import com.example.hellokitty.adminconfig.auth.AdminConsolePasswordChangeRequest
 import com.example.hellokitty.adminconfig.auth.AdminConsoleProfileUpdateRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
-import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.AdminConsoleAuthService;
 import com.example.hellokitty.adminconfig.service.AdminConsoleCaptchaService;
@@ -87,7 +87,7 @@ public class AdminConsoleAuthController {
 
     @GetMapping("/me")
     @Operation(summary = "查询当前后台账号", description = "返回当前登录账号、角色和权限资源。")
-    public ApiResponse<AdminAccessAccountPermissionView> me(@AuthenticationPrincipal AdminConsoleUser user) {
+    public ApiResponse<AdminAccessSessionView> me(@AuthenticationPrincipal AdminConsoleUser user) {
         log.info("admin.auth.me username={}", user.username());
         return ApiResponse.ok(authService.me(user));
     }

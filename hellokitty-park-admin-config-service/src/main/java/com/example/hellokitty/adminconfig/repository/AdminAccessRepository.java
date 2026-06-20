@@ -7,6 +7,9 @@ import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionNode;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionPermissionView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper;
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.AccountRow;
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper.RoleAssignmentRow;
@@ -110,6 +113,25 @@ public class AdminAccessRepository {
         List<AdminAccessRoleView> roles = findRolesByAccount(account.accountNo());
         List<AdminAccessPermissionView> permissions = findPermissionsByAccount(account.accountNo());
         return new AdminAccessAccountPermissionView(account, roles, permissions);
+    }
+
+    public AdminAccessSessionView findAccountSession(String accountNo) {
+        AdminAccessAccountView account = findAccount(accountNo)
+                .orElseThrow(() -> new BizException("ADMIN_ACCESS_ACCOUNT_NOT_FOUND", "后台账号不存在"));
+        List<AdminAccessSessionRoleView> roles = adminAccessMapper.findEnabledRoleRowsByAccount(account.accountNo())
+                .stream()
+                .map(role -> new AdminAccessSessionRoleView(
+                        role.roleCode(),
+                        role.roleName(),
+                        role.roleType(),
+                        role.status()
+                ))
+                .toList();
+        List<AdminAccessSessionPermissionView> permissions = adminAccessMapper.findPermissionCodesByAccount(account.accountNo())
+                .stream()
+                .map(AdminAccessSessionPermissionView::new)
+                .toList();
+        return new AdminAccessSessionView(account, roles, permissions);
     }
 
     public Optional<AdminConsoleLoginAccount> findLoginAccountByUsername(String username) {

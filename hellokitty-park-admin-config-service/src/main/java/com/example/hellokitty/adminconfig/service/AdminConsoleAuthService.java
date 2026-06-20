@@ -8,8 +8,8 @@ import com.example.hellokitty.adminconfig.auth.AdminConsoleProfileUpdateRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
 import com.example.hellokitty.adminconfig.auth.VerifierLoginRequest;
-import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.security.AdminConsoleIssuedAccessToken;
 import com.example.hellokitty.adminconfig.security.AdminConsoleJwtTokenService;
@@ -154,8 +154,8 @@ public class AdminConsoleAuthService {
         tokenStore.blacklist(user.tokenId(), Duration.between(Instant.now(), user.expiresAt()));
     }
 
-    public AdminAccessAccountPermissionView me(AdminConsoleUser user) {
-        return adminAccessRepository.findAccountPermissions(user.accountNo());
+    public AdminAccessSessionView me(AdminConsoleUser user) {
+        return adminAccessRepository.findAccountSession(user.accountNo());
     }
 
     @Transactional
@@ -198,7 +198,7 @@ public class AdminConsoleAuthService {
                 properties.getJwt().getAccessTokenTtl().toSeconds(),
                 refreshToken,
                 properties.getJwt().getRefreshTokenTtl().toSeconds(),
-                adminAccessRepository.findAccountPermissions(account.accountNo())
+                adminAccessRepository.findAccountSession(account.accountNo())
         );
     }
 

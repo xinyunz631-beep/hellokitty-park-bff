@@ -127,6 +127,8 @@ public interface AdminAccessMapper {
 
     List<RoleRow> findRoleRowsByAccount(@Param("accountNo") String accountNo);
 
+    List<RoleRow> findEnabledRoleRowsByAccount(@Param("accountNo") String accountNo);
+
     List<AdminAccessPermissionView> findPermissionsByAccount(@Param("accountNo") String accountNo);
 
     List<RolePermissionRow> findRolePermissionsByRoleCodes(@Param("roleCodes") List<String> roleCodes);

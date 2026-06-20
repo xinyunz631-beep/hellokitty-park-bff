@@ -1,6 +1,6 @@
 package com.example.hellokitty.adminconfig.auth;
 
-import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountPermissionView;
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
@@ -13,6 +13,6 @@ public record AdminConsoleTokenResponse(
         long expiresIn,
         String refreshToken,
         long refreshExpiresIn,
-        AdminAccessAccountPermissionView user
+        AdminAccessSessionView user
 ) {
 }
