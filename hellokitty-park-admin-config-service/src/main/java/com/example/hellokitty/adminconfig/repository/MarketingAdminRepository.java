@@ -901,6 +901,8 @@ public class MarketingAdminRepository {
             sanitizeCouponPackagePayload(next, true);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
+        } else if (type == RecordType.ISSUE_TASK) {
+            sanitizeIssueTaskPayload(next);
         }
         return next;
     }
@@ -911,6 +913,8 @@ public class MarketingAdminRepository {
             sanitizeCouponPackagePayload(next, false);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
+        } else if (type == RecordType.ISSUE_TASK) {
+            sanitizeIssueTaskPayload(next);
         }
         return next;
     }
@@ -967,6 +971,12 @@ public class MarketingAdminRepository {
             sanitizedRules.add(issueRule);
         }
         payload.put("issueRules", sanitizedRules);
+    }
+
+    private void sanitizeIssueTaskPayload(Map<String, Object> payload) {
+        payload.remove("targetMemberNo");
+        payload.remove("targetMemberName");
+        payload.remove("memberVerifyStatus");
     }
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {

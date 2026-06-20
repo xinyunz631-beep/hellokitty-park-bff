@@ -513,6 +513,32 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createIssueTaskDropsManagedSingleMemberFields() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.create(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                new LinkedHashMap<>(Map.of(
+                        "taskName", "单会员发券",
+                        "issueMode", "SINGLE",
+                        "issueTargetType", "singleMember",
+                        "targetMobile", "13800138000",
+                        "targetMemberNo", "MBR-001",
+                        "targetMemberName", "顾悠悠",
+                        "memberVerifyStatus", "matched"
+                ))
+        );
+
+        assertThat(String.valueOf(response.get("targetMobile"))).contains("138").contains("8000");
+        assertThat(response).doesNotContainKeys("targetMemberNo", "targetMemberName", "memberVerifyStatus");
+        assertThat(response.get("approvalStatus")).isEqualTo("draft");
+        assertThat(response.get("taskStatus")).isEqualTo("waiting");
+    }
+
+    @Test
     void createCouponTemplateSyncsPromotionTargetIdsStackingPolicyAndDiscountFields() throws Exception {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
