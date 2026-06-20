@@ -535,13 +535,26 @@ public class MarketingAdminRepository {
                     "当前券状态不允许" + couponInstanceOperationDescription(operation) + "：" + row.couponStatus()
             );
         }
-        marketingAdminMapper.updatePromotionMemberCouponOperation(
+        int promotionUpdated = marketingAdminMapper.updatePromotionMemberCouponOperation(
                 row.couponNo(),
                 plan.targetStatus(),
                 plan.operationType(),
                 newExpiredAt,
                 now
         );
+        if (promotionUpdated == 0 && backfillPromotionMemberCouponFromInstance(row, now)) {
+            promotionUpdated = marketingAdminMapper.updatePromotionMemberCouponOperation(
+                    row.couponNo(),
+                    plan.targetStatus(),
+                    plan.operationType(),
+                    newExpiredAt,
+                    now
+            );
+        }
+        if (promotionUpdated == 0) {
+            log.warn("marketing.coupon-instance.operation.promotion-miss couponNo={} operation={} memberNo={}",
+                    row.couponNo(), plan.operationType(), row.memberNo());
+        }
         return couponInstance(row.couponNo());
     }
 
@@ -1271,6 +1284,38 @@ public class MarketingAdminRepository {
                 trimToNull(firstText(text(payload.get("packageNo")), text(payload.get("packageRecordNo")))),
                 now
         );
+    }
+
+    private boolean backfillPromotionMemberCouponFromInstance(CouponInstanceRow row, OffsetDateTime now) {
+        String memberNo = trimToNull(row.memberNo());
+        if (!StringUtils.hasText(memberNo)) {
+            return false;
+        }
+        MemberProfileRow member = marketingAdminMapper.findMemberProfileByMemberNo(memberNo);
+        if (member == null || !StringUtils.hasText(trimToNull(member.externalUserId()))) {
+            return false;
+        }
+        Map<String, Object> payload = readPayload(row.payload());
+        String source = firstText(text(payload.get("source")), row.source());
+        marketingAdminMapper.upsertPromotionMemberCoupon(
+                row.couponNo(),
+                row.couponTemplateId(),
+                trimToNull(member.externalUserId()),
+                crmSceneTypeForWrite(row.sceneType()),
+                firstText(row.couponStatus(), "AVAILABLE"),
+                row.expiredAt(),
+                promotionCouponSource(source),
+                firstText(
+                        text(payload.get("sourceName")),
+                        text(payload.get("issueSceneName")),
+                        text(payload.get("taskName")),
+                        text(payload.get("packageName")),
+                        row.source()
+                ),
+                trimToNull(firstText(text(payload.get("packageNo")), text(payload.get("packageRecordNo")))),
+                now
+        );
+        return true;
     }
 
     private void requirePromotionBindableMember(MemberProfileRow member) {

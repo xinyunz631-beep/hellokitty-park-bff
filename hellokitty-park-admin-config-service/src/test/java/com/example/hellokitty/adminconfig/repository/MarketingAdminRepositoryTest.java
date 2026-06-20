@@ -539,6 +539,86 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void operateCouponInstanceBackfillsMissingPromotionCouponBeforeUpdatingStatus() {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-20T10:00:00+08:00");
+        MarketingAdminMapper.CouponInstanceRow row = new MarketingAdminMapper.CouponInstanceRow(
+                "CPN001",
+                "MBR-001",
+                "顾悠悠",
+                "13800138000",
+                "coupon_tpl_1",
+                "batch_1",
+                "task_1",
+                "AVAILABLE",
+                now.minusDays(2),
+                null,
+                null,
+                now.plusDays(10),
+                "MANUAL",
+                "mall",
+                null,
+                null,
+                "{\"source\":\"MANUAL\",\"sourceName\":\"后台会员发券\",\"packageNo\":\"PKG001\"}",
+                now.minusDays(2),
+                now.minusHours(1)
+        );
+        when(mapper.findCouponInstanceByCouponNo("CPN001")).thenReturn(row);
+        when(mapper.updateCouponInstanceOperation(
+                eq("CPN001"),
+                eq("FROZEN"),
+                eq("freeze"),
+                eq(List.of("AVAILABLE", "LOCKED")),
+                isNull(),
+                anyString(),
+                any()
+        )).thenReturn(1);
+        when(mapper.updatePromotionMemberCouponOperation(
+                eq("CPN001"),
+                eq("FROZEN"),
+                eq("freeze"),
+                isNull(),
+                any()
+        )).thenReturn(0, 1);
+        when(mapper.findMemberProfileByMemberNo("MBR-001"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001"));
+        when(mapper.upsertPromotionMemberCoupon(
+                eq("CPN001"),
+                eq("coupon_tpl_1"),
+                eq("wx-user-001"),
+                eq("MALL"),
+                eq("AVAILABLE"),
+                eq(now.plusDays(10)),
+                eq("manual"),
+                eq("后台会员发券"),
+                eq("PKG001"),
+                any()
+        )).thenReturn(1);
+
+        repository.operateCouponInstance("CPN001", Map.of("operationType", "freeze"));
+
+        verify(mapper, times(2)).updatePromotionMemberCouponOperation(
+                eq("CPN001"),
+                eq("FROZEN"),
+                eq("freeze"),
+                isNull(),
+                any()
+        );
+        verify(mapper).findMemberProfileByMemberNo("MBR-001");
+        verify(mapper).upsertPromotionMemberCoupon(
+                eq("CPN001"),
+                eq("coupon_tpl_1"),
+                eq("wx-user-001"),
+                eq("MALL"),
+                eq("AVAILABLE"),
+                eq(now.plusDays(10)),
+                eq("manual"),
+                eq("后台会员发券"),
+                eq("PKG001"),
+                any()
+        );
+    }
+
+    @Test
     void createCouponTemplateSyncsPromotionTargetIdsStackingPolicyAndDiscountFields() throws Exception {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
