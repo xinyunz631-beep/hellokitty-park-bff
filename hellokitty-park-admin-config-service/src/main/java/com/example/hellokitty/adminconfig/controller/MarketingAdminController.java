@@ -302,10 +302,10 @@ public class MarketingAdminController {
     @PostMapping("/coupon-codes/generate")
     @Operation(summary = "生成自有券码")
     @RateLimited(resource = "admin-config-http-marketing-code-generate")
-    public ApiResponse<MarketingAdminRecords.MarketingRecord> generateCouponCodes(
+    public ApiResponse<List<MarketingAdminRecords.MarketingRecord>> generateCouponCodes(
             @RequestBody(required = false) Map<String, Object> payload
     ) {
-        return ApiResponse.ok(marketingAdminService.generateCodesResult(payload == null ? Map.of() : payload));
+        return ApiResponse.ok(marketingAdminService.generateCodes(payload == null ? Map.of() : payload));
     }
 
     @PostMapping("/coupon-codes/import")

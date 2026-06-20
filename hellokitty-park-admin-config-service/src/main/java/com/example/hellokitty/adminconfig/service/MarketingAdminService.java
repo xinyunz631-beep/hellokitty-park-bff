@@ -59,8 +59,8 @@ public class MarketingAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-marketing-code-generate")
-    public MarketingAdminRecords.MarketingRecord generateCodesResult(Map<String, Object> payload) {
-        return marketingAdminRepository.generateCodesResult(payload);
+    public List<MarketingAdminRecords.MarketingRecord> generateCodes(Map<String, Object> payload) {
+        return marketingAdminRepository.generateCodes(payload);
     }
 
     @Transactional

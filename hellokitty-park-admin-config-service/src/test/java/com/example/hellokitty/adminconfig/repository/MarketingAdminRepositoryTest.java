@@ -133,66 +133,45 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
-    void generateCodesResultUsesServerOwnedCodePrefix() throws Exception {
+    void generateCodesUsesRequestedCodePrefixAndDefaultStatus() throws Exception {
         installRecordStore(Map.of());
 
-        Map<String, Object> response = repository.generateCodesResult(Map.of(
+        List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(Map.of(
                 "batchId", "batch_1",
                 "codePrefix", "FAST",
-                "generateTotal", 2
+                "generateTotal", 2,
+                "defaultCodeStatus", "locked"
         ));
 
-        assertThat(response.get("batchId")).isEqualTo("batch_1");
-        assertThat(response.get("codeBatchId")).isEqualTo("batch_1");
-        assertThat(response.get("codePrefix")).isEqualTo("BATCH1");
-        assertThat(response.get("taskStatus")).isEqualTo("completed");
-        assertThat(response.get("syncStatus")).isEqualTo("COMPLETED");
-        assertThat(response.get("createdCount")).isEqualTo(2);
-        assertThat(response.get("successCount")).isEqualTo(2);
-        assertThat(response.get("failCount")).isEqualTo(0);
-        assertThat(response.get("createdCodeRecordIds")).asList().hasSize(2);
-        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).get(0));
+        assertThat(records).hasSize(2);
+        String codeRecordId = String.valueOf(records.getFirst().get("codeRecordId"));
         Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
-        assertThat(String.valueOf(codeRecord.get("couponNo"))).startsWith("BATCH1");
+        assertThat(String.valueOf(codeRecord.get("couponNo"))).startsWith("FAST");
+        assertThat(codeRecord.get("codeStatus")).isEqualTo("locked");
     }
 
     @Test
-    void generateCodesResultIgnoresLegacyResultFields() throws Exception {
+    void generateCodesStillIgnoresLegacyResultFields() throws Exception {
         installRecordStore(Map.of());
 
-        Map<String, Object> response = repository.generateCodesResult(new LinkedHashMap<>(Map.of(
+        List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(new LinkedHashMap<>(Map.of(
                 "batchId", "batch_1",
                 "generateTotal", 2,
+                "codePrefix", "FAST",
                 "successCount", 9,
                 "failedCount", 4,
                 "fileName", "legacy.xlsx"
         )));
 
-        assertThat(response.get("successCount")).isEqualTo(2);
-        assertThat(response.get("failCount")).isEqualTo(0);
-        assertThat(response.get("createdCodeRecordIds")).asList().hasSize(2);
-        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).get(0));
+        assertThat(records).hasSize(2);
+        String codeRecordId = String.valueOf(records.getFirst().get("codeRecordId"));
         Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
         assertThat(codeRecord.get("importFileName")).isNull();
+        assertThat(String.valueOf(codeRecord.get("couponNo"))).startsWith("FAST");
     }
 
     @Test
-    void generateCodesResultIgnoresDefaultCodeStatus() throws Exception {
-        installRecordStore(Map.of());
-
-        Map<String, Object> response = repository.generateCodesResult(new LinkedHashMap<>(Map.of(
-                "batchId", "batch_1",
-                "generateTotal", 1,
-                "defaultCodeStatus", "used"
-        )));
-
-        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).getFirst());
-        Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
-        assertThat(codeRecord.get("codeStatus")).isEqualTo("unassigned");
-    }
-
-    @Test
-    void importCodesIgnoresRequestedCodePrefix() throws Exception {
+    void importCodesUsesRequestedPrefixAndFileName() throws Exception {
         installRecordStore(Map.of());
 
         List<MarketingAdminRecords.MarketingRecord> records = repository.importCodes(new LinkedHashMap<>(Map.of(
@@ -200,12 +179,17 @@ class MarketingAdminRepositoryTest {
                 "couponTemplateId", "coupon_template_1",
                 "importTotal", 1,
                 "codePrefix", "THIRD",
+                "defaultCodeStatus", "available",
+                "fileName", "third-party.xlsx",
+                "importBatchName", "合作方导入批次",
                 "providerName", "外部合作渠道"
         )));
 
         assertThat(records).hasSize(1);
-        assertThat(String.valueOf(records.getFirst().get("couponNo"))).startsWith("BATCH2");
-        assertThat(String.valueOf(records.getFirst().get("couponNo"))).doesNotStartWith("THIRD");
+        assertThat(String.valueOf(records.getFirst().get("couponNo"))).startsWith("THIRD");
+        assertThat(records.getFirst().get("codeStatus")).isEqualTo("available");
+        assertThat(records.getFirst().get("importFileName")).isEqualTo("third-party.xlsx");
+        assertThat(records.getFirst().get("importBatchNo")).isEqualTo("合作方导入批次");
     }
 
     @Test
@@ -379,6 +363,37 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("approvalStatus")).isEqualTo("draft");
         assertThat(response.get("batchStatus")).isEqualTo("draft");
         assertThat(response.get("riskLevel")).isEqualTo("normal");
+    }
+
+    @Test
+    void createCouponBatchAcceptsCouponPackageIdentityAsTemplateSource() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包"
+                ))
+        ));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("batchName", "生日券包投放批次");
+        payload.put("templateId", "package_1");
+        payload.put("batchType", "claim");
+        payload.put("stockLimitMode", "finite");
+        payload.put("totalStock", 20);
+        payload.put("sendNumber", 1);
+        payload.put("budgetAmount", 10000);
+        payload.put("validityType", "followTemplate");
+        payload.put("effectType", "immediate");
+        payload.put("startAt", "2026-06-20 10:00");
+        payload.put("channels", List.of("miniProgram"));
+
+        Map<String, Object> response = repository.create(MarketingAdminRepository.RecordType.COUPON_BATCH, payload);
+
+        assertThat(String.valueOf(response.get("batchId"))).startsWith("batch_");
+        assertThat(response.get("templateId")).isEqualTo("package_1");
+        assertThat(response.get("templateTitle")).isEqualTo("生日券包");
+        assertThat(response.get("batchType")).isEqualTo("claim");
     }
 
     @Test

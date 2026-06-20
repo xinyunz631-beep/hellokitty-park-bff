@@ -191,39 +191,20 @@ public class MarketingAdminRepository {
         return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
     }
 
-    public MarketingAdminRecords.MarketingRecord generateCodesResult(Map<String, Object> payload) {
+    public List<MarketingAdminRecords.MarketingRecord> generateCodes(Map<String, Object> payload) {
         Map<String, Object> request = sanitizeCouponCodeGeneratePayload(mutablePayload(payload));
         int count = boundedCount(intValue(request.get("generateTotal"), 1));
         OffsetDateTime now = OffsetDateTime.now();
         String batchNo = firstText(text(request.get("batchNo")), text(request.get("importBatchNo")), "GEN_" + now.toInstant().toEpochMilli());
         request.put("importBatchNo", batchNo);
-        request.put("codePrefix", resolveCouponCodePrefix(request));
-        List<MarketingAdminRecords.MarketingRecord> records = createCouponCodes(request, count, "self", "generate");
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("batchId", text(request.get("batchId")));
-        result.put("codeBatchId", firstText(text(request.get("batchId")), batchNo));
-        result.put("batchNo", batchNo);
-        result.put("codePrefix", text(request.get("codePrefix")));
-        result.put("taskStatus", "completed");
-        result.put("syncStatus", "COMPLETED");
-        result.put("generateTotal", count);
-        result.put("createdCount", records.size());
-        result.put("successCount", records.size());
-        result.put("failCount", 0);
-        result.put("duplicateCount", 0);
-        result.put("skippedCount", 0);
-        result.put("createdCodeRecordIds", records.stream()
-                .map(record -> text(record.get("codeRecordId")))
-                .filter(StringUtils::hasText)
-                .toList());
-        result.put("createdAt", formatTime(now));
-        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(result));
+        request.put("codePrefix", resolveRequestedCouponCodePrefix(request));
+        return createCouponCodes(request, count, "self", "generate");
     }
 
     public List<MarketingAdminRecords.MarketingRecord> importCodes(Map<String, Object> payload) {
         Map<String, Object> request = sanitizeCouponCodeImportPayload(mutablePayload(payload));
         int count = boundedCount(intValue(request.get("importTotal"), 1));
-        request.put("codePrefix", resolveCouponCodePrefix(request));
+        request.put("codePrefix", resolveRequestedCouponCodePrefix(request));
         return createCouponCodes(request, count, "thirdParty", "import");
     }
 
@@ -935,8 +916,8 @@ public class MarketingAdminRepository {
             next.put("issueSource", "thirdParty".equals(codeType) ? "thirdParty" : "batch");
             next.put("issueSceneName", firstText(text(payload.get("batchName")), text(payload.get("importBatchName")), "后台批量生成"));
             next.put("codeStatus", firstText(text(payload.get("defaultCodeStatus")), "unassigned"));
-            next.put("importBatchNo", text(payload.get("externalBatchNo")));
-            next.put("importFileName", text(payload.get("importFileName")));
+            next.put("importBatchNo", trimToNull(firstText(text(payload.get("importBatchNo")), text(payload.get("externalBatchNo")), text(payload.get("importBatchName")))));
+            next.put("importFileName", trimToNull(firstText(text(payload.get("importFileName")), text(payload.get("fileName")))));
             next.put("syncStatus", "thirdParty".equals(codeType) ? "pending" : null);
             next.put("riskTags", List.of());
             next.put("operationRecords", List.of(operationRecord(action, "券码生成导入")));
@@ -1478,9 +1459,9 @@ public class MarketingAdminRepository {
 
     private void sanitizeCouponBatchCreatePayload(Map<String, Object> payload) {
         String templateId = requireCouponBatchText(payload, "templateId");
-        MarketingAdminRecords.MarketingRecord template = detail(RecordType.COUPON_TEMPLATE, templateId);
+        MarketingAdminRecords.MarketingRecord template = resolveCouponBatchTemplate(templateId);
         payload.put("templateId", templateId);
-        payload.put("templateTitle", firstText(text(template.get("title")), text(template.get("couponCode")), templateId));
+        payload.put("templateTitle", couponBatchTemplateTitle(template, templateId));
 
         payload.put("batchName", requireCouponBatchText(payload, "batchName"));
         payload.put("batchType", requireCouponBatchEnum(
@@ -1680,8 +1661,6 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
-        next.remove("codePrefix");
-        next.remove("defaultCodeStatus");
         next.remove("successCount");
         next.remove("failedCount");
         next.remove("fileName");
@@ -1690,12 +1669,14 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeImportPayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
-        next.remove("codePrefix");
-        next.remove("defaultCodeStatus");
-        next.remove("fileName");
         next.remove("successCount");
         next.remove("failedCount");
         return next;
+    }
+
+    private String resolveRequestedCouponCodePrefix(Map<String, Object> payload) {
+        String requested = trimToNull(text(payload.get("codePrefix")));
+        return StringUtils.hasText(requested) ? requested : resolveCouponCodePrefix(payload);
     }
 
     private String resolveCouponCodePrefix(Map<String, Object> payload) {
@@ -1712,6 +1693,28 @@ public class MarketingAdminRepository {
             return "HKP";
         }
         return normalized.length() > 12 ? normalized.substring(0, 12) : normalized;
+    }
+
+    private MarketingAdminRecords.MarketingRecord resolveCouponBatchTemplate(String templateId) {
+        MarketingRow couponTemplate = marketingAdminMapper.findRecordByIdentity(RecordType.COUPON_TEMPLATE.tableName(), templateId);
+        if (couponTemplate != null) {
+            return toRecord(RecordType.COUPON_TEMPLATE, couponTemplate);
+        }
+        MarketingRow couponPackage = marketingAdminMapper.findRecordByIdentity(RecordType.COUPON_PACKAGE.tableName(), templateId);
+        if (couponPackage != null) {
+            return toRecord(RecordType.COUPON_PACKAGE, couponPackage);
+        }
+        throw new BizException("ADMIN_MARKETING_RECORD_NOT_FOUND", "营销配置不存在");
+    }
+
+    private String couponBatchTemplateTitle(Map<String, Object> template, String templateId) {
+        return firstText(
+                text(template.get("title")),
+                text(template.get("packageName")),
+                text(template.get("couponCode")),
+                text(template.get("packageCode")),
+                templateId
+        );
     }
 
     private MarketingAdminRecords.MarketingRecord persist(
