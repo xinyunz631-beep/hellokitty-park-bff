@@ -918,6 +918,8 @@ public class MarketingAdminRepository {
             sanitizeCouponTemplatePayload(next);
         } else if (type == RecordType.ISSUE_TASK) {
             sanitizeIssueTaskPayload(next);
+        } else if (type == RecordType.CLAIM_ACTIVITY) {
+            validateClaimActivityPayload(next);
         }
         return next;
     }
@@ -930,6 +932,8 @@ public class MarketingAdminRepository {
             sanitizeCouponTemplatePayload(next);
         } else if (type == RecordType.ISSUE_TASK) {
             sanitizeIssueTaskPayload(next);
+        } else if (type == RecordType.CLAIM_ACTIVITY) {
+            validateClaimActivityPayload(next);
         }
         return next;
     }
@@ -994,6 +998,25 @@ public class MarketingAdminRepository {
         payload.remove("memberVerifyStatus");
         payload.remove("importFileName");
         payload.remove("memberFileList");
+    }
+
+    private void validateClaimActivityPayload(Map<String, Object> payload) {
+        Object rawGiftItems = payload.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> giftItems)) {
+            return;
+        }
+        for (Object giftItem : giftItems) {
+            if (!(giftItem instanceof Map<?, ?> map)) {
+                continue;
+            }
+            String giftType = trimToNull(text(stringMap(map).get("giftType")));
+            if ("couponPackage".equals(giftType)) {
+                throw new BizException(
+                        "ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED",
+                        "券包礼品需要先开放券包批次选择，当前请先使用优惠券批次礼品"
+                );
+            }
+        }
     }
 
     private void sanitizeCouponPackageGrantPayload(Map<String, Object> payload) {

@@ -401,6 +401,26 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createClaimActivityRejectsCouponPackageGift() throws Exception {
+        installRecordStore(Map.of());
+
+        assertThatThrownBy(() -> repository.create(
+                MarketingAdminRepository.RecordType.CLAIM_ACTIVITY,
+                Map.of(
+                        "activityName", "券包礼品活动",
+                        "giftItems", List.of(Map.of(
+                                "giftType", "couponPackage",
+                                "giftObjectId", "package_1"
+                        ))
+                )
+        ))
+                .isInstanceOf(BizException.class)
+                .hasMessage("券包礼品需要先开放券包批次选择，当前请先使用优惠券批次礼品")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED");
+    }
+
+    @Test
     void executeLargeIssueTaskRejectsAsyncWorkerFallback() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_issue_task", "task_large"),
