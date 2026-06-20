@@ -17,6 +17,10 @@ public final class BffCrmViews {
     }
 
     public static BffCrmMemberProfileView profile(CrmMemberProfileView view) {
+        return profile(view, null);
+    }
+
+    public static BffCrmMemberProfileView profile(CrmMemberProfileView view, Integer favoriteCountOverride) {
         if (view == null) {
             return null;
         }
@@ -41,7 +45,7 @@ public final class BffCrmViews {
                 view.nextLevelName(),
                 view.nextLevelGrowth(),
                 view.couponCount(),
-                view.favoriteCount(),
+                favoriteCountOverride == null ? view.favoriteCount() : favoriteCountOverride,
                 view.distributionAmountCent(),
                 view.status(),
                 view.createdAt(),
@@ -50,10 +54,14 @@ public final class BffCrmViews {
     }
 
     public static BffCrmMemberCenterView center(CrmMemberCenterView view) {
+        return center(view, null);
+    }
+
+    public static BffCrmMemberCenterView center(CrmMemberCenterView view, Integer favoriteCountOverride) {
         if (view == null) {
             return null;
         }
-        return new BffCrmMemberCenterView(profile(view.profile()), view.levels(), view.benefits());
+        return new BffCrmMemberCenterView(profile(view.profile(), favoriteCountOverride), view.levels(), view.benefits());
     }
 
     public static BffCrmMemberAddressView address(CrmMemberAddressView view) {

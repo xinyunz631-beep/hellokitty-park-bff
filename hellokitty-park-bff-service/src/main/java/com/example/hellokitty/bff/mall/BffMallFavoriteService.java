@@ -77,6 +77,10 @@ public class BffMallFavoriteService {
         return new FavoritesData(items, items.size());
     }
 
+    public int favoriteCount(AuthenticatedUser user) {
+        return load(user).items().size();
+    }
+
     public FavoriteMutationResult add(AuthenticatedUser user, AddFavoriteRequest request) {
         String productId = firstText(request == null ? null : request.productId());
         if (!StringUtils.hasText(productId)) {

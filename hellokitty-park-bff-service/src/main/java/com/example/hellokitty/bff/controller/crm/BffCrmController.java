@@ -7,6 +7,7 @@ import com.example.hellokitty.bff.crm.BffCrmMemberCenterView;
 import com.example.hellokitty.bff.crm.BffCrmMemberCodeView;
 import com.example.hellokitty.bff.crm.BffCrmMemberProfileView;
 import com.example.hellokitty.bff.crm.BffCrmViews;
+import com.example.hellokitty.bff.mall.BffMallFavoriteService;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
@@ -48,9 +49,11 @@ public class BffCrmController {
     private static final Logger log = LoggerFactory.getLogger(BffCrmController.class);
 
     private final MemberClient memberClient;
+    private final BffMallFavoriteService bffMallFavoriteService;
 
-    public BffCrmController(MemberClient memberClient) {
+    public BffCrmController(MemberClient memberClient, BffMallFavoriteService bffMallFavoriteService) {
         this.memberClient = memberClient;
+        this.bffMallFavoriteService = bffMallFavoriteService;
     }
 
     @GetMapping("/center")
@@ -58,7 +61,7 @@ public class BffCrmController {
     @Operation(summary = "查询会员中心聚合数据", description = "小程序会员页顶部资料、等级规则和当前等级权益。")
     public ApiResponse<BffCrmMemberCenterView> center(@AuthenticationPrincipal AuthenticatedUser user) {
         log.info("bff.crm.center platform={} appId={}", user.platform(), user.appId());
-        return mapCenterResponse(memberClient.center(identity(user)));
+        return mapCenterResponse(memberClient.center(identity(user)), mallFavoriteCount(user));
     }
 
     @GetMapping("/profile")
@@ -66,7 +69,7 @@ public class BffCrmController {
     @Operation(summary = "查询会员资料", description = "小程序个人资料页使用。")
     public ApiResponse<BffCrmMemberProfileView> profile(@AuthenticationPrincipal AuthenticatedUser user) {
         log.info("bff.crm.profile platform={} appId={}", user.platform(), user.appId());
-        return mapProfileResponse(memberClient.profile(identity(user)));
+        return mapProfileResponse(memberClient.profile(identity(user)), mallFavoriteCount(user));
     }
 
     @PostMapping("/profile")
@@ -77,7 +80,10 @@ public class BffCrmController {
             @Valid @RequestBody CrmMemberProfileUpdateRequest request
     ) {
         log.info("bff.crm.profile.save platform={} appId={}", user.platform(), user.appId());
-        return mapProfileResponse(memberClient.updateProfile(new CrmMemberProfileSaveRequest(identity(user), request)));
+        return mapProfileResponse(
+                memberClient.updateProfile(new CrmMemberProfileSaveRequest(identity(user), request)),
+                mallFavoriteCount(user)
+        );
     }
 
     @GetMapping("/addresses")
@@ -151,7 +157,20 @@ public class BffCrmController {
         );
     }
 
-    private ApiResponse<BffCrmMemberProfileView> mapProfileResponse(ApiResponse<CrmMemberProfileView> response) {
+    private Integer mallFavoriteCount(AuthenticatedUser user) {
+        try {
+            return bffMallFavoriteService.favoriteCount(user);
+        } catch (RuntimeException exception) {
+            log.warn("bff.crm.favorite-count.degraded platform={} appId={} message={}",
+                    user.platform(), user.appId(), exception.getMessage());
+            return null;
+        }
+    }
+
+    private ApiResponse<BffCrmMemberProfileView> mapProfileResponse(
+            ApiResponse<CrmMemberProfileView> response,
+            Integer favoriteCountOverride
+    ) {
         if (response == null) {
             return ApiResponse.failure("CRM_MEMBER_PROFILE_UNAVAILABLE", "会员资料服务暂不可用");
         }
@@ -159,11 +178,14 @@ public class BffCrmController {
                 response.success(),
                 response.code(),
                 response.message(),
-                BffCrmViews.profile(response.data())
+                BffCrmViews.profile(response.data(), favoriteCountOverride)
         );
     }
 
-    private ApiResponse<BffCrmMemberCenterView> mapCenterResponse(ApiResponse<CrmMemberCenterView> response) {
+    private ApiResponse<BffCrmMemberCenterView> mapCenterResponse(
+            ApiResponse<CrmMemberCenterView> response,
+            Integer favoriteCountOverride
+    ) {
         if (response == null) {
             return ApiResponse.failure("CRM_MEMBER_CENTER_UNAVAILABLE", "会员中心服务暂不可用");
         }
@@ -171,7 +193,7 @@ public class BffCrmController {
                 response.success(),
                 response.code(),
                 response.message(),
-                BffCrmViews.center(response.data())
+                BffCrmViews.center(response.data(), favoriteCountOverride)
         );
     }
 
