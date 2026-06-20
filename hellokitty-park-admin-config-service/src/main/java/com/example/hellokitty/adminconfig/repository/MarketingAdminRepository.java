@@ -318,6 +318,7 @@ public class MarketingAdminRepository {
         MarketingRow row = resolve(RecordType.COUPON_PACKAGE, identity);
         Map<String, Object> packagePayload = readPayload(row.payload());
         Map<String, Object> request = mutablePayload(payload);
+        sanitizeCouponPackageBatchPayload(request);
         OffsetDateTime now = OffsetDateTime.now();
         String batchId = RecordType.COUPON_BATCH.prefix() + UUID.randomUUID().toString().replace("-", "");
         Map<String, Object> batchPayload = new LinkedHashMap<>(request);
@@ -999,6 +1000,29 @@ public class MarketingAdminRepository {
         payload.remove("items");
         payload.remove("couponItems");
         payload.remove("packageItems");
+    }
+
+    private void sanitizeCouponPackageBatchPayload(Map<String, Object> payload) {
+        payload.remove("batchId");
+        payload.remove("templateId");
+        payload.remove("templateTitle");
+        payload.remove("couponTemplateId");
+        payload.remove("batchType");
+        payload.remove("externalBatchNo");
+        payload.remove("packageCode");
+        payload.remove("packageStatus");
+        payload.remove("availableStock");
+        payload.remove("lockedStock");
+        payload.remove("issuedPackageCount");
+        payload.remove("instanceCount");
+        payload.remove("usedBudgetAmount");
+        payload.remove("approvalStatus");
+        payload.remove("batchStatus");
+        payload.remove("riskLevel");
+        payload.remove("thirdPartyBindStatus");
+        payload.remove("linkedActivityIds");
+        payload.remove("linkedTaskIds");
+        payload.remove("auditRecords");
     }
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {

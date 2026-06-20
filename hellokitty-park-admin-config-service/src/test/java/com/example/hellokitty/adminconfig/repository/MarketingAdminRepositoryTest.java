@@ -340,6 +340,67 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createCouponPackageBatchIgnoresLegacyBatchFields() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStatus", "draft",
+                        "lockStatus", "editable",
+                        "batchCount", 0,
+                        "linkedBatchIds", List.of()
+                ))
+        ));
+
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("batchName", "618券包批次");
+        request.put("templateId", "coupon_tpl_legacy");
+        request.put("templateTitle", "旧券模板");
+        request.put("couponTemplateId", "coupon_tpl_legacy");
+        request.put("batchType", "targeted");
+        request.put("externalBatchNo", "EXT-001");
+        request.put("packageCode", "legacy_pkg_code");
+        request.put("packageStatus", "voided");
+        request.put("availableStock", 99);
+        request.put("lockedStock", 88);
+        request.put("issuedPackageCount", 7);
+        request.put("instanceCount", 6);
+        request.put("usedBudgetAmount", 500);
+        request.put("approvalStatus", "approved");
+        request.put("batchStatus", "running");
+        request.put("riskLevel", "blocked");
+        request.put("thirdPartyBindStatus", "bound");
+        request.put("linkedActivityIds", List.of("activity_1"));
+        request.put("linkedTaskIds", List.of("task_1"));
+        request.put("auditRecords", List.of(Map.of("action", "fake")));
+        request.put("totalStock", 12);
+
+        Map<String, Object> batch = repository.createCouponPackageBatch("package_1", request);
+
+        assertThat(batch.get("templateId")).isEqualTo("package_1");
+        assertThat(batch.get("templateTitle")).isEqualTo("生日券包");
+        assertThat(batch.get("batchType")).isEqualTo("claim");
+        assertThat(batch.get("availableStock")).isEqualTo(12);
+        assertThat(batch.get("lockedStock")).isEqualTo(0);
+        assertThat(batch.get("usedBudgetAmount")).isEqualTo(0);
+        assertThat(batch.get("approvalStatus")).isEqualTo("draft");
+        assertThat(batch.get("batchStatus")).isEqualTo("draft");
+        assertThat(batch.get("riskLevel")).isEqualTo("normal");
+        assertThat(batch.get("linkedActivityIds")).asList().isEmpty();
+        assertThat(batch.get("linkedTaskIds")).asList().isEmpty();
+        assertThat(batch).doesNotContainKeys(
+                "couponTemplateId",
+                "externalBatchNo",
+                "packageCode",
+                "packageStatus",
+                "issuedPackageCount",
+                "instanceCount",
+                "thirdPartyBindStatus"
+        );
+    }
+
+    @Test
     void executeLargeIssueTaskRejectsAsyncWorkerFallback() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_issue_task", "task_large"),
