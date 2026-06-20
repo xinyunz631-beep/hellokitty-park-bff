@@ -127,7 +127,7 @@ public class MarketingAdminRepository {
 
     public MarketingAdminRecords.MarketingRecord create(RecordType type, Map<String, Object> payload) {
         OffsetDateTime now = OffsetDateTime.now();
-        Map<String, Object> next = mutablePayload(payload);
+        Map<String, Object> next = sanitizeCreatePayload(type, mutablePayload(payload));
         String recordId = firstText(text(next.get(type.idKey())), type.prefix() + UUID.randomUUID().toString().replace("-", ""));
         MarketingAdminRecords.MarketingRecord record = persist(type, recordId, next, now, true);
         if (type == RecordType.ISSUE_TASK) {
@@ -139,7 +139,7 @@ public class MarketingAdminRepository {
     public MarketingAdminRecords.MarketingRecord update(RecordType type, String identity, Map<String, Object> payload) {
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
-        next.putAll(mutablePayload(payload));
+        next.putAll(sanitizeUpdatePayload(type, mutablePayload(payload)));
         return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
     }
 
@@ -168,9 +168,9 @@ public class MarketingAdminRepository {
     }
 
     public MarketingAdminRecords.MarketingRecord generateCodesResult(Map<String, Object> payload) {
-        int count = boundedCount(intValue(payload.get("generateTotal"), intValue(payload.get("successCount"), 1)));
+        Map<String, Object> request = sanitizeCouponCodeGeneratePayload(mutablePayload(payload));
+        int count = boundedCount(intValue(request.get("generateTotal"), 1));
         OffsetDateTime now = OffsetDateTime.now();
-        Map<String, Object> request = mutablePayload(payload);
         String batchNo = firstText(text(request.get("batchNo")), text(request.get("importBatchNo")), "GEN_" + now.toInstant().toEpochMilli());
         request.put("importBatchNo", batchNo);
         List<MarketingAdminRecords.MarketingRecord> records = createCouponCodes(request, count, "self", "generate");
@@ -196,8 +196,9 @@ public class MarketingAdminRepository {
     }
 
     public List<MarketingAdminRecords.MarketingRecord> importCodes(Map<String, Object> payload) {
-        int count = boundedCount(intValue(payload.get("successCount"), intValue(payload.get("importTotal"), 1)));
-        return createCouponCodes(payload, count, "thirdParty", "import");
+        Map<String, Object> request = sanitizeCouponCodeImportPayload(mutablePayload(payload));
+        int count = boundedCount(intValue(request.get("importTotal"), 1));
+        return createCouponCodes(request, count, "thirdParty", "import");
     }
 
     public MarketingAdminRecords.MarketingRecord grantPackage(String identity, Map<String, Object> payload) {
@@ -885,13 +886,81 @@ public class MarketingAdminRepository {
             next.put("issueSceneName", firstText(text(payload.get("batchName")), text(payload.get("importBatchName")), "后台批量生成"));
             next.put("codeStatus", firstText(text(payload.get("defaultCodeStatus")), "unassigned"));
             next.put("importBatchNo", text(payload.get("externalBatchNo")));
-            next.put("importFileName", text(payload.get("fileName")));
+            next.put("importFileName", text(payload.get("importFileName")));
             next.put("syncStatus", "thirdParty".equals(codeType) ? "pending" : null);
             next.put("riskTags", List.of());
             next.put("operationRecords", List.of(operationRecord(action, "券码生成导入")));
             records.add(persist(RecordType.COUPON_CODE, recordId, next, now, true));
         }
         return records;
+    }
+
+    private Map<String, Object> sanitizeCreatePayload(RecordType type, Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload);
+        if (type == RecordType.COUPON_PACKAGE) {
+            sanitizeCouponPackagePayload(next, true);
+        }
+        return next;
+    }
+
+    private Map<String, Object> sanitizeUpdatePayload(RecordType type, Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload);
+        if (type == RecordType.COUPON_PACKAGE) {
+            sanitizeCouponPackagePayload(next, false);
+        }
+        return next;
+    }
+
+    private void sanitizeCouponPackagePayload(Map<String, Object> payload, boolean create) {
+        if (create) {
+            payload.remove("packageId");
+            payload.remove("packageCode");
+        }
+        payload.remove("publishStatus");
+        payload.remove("packageStatus");
+        payload.remove("lockStatus");
+        payload.remove("packageCostAmount");
+        payload.remove("availableStock");
+        payload.remove("batchCount");
+        payload.remove("instanceCount");
+        payload.remove("issuedPackageCount");
+        payload.remove("redeemedPackageCount");
+        payload.remove("linkedBatchIds");
+        payload.remove("linkedActivityIds");
+        payload.remove("linkedCampaignIds");
+        payload.remove("riskTags");
+        payload.remove("memberRecords");
+        payload.remove("auditRecords");
+        Object rawPackageItems = payload.get("packageItems");
+        if (!(rawPackageItems instanceof List<?> items)) {
+            return;
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            nextItem.remove("itemId");
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("packageItems", sanitizedItems);
+    }
+
+    private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("successCount");
+        next.remove("failedCount");
+        next.remove("fileName");
+        return next;
+    }
+
+    private Map<String, Object> sanitizeCouponCodeImportPayload(Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("fileName");
+        next.remove("successCount");
+        next.remove("failedCount");
+        return next;
     }
 
     private MarketingAdminRecords.MarketingRecord persist(
@@ -1596,6 +1665,9 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("linkedBatchIds", List.of());
                 payload.putIfAbsent("linkedActivityIds", List.of());
                 payload.putIfAbsent("linkedCampaignIds", List.of());
+                payload.putIfAbsent("riskTags", List.of());
+                payload.putIfAbsent("memberRecords", List.of());
+                payload.putIfAbsent("auditRecords", List.of(operationRecord(create ? "create" : "update", "保存券包模板")));
             }
             case COUPON_BATCH -> {
                 payload.putIfAbsent("batchName", title(type, payload));

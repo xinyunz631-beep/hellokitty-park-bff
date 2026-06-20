@@ -118,6 +118,79 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void generateCodesResultIgnoresLegacyResultFields() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> response = repository.generateCodesResult(new LinkedHashMap<>(Map.of(
+                "batchId", "batch_1",
+                "generateTotal", 2,
+                "successCount", 9,
+                "failedCount", 4,
+                "fileName", "legacy.xlsx"
+        )));
+
+        assertThat(response.get("successCount")).isEqualTo(2);
+        assertThat(response.get("failCount")).isEqualTo(0);
+        assertThat(response.get("createdCodeRecordIds")).asList().hasSize(2);
+        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).get(0));
+        Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
+        assertThat(codeRecord.get("importFileName")).isNull();
+    }
+
+    @Test
+    void createCouponPackageIgnoresManagedFieldsAndGeneratesIdentity() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("packageId", "manual_package");
+        payload.put("packageCode", "manual_package");
+        payload.put("packageName", "夏日券包");
+        payload.put("publishStatus", "published");
+        payload.put("packageStatus", "active");
+        payload.put("lockStatus", "locked");
+        payload.put("packageCostAmount", 8888);
+        payload.put("availableStock", 99);
+        payload.put("batchCount", 8);
+        payload.put("instanceCount", 7);
+        payload.put("issuedPackageCount", 6);
+        payload.put("redeemedPackageCount", 5);
+        payload.put("linkedBatchIds", List.of("batch_1"));
+        payload.put("linkedActivityIds", List.of("activity_1"));
+        payload.put("linkedCampaignIds", List.of("campaign_1"));
+        payload.put("riskTags", List.of("高风险"));
+        payload.put("memberRecords", List.of(Map.of("packageNo", "PKG001")));
+        payload.put("packageItems", List.of(Map.of(
+                "itemId", "manual_item",
+                "couponTemplateId", "coupon_tpl_1",
+                "quantity", 1
+        )));
+        payload.put("totalStock", 12);
+
+        Map<String, Object> response = repository.create(
+                MarketingAdminRepository.RecordType.COUPON_PACKAGE,
+                payload
+        );
+
+        assertThat(String.valueOf(response.get("packageId"))).startsWith("package_");
+        assertThat(response.get("packageId")).isNotEqualTo("manual_package");
+        assertThat(response.get("packageCode")).isEqualTo(response.get("packageId"));
+        assertThat(response.get("publishStatus")).isEqualTo("draft");
+        assertThat(response.get("packageStatus")).isEqualTo("draft");
+        assertThat(response.get("lockStatus")).isEqualTo("editable");
+        assertThat(response.get("availableStock")).isEqualTo(12);
+        assertThat(response.get("batchCount")).isEqualTo(0);
+        assertThat(response.get("instanceCount")).isEqualTo(0);
+        assertThat(response.get("issuedPackageCount")).isEqualTo(0);
+        assertThat(response.get("redeemedPackageCount")).isEqualTo(0);
+        assertThat(response.get("linkedBatchIds")).asList().isEmpty();
+        assertThat(response.get("linkedActivityIds")).asList().isEmpty();
+        assertThat(response.get("linkedCampaignIds")).asList().isEmpty();
+        assertThat(response.get("riskTags")).asList().isEmpty();
+        assertThat(response.get("memberRecords")).asList().isEmpty();
+        assertThat(((Map<?, ?>) ((List<?>) response.get("packageItems")).get(0)).get("itemId")).isNotEqualTo("manual_item");
+    }
+
+    @Test
     void copyCouponPackageResetsPackageStateAndItems() throws Exception {
         Map<String, Object> packagePayload = new LinkedHashMap<>();
         packagePayload.put("packageId", "package_1");
