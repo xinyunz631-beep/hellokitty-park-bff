@@ -206,6 +206,7 @@ public class MarketingAdminRepository {
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
         Map<String, Object> request = mutablePayload(payload);
+        sanitizeCouponPackageGrantPayload(request);
         int sendNumber = Math.max(1, intValue(request.get("sendNumber"), 1));
         OffsetDateTime now = OffsetDateTime.now();
         String phone = requirePhone(request);
@@ -214,7 +215,7 @@ public class MarketingAdminRepository {
             throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "手机号未匹配到可用会员");
         }
         requirePromotionBindableMember(member);
-        List<CouponIssueItem> items = couponIssueItems(next, request, sendNumber);
+        List<CouponIssueItem> items = couponPackageIssueItems(next, sendNumber);
         int instanceCount = totalIssueQuantity(items);
         if (instanceCount > SMALL_SYNC_LIMIT) {
             throw new BizException("ADMIN_MARKETING_PACKAGE_GRANT_TOO_LARGE", "券包赠送数量超过 P0 同步发放上限");
@@ -994,6 +995,12 @@ public class MarketingAdminRepository {
         payload.remove("memberFileList");
     }
 
+    private void sanitizeCouponPackageGrantPayload(Map<String, Object> payload) {
+        payload.remove("items");
+        payload.remove("couponItems");
+        payload.remove("packageItems");
+    }
+
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         next.remove("defaultCodeStatus");
@@ -1672,6 +1679,39 @@ public class MarketingAdminRepository {
                     Math.max(1, copies),
                     itemPayload
             ));
+        }
+        return items;
+    }
+
+    private List<CouponIssueItem> couponPackageIssueItems(Map<String, Object> packagePayload, int copies) {
+        List<Object> itemValues = listValue(packagePayload.get("packageItems"));
+        List<CouponIssueItem> items = new ArrayList<>();
+        for (Object value : itemValues) {
+            if (!(value instanceof Map<?, ?> rawMap)) {
+                continue;
+            }
+            Map<String, Object> itemPayload = stringMap(rawMap);
+            String couponTemplateId = firstText(
+                    text(itemPayload.get("couponTemplateId")),
+                    text(itemPayload.get("templateId"))
+            );
+            if (!StringUtils.hasText(couponTemplateId)) {
+                continue;
+            }
+            int quantity = Math.max(1, intValue(firstNonNull(
+                    itemPayload.get("quantity"),
+                    itemPayload.get("count"),
+                    itemPayload.get("sendNumber")
+            ), 1)) * copies;
+            items.add(new CouponIssueItem(
+                    couponTemplateId,
+                    firstText(text(itemPayload.get("batchId")), text(packagePayload.get("batchId")), "batch_default"),
+                    quantity,
+                    itemPayload
+            ));
+        }
+        if (items.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_ITEMS_REQUIRED", "券包未配置包内券，不能赠送");
         }
         return items;
     }

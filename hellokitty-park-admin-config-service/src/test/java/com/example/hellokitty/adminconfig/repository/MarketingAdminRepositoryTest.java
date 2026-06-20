@@ -79,7 +79,12 @@ class MarketingAdminRepositoryTest {
         Map<String, Object> response = repository.grantPackage("package_1", Map.of(
                 "mobile", "13800138000",
                 "sendNumber", 1,
-                "remark", "客服补发"
+                "remark", "客服补发",
+                "items", List.of(Map.of(
+                        "couponTemplateId", "coupon_tpl_override",
+                        "batchId", "batch_override",
+                        "quantity", 9
+                ))
         ));
 
         verify(mapper).findMemberProfileByPhone("13800138000");
@@ -94,6 +99,36 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("successCount")).isEqualTo(1);
         assertThat(response.get("packageNos")).asList().hasSize(1);
         assertThat(response).doesNotContainKeys("openId", "externalUserId", "memberId");
+    }
+
+    @Test
+    void grantPackageFailsWhenTemplateHasNoPackageItems() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "空券包",
+                        "packageStockMode", "finite",
+                        "availableStock", 10,
+                        "issuedPackageCount", 0,
+                        "instanceCount", 0,
+                        "packageItems", List.of()
+                ))
+        ));
+        when(mapper.findMemberProfileByPhone("13800138000"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001"));
+
+        assertThatThrownBy(() -> repository.grantPackage("package_1", Map.of(
+                "mobile", "13800138000",
+                "sendNumber", 1
+        )))
+                .isInstanceOf(Exception.class)
+                .hasMessage("券包未配置包内券，不能赠送")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_PACKAGE_ITEMS_REQUIRED");
+
+        verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
     }
 
     @Test
