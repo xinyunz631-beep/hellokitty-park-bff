@@ -92,9 +92,9 @@ public class BffOrderController {
                 request.sceneType(), request.paymentChannel(), request.items().size(), request.createPayment());
         String orderNo = nextOrderNo();
         String userId = user.externalUserId();
-        String sceneType = normalizeDefault(request.sceneType(), "TICKET");
-        String channel = normalizeDefault(request.channel(), user.platform().name());
-        String paymentChannel = normalizeDefault(request.paymentChannel(), "WECHAT");
+        String sceneType = normalizeUpperDefault(request.sceneType(), "TICKET");
+        String channel = normalizeUpperDefault(request.channel(), user.platform().name());
+        String paymentChannel = normalizeUpperDefault(request.paymentChannel(), "WECHAT");
 
         Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, request);
         String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
@@ -196,8 +196,8 @@ public class BffOrderController {
             @PathVariable String orderNo,
             @RequestBody(required = false) OrderPaymentRequest request
     ) {
-        String paymentChannel = normalizeDefault(request == null ? null : request.paymentChannel(), "WECHAT");
-        String appId = normalizeDefault(request == null ? null : request.appId(), user.appId());
+        String paymentChannel = normalizeUpperDefault(request == null ? null : request.paymentChannel(), "WECHAT");
+        String appId = normalizeTextDefault(request == null ? null : request.appId(), user.appId());
         log.info("bff.order.pay orderNo={} paymentChannel={} appId={}", orderNo, paymentChannel, appId);
         try {
             OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
@@ -309,7 +309,7 @@ public class BffOrderController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("lineNo", item.lineNo());
         payload.put("itemId", item.itemId());
-        payload.put("itemType", normalizeDefault(item.itemType(), "TICKET"));
+        payload.put("itemType", normalizeUpperDefault(item.itemType(), "TICKET"));
         payload.put("itemName", item.itemName());
         payload.put("categoryId", item.categoryId());
         payload.put("brandId", item.brandId());
@@ -412,8 +412,12 @@ public class BffOrderController {
         throw new BizException("ORDER_PROMOTION_RESPONSE_INVALID", "促销响应缺少字段：" + key);
     }
 
-    private String normalizeDefault(String value, String defaultValue) {
+    private String normalizeUpperDefault(String value, String defaultValue) {
         return StringUtils.hasText(value) ? value.trim().toUpperCase() : defaultValue;
+    }
+
+    private String normalizeTextDefault(String value, String defaultValue) {
+        return StringUtils.hasText(value) ? value.trim() : defaultValue;
     }
 
     private String firstText(String... values) {
