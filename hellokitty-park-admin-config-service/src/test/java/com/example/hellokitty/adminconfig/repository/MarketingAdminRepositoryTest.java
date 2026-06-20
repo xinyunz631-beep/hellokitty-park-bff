@@ -191,10 +191,9 @@ class MarketingAdminRepositoryTest {
     void createCouponPackageIgnoresManagedFieldsAndGeneratesIdentity() throws Exception {
         installRecordStore(Map.of());
 
-        Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, Object> payload = baseCouponPackagePayload();
         payload.put("packageId", "manual_package");
         payload.put("packageCode", "manual_package");
-        payload.put("packageName", "夏日券包");
         payload.put("publishStatus", "published");
         payload.put("packageStatus", "active");
         payload.put("lockStatus", "locked");
@@ -209,12 +208,16 @@ class MarketingAdminRepositoryTest {
         payload.put("linkedCampaignIds", List.of("campaign_1"));
         payload.put("riskTags", List.of("高风险"));
         payload.put("memberRecords", List.of(Map.of("packageNo", "PKG001")));
-        payload.put("packageItems", List.of(Map.of(
+        payload.put("packageItems", List.of(new LinkedHashMap<>(Map.of(
                 "itemId", "manual_item",
                 "couponTemplateId", "coupon_tpl_1",
-                "quantity", 1
-        )));
-        payload.put("totalStock", 12);
+                "quantity", 1,
+                "validityType", "fixed",
+                "effectStartAt", "2026-06-20 10:00",
+                "effectEndAt", "2026-06-30 10:00",
+                "effectType", "fixedHour",
+                "effectDelayHours", 8
+        ))));
 
         Map<String, Object> response = repository.create(
                 MarketingAdminRepository.RecordType.COUPON_PACKAGE,
@@ -238,6 +241,20 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("riskTags")).asList().isEmpty();
         assertThat(response.get("memberRecords")).asList().isEmpty();
         assertThat(((Map<?, ?>) ((List<?>) response.get("packageItems")).get(0)).get("itemId")).isNotEqualTo("manual_item");
+    }
+
+    @Test
+    void createCouponPackageRejectsMissingChannels() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = baseCouponPackagePayload();
+        payload.remove("channels");
+
+        assertThatThrownBy(() -> repository.create(MarketingAdminRepository.RecordType.COUPON_PACKAGE, payload))
+                .isInstanceOf(BizException.class)
+                .hasMessage("channels 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_PACKAGE_FIELD_REQUIRED");
     }
 
     @Test
@@ -428,10 +445,9 @@ class MarketingAdminRepositoryTest {
                 ))
         ));
 
-        Map<String, Object> batch = repository.createCouponPackageBatch("package_1", Map.of(
-                "batchName", "618券包批次",
-                "remark", "运营建批"
-        ));
+        Map<String, Object> request = baseCouponPackageBatchPayload();
+        request.put("remark", "运营建批");
+        Map<String, Object> batch = repository.createCouponPackageBatch("package_1", request);
 
         assertThat(batch.get("templateId")).isEqualTo("package_1");
         assertThat(batch.get("templateTitle")).isEqualTo("生日券包");
@@ -456,8 +472,7 @@ class MarketingAdminRepositoryTest {
                 ))
         ));
 
-        Map<String, Object> request = new LinkedHashMap<>();
-        request.put("batchName", "618券包批次");
+        Map<String, Object> request = baseCouponPackageBatchPayload();
         request.put("templateId", "coupon_tpl_legacy");
         request.put("templateTitle", "旧券模板");
         request.put("couponTemplateId", "coupon_tpl_legacy");
@@ -504,23 +519,63 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createCouponPackageBatchRejectsMissingChannels() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_package", "package_1"),
+                new LinkedHashMap<>(Map.of(
+                        "packageId", "package_1",
+                        "packageName", "生日券包",
+                        "packageStatus", "draft",
+                        "lockStatus", "editable",
+                        "batchCount", 0,
+                        "linkedBatchIds", List.of()
+                ))
+        ));
+
+        Map<String, Object> request = baseCouponPackageBatchPayload();
+        request.remove("channels");
+
+        assertThatThrownBy(() -> repository.createCouponPackageBatch("package_1", request))
+                .isInstanceOf(BizException.class)
+                .hasMessage("channels 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_PACKAGE_BATCH_FIELD_REQUIRED");
+    }
+
+    @Test
     void createClaimActivityRejectsCouponPackageGift() throws Exception {
         installRecordStore(Map.of());
 
+        Map<String, Object> payload = baseClaimActivityPayload();
+        payload.put("giftItems", List.of(Map.of(
+                "giftType", "couponPackage",
+                "giftObjectId", "package_1",
+                "giftTotalCount", 10,
+                "sendNumber", 1
+        )));
+
         assertThatThrownBy(() -> repository.create(
                 MarketingAdminRepository.RecordType.CLAIM_ACTIVITY,
-                Map.of(
-                        "activityName", "券包礼品活动",
-                        "giftItems", List.of(Map.of(
-                                "giftType", "couponPackage",
-                                "giftObjectId", "package_1"
-                        ))
-                )
+                payload
         ))
                 .isInstanceOf(BizException.class)
                 .hasMessage("券包礼品需要先开放券包批次选择，当前请先使用优惠券批次礼品")
                 .extracting("code")
                 .isEqualTo("ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED");
+    }
+
+    @Test
+    void createClaimActivityRejectsMissingPlacement() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> payload = baseClaimActivityPayload();
+        payload.remove("placement");
+
+        assertThatThrownBy(() -> repository.create(MarketingAdminRepository.RecordType.CLAIM_ACTIVITY, payload))
+                .isInstanceOf(BizException.class)
+                .hasMessage("placement 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_CLAIM_ACTIVITY_FIELD_REQUIRED");
     }
 
     @Test
@@ -774,17 +829,13 @@ class MarketingAdminRepositoryTest {
 
         Map<String, Object> response = repository.create(
                 MarketingAdminRepository.RecordType.ISSUE_TASK,
-                new LinkedHashMap<>(Map.of(
-                        "taskName", "单会员发券",
-                        "issueMode", "SINGLE",
-                        "issueTargetType", "singleMember",
-                        "targetMobile", "13800138000",
+                new LinkedHashMap<>(baseIssueTaskPayload(Map.of(
                         "targetMemberNo", "MBR-001",
                         "targetMemberName", "顾悠悠",
                         "memberVerifyStatus", "matched",
                         "importFileName", "legacy-import.xlsx",
                         "memberFileList", List.of(Map.of("name", "legacy-import.xlsx"))
-                ))
+                )))
         );
 
         assertThat(String.valueOf(response.get("targetMobile"))).contains("138").contains("8000");
@@ -808,15 +859,7 @@ class MarketingAdminRepositoryTest {
 
         Map<String, Object> response = repository.create(
                 MarketingAdminRepository.RecordType.ISSUE_TASK,
-                new LinkedHashMap<>(Map.of(
-                        "taskName", "定向发券",
-                        "issueItems", List.of(Map.of(
-                                "itemType", "coupon",
-                                "couponTemplateId", "coupon_tpl_1",
-                                "couponBatchId", "batch_1",
-                                "sendNumber", 2
-                        ))
-                ))
+                new LinkedHashMap<>(baseIssueTaskPayload(Map.of()))
         );
 
         assertThat(response.get("couponTemplateId")).isEqualTo("coupon_tpl_1");
@@ -827,20 +870,35 @@ class MarketingAdminRepositoryTest {
 
     @Test
     void createIssueTaskRejectsCouponPackageIssueItems() {
+        Map<String, Object> payload = baseIssueTaskPayload(Map.of());
+        payload.put("issueItems", List.of(Map.of(
+                "itemType", "couponPackage",
+                "couponPackageId", "package_1",
+                "packageBatchId", "package_batch_1"
+        )));
+
         assertThatThrownBy(() -> repository.create(
                 MarketingAdminRepository.RecordType.ISSUE_TASK,
-                new LinkedHashMap<>(Map.of(
-                        "taskName", "定向发券",
-                        "issueItems", List.of(Map.of(
-                                "itemType", "couponPackage",
-                                "couponPackageId", "package_1",
-                                "packageBatchId", "package_batch_1"
-                        ))
-                ))
+                new LinkedHashMap<>(payload)
         ))
                 .isInstanceOf(BizException.class)
                 .extracting("code")
                 .isEqualTo("ADMIN_MARKETING_ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED");
+    }
+
+    @Test
+    void createIssueTaskRejectsMissingRelateChannel() {
+        Map<String, Object> payload = baseIssueTaskPayload(Map.of());
+        payload.remove("relateChannel");
+
+        assertThatThrownBy(() -> repository.create(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                new LinkedHashMap<>(payload)
+        ))
+                .isInstanceOf(BizException.class)
+                .hasMessage("relateChannel 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_ISSUE_TASK_FIELD_REQUIRED");
     }
 
     @Test
@@ -1234,6 +1292,98 @@ class MarketingAdminRepositoryTest {
         assertThat(response.get("status")).isEqualTo("queued");
         assertThat(response.get("totalCount")).isEqualTo(12L);
         assertThat(filtersCaptor.getValue()).contains("couponStatus", "available", "businessType", "ticket");
+    }
+
+    private Map<String, Object> baseCouponPackagePayload() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("packageName", "夏日券包");
+        payload.put("packageType", "normal");
+        payload.put("packageStockMode", "finite");
+        payload.put("totalStock", 12);
+        payload.put("claimLimitPerMember", 2);
+        payload.put("channels", List.of("miniProgram"));
+        payload.put("effectiveAt", "2026-06-20 10:00");
+        payload.put("expiredAt", "2026-06-30 10:00");
+        payload.put("packageItems", List.of(Map.of(
+                "couponTemplateId", "coupon_tpl_1",
+                "quantity", 1,
+                "validityType", "fixed",
+                "effectStartAt", "2026-06-20 10:00",
+                "effectEndAt", "2026-06-30 10:00",
+                "effectType", "fixedHour",
+                "effectDelayHours", 8
+        )));
+        return payload;
+    }
+
+    private Map<String, Object> baseCouponPackageBatchPayload() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("batchName", "618券包批次");
+        payload.put("stockLimitMode", "finite");
+        payload.put("totalStock", 12);
+        payload.put("sendNumber", 2);
+        payload.put("budgetAmount", 5000);
+        payload.put("validityType", "afterIssue");
+        payload.put("validDaysAfterIssue", 30);
+        payload.put("effectType", "fixedHour");
+        payload.put("effectDelayHours", 8);
+        payload.put("startAt", "2026-06-20 10:00");
+        payload.put("endAt", "2026-06-30 10:00");
+        payload.put("channels", List.of("miniProgram"));
+        payload.put("settlementSubject", "会员运营");
+        return payload;
+    }
+
+    private Map<String, Object> baseClaimActivityPayload() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("activityName", "暑期领券活动");
+        payload.put("activityType", "couponCenter");
+        payload.put("batchId", "batch_1");
+        payload.put("placement", "couponCenter");
+        payload.put("displayTab", "recommend");
+        payload.put("claimMethod", "manualClaim");
+        payload.put("pagePath", "/pages/member/coupon-center/index");
+        payload.put("eligibilityType", "all");
+        payload.put("participateLimitType", "total");
+        payload.put("participateLimitTimes", 1);
+        payload.put("giftJoinType", "wholeActivity");
+        payload.put("giftSendType", "all");
+        payload.put("claimLimitPerMember", 1);
+        payload.put("sortOrder", 1);
+        payload.put("startAt", "2026-06-20 10:00");
+        payload.put("endAt", "2026-06-30 10:00");
+        payload.put("giftItems", List.of(Map.of(
+                "giftType", "coupon",
+                "giftObjectId", "batch_1",
+                "giftTotalCount", 10,
+                "sendNumber", 1
+        )));
+        return payload;
+    }
+
+    private Map<String, Object> baseIssueTaskPayload(Map<String, Object> overrides) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("taskName", "定向发券");
+        payload.put("batchId", "batch_1");
+        payload.put("issueMode", "targeted");
+        payload.put("issueTargetType", "singleMember");
+        payload.put("targetMobile", "13800138000");
+        payload.put("relateChannel", "manualGift");
+        payload.put("sendNumber", 2);
+        payload.put("validityType", "afterIssue");
+        payload.put("validDaysAfterIssue", 30);
+        payload.put("effectType", "fixedHour");
+        payload.put("effectDelayHours", 0);
+        payload.put("duplicateStrategy", "skipIssued");
+        payload.put("blacklistPolicy", "skip");
+        payload.put("issueItems", List.of(Map.of(
+                "itemType", "coupon",
+                "couponTemplateId", "coupon_tpl_1",
+                "couponBatchId", "batch_1",
+                "sendNumber", 2
+        )));
+        payload.putAll(overrides);
+        return payload;
     }
 
     private void installRecordStore(Map<String, Map<String, Object>> seed) throws Exception {

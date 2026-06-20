@@ -64,6 +64,22 @@ public class MarketingAdminRepository {
 
     private static final String COUPON_BATCH_FIELD_INVALID_CODE = "ADMIN_MARKETING_COUPON_BATCH_FIELD_INVALID";
 
+    private static final String COUPON_PACKAGE_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_COUPON_PACKAGE_FIELD_REQUIRED";
+
+    private static final String COUPON_PACKAGE_FIELD_INVALID_CODE = "ADMIN_MARKETING_COUPON_PACKAGE_FIELD_INVALID";
+
+    private static final String COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_COUPON_PACKAGE_BATCH_FIELD_REQUIRED";
+
+    private static final String COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE = "ADMIN_MARKETING_COUPON_PACKAGE_BATCH_FIELD_INVALID";
+
+    private static final String CLAIM_ACTIVITY_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_CLAIM_ACTIVITY_FIELD_REQUIRED";
+
+    private static final String CLAIM_ACTIVITY_FIELD_INVALID_CODE = "ADMIN_MARKETING_CLAIM_ACTIVITY_FIELD_INVALID";
+
+    private static final String ISSUE_TASK_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_REQUIRED";
+
+    private static final String ISSUE_TASK_FIELD_INVALID_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_INVALID";
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -327,6 +343,7 @@ public class MarketingAdminRepository {
         Map<String, Object> packagePayload = readPayload(row.payload());
         Map<String, Object> request = mutablePayload(payload);
         sanitizeCouponPackageBatchPayload(request);
+        validateCouponPackageBatchCreatePayload(request);
         OffsetDateTime now = OffsetDateTime.now();
         String batchId = RecordType.COUPON_BATCH.prefix() + UUID.randomUUID().toString().replace("-", "");
         Map<String, Object> batchPayload = new LinkedHashMap<>(request);
@@ -930,14 +947,17 @@ public class MarketingAdminRepository {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         if (type == RecordType.COUPON_PACKAGE) {
             sanitizeCouponPackagePayload(next, true);
+            validateCouponPackageCreatePayload(next);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
         } else if (type == RecordType.COUPON_BATCH) {
             sanitizeCouponBatchCreatePayload(next);
         } else if (type == RecordType.ISSUE_TASK) {
             sanitizeIssueTaskPayload(next);
+            validateIssueTaskCreatePayload(next);
         } else if (type == RecordType.CLAIM_ACTIVITY) {
             validateClaimActivityPayload(next);
+            validateClaimActivityCreatePayload(next);
         }
         return next;
     }
@@ -987,6 +1007,88 @@ public class MarketingAdminRepository {
             }
             Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
             nextItem.remove("itemId");
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("packageItems", sanitizedItems);
+    }
+
+    private void validateCouponPackageCreatePayload(Map<String, Object> payload) {
+        payload.put("packageName", requireFieldText(payload, "packageName", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+        payload.put("packageType", requireFieldEnum(
+                payload,
+                "packageType",
+                Set.of("normal", "memberBenefit", "festival", "newUser", "birthday", "kcoinExchange"),
+                COUPON_PACKAGE_FIELD_REQUIRED_CODE,
+                COUPON_PACKAGE_FIELD_INVALID_CODE
+        ));
+        String stockMode = requireFieldEnum(
+                payload,
+                "packageStockMode",
+                Set.of("finite", "unlimited"),
+                COUPON_PACKAGE_FIELD_REQUIRED_CODE,
+                COUPON_PACKAGE_FIELD_INVALID_CODE
+        );
+        payload.put("packageStockMode", stockMode);
+        payload.put("claimLimitPerMember", requireFieldPositiveInt(payload, "claimLimitPerMember", COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+        payload.put("channels", requireFieldStringList(payload, "channels", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+        payload.put("effectiveAt", requireFieldText(payload, "effectiveAt", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+        payload.put("expiredAt", requireFieldText(payload, "expiredAt", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+        if ("finite".equals(stockMode)) {
+            payload.put("totalStock", requireFieldPositiveInt(payload, "totalStock", COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+        } else {
+            payload.put("totalStock", 0);
+        }
+
+        Object rawPackageItems = payload.get("packageItems");
+        if (!(rawPackageItems instanceof List<?> items) || items.isEmpty()) {
+            throw new BizException(COUPON_PACKAGE_FIELD_REQUIRED_CODE, "packageItems 不能为空");
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> map)) {
+                throw new BizException(COUPON_PACKAGE_FIELD_INVALID_CODE, "packageItems 不合法");
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            nextItem.put("couponTemplateId", requireFieldText(nextItem, "couponTemplateId", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+            nextItem.put("quantity", requireFieldPositiveInt(nextItem, "quantity", COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+            String validityType = requireFieldEnum(
+                    nextItem,
+                    "validityType",
+                    Set.of("followTemplate", "fixed", "afterIssue"),
+                    COUPON_PACKAGE_FIELD_REQUIRED_CODE,
+                    COUPON_PACKAGE_FIELD_INVALID_CODE
+            );
+            nextItem.put("validityType", validityType);
+            String effectType = requireFieldEnum(
+                    nextItem,
+                    "effectType",
+                    Set.of("immediate", "fixedHour", "afterDays"),
+                    COUPON_PACKAGE_FIELD_REQUIRED_CODE,
+                    COUPON_PACKAGE_FIELD_INVALID_CODE
+            );
+            nextItem.put("effectType", effectType);
+            if ("afterIssue".equals(validityType)) {
+                nextItem.put("validDaysAfterIssue", requireFieldPositiveInt(nextItem, "validDaysAfterIssue", COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+            } else {
+                nextItem.remove("validDaysAfterIssue");
+            }
+            if ("fixed".equals(validityType)) {
+                nextItem.put("effectStartAt", requireFieldText(nextItem, "effectStartAt", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+                nextItem.put("effectEndAt", requireFieldText(nextItem, "effectEndAt", COUPON_PACKAGE_FIELD_REQUIRED_CODE));
+            } else {
+                nextItem.remove("effectStartAt");
+                nextItem.remove("effectEndAt");
+            }
+            if ("fixedHour".equals(effectType)) {
+                nextItem.put("effectDelayHours", requireFieldIntInRange(nextItem, "effectDelayHours", 0, 23, COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+            } else {
+                nextItem.remove("effectDelayHours");
+            }
+            if ("afterDays".equals(effectType)) {
+                nextItem.put("effectDelayDays", requireFieldPositiveInt(nextItem, "effectDelayDays", COUPON_PACKAGE_FIELD_REQUIRED_CODE, COUPON_PACKAGE_FIELD_INVALID_CODE));
+            } else {
+                nextItem.remove("effectDelayDays");
+            }
             sanitizedItems.add(nextItem);
         }
         payload.put("packageItems", sanitizedItems);
@@ -1049,6 +1151,98 @@ public class MarketingAdminRepository {
         payload.put("issueItems", sanitizedItems);
     }
 
+    private void validateIssueTaskCreatePayload(Map<String, Object> payload) {
+        payload.put("taskName", requireFieldText(payload, "taskName", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        payload.put("batchId", requireFieldText(payload, "batchId", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        payload.put("issueMode", requireFieldEnum(
+                payload,
+                "issueMode",
+                Set.of("targeted", "segment", "import", "advisor", "automation"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+        String issueTargetType = requireFieldEnum(
+                payload,
+                "issueTargetType",
+                Set.of("singleMember", "segment", "advisorTask", "automationRule"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        );
+        payload.put("issueTargetType", issueTargetType);
+        payload.put("relateChannel", requireFieldEnum(
+                payload,
+                "relateChannel",
+                Set.of("manualGift", "campaign", "memberCare", "advisor", "offlineCompensation"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+        payload.put("sendNumber", requireFieldPositiveInt(payload, "sendNumber", ISSUE_TASK_FIELD_REQUIRED_CODE, ISSUE_TASK_FIELD_INVALID_CODE));
+        payload.put("validityType", requireFieldEnum(
+                payload,
+                "validityType",
+                Set.of("followBatch", "afterIssue", "fixed"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+        payload.put("effectType", requireFieldEnum(
+                payload,
+                "effectType",
+                Set.of("immediate", "fixedHour", "nextDay", "afterDays"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+        payload.put("duplicateStrategy", requireFieldEnum(
+                payload,
+                "duplicateStrategy",
+                Set.of("skipIssued", "mergeSameBatch", "forceIssue"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+        payload.put("blacklistPolicy", requireFieldEnum(
+                payload,
+                "blacklistPolicy",
+                Set.of("skip", "blockTask", "manualReview"),
+                ISSUE_TASK_FIELD_REQUIRED_CODE,
+                ISSUE_TASK_FIELD_INVALID_CODE
+        ));
+
+        if ("singleMember".equals(issueTargetType)) {
+            payload.put("targetMobile", requireFieldText(payload, "targetMobile", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        }
+        if ("segment".equals(issueTargetType)) {
+            payload.put("segmentId", requireFieldText(payload, "segmentId", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        }
+        String validityType = text(payload.get("validityType"));
+        if ("afterIssue".equals(validityType)) {
+            payload.put("validDaysAfterIssue", requireFieldPositiveInt(payload, "validDaysAfterIssue", ISSUE_TASK_FIELD_REQUIRED_CODE, ISSUE_TASK_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("validDaysAfterIssue");
+        }
+        if ("fixed".equals(validityType)) {
+            payload.put("validStartAt", requireFieldText(payload, "validStartAt", ISSUE_TASK_FIELD_REQUIRED_CODE));
+            payload.put("validEndAt", requireFieldText(payload, "validEndAt", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        } else {
+            payload.remove("validStartAt");
+            payload.remove("validEndAt");
+        }
+        String effectType = text(payload.get("effectType"));
+        if ("fixedHour".equals(effectType)) {
+            payload.put("effectDelayHours", requireFieldIntInRange(payload, "effectDelayHours", 0, 23, ISSUE_TASK_FIELD_REQUIRED_CODE, ISSUE_TASK_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("effectDelayHours");
+        }
+        if ("afterDays".equals(effectType)) {
+            payload.put("effectDelayDays", requireFieldPositiveInt(payload, "effectDelayDays", ISSUE_TASK_FIELD_REQUIRED_CODE, ISSUE_TASK_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("effectDelayDays");
+        }
+        if (booleanValue(payload.get("notifyEnabled"), false)) {
+            payload.put("notifyChannels", requireFieldStringList(payload, "notifyChannels", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        } else {
+            payload.put("notifyChannels", stringList(payload.get("notifyChannels")));
+        }
+    }
+
     private void validateClaimActivityPayload(Map<String, Object> payload) {
         Object rawGiftItems = payload.get("giftItems");
         if (!(rawGiftItems instanceof List<?> giftItems)) {
@@ -1066,6 +1260,113 @@ public class MarketingAdminRepository {
                 );
             }
         }
+    }
+
+    private void validateClaimActivityCreatePayload(Map<String, Object> payload) {
+        payload.put("activityName", requireFieldText(payload, "activityName", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+        payload.put("activityType", requireFieldEnum(
+                payload,
+                "activityType",
+                Set.of("couponCenter", "festival", "memberDay", "birthday", "newUser", "repurchase"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("batchId", requireFieldText(payload, "batchId", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+        payload.put("placement", requireFieldEnum(
+                payload,
+                "placement",
+                Set.of("couponCenter", "homeMemberBenefits", "mallProductDetail", "ticketDetail", "hotelDetail"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("displayTab", requireFieldEnum(
+                payload,
+                "displayTab",
+                Set.of("recommend", "kcoin", "memberOnly"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("claimMethod", requireFieldEnum(
+                payload,
+                "claimMethod",
+                Set.of("manualClaim", "autoIssue", "pointsExchange"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("pagePath", requireFieldText(payload, "pagePath", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+        String eligibilityType = requireFieldEnum(
+                payload,
+                "eligibilityType",
+                Set.of("all", "memberLevel", "segment", "tag", "orderCondition"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        );
+        payload.put("eligibilityType", eligibilityType);
+        String participateLimitType = requireFieldEnum(
+                payload,
+                "participateLimitType",
+                Set.of("unlimited", "total", "period"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        );
+        payload.put("participateLimitType", participateLimitType);
+        payload.put("giftJoinType", requireFieldEnum(
+                payload,
+                "giftJoinType",
+                Set.of("wholeActivity", "daily"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("giftSendType", requireFieldEnum(
+                payload,
+                "giftSendType",
+                Set.of("random", "all"),
+                CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                CLAIM_ACTIVITY_FIELD_INVALID_CODE
+        ));
+        payload.put("claimLimitPerMember", requireFieldPositiveInt(payload, "claimLimitPerMember", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+        payload.put("sortOrder", requireFieldNonNegativeInt(payload, "sortOrder", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+        payload.put("startAt", requireFieldText(payload, "startAt", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+        payload.put("endAt", requireFieldText(payload, "endAt", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+
+        if (!"all".equals(eligibilityType)) {
+            payload.put("eligibilityRules", requireFieldStringList(payload, "eligibilityRules", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+        } else {
+            payload.put("eligibilityRules", List.of());
+        }
+        if ("total".equals(participateLimitType)) {
+            payload.put("participateLimitTimes", requireFieldPositiveInt(payload, "participateLimitTimes", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+        } else if ("period".equals(participateLimitType)) {
+            payload.put("participatePeriodDays", requireFieldPositiveInt(payload, "participatePeriodDays", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+            payload.put("participateLimitTimes", requireFieldPositiveInt(payload, "participateLimitTimes", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("participatePeriodDays");
+            payload.remove("participateLimitTimes");
+        }
+
+        Object rawGiftItems = payload.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> giftItems) || giftItems.isEmpty()) {
+            throw new BizException(CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, "giftItems 不能为空");
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object giftItem : giftItems) {
+            if (!(giftItem instanceof Map<?, ?> map)) {
+                throw new BizException(CLAIM_ACTIVITY_FIELD_INVALID_CODE, "giftItems 不合法");
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            nextItem.put("giftType", requireFieldEnum(
+                    nextItem,
+                    "giftType",
+                    Set.of("coupon"),
+                    CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
+                    CLAIM_ACTIVITY_FIELD_INVALID_CODE
+            ));
+            nextItem.put("giftObjectId", requireFieldText(nextItem, "giftObjectId", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE));
+            nextItem.put("giftTotalCount", requireFieldPositiveInt(nextItem, "giftTotalCount", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+            nextItem.put("sendNumber", requireFieldPositiveInt(nextItem, "sendNumber", CLAIM_ACTIVITY_FIELD_REQUIRED_CODE, CLAIM_ACTIVITY_FIELD_INVALID_CODE));
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("giftItems", sanitizedItems);
     }
 
     private void sanitizeCouponPackageGrantPayload(Map<String, Object> payload) {
@@ -1095,6 +1396,60 @@ public class MarketingAdminRepository {
         payload.remove("linkedActivityIds");
         payload.remove("linkedTaskIds");
         payload.remove("auditRecords");
+    }
+
+    private void validateCouponPackageBatchCreatePayload(Map<String, Object> payload) {
+        payload.put("batchName", requireFieldText(payload, "batchName", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE));
+        String stockLimitMode = requireFieldEnum(
+                payload,
+                "stockLimitMode",
+                Set.of("finite", "unlimited"),
+                COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE,
+                COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE
+        );
+        payload.put("stockLimitMode", stockLimitMode);
+        payload.put("sendNumber", requireFieldPositiveInt(payload, "sendNumber", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        payload.put("budgetAmount", requireFieldNonNegativeInt(payload, "budgetAmount", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        payload.put("validityType", requireFieldEnum(
+                payload,
+                "validityType",
+                Set.of("followTemplate", "fixed", "afterIssue"),
+                COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE,
+                COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE
+        ));
+        payload.put("effectType", requireFieldEnum(
+                payload,
+                "effectType",
+                Set.of("immediate", "fixedHour", "nextDay", "afterDays"),
+                COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE,
+                COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE
+        ));
+        payload.put("startAt", requireFieldText(payload, "startAt", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE));
+        payload.put("endAt", requireFieldText(payload, "endAt", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE));
+        payload.put("channels", requireFieldStringList(payload, "channels", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE));
+        payload.put("settlementSubject", requireFieldText(payload, "settlementSubject", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE));
+        if ("finite".equals(stockLimitMode)) {
+            payload.put("totalStock", requireFieldPositiveInt(payload, "totalStock", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        } else {
+            payload.put("totalStock", 0);
+        }
+        String validityType = text(payload.get("validityType"));
+        if ("afterIssue".equals(validityType)) {
+            payload.put("validDaysAfterIssue", requireFieldPositiveInt(payload, "validDaysAfterIssue", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("validDaysAfterIssue");
+        }
+        String effectType = text(payload.get("effectType"));
+        if ("fixedHour".equals(effectType)) {
+            payload.put("effectDelayHours", requireFieldIntInRange(payload, "effectDelayHours", 0, 23, COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("effectDelayHours");
+        }
+        if ("afterDays".equals(effectType)) {
+            payload.put("effectDelayDays", requireFieldPositiveInt(payload, "effectDelayDays", COUPON_PACKAGE_BATCH_FIELD_REQUIRED_CODE, COUPON_PACKAGE_BATCH_FIELD_INVALID_CODE));
+        } else {
+            payload.remove("effectDelayDays");
+        }
     }
 
     private void sanitizeCouponBatchCreatePayload(Map<String, Object> payload) {
@@ -1216,6 +1571,85 @@ public class MarketingAdminRepository {
         }
         if (values.isEmpty()) {
             throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        return values;
+    }
+
+    private String requireFieldText(Map<String, Object> payload, String field, String requiredCode) {
+        String value = trimToNull(text(payload.get(field)));
+        if (!StringUtils.hasText(value)) {
+            throw new BizException(requiredCode, field + " 不能为空");
+        }
+        return value;
+    }
+
+    private String requireFieldEnum(
+            Map<String, Object> payload,
+            String field,
+            Set<String> allowedValues,
+            String requiredCode,
+            String invalidCode
+    ) {
+        String value = requireFieldText(payload, field, requiredCode);
+        if (!allowedValues.contains(value)) {
+            throw new BizException(invalidCode, field + " 不合法");
+        }
+        return value;
+    }
+
+    private int requireFieldPositiveInt(Map<String, Object> payload, String field, String requiredCode, String invalidCode) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(requiredCode, field + " 不能为空");
+        }
+        if (value < 1) {
+            throw new BizException(invalidCode, field + " 需大于 0");
+        }
+        return value;
+    }
+
+    private int requireFieldNonNegativeInt(Map<String, Object> payload, String field, String requiredCode, String invalidCode) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(requiredCode, field + " 不能为空");
+        }
+        if (value < 0) {
+            throw new BizException(invalidCode, field + " 不能小于 0");
+        }
+        return value;
+    }
+
+    private int requireFieldIntInRange(
+            Map<String, Object> payload,
+            String field,
+            int min,
+            int max,
+            String requiredCode,
+            String invalidCode
+    ) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(requiredCode, field + " 不能为空");
+        }
+        if (value < min || value > max) {
+            throw new BizException(invalidCode, field + " 不合法");
+        }
+        return value;
+    }
+
+    private List<String> requireFieldStringList(Map<String, Object> payload, String field, String requiredCode) {
+        if (!(payload.get(field) instanceof Collection<?> collection)) {
+            throw new BizException(requiredCode, field + " 不能为空");
+        }
+        List<String> values = new ArrayList<>();
+        for (Object item : collection) {
+            String next = trimToNull(item == null ? null : String.valueOf(item));
+            if (StringUtils.hasText(next)) {
+                values.add(next);
+            }
+        }
+        if (values.isEmpty()) {
+            throw new BizException(requiredCode, field + " 不能为空");
         }
         return values;
     }
