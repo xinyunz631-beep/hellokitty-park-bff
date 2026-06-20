@@ -4,8 +4,8 @@
 
 - 日期：2026-06-21
 - 分支：uat
-- 提交：待提交
-- 发布环境：UAT 待发布
+- 提交：6a8101a
+- 发布环境：UAT
 - 影响端：后端管理平台、hkp-admin
 - 变更类型：行为变更 / 响应数据来源修复 / 无新增路径
 
@@ -52,4 +52,9 @@
 - 环境：本地
 - 请求：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile`
 - 结果：通过
-- 备注：UAT 发布后补充真实接口验证结果。
+- 备注：`git diff --check` 通过。
+
+- 环境：UAT
+- 请求：登录态 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/dashboard/overview`
+- 结果：`200 success=true`，`metrics=9`、`trafficTrend=48`、`channelOrders=5`、`businessRevenue=4`、`attractionRanks=0`、`moduleHealth=5`、`todos=2`；当前当日事实数据为今日订单 `7`、支付订单 `0`、支付金额 `0`、售后待审 `3`。
+- 备注：后端 `6a8101a` 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`，进程 `hellokitty-admin-config` 重启后健康检查返回 `UP`。
