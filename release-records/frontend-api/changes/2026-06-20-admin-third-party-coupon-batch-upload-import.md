@@ -4,7 +4,7 @@
 
 - 日期：2026-06-20
 - 分支：`uat`
-- 提交：`待提交`
+- 提交：`5eafaca feat(admin-config): 补齐三方券批次文件上传导入`
 - 发布环境：UAT
 - 影响端：后端管理平台 / hkp-admin
 - 变更类型：新增接口 / 请求边界收紧 / 文件解析落库
@@ -103,9 +103,12 @@
   - `mvn -q -pl hellokitty-park-admin-config-service -am -DskipTests compile`
   - `git diff --check`
 - 发布：
-  - 待发布回填
+  - 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`
+  - 部署脚本内 `127.0.0.1:8086/actuator/health` -> `{"groups":["liveness","readiness"],"status":"UP"}`
 - UAT 外部探针：
-  - 待发布回填
+  - 匿名 `GET /api/admin-config/marketing/third-party-coupons?page=1&size=1` -> `401 ADMIN_AUTH_TOKEN_MISSING`
+  - 匿名 `POST /api/admin-config/marketing/third-party-coupons/tpc-smoke/batches` -> `401 ADMIN_AUTH_TOKEN_MISSING`
+  - 匿名 `POST /api/admin-config/marketing/third-party-coupons/tpc-smoke/batches:upload` -> `401 ADMIN_AUTH_TOKEN_MISSING`
 
 ## 备注
 
