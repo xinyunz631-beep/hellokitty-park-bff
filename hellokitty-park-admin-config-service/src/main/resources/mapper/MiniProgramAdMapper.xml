@@ -132,6 +132,35 @@
         updated_at
     </sql>
 
+    <sql id="AdListColumns">
+        id::text AS id,
+        ad_no,
+        page_code,
+        (SELECT p.id::text FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad.page_code AND p.deleted = FALSE LIMIT 1) AS page_id,
+        (SELECT p.page_name FROM admin_mini_program_ad_page p WHERE p.page_code = admin_mini_program_ad.page_code AND p.deleted = FALSE LIMIT 1) AS page_name,
+        slot_code,
+        (SELECT s.id::text FROM admin_mini_program_ad_slot s WHERE s.page_code = admin_mini_program_ad.page_code AND s.slot_code = admin_mini_program_ad.slot_code AND s.deleted = FALSE LIMIT 1) AS slot_id,
+        (SELECT s.slot_name FROM admin_mini_program_ad_slot s WHERE s.page_code = admin_mini_program_ad.page_code AND s.slot_code = admin_mini_program_ad.slot_code AND s.deleted = FALSE LIMIT 1) AS slot_name,
+        title,
+        subtitle,
+        content,
+        NULL::text AS rich_text,
+        image_url,
+        mobile_image_url,
+        jump_type,
+        jump_target,
+        jump_mini_program_app_id,
+        sort_order,
+        status,
+        effective_at,
+        expired_at,
+        description,
+        created_by,
+        updated_by,
+        created_at,
+        updated_at
+    </sql>
+
     <sql id="PageFilters">
         WHERE deleted = FALSE
         <if test="keyword != null">
@@ -465,7 +494,7 @@
     </select>
 
     <select id="findAdRows" resultMap="AdRowMap">
-        SELECT <include refid="AdColumns"/>
+        SELECT <include refid="AdListColumns"/>
           FROM admin_mini_program_ad
         <include refid="AdFilters"/>
          ORDER BY sort_order DESC, id DESC
@@ -473,7 +502,7 @@
     </select>
 
     <select id="findAdRowsByPageCode" resultMap="AdRowMap">
-        SELECT <include refid="AdColumns"/>
+        SELECT <include refid="AdListColumns"/>
           FROM admin_mini_program_ad
          WHERE page_code = #{pageCode}
            AND deleted = FALSE
