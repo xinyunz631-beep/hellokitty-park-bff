@@ -928,8 +928,10 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCreatePayload(RecordType type, Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
-        if (type == RecordType.COUPON_PACKAGE) {
-            sanitizeCouponPackagePayload(next, true);
+        if (type == RecordType.CAMPAIGN) {
+            sanitizeCampaignPayload(next);
+        } else if (type == RecordType.COUPON_PACKAGE) {
+            sanitizeCouponPackagePayload(next);
             validateCouponPackageCreatePayload(next);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
@@ -948,8 +950,10 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeUpdatePayload(RecordType type, Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
-        if (type == RecordType.COUPON_PACKAGE) {
-            sanitizeCouponPackagePayload(next, false);
+        if (type == RecordType.CAMPAIGN) {
+            sanitizeCampaignPayload(next);
+        } else if (type == RecordType.COUPON_PACKAGE) {
+            sanitizeCouponPackagePayload(next);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
         } else if (type == RecordType.ISSUE_TASK) {
@@ -961,7 +965,14 @@ public class MarketingAdminRepository {
         return next;
     }
 
+    private void sanitizeCampaignPayload(Map<String, Object> payload) {
+        payload.remove("campaignId");
+        payload.remove("activityCode");
+    }
+
     private void sanitizeClaimActivityCreatePayload(Map<String, Object> payload) {
+        payload.remove("activityId");
+        payload.remove("activityCode");
         payload.remove("pagePath");
         payload.remove("sharePath");
         payload.remove("miniCodeUrl");
@@ -969,13 +980,25 @@ public class MarketingAdminRepository {
         payload.remove("envVersion");
         payload.remove("entryGeneratedAt");
         payload.remove("entryStatus");
+        Object rawGiftItems = payload.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> giftItems)) {
+            return;
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object giftItem : giftItems) {
+            if (!(giftItem instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            nextItem.remove("giftId");
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("giftItems", sanitizedItems);
     }
 
-    private void sanitizeCouponPackagePayload(Map<String, Object> payload, boolean create) {
-        if (create) {
-            payload.remove("packageId");
-            payload.remove("packageCode");
-        }
+    private void sanitizeCouponPackagePayload(Map<String, Object> payload) {
+        payload.remove("packageId");
+        payload.remove("packageCode");
         payload.remove("publishStatus");
         payload.remove("packageStatus");
         payload.remove("lockStatus");
@@ -1090,6 +1113,8 @@ public class MarketingAdminRepository {
     }
 
     private void sanitizeCouponTemplatePayload(Map<String, Object> payload) {
+        payload.remove("couponTemplateId");
+        payload.remove("couponCode");
         Object rawIssueRules = payload.get("issueRules");
         if (!(rawIssueRules instanceof List<?> issueRules)) {
             return;
@@ -1108,6 +1133,7 @@ public class MarketingAdminRepository {
     }
 
     private void sanitizeIssueTaskPayload(Map<String, Object> payload) {
+        payload.remove("taskId");
         payload.remove("targetMemberNo");
         payload.remove("targetMemberName");
         payload.remove("memberVerifyStatus");
@@ -1458,6 +1484,7 @@ public class MarketingAdminRepository {
     }
 
     private void sanitizeCouponBatchCreatePayload(Map<String, Object> payload) {
+        payload.remove("batchId");
         String templateId = requireCouponBatchText(payload, "templateId");
         MarketingAdminRecords.MarketingRecord template = resolveCouponBatchTemplate(templateId);
         payload.put("templateId", templateId);
@@ -2507,6 +2534,7 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("campaignName", title(type, payload));
                 payload.putIfAbsent("campaignType", "activity");
                 payload.putIfAbsent("title", title(type, payload));
+                payload.putIfAbsent("activityCode", recordId);
                 payload.putIfAbsent("entryPlacement", "couponCenter");
                 payload.putIfAbsent("triggerType", "manual");
                 payload.putIfAbsent("linkedContentIds", List.of());
