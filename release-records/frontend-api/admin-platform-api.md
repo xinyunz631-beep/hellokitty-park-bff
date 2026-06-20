@@ -270,6 +270,13 @@
 | 票务履约 | GET | `/api/admin-config/orders/fulfillment/ticket-verifications` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<TicketVerificationRow>` | 基于 `park_order_fulfillment` 返回票务券码和履约状态；无数据返回空页 |
 | 酒店入住 | GET | `/api/admin-config/orders/fulfillment/hotel-stays` | query `keyword?`, `stayStatus?`, `checkInDate?`, `checkOutDate?`, `page=1`, `size=20` | `PageResult<HotelStayRow>` | 基于酒店订单明细属性返回住离店履约记录；无数据返回空页 |
 
+补充：`/api/admin-config/mini-program/orders/reviews` 是给 BFF 用的内部公开别名，不是 `hkp-admin` 直接调用入口。这组路径已加入 admin-config `publicPaths`，不要求控制台登录态，但仍只服务小程序订单评价草稿/提交链路。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 内部订单评价 | GET | `/api/admin-config/mini-program/orders/reviews` | query `memberNo?`, `orderNo?`, `itemId?`, `businessType?`, `reviewStatus?`, `page=1`, `size=20` | `PageResult<Map<String,Object>>` | BFF 内部读取小程序商城评价记录，可按会员、订单、商品和状态过滤 |
+| 内部订单评价 | POST | `/api/admin-config/mini-program/orders/reviews` | JSON Map，请求至少包含 `orderNo/itemId/content/rating` 等评价字段 | `Map<String,Object>` | BFF 内部提交商城订单评价，后台默认进入待审核状态 |
+
 字段和行为：
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
@@ -439,6 +446,17 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 库存配送 | GET | `/api/admin-config/mall/inventory` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<InventoryRecordView>` | 查询 SKU 价格、库存、仓点、渠道和配送限制 |
 | 库存配送 | PUT | `/api/admin-config/mall/inventory/{id}` | `InventoryUpdateRequest` | `InventoryRecordView` | 编辑 SKU 价格、库存、仓点、渠道和配送限制 |
 | 票务选择 | GET | `/api/admin-config/mall/ticket-options` | query `keyword?`, `limit=50` | `List<TicketProductOption>` | 查询可关联票务商品，供商城套票、加购票、赠票选择器使用 |
+
+补充：`/api/admin-config/mini-program/mall/**` 是给 BFF 用的内部公开别名，不是 `hkp-admin` 直接调用入口。这组路径已加入 admin-config `publicPaths`，不要求控制台登录态；BFF 再基于这些接口做首页、分类、商品详情、推荐位、赠品和收藏链路聚合。
+
+| 模块 | 方法 | Path | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 内部商城商品 | GET | `/api/admin-config/mini-program/mall/products` | query `keyword?`, `categoryId?`, `merchantId?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProductView>` | BFF 内部读取小程序可见商品；只返回 `published/onSale/miniProgram` 商品 |
+| 内部商城商品 | GET | `/api/admin-config/mini-program/mall/products/{id}` | path `id=spuId/productCode/dbId` | `ProductView` | BFF 内部读取小程序可见商品详情；非可售商品直接返回 `BFF_MALL_PRODUCT_NOT_AVAILABLE` |
+| 内部商城分类 | GET | `/api/admin-config/mini-program/mall/categories` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<CategoryView>` | BFF 内部读取小程序可见商城分类 |
+| 内部商城分类 | GET | `/api/admin-config/mini-program/mall/categories/tree` | query `keyword?`, `page/current=1`, `size/pageSize=200` | `PageResult<CategoryView>` | BFF 内部读取小程序可见商城分类树 |
+| 内部商城推荐 | GET | `/api/admin-config/mini-program/mall/recommendations` | query `keyword?`, `placement?`, `page/current=1`, `size/pageSize=20` | `PageResult<RecommendationView>` | BFF 内部读取小程序可见推荐位 |
+| 内部商城赠品 | GET | `/api/admin-config/mini-program/mall/gifts` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<GiftRuleView>` | BFF 内部读取小程序可见赠品规则，只返回当前生效窗口内数据 |
 
 字段和枚举：
 
