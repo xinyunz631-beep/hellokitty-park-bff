@@ -504,7 +504,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 三方券码库存 | GET | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes` | query `keyword?`, `codeStatus/status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 分页查询指定批次三方券码库存 |
 | 三方券码库存 | POST | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/codes/export` | `keyword?`, `codeStatus/status?`, `operator?` | `ThirdPartyCouponRecord` | 按筛选条件生成 CSV 码清单，单次最多导出 50000 条 |
 | 领券活动 | GET | `/api/admin-config/marketing/claim-activities` | query `keyword?`, `activityStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询免费领券和积分兑换领券活动 |
-| 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动 |
+| 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动；当前版本若 `giftItems[].giftType=couponPackage`，后端会直接返回 `ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED`，不再接受只选券包模板、没有券包批次事实源的假礼品配置 |
 | 领券活动 | PATCH | `/api/admin-config/marketing/claim-activities/{id}/operation` | `MarketingClaimActivityOperationPayload` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步 |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks` | query `keyword?`, `taskStatus?`, `approvalStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询定向、分群、导入和自动化发券任务 |
 | 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务；`SINGLE` 单会员模式支持直接提交 `targetMobile`/`mobile`，后端会按手机号解析收件会员，不再要求前端显式填写会员编号；创建请求里的 `targetMemberNo/targetMemberName/memberVerifyStatus/importFileName/memberFileList` 会被后端忽略 |
@@ -542,6 +542,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `PATCH /coupon-packages/{id}/operation` 是券包模板状态流，不再复用会员券包实例操作；支持 `stop/void/restore/archive`，其中 `void` 会把模板 `availableStock` 置 0 并追加 `人工作废` 风险标签。
 - `POST /coupon-packages/{id}/batches` 会创建真实券包批次，并把模板 `batchCount/linkedBatchIds` 回写；模板若仍是 `draft/editable`，会同步切到 `active/batchRelated`。
 - `POST /coupon-packages/{id}/batches` 现在只接收券包批次 DTO 字段；旧前端即使误传普通发券批次字段 `templateId/templateTitle/couponTemplateId/batchType/externalBatchNo`，或误传 `availableStock/lockedStock/approvalStatus/batchStatus/riskLevel/linkedActivityIds/linkedTaskIds/auditRecords` 这类服务端事实字段，后端也会直接忽略，并继续按路径里的 `packageId` 和模板事实生成批次。
+- `POST /claim-activities` 当前版本不接受 `giftItems[].giftType=couponPackage`；如果旧前端或手工请求继续提交只选券包模板、但没有券包批次和包内券快照的礼品项，后端会直接返回 `400 ADMIN_MARKETING_CLAIM_ACTIVITY_COUPON_PACKAGE_UNSUPPORTED`，要求先使用普通优惠券批次礼品。
 - `PATCH /coupon-package-instances/{packageNo}/operation` 是会员券包实例运营入口，按聚合后的 `packageNo` 驱动包内真实会员券实例执行 `void/expire/unlock`。
 - `POST /coupon-codes/generate` 现在返回“批量生成汇总对象”，不是逐条 `MarketingRecord[]`；前端若要刷新新生成的单条券码明细，应再调券码列表或按 `createdCodeRecordIds` 做跳转。
 - `POST /coupon-codes/generate` 只按 `generateTotal` 决定生成数量，忽略旧前端伪传的 `successCount/failedCount/fileName`；`POST /coupon-codes/import` 也不再接收这些结果字段。
