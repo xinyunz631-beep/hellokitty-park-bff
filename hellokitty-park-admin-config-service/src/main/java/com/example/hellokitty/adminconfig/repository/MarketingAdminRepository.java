@@ -60,6 +60,10 @@ public class MarketingAdminRepository {
 
     private static final String ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE = "券包发放内容需要先开放券包批次和包内券快照，当前请先使用普通优惠券批次";
 
+    private static final String COUPON_BATCH_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_COUPON_BATCH_FIELD_REQUIRED";
+
+    private static final String COUPON_BATCH_FIELD_INVALID_CODE = "ADMIN_MARKETING_COUPON_BATCH_FIELD_INVALID";
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -928,6 +932,8 @@ public class MarketingAdminRepository {
             sanitizeCouponPackagePayload(next, true);
         } else if (type == RecordType.COUPON_TEMPLATE) {
             sanitizeCouponTemplatePayload(next);
+        } else if (type == RecordType.COUPON_BATCH) {
+            sanitizeCouponBatchCreatePayload(next);
         } else if (type == RecordType.ISSUE_TASK) {
             sanitizeIssueTaskPayload(next);
         } else if (type == RecordType.CLAIM_ACTIVITY) {
@@ -1089,6 +1095,129 @@ public class MarketingAdminRepository {
         payload.remove("linkedActivityIds");
         payload.remove("linkedTaskIds");
         payload.remove("auditRecords");
+    }
+
+    private void sanitizeCouponBatchCreatePayload(Map<String, Object> payload) {
+        String templateId = requireCouponBatchText(payload, "templateId");
+        MarketingAdminRecords.MarketingRecord template = detail(RecordType.COUPON_TEMPLATE, templateId);
+        payload.put("templateId", templateId);
+        payload.put("templateTitle", firstText(text(template.get("title")), text(template.get("couponCode")), templateId));
+
+        payload.put("batchName", requireCouponBatchText(payload, "batchName"));
+        payload.put("batchType", requireCouponBatchEnum(
+                payload,
+                "batchType",
+                Set.of("claim", "targeted", "automation", "offline", "import")
+        ));
+        String stockLimitMode = requireCouponBatchEnum(
+                payload,
+                "stockLimitMode",
+                Set.of("finite", "unlimited")
+        );
+        payload.put("stockLimitMode", stockLimitMode);
+        payload.put("sendNumber", requireCouponBatchPositiveInt(payload, "sendNumber"));
+        payload.put("budgetAmount", requireCouponBatchNonNegativeInt(payload, "budgetAmount"));
+        String validityType = requireCouponBatchEnum(
+                payload,
+                "validityType",
+                Set.of("followTemplate", "fixed", "afterIssue")
+        );
+        payload.put("validityType", validityType);
+        String effectType = requireCouponBatchEnum(
+                payload,
+                "effectType",
+                Set.of("immediate", "fixedHour", "nextDay", "afterDays")
+        );
+        payload.put("effectType", effectType);
+        payload.put("startAt", requireCouponBatchText(payload, "startAt"));
+        payload.put("channels", requireCouponBatchStringList(payload, "channels"));
+
+        if ("finite".equals(stockLimitMode)) {
+            payload.put("totalStock", requireCouponBatchPositiveInt(payload, "totalStock"));
+        } else {
+            payload.put("totalStock", 0);
+        }
+        if ("afterIssue".equals(validityType)) {
+            payload.put("validDaysAfterIssue", requireCouponBatchPositiveInt(payload, "validDaysAfterIssue"));
+        } else {
+            payload.remove("validDaysAfterIssue");
+        }
+        if ("fixedHour".equals(effectType)) {
+            payload.put("effectDelayHours", requireCouponBatchIntInRange(payload, "effectDelayHours", 0, 23));
+        } else {
+            payload.remove("effectDelayHours");
+        }
+        if ("afterDays".equals(effectType)) {
+            payload.put("effectDelayDays", requireCouponBatchPositiveInt(payload, "effectDelayDays"));
+        } else {
+            payload.remove("effectDelayDays");
+        }
+    }
+
+    private String requireCouponBatchText(Map<String, Object> payload, String field) {
+        String value = trimToNull(text(payload.get(field)));
+        if (!StringUtils.hasText(value)) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        return value;
+    }
+
+    private String requireCouponBatchEnum(Map<String, Object> payload, String field, Set<String> allowedValues) {
+        String value = requireCouponBatchText(payload, field);
+        if (!allowedValues.contains(value)) {
+            throw new BizException(COUPON_BATCH_FIELD_INVALID_CODE, field + " 不合法");
+        }
+        return value;
+    }
+
+    private int requireCouponBatchPositiveInt(Map<String, Object> payload, String field) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        if (value < 1) {
+            throw new BizException(COUPON_BATCH_FIELD_INVALID_CODE, field + " 需大于 0");
+        }
+        return value;
+    }
+
+    private int requireCouponBatchNonNegativeInt(Map<String, Object> payload, String field) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        if (value < 0) {
+            throw new BizException(COUPON_BATCH_FIELD_INVALID_CODE, field + " 不能小于 0");
+        }
+        return value;
+    }
+
+    private int requireCouponBatchIntInRange(Map<String, Object> payload, String field, int min, int max) {
+        Integer value = parseInteger(payload.get(field));
+        if (value == null) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        if (value < min || value > max) {
+            throw new BizException(COUPON_BATCH_FIELD_INVALID_CODE, field + " 不合法");
+        }
+        return value;
+    }
+
+    private List<String> requireCouponBatchStringList(Map<String, Object> payload, String field) {
+        if (!(payload.get(field) instanceof Collection<?> collection)) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        List<String> values = new ArrayList<>();
+        for (Object item : collection) {
+            String text = trimToNull(item == null ? null : String.valueOf(item));
+            if (StringUtils.hasText(text)) {
+                values.add(text);
+            }
+        }
+        if (values.isEmpty()) {
+            throw new BizException(COUPON_BATCH_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        return values;
     }
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
@@ -2605,6 +2734,23 @@ public class MarketingAdminRepository {
             }
         }
         return defaultValue;
+    }
+
+    private Integer parseInteger(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private String randomShortCode() {

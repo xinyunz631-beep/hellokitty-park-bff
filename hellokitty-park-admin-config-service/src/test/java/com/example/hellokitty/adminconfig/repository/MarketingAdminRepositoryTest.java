@@ -241,6 +241,109 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createCouponBatchRejectsMissingBatchType() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_1"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_1",
+                        "title", "夏日满减券"
+                ))
+        ));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("batchName", "夏日投放批次");
+        payload.put("templateId", "coupon_tpl_1");
+        payload.put("stockLimitMode", "finite");
+        payload.put("totalStock", 100);
+        payload.put("sendNumber", 2);
+        payload.put("budgetAmount", 20000);
+        payload.put("validityType", "followTemplate");
+        payload.put("effectType", "immediate");
+        payload.put("startAt", "2026-06-20 10:00");
+        payload.put("channels", List.of("miniProgram"));
+
+        assertThatThrownBy(() -> repository.create(MarketingAdminRepository.RecordType.COUPON_BATCH, payload))
+                .isInstanceOf(BizException.class)
+                .hasMessage("batchType 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_BATCH_FIELD_REQUIRED");
+    }
+
+    @Test
+    void createCouponBatchRejectsMissingChannels() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_1"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_1",
+                        "title", "夏日满减券"
+                ))
+        ));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("batchName", "夏日投放批次");
+        payload.put("templateId", "coupon_tpl_1");
+        payload.put("batchType", "claim");
+        payload.put("stockLimitMode", "finite");
+        payload.put("totalStock", 100);
+        payload.put("sendNumber", 2);
+        payload.put("budgetAmount", 20000);
+        payload.put("validityType", "fixed");
+        payload.put("effectType", "immediate");
+        payload.put("startAt", "2026-06-20 10:00");
+
+        assertThatThrownBy(() -> repository.create(MarketingAdminRepository.RecordType.COUPON_BATCH, payload))
+                .isInstanceOf(BizException.class)
+                .hasMessage("channels 不能为空")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_BATCH_FIELD_REQUIRED");
+    }
+
+    @Test
+    void createCouponBatchRequiresExplicitBusinessDecisionsAndDerivesTemplateIdentity() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_1"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_1",
+                        "title", "夏日满减券"
+                ))
+        ));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("batchName", "夏日投放批次");
+        payload.put("templateId", "coupon_tpl_1");
+        payload.put("batchType", "targeted");
+        payload.put("stockLimitMode", "unlimited");
+        payload.put("sendNumber", 2);
+        payload.put("budgetAmount", 20000);
+        payload.put("validityType", "afterIssue");
+        payload.put("validDaysAfterIssue", 30);
+        payload.put("effectType", "fixedHour");
+        payload.put("effectDelayHours", 0);
+        payload.put("startAt", "2026-06-20 10:00");
+        payload.put("channels", List.of("miniProgram", "crm"));
+
+        Map<String, Object> response = repository.create(MarketingAdminRepository.RecordType.COUPON_BATCH, payload);
+
+        assertThat(String.valueOf(response.get("batchId"))).startsWith("batch_");
+        assertThat(response.get("batchName")).isEqualTo("夏日投放批次");
+        assertThat(response.get("templateId")).isEqualTo("coupon_tpl_1");
+        assertThat(response.get("templateTitle")).isEqualTo("夏日满减券");
+        assertThat(response.get("batchType")).isEqualTo("targeted");
+        assertThat(response.get("stockLimitMode")).isEqualTo("unlimited");
+        assertThat(response.get("totalStock")).isEqualTo(0);
+        assertThat(response.get("sendNumber")).isEqualTo(2);
+        assertThat(response.get("budgetAmount")).isEqualTo(20000);
+        assertThat(response.get("validityType")).isEqualTo("afterIssue");
+        assertThat(response.get("validDaysAfterIssue")).isEqualTo(30);
+        assertThat(response.get("effectType")).isEqualTo("fixedHour");
+        assertThat(response.get("effectDelayHours")).isEqualTo(0);
+        assertThat(response.get("channels")).asList().containsExactly("miniProgram", "crm");
+        assertThat(response.get("approvalStatus")).isEqualTo("draft");
+        assertThat(response.get("batchStatus")).isEqualTo("draft");
+        assertThat(response.get("riskLevel")).isEqualTo("normal");
+    }
+
+    @Test
     void copyCouponPackageResetsPackageStateAndItems() throws Exception {
         Map<String, Object> packagePayload = new LinkedHashMap<>();
         packagePayload.put("packageId", "package_1");
