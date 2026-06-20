@@ -663,6 +663,108 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createIssueTaskAcceptsCouponIssueItemsAndDerivesLegacyFields() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.create(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                new LinkedHashMap<>(Map.of(
+                        "taskName", "定向发券",
+                        "issueItems", List.of(Map.of(
+                                "itemType", "coupon",
+                                "couponTemplateId", "coupon_tpl_1",
+                                "couponBatchId", "batch_1",
+                                "sendNumber", 2
+                        ))
+                ))
+        );
+
+        assertThat(response.get("couponTemplateId")).isEqualTo("coupon_tpl_1");
+        assertThat(response.get("batchId")).isEqualTo("batch_1");
+        assertThat(response.get("estimatedCoupons")).isEqualTo(2);
+        assertThat(response.get("issueItems")).asList().hasSize(1);
+    }
+
+    @Test
+    void createIssueTaskRejectsCouponPackageIssueItems() {
+        assertThatThrownBy(() -> repository.create(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                new LinkedHashMap<>(Map.of(
+                        "taskName", "定向发券",
+                        "issueItems", List.of(Map.of(
+                                "itemType", "couponPackage",
+                                "couponPackageId", "package_1",
+                                "packageBatchId", "package_batch_1"
+                        ))
+                ))
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED");
+    }
+
+    @Test
+    void executeIssueTaskExpandsMissingRecipientsByIssueItems() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_issue_task", "task_issue_items"),
+                new LinkedHashMap<>(Map.of(
+                        "taskId", "task_issue_items",
+                        "taskName", "定向发券",
+                        "issueMode", "SINGLE",
+                        "targetMobile", "13800138000",
+                        "taskStatus", "waiting",
+                        "approvalStatus", "approved",
+                        "issueItems", List.of(
+                                Map.of(
+                                        "itemType", "coupon",
+                                        "couponTemplateId", "coupon_tpl_1",
+                                        "couponBatchId", "batch_1",
+                                        "sendNumber", 2
+                                ),
+                                Map.of(
+                                        "itemType", "coupon",
+                                        "couponTemplateId", "coupon_tpl_2",
+                                        "couponBatchId", "batch_2",
+                                        "sendNumber", 1
+                                )
+                        )
+                ))
+        ));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.findMemberProfilesByPhones(List.of("13800138000"))).thenReturn(List.of());
+        when(mapper.insertIssueRecipient(anyString(), eq("task_issue_items"), eq(0), isNull(),
+                eq("13800138000"), isNull(), anyString(), eq("FAILED"), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), eq("task_issue_items"), anyString(), isNull(), eq("COUPON_ISSUE_FAILED"),
+                eq("FAILED"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.patchStatus(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                "task_issue_items",
+                Map.of("operation", "execute")
+        );
+
+        assertThat(response.get("taskStatus")).isEqualTo("partiallyCompleted");
+        assertThat(response.get("syncStatus")).isEqualTo("PARTIALLY_COMPLETED");
+        assertThat(response.get("successCount")).isEqualTo(0);
+        assertThat(response.get("failCount")).isEqualTo(3);
+        verify(mapper, times(3)).insertIssueRecipient(anyString(), eq("task_issue_items"), eq(0), isNull(),
+                eq("13800138000"), isNull(), anyString(), eq("FAILED"), anyString(),
+                anyString(), any());
+        ArgumentCaptor<String> couponTemplateCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper, times(3)).insertIssueRecipient(anyString(), eq("task_issue_items"), eq(0), isNull(),
+                eq("13800138000"), isNull(), couponTemplateCaptor.capture(), eq("FAILED"), anyString(),
+                anyString(), any());
+        assertThat(couponTemplateCaptor.getAllValues())
+                .containsExactlyInAnyOrder("coupon_tpl_1", "coupon_tpl_1", "coupon_tpl_2");
+    }
+
+    @Test
     void operateCouponInstanceBackfillsMissingPromotionCouponBeforeUpdatingStatus() {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-20T10:00:00+08:00");
         MarketingAdminMapper.CouponInstanceRow row = new MarketingAdminMapper.CouponInstanceRow(

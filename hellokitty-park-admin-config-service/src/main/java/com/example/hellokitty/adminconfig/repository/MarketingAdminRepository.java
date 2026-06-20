@@ -56,6 +56,10 @@ public class MarketingAdminRepository {
 
     private static final String ISSUE_TASK_ASYNC_WORKER_REQUIRED_MESSAGE = "当前版本未启用异步发券 worker，请缩小到小批量同步任务后再执行";
 
+    private static final String ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_CODE = "ADMIN_MARKETING_ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED";
+
+    private static final String ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE = "券包发放内容需要先开放券包批次和包内券快照，当前请先使用普通优惠券批次";
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -856,9 +860,17 @@ public class MarketingAdminRepository {
                 runningRecord,
                 now
         );
-        int missingCount = Math.max(0, phones.size() - members.size());
+        int missingCount = Math.max(0, phones.size() - members.size()) * Math.max(1, totalIssueQuantity(items));
         if (missingCount > 0) {
-            insertMissingMemberRecipients(taskId, phones, members, firstText(text(payload.get("source")), "ISSUE_TASK"), runningRecord, now);
+            insertMissingMemberRecipients(
+                    taskId,
+                    phones,
+                    members,
+                    firstText(text(payload.get("source")), "ISSUE_TASK"),
+                    runningRecord,
+                    items,
+                    now
+            );
         }
         payload.put("taskStatus", result.failCount() + missingCount > 0 ? "partiallyCompleted" : "completed");
         payload.put("syncStatus", result.failCount() + missingCount > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED");
@@ -998,6 +1010,37 @@ public class MarketingAdminRepository {
         payload.remove("memberVerifyStatus");
         payload.remove("importFileName");
         payload.remove("memberFileList");
+        sanitizeIssueTaskItems(payload);
+    }
+
+    private void sanitizeIssueTaskItems(Map<String, Object> payload) {
+        Object rawIssueItems = payload.get("issueItems");
+        if (!(rawIssueItems instanceof List<?> issueItems)) {
+            return;
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object issueItem : issueItems) {
+            if (!(issueItem instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            String itemType = normalizeIssueItemType(nextItem);
+            if ("couponPackage".equals(itemType)) {
+                throw new BizException(
+                        ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_CODE,
+                        ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE
+                );
+            }
+            nextItem.remove("itemId");
+            nextItem.remove("couponNos");
+            nextItem.remove("packageNos");
+            nextItem.remove("recipientStats");
+            nextItem.remove("traceId");
+            nextItem.remove("businessCode");
+            nextItem.remove("nextActions");
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("issueItems", sanitizedItems);
     }
 
     private void validateClaimActivityPayload(Map<String, Object> payload) {
@@ -1536,6 +1579,7 @@ public class MarketingAdminRepository {
             List<MemberProfileRow> members,
             String source,
             Map<String, Object> taskPayload,
+            List<CouponIssueItem> items,
             OffsetDateTime now
     ) {
         Set<String> resolvedPhones = new LinkedHashSet<>();
@@ -1549,42 +1593,43 @@ public class MarketingAdminRepository {
             if (resolvedPhones.contains(phone)) {
                 continue;
             }
-            String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("taskId", taskId);
-            payload.put("maskedPhone", maskPhone(phone));
-            payload.put("source", source);
-            String couponTemplateId = firstText(
-                    text(taskPayload.get("couponTemplateId")),
-                    text(taskPayload.get("templateId")),
-                    firstListText(taskPayload.get("couponTemplateIds")),
-                    "coupon_template"
-            );
-            marketingAdminMapper.insertIssueRecipient(
-                    recipientId,
-                    taskId,
-                    0,
-                    null,
-                    phone,
-                    null,
-                    couponTemplateId,
-                    "FAILED",
-                    "手机号未匹配到可用会员",
-                    writeCrmJson(payload),
-                    now
-            );
-            marketingAdminMapper.insertIssueFlowLog(
-                    newFlowNo(),
-                    taskId,
-                    recipientId,
-                    null,
-                    "COUPON_ISSUE_FAILED",
-                    "FAILED",
-                    "手机号未匹配到可用会员",
-                    writeCrmJson(payload),
-                    normalizeOperator(text(taskPayload.get("operator"))),
-                    now
-            );
+            for (CouponIssueItem item : items) {
+                int quantity = Math.max(1, item.quantity());
+                for (int index = 0; index < quantity; index++) {
+                    String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("taskId", taskId);
+                    payload.put("maskedPhone", maskPhone(phone));
+                    payload.put("source", source);
+                    payload.put("batchId", item.batchId());
+                    payload.put("couponTemplateId", item.couponTemplateId());
+                    marketingAdminMapper.insertIssueRecipient(
+                            recipientId,
+                            taskId,
+                            0,
+                            null,
+                            phone,
+                            null,
+                            item.couponTemplateId(),
+                            "FAILED",
+                            "手机号未匹配到可用会员",
+                            writeCrmJson(payload),
+                            now
+                    );
+                    marketingAdminMapper.insertIssueFlowLog(
+                            newFlowNo(),
+                            taskId,
+                            recipientId,
+                            null,
+                            "COUPON_ISSUE_FAILED",
+                            "FAILED",
+                            "手机号未匹配到可用会员",
+                            writeCrmJson(payload),
+                            normalizeOperator(text(taskPayload.get("operator"))),
+                            now
+                    );
+                }
+            }
         }
     }
 
@@ -1690,9 +1735,11 @@ public class MarketingAdminRepository {
 
     private List<CouponIssueItem> couponIssueItems(Map<String, Object> payload, Map<String, Object> request, int copies) {
         List<Object> itemValues = firstList(
+                payload.get("issueItems"),
                 payload.get("packageItems"),
                 payload.get("couponItems"),
                 payload.get("items"),
+                request.get("issueItems"),
                 request.get("packageItems"),
                 request.get("couponItems"),
                 request.get("items")
@@ -1702,14 +1749,26 @@ public class MarketingAdminRepository {
             for (Object value : itemValues) {
                 if (value instanceof Map<?, ?> rawMap) {
                     Map<String, Object> itemPayload = stringMap(rawMap);
+                    String itemType = normalizeIssueItemType(itemPayload);
+                    if ("couponPackage".equals(itemType)) {
+                        throw new BizException(
+                                ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_CODE,
+                                ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE
+                        );
+                    }
                     int quantity = Math.max(1, intValue(firstNonNull(
+                            itemPayload.get("sendNumber"),
                             itemPayload.get("quantity"),
-                            itemPayload.get("count"),
-                            itemPayload.get("sendNumber")
+                            itemPayload.get("count")
                     ), 1)) * copies;
                     items.add(new CouponIssueItem(
                             firstText(text(itemPayload.get("couponTemplateId")), text(itemPayload.get("templateId")), text(payload.get("couponTemplateId")), "coupon_template"),
-                            firstText(text(itemPayload.get("batchId")), text(payload.get("batchId")), "batch_default"),
+                            firstText(
+                                    text(itemPayload.get("couponBatchId")),
+                                    text(itemPayload.get("batchId")),
+                                    text(payload.get("batchId")),
+                                    "batch_default"
+                            ),
                             quantity,
                             itemPayload
                     ));
@@ -1768,7 +1827,60 @@ public class MarketingAdminRepository {
         for (CouponIssueItem item : items) {
             total += Math.max(0, item.quantity());
         }
-        return total;
+        return Math.max(1, total);
+    }
+
+    private void applyIssueTaskContentDefaults(Map<String, Object> payload) {
+        List<Object> issueItems = listValue(payload.get("issueItems"));
+        if (issueItems.isEmpty()) {
+            return;
+        }
+        int estimatedCoupons = 0;
+        String couponTemplateId = null;
+        String batchId = trimToNull(text(payload.get("batchId")));
+        for (Object issueItem : issueItems) {
+            if (!(issueItem instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> itemPayload = stringMap(map);
+            String itemType = normalizeIssueItemType(itemPayload);
+            if ("couponPackage".equals(itemType)) {
+                throw new BizException(
+                        ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_CODE,
+                        ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE
+                );
+            }
+            estimatedCoupons += Math.max(1, intValue(firstNonNull(
+                    itemPayload.get("sendNumber"),
+                    itemPayload.get("quantity"),
+                    itemPayload.get("count")
+            ), 1));
+            if (couponTemplateId == null) {
+                couponTemplateId = trimToNull(firstText(
+                        text(itemPayload.get("couponTemplateId")),
+                        text(itemPayload.get("templateId"))
+                ));
+            }
+            if (batchId == null) {
+                batchId = trimToNull(firstText(
+                        text(itemPayload.get("couponBatchId")),
+                        text(itemPayload.get("batchId"))
+                ));
+            }
+        }
+        if (couponTemplateId != null) {
+            payload.putIfAbsent("couponTemplateId", couponTemplateId);
+        }
+        payload.putIfAbsent("batchId", batchId == null ? "batch_default" : batchId);
+        payload.putIfAbsent("estimatedCoupons", Math.max(1, estimatedCoupons));
+    }
+
+    private String normalizeIssueItemType(Map<String, Object> itemPayload) {
+        return firstText(
+                text(itemPayload.get("itemType")),
+                text(itemPayload.get("giftType")),
+                "coupon"
+        );
     }
 
     private void applyDefaults(RecordType type, Map<String, Object> payload, OffsetDateTime now, boolean create) {
@@ -1882,6 +1994,7 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("activityStatus", "draft");
             }
             case ISSUE_TASK -> {
+                applyIssueTaskContentDefaults(payload);
                 payload.putIfAbsent("taskName", title(type, payload));
                 payload.putIfAbsent("batchId", "batch_default");
                 payload.putIfAbsent("batchTitle", "发券批次");
