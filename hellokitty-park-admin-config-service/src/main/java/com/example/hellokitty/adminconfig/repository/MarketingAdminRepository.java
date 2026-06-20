@@ -197,12 +197,13 @@ public class MarketingAdminRepository {
         OffsetDateTime now = OffsetDateTime.now();
         String batchNo = firstText(text(request.get("batchNo")), text(request.get("importBatchNo")), "GEN_" + now.toInstant().toEpochMilli());
         request.put("importBatchNo", batchNo);
+        request.put("codePrefix", resolveCouponCodePrefix(request));
         List<MarketingAdminRecords.MarketingRecord> records = createCouponCodes(request, count, "self", "generate");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("batchId", text(request.get("batchId")));
         result.put("codeBatchId", firstText(text(request.get("batchId")), batchNo));
         result.put("batchNo", batchNo);
-        result.put("codePrefix", firstText(text(request.get("codePrefix")), "HKP"));
+        result.put("codePrefix", text(request.get("codePrefix")));
         result.put("taskStatus", "completed");
         result.put("syncStatus", "COMPLETED");
         result.put("generateTotal", count);
@@ -222,6 +223,7 @@ public class MarketingAdminRepository {
     public List<MarketingAdminRecords.MarketingRecord> importCodes(Map<String, Object> payload) {
         Map<String, Object> request = sanitizeCouponCodeImportPayload(mutablePayload(payload));
         int count = boundedCount(intValue(request.get("importTotal"), 1));
+        request.put("codePrefix", resolveCouponCodePrefix(request));
         return createCouponCodes(request, count, "thirdParty", "import");
     }
 
@@ -1667,6 +1669,7 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("codePrefix");
         next.remove("defaultCodeStatus");
         next.remove("successCount");
         next.remove("failedCount");
@@ -1676,11 +1679,28 @@ public class MarketingAdminRepository {
 
     private Map<String, Object> sanitizeCouponCodeImportPayload(Map<String, Object> payload) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
+        next.remove("codePrefix");
         next.remove("defaultCodeStatus");
         next.remove("fileName");
         next.remove("successCount");
         next.remove("failedCount");
         return next;
+    }
+
+    private String resolveCouponCodePrefix(Map<String, Object> payload) {
+        String seed = firstText(
+                text(payload.get("batchId")),
+                text(payload.get("codeBatchId")),
+                text(payload.get("batchNo")),
+                text(payload.get("importBatchNo")),
+                text(payload.get("externalBatchNo")),
+                "HKP"
+        );
+        String normalized = seed.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
+        if (!StringUtils.hasText(normalized)) {
+            return "HKP";
+        }
+        return normalized.length() > 12 ? normalized.substring(0, 12) : normalized;
     }
 
     private MarketingAdminRecords.MarketingRecord persist(

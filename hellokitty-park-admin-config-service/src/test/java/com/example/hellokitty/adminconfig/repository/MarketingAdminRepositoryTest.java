@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
@@ -132,7 +133,7 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
-    void generateCodesResultReturnsSummaryObject() throws Exception {
+    void generateCodesResultUsesServerOwnedCodePrefix() throws Exception {
         installRecordStore(Map.of());
 
         Map<String, Object> response = repository.generateCodesResult(Map.of(
@@ -143,13 +144,16 @@ class MarketingAdminRepositoryTest {
 
         assertThat(response.get("batchId")).isEqualTo("batch_1");
         assertThat(response.get("codeBatchId")).isEqualTo("batch_1");
-        assertThat(response.get("codePrefix")).isEqualTo("FAST");
+        assertThat(response.get("codePrefix")).isEqualTo("BATCH1");
         assertThat(response.get("taskStatus")).isEqualTo("completed");
         assertThat(response.get("syncStatus")).isEqualTo("COMPLETED");
         assertThat(response.get("createdCount")).isEqualTo(2);
         assertThat(response.get("successCount")).isEqualTo(2);
         assertThat(response.get("failCount")).isEqualTo(0);
         assertThat(response.get("createdCodeRecordIds")).asList().hasSize(2);
+        String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).get(0));
+        Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
+        assertThat(String.valueOf(codeRecord.get("couponNo"))).startsWith("BATCH1");
     }
 
     @Test
@@ -185,6 +189,23 @@ class MarketingAdminRepositoryTest {
         String codeRecordId = String.valueOf(((List<?>) response.get("createdCodeRecordIds")).getFirst());
         Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
         assertThat(codeRecord.get("codeStatus")).isEqualTo("unassigned");
+    }
+
+    @Test
+    void importCodesIgnoresRequestedCodePrefix() throws Exception {
+        installRecordStore(Map.of());
+
+        List<MarketingAdminRecords.MarketingRecord> records = repository.importCodes(new LinkedHashMap<>(Map.of(
+                "batchId", "batch_2",
+                "couponTemplateId", "coupon_template_1",
+                "importTotal", 1,
+                "codePrefix", "THIRD",
+                "providerName", "外部合作渠道"
+        )));
+
+        assertThat(records).hasSize(1);
+        assertThat(String.valueOf(records.getFirst().get("couponNo"))).startsWith("BATCH2");
+        assertThat(String.valueOf(records.getFirst().get("couponNo"))).doesNotStartWith("THIRD");
     }
 
     @Test
