@@ -507,7 +507,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 领券活动 | POST | `/api/admin-config/marketing/claim-activities` | `MarketingClaimActivityPayload` | `MarketingRecord` | 新增领券活动 |
 | 领券活动 | PATCH | `/api/admin-config/marketing/claim-activities/{id}/operation` | `MarketingClaimActivityOperationPayload` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步 |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks` | query `keyword?`, `taskStatus?`, `approvalStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询定向、分群、导入和自动化发券任务 |
-| 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务；`SINGLE` 单会员模式支持直接提交 `targetMobile`/`mobile`，后端会按手机号解析收件会员，不再要求前端显式填写会员编号 |
+| 发券任务 | POST | `/api/admin-config/marketing/issue-tasks` | `MarketingIssueTaskPayload` | `MarketingRecord` | 新增发券任务；`SINGLE` 单会员模式支持直接提交 `targetMobile`/`mobile`，后端会按手机号解析收件会员，不再要求前端显式填写会员编号；创建请求里的 `targetMemberNo/targetMemberName/memberVerifyStatus` 会被后端忽略 |
 | 发券任务 | PATCH | `/api/admin-config/marketing/issue-tasks/{id}/operation` | `MarketingIssueTaskOperationPayload` | `MarketingRecord` | 提交审批、审批通过、执行、暂停、重试和取消 |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks/{id}/recipients` | query `page/current=1`, `size/pageSize=20`, `status?`, `keyword?`, `chunkNo?` | `PageResult<MarketingRecord>` | 分页查询发券任务收件人，响应 `{ total, list }` |
 | 发券任务 | GET | `/api/admin-config/marketing/issue-tasks/{id}/failures` | query `page/current=1`, `size/pageSize=20`, `keyword?`, `chunkNo?` | `PageResult<MarketingRecord>` | 分页查询失败收件人，返回 `recipientStatus/failureReason/retryCount/couponNos/packageNos` |
