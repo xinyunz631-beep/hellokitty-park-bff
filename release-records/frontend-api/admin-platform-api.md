@@ -496,7 +496,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 三方券模板 | PUT | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}` | 同新增字段 | `ThirdPartyCouponRecord` | 编辑三方券模板 |
 | 三方券模板 | PATCH | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/operation` | `operation/operationType/action=enable/disable/archive`, `templateStatus?`, `remark?`, `operator?` | `ThirdPartyCouponRecord` | 变更模板运营状态；不触发智游宝、深大或 BFF worker |
 | 三方券批次 | GET | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches` | query `keyword?`, `batchStatus/status?`, `uploadStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 查询指定模板下的三方券导入批次 |
-| 三方券批次 | POST | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches` | `batchId?`, `batchName`, `providerBatchNo?`, `fileName/importFileName?`, `codes/codeRows/rows/items[]`, `operator?` | `ThirdPartyCouponRecord` | 创建导入批次并把请求里的真实券码写入 `admin_third_party_coupon_code`；空码或重复码进入上传失败快照 |
+| 三方券批次 | POST | `/api/admin-config/marketing/third-party-coupons/{thirdPartyCouponId}/batches` | `batchId?`, `batchName`, `providerBatchNo?`, `fileName/importFileName?`, `codes/codeRows/rows/items[]`, `operator?` | `ThirdPartyCouponRecord` | 创建导入批次并把请求里的真实券码写入 `admin_third_party_coupon_code`；后端忽略前端伪传的 `defaultCodeStatus/uploadStatus/syncStatus/successCount/failCount/failureCount` 以及行级 `codeStatus/status`，批次状态和码状态由后台状态机生成；空码或重复码进入上传失败快照 |
 | 三方券批次 | PATCH | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/operation` | `operation/operationType/action=pause/resume/close/void/archive`, `batchStatus?`, `remark?`, `operator?` | `ThirdPartyCouponRecord` | 变更批次状态；`void` 会作废本批次 `available/failed` 库存码 |
 | 三方券上传记录 | GET | `/api/admin-config/marketing/third-party-coupon-batches/{batchId}/upload-records` | query `keyword?`, `status/uploadStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<ThirdPartyCouponRecord>` | 查询批次导入上传记录和失败行快照 |
 | 三方券上传记录 | POST | `/api/admin-config/marketing/third-party-coupon-uploads/{uploadRecordId}/failures/export` | `operator?` | `ThirdPartyCouponRecord` | 根据上传失败快照生成 CSV 文件，返回 `exportId/downloadUrl/filePath/status=finished` |
@@ -546,6 +546,8 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - 券实例字段为 `couponNo/memberNo/memberName/memberPhone/couponTemplateId/batchId/issueTaskId/couponStatus/claimAt/lockedAt/redeemedAt/expiredAt/source`，其中 `memberPhone` 脱敏。
 - 三方券库存接口是管理后台库存域：写入 `admin_third_party_coupon_*` 表，不写 `crm_member_coupon_instance`、不创建 CRM 发券任务、不触发 BFF worker，也不对接智游宝/深大供应商 API。
 - 三方券批次 POST 只导入请求中真实提供的 `codes/codeRows/rows/items[]`，不会自动生成或 mock 券码；导入失败明细和码清单导出会生成真实 CSV 文件并记录导出任务。
+- `POST /marketing/third-party-coupons/{thirdPartyCouponId}/batches` 会忽略前端伪传的顶层状态和统计字段 `defaultCodeStatus/uploadStatus/syncStatus/successCount/failCount/failureCount`，并清掉 `codes[]` 行级 `codeStatus/status`；批次创建时固定先落 `batchStatus=draft/uploadStatus=processing`，成功写入的三方券码固定按 `codeStatus=available` 入库。
+- 该行为已随 `727eecf` 发布到 UAT；部署脚本内 `127.0.0.1:8086/actuator/health` 返回 `{"groups":["liveness","readiness"],"status":"UP"}`，匿名 `GET /api/admin-config/marketing/third-party-coupons?page=1&size=1` 和 `POST /api/admin-config/marketing/third-party-coupons/tpc-smoke/batches` 均返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 - 该接口是管理后台配置接口，必须携带后台控制台 `Authorization: Bearer <accessToken>`；不使用小程序 BFF token，也不要求小程序签名。
 - 小程序会员相关当前用户身份仍只能由 BFF token 服务端转换；营销管理端不得要求前端提交或读取会员内部标识。
 
