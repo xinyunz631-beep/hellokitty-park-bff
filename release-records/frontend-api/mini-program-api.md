@@ -125,8 +125,8 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员 |
-| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成商城真实收藏链路 Redis 计数 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成商城真实收藏链路 Redis 计数 |
 | CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `BffCrmMemberProfileView` | 保存会员资料；当前会员由 token 决定 |
 | CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<BffCrmMemberAddressView>` | 地址列表；不返回 memberNo |
 | CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `BffCrmMemberAddressView` | 新增或编辑地址 |
