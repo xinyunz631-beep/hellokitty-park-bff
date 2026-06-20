@@ -1756,11 +1756,15 @@ public class MarketingAdminRepository {
                                 ISSUE_TASK_COUPON_PACKAGE_UNSUPPORTED_MESSAGE
                         );
                     }
-                    int quantity = Math.max(1, intValue(firstNonNull(
+                    Object rawQuantity = firstNonNull(
                             itemPayload.get("sendNumber"),
                             itemPayload.get("quantity"),
                             itemPayload.get("count")
-                    ), 1)) * copies;
+                    );
+                    int quantity = Math.max(1, intValue(rawQuantity, 1));
+                    if (rawQuantity == null) {
+                        quantity = quantity * copies;
+                    }
                     items.add(new CouponIssueItem(
                             firstText(text(itemPayload.get("couponTemplateId")), text(itemPayload.get("templateId")), text(payload.get("couponTemplateId")), "coupon_template"),
                             firstText(

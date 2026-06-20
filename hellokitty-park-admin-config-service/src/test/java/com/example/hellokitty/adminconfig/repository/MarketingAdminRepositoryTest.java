@@ -509,6 +509,40 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void grantMemberCouponAssetIssueItemsDoesNotDoubleCountQuantity() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.findMemberProfileByMemberNo("MBR-001"))
+                .thenReturn(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001"));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueRecipient(anyString(), anyString(), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), anyString(), anyString(), anyString(), eq("COUPON_ISSUED"),
+                eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.grantMemberCouponAsset("MBR-001", Map.of(
+                "couponTemplateId", "coupon_tpl_1",
+                "batchId", "batch_1",
+                "sendNumber", 2,
+                "issueItems", List.of(Map.of(
+                        "itemType", "coupon",
+                        "couponTemplateId", "coupon_tpl_1",
+                        "couponBatchId", "batch_1",
+                        "sendNumber", 2
+                ))
+        ));
+
+        verify(mapper, times(2)).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any());
+        assertThat(response.get("successCount")).isEqualTo(2);
+        assertThat(response.get("couponNos")).asList().hasSize(2);
+    }
+
+    @Test
     void grantPackageRejectsMemberWithoutExternalUserId() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_package", "package_1"),
