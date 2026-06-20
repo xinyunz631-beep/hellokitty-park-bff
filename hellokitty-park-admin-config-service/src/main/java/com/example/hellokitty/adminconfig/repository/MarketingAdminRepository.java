@@ -2953,11 +2953,16 @@ public class MarketingAdminRepository {
     private List<String> recipientPhones(Map<String, Object> payload) {
         LinkedHashSet<String> phones = new LinkedHashSet<>();
         addPhone(phones, payload.get("mobile"));
+        addPhone(phones, payload.get("targetMobile"));
         addPhone(phones, payload.get("phone"));
+        addPhone(phones, payload.get("targetPhone"));
         addPhone(phones, payload.get("memberPhone"));
+        addPhone(phones, payload.get("targetMemberPhone"));
         addPhone(phones, payload.get("phoneNumber"));
         addPhoneValues(phones, payload.get("mobiles"));
+        addPhoneValues(phones, payload.get("targetMobiles"));
         addPhoneValues(phones, payload.get("phones"));
+        addPhoneValues(phones, payload.get("targetPhones"));
         addPhoneValues(phones, payload.get("memberPhones"));
         addPhoneValues(phones, payload.get("phoneList"));
         addPhoneValues(phones, payload.get("recipientPhones"));

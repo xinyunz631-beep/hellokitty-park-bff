@@ -470,6 +470,49 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void executeSmallIssueTaskAcceptsTargetMobileAsRecipientSource() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_issue_task", "task_target_mobile"),
+                new LinkedHashMap<>(Map.of(
+                        "taskId", "task_target_mobile",
+                        "taskName", "单会员发券",
+                        "issueMode", "SINGLE",
+                        "couponTemplateId", "coupon_tpl_1",
+                        "batchId", "batch_1",
+                        "targetMobile", "13800138000",
+                        "taskStatus", "waiting",
+                        "approvalStatus", "approved"
+                ))
+        ));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.findMemberProfilesByPhones(List.of("13800138000")))
+                .thenReturn(List.of(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001")));
+        when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueRecipient(anyString(), eq("task_target_mobile"), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_1"), eq("SUCCESS"), any(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), eq("task_target_mobile"), anyString(), anyString(), eq("COUPON_ISSUED"),
+                eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.patchStatus(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                "task_target_mobile",
+                Map.of("operation", "execute")
+        );
+
+        assertThat(response.get("taskStatus")).isEqualTo("completed");
+        assertThat(response.get("syncStatus")).isEqualTo("COMPLETED");
+        assertThat(response.get("successCount")).isEqualTo(1);
+        assertThat(response.get("failCount")).isEqualTo(0);
+        verify(mapper).findMemberProfilesByPhones(List.of("13800138000"));
+        verify(mapper).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
+                anyString(), eq("AVAILABLE"), any(), any(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
     void createCouponTemplateSyncsPromotionTargetIdsStackingPolicyAndDiscountFields() throws Exception {
         installRecordStore(Map.of());
         when(mapper.upsertPromotionCouponTemplate(
