@@ -528,12 +528,20 @@ class MarketingAdminRepositoryTest {
                         "targetMobile", "13800138000",
                         "targetMemberNo", "MBR-001",
                         "targetMemberName", "顾悠悠",
-                        "memberVerifyStatus", "matched"
+                        "memberVerifyStatus", "matched",
+                        "importFileName", "legacy-import.xlsx",
+                        "memberFileList", List.of(Map.of("name", "legacy-import.xlsx"))
                 ))
         );
 
         assertThat(String.valueOf(response.get("targetMobile"))).contains("138").contains("8000");
-        assertThat(response).doesNotContainKeys("targetMemberNo", "targetMemberName", "memberVerifyStatus");
+        assertThat(response).doesNotContainKeys(
+                "targetMemberNo",
+                "targetMemberName",
+                "memberVerifyStatus",
+                "importFileName",
+                "memberFileList"
+        );
         assertThat(response.get("approvalStatus")).isEqualTo("draft");
         assertThat(response.get("taskStatus")).isEqualTo("waiting");
     }

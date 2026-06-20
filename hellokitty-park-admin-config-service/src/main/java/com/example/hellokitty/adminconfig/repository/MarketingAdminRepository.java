@@ -990,6 +990,8 @@ public class MarketingAdminRepository {
         payload.remove("targetMemberNo");
         payload.remove("targetMemberName");
         payload.remove("memberVerifyStatus");
+        payload.remove("importFileName");
+        payload.remove("memberFileList");
     }
 
     private Map<String, Object> sanitizeCouponCodeGeneratePayload(Map<String, Object> payload) {
