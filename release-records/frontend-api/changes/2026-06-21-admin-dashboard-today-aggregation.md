@@ -1,0 +1,55 @@
+# 管理后台工作台概览接入当日真实聚合
+
+## 基本信息
+
+- 日期：2026-06-21
+- 分支：uat
+- 提交：待提交
+- 发布环境：UAT 待发布
+- 影响端：后端管理平台、hkp-admin
+- 变更类型：行为变更 / 响应数据来源修复 / 无新增路径
+
+## 变更摘要
+
+`GET /api/admin-config/dashboard/overview` 原先只返回空数组结构，导致工作台接口 200 但图表无数据；本次改为从真实订单、票务核销、售后、物流、评价、风控和会员表按当日窗口聚合，并对前端图表必要维度做零填充。
+
+## 涉及接口
+
+| 方法 | Path | 变更前 | 变更后 | 前端动作 |
+| --- | --- | --- | --- | --- |
+| GET | `/api/admin-config/dashboard/overview` | `metrics`、`trafficTrend`、`channelOrders`、`businessRevenue`、`attractionRanks`、`moduleHealth`、`todos` 均为空数组 | 返回当日真实聚合数据；无订单或无收入时，趋势、渠道、业态和健康度仍返回固定维度零值数据 | 不需要改路径或字段；前端刷新即可展示真实空态或真实聚合值 |
+| GET | `/api/dashboard/overview` | 兼容旧路径，同样为空数组 | 兼容旧路径，同样返回当日真实聚合数据 | 旧调用可继续使用，但 hkp-admin 应优先走 `/api/admin-config/**` |
+
+## 请求变化
+
+- 新增字段：无
+- 删除字段：无
+- 必填变化：无
+- Header/鉴权变化：无，仍由管理端网关或 admin-config 鉴权链路控制
+
+## 响应变化
+
+- 新增字段：无
+- 删除字段：无
+- 业务码/错误码：无变化，成功仍为 `success=true`、`code=OK`
+- 数据行为：
+  - `metrics` 固定返回工作台指标卡，包含今日订单、支付订单、支付金额、待入园、今日入园、售后待审、待发货、评价待审、会员新增。
+  - `trafficTrend` 固定返回 `00:00` 到 `23:00` 的 `线上订单` 和 `入园人次` 两类折线点，缺失小时补 `0`。
+  - `channelOrders` 固定返回小程序、微信渠道、OTA、后台录入、线下渠道，缺失渠道补 `0`。
+  - `businessRevenue` 固定返回票务、酒店、商城、餐饮，金额单位保持“分”，前端继续按现有逻辑除以 100 展示人民币。
+  - `attractionRanks` 返回当日已核销票务项目 Top 5；当日无核销时可为空数组。
+  - `moduleHealth` 固定返回票务中心、订单中心、在线商城、售后服务、会员中心。
+  - `todos` 仅在有待处理事项时返回，否则为空数组。
+
+## 前端改造
+
+- 是否需要改造：否。
+- 改造点：无，响应字段结构与 hkp-admin 当前 `DashboardOverview` 类型保持一致。
+- 兼容策略：后端保留 `/api/dashboard/overview` 旧路径兼容，但管理端正式路径仍为 `/api/admin-config/dashboard/overview`。
+
+## 验证记录
+
+- 环境：本地
+- 请求：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile`
+- 结果：通过
+- 备注：UAT 发布后补充真实接口验证结果。

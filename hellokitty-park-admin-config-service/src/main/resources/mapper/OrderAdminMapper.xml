@@ -112,6 +112,49 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="DashboardSummaryRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$DashboardSummaryRow">
+        <constructor>
+            <arg column="total_orders" javaType="_long"/>
+            <arg column="paid_orders" javaType="_long"/>
+            <arg column="pending_payment_orders" javaType="_long"/>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="ticket_orders" javaType="_long"/>
+            <arg column="mall_orders" javaType="_long"/>
+            <arg column="hotel_orders" javaType="_long"/>
+            <arg column="dining_orders" javaType="_long"/>
+            <arg column="pending_entry_count" javaType="_long"/>
+            <arg column="entered_count" javaType="_long"/>
+            <arg column="pending_aftersales" javaType="_long"/>
+            <arg column="pending_logistics" javaType="_long"/>
+            <arg column="pending_reviews" javaType="_long"/>
+            <arg column="risk_orders" javaType="_long"/>
+            <arg column="new_members" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="DashboardTrendRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$DashboardTrendRow">
+        <constructor>
+            <arg column="hour_value" javaType="_int"/>
+            <arg column="value" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="DashboardDimensionRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$DashboardDimensionRow">
+        <constructor>
+            <arg column="dimension" javaType="java.lang.String"/>
+            <arg column="orders" javaType="_long"/>
+            <arg column="amount_cent" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="DashboardRankRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$DashboardRankRow">
+        <constructor>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="access_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="WorkbenchSummaryRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$WorkbenchSummaryRow">
         <constructor>
             <arg column="pending_payment_count" javaType="_long"/>
@@ -1743,5 +1786,163 @@
                COALESCE((SELECT COUNT(1) FROM admin_order_aftersale WHERE deleted = FALSE AND aftersale_status = 'pendingReview'), 0) AS pending_aftersales,
                COALESCE((SELECT COUNT(1) FROM admin_order_logistics WHERE deleted = FALSE AND logistics_status IN ('pendingShipment', 'exception')), 0) AS pending_logistics,
                COALESCE((SELECT COUNT(1) FROM admin_order_review WHERE deleted = FALSE AND review_status = 'pendingReview'), 0) AS pending_reviews
+    </select>
+
+    <select id="dashboardSummary" resultMap="DashboardSummaryRowMap">
+        SELECT COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS total_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                      AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+                      AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+               ), 0) AS paid_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PENDING_PAYMENT', 'PAYING')
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS pending_payment_orders,
+               COALESCE((
+                   SELECT SUM(o.payable_amount_cent)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                      AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+                      AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+               ), 0) AS paid_amount_cent,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.scene_type = 'TICKET'
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS ticket_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.scene_type = 'MALL'
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS mall_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.scene_type = 'HOTEL'
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS hotel_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM park_order o
+                    WHERE o.deleted = FALSE
+                      AND o.scene_type = 'DINING'
+                      AND o.created_at &gt;= #{startAt}
+                      AND o.created_at &lt; #{endExclusive}
+               ), 0) AS dining_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM admin_ticket_instance t
+                    WHERE t.deleted = FALSE
+                      AND t.status IN ('unused', 'partiallyUsed')
+                      AND t.visit_date = CAST(#{startAt} AS date)
+               ), 0) AS pending_entry_count,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM admin_ticket_instance_operation_log l
+                    WHERE l.operation_type = 'verify'
+                      AND l.operation_status = 'success'
+                      AND l.operated_at &gt;= #{startAt}
+                      AND l.operated_at &lt; #{endExclusive}
+               ), 0) AS entered_count,
+               COALESCE((SELECT COUNT(1) FROM admin_order_aftersale WHERE deleted = FALSE AND aftersale_status = 'pendingReview'), 0) AS pending_aftersales,
+               COALESCE((SELECT COUNT(1) FROM admin_order_logistics WHERE deleted = FALSE AND logistics_status IN ('pendingShipment', 'exception')), 0) AS pending_logistics,
+               COALESCE((SELECT COUNT(1) FROM admin_order_review WHERE deleted = FALSE AND review_status = 'pendingReview'), 0) AS pending_reviews,
+               COALESCE((SELECT COUNT(1) FROM admin_order_risk WHERE deleted = FALSE AND risk_status IN ('pending', 'processing')), 0) AS risk_orders,
+               COALESCE((
+                   SELECT COUNT(1)
+                     FROM crm_member_profile p
+                    WHERE p.deleted = FALSE
+                      AND p.created_at &gt;= #{startAt}
+                      AND p.created_at &lt; #{endExclusive}
+               ), 0) AS new_members
+    </select>
+
+    <select id="dashboardOrderTrend" resultMap="DashboardTrendRowMap">
+        SELECT CAST(EXTRACT(HOUR FROM o.created_at AT TIME ZONE 'Asia/Shanghai') AS INTEGER) AS hour_value,
+               COUNT(1) AS value
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND o.created_at &gt;= #{startAt}
+           AND o.created_at &lt; #{endExclusive}
+         GROUP BY hour_value
+         ORDER BY hour_value
+    </select>
+
+    <select id="dashboardEntryTrend" resultMap="DashboardTrendRowMap">
+        SELECT CAST(EXTRACT(HOUR FROM l.operated_at AT TIME ZONE 'Asia/Shanghai') AS INTEGER) AS hour_value,
+               COUNT(1) AS value
+          FROM admin_ticket_instance_operation_log l
+         WHERE l.operation_type = 'verify'
+           AND l.operation_status = 'success'
+           AND l.operated_at &gt;= #{startAt}
+           AND l.operated_at &lt; #{endExclusive}
+         GROUP BY hour_value
+         ORDER BY hour_value
+    </select>
+
+    <select id="dashboardChannelOrders" resultMap="DashboardDimensionRowMap">
+        SELECT <include refid="FrontendChannelExpression"/> AS dimension,
+               COUNT(1) AS orders,
+               COALESCE(SUM(
+                   CASE WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                        THEN o.payable_amount_cent
+                        ELSE 0
+                   END
+               ), 0) AS amount_cent
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND o.created_at &gt;= #{startAt}
+           AND o.created_at &lt; #{endExclusive}
+         GROUP BY <include refid="FrontendChannelExpression"/>
+         ORDER BY orders DESC, amount_cent DESC
+    </select>
+
+    <select id="dashboardBusinessRevenue" resultMap="DashboardDimensionRowMap">
+        SELECT <include refid="BusinessTypeExpression"/> AS dimension,
+               COUNT(1) AS orders,
+               COALESCE(SUM(o.payable_amount_cent), 0) AS amount_cent
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+           AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+           AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+         GROUP BY <include refid="BusinessTypeExpression"/>
+         ORDER BY amount_cent DESC, orders DESC
+    </select>
+
+    <select id="dashboardAttractionRanks" resultMap="DashboardRankRowMap">
+        SELECT COALESCE(NULLIF(t.product_code, ''), NULLIF(t.product_id, ''), 'unknown') AS item_id,
+               COALESCE(NULLIF(t.product_name, ''), NULLIF(t.product_code, ''), NULLIF(t.product_id, ''), '未知票务项目') AS item_name,
+               COALESCE(SUM(GREATEST(t.used_times, 0)), 0) AS access_count
+          FROM admin_ticket_instance t
+         WHERE t.deleted = FALSE
+           AND t.last_verified_at &gt;= #{startAt}
+           AND t.last_verified_at &lt; #{endExclusive}
+         GROUP BY item_id, item_name
+         ORDER BY access_count DESC, item_name ASC
+         LIMIT 5
     </select>
 </mapper>

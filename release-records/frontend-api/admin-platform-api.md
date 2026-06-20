@@ -152,7 +152,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 业务域摘要 | GET | `/api/admin-config/domains/summary` | 无 | `List<DomainSummary>` | 管理端工作台和模块页使用的业务域入口摘要；旧路径 `/api/domains/summary` 继续兼容 |
 | 发布状态 | GET | `/api/admin-config/domains/publish-statuses` | 无 | `List<PublishStatusOption>` | 管理端统一发布生命周期枚举；旧路径 `/api/domains/publish-statuses` 继续兼容 |
-| 工作台概览 | GET | `/api/admin-config/dashboard/overview` | 无 | `DashboardOverview` | 管理端首页实时总览数据，空数据由后端返回空数组；旧路径 `/api/dashboard/overview` 继续兼容 |
+| 工作台概览 | GET | `/api/admin-config/dashboard/overview` | 无 | `DashboardOverview` | 管理端首页实时总览按当日窗口聚合订单、收入、入园、待办和模块健康度；`trafficTrend` 固定返回 24 小时 x 2 类目，`channelOrders`、`businessRevenue` 固定维度零填充，避免无业务数据时图表空白；旧路径 `/api/dashboard/overview` 继续兼容 |
 | 模块记录 | GET | `/api/admin-config/modules/{moduleKey}/records` | path `moduleKey`，query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<BusinessRecord>` | 管理端模块扩展记录列表；旧路径 `/api/modules/{moduleKey}/records` 继续兼容 |
 | 模块记录 | POST | `/api/admin-config/modules/{moduleKey}/records` | path `moduleKey`，JSON `BusinessRecord` 部分字段 | `BusinessRecord` | 新增模块扩展记录，保存到系统配置 tasks 快照；旧路径 `/api/modules/{moduleKey}/records` 继续兼容 |
 

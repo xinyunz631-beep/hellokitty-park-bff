@@ -122,6 +122,11 @@ public class OrderAdminService {
         return orderAdminRepository.analyticsInsights(keyword, category, status);
     }
 
+    @RateLimited(resource = "admin-config-dashboard-overview")
+    public Map<String, Object> dashboardOverview() {
+        return orderAdminRepository.dashboardOverview();
+    }
+
     @RateLimited(resource = "admin-config-order-workbench")
     public Map<String, Object> workbench(String startAt, String endAt, String businessType, String channel) {
         return orderAdminRepository.workbench(startAt, endAt, businessType, channel);

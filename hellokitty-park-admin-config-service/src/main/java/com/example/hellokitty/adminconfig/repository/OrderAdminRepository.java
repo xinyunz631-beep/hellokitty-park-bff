@@ -3,6 +3,10 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardDimensionRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardRankRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardTrendRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
@@ -450,6 +454,27 @@ public class OrderAdminRepository {
                 .filter(item -> normalizedKeyword == null || contains(item.get("title"), normalizedKeyword) || contains(item.get("metricName"), normalizedKeyword))
                 .toList();
         return new PageResult<>(filtered.size(), filtered);
+    }
+
+    public Map<String, Object> dashboardOverview() {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        OffsetDateTime startAt = now.toLocalDate().atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime endExclusive = startAt.plusDays(1);
+        DashboardSummaryRow summary = orderAdminMapper.dashboardSummary(startAt, endExclusive);
+        LinkedHashMap<String, Object> overview = new LinkedHashMap<>();
+        overview.put("updatedAt", formatTime(now));
+        overview.put("metrics", dashboardMetrics(summary));
+        overview.put("trafficTrend", dashboardTrafficTrend(
+                now,
+                orderAdminMapper.dashboardOrderTrend(startAt, endExclusive),
+                orderAdminMapper.dashboardEntryTrend(startAt, endExclusive)
+        ));
+        overview.put("channelOrders", dashboardChannelOrders(startAt, endExclusive));
+        overview.put("businessRevenue", dashboardBusinessRevenue(startAt, endExclusive));
+        overview.put("attractionRanks", dashboardAttractionRanks(startAt, endExclusive));
+        overview.put("moduleHealth", dashboardModuleHealth(summary));
+        overview.put("todos", dashboardTodos(summary));
+        return overview;
     }
 
     public Map<String, Object> workbench(String startAt, String endAt, String businessType, String channel) {
@@ -1233,6 +1258,197 @@ public class OrderAdminRepository {
                 memberLevel("订单会员", summary.totalOrders(), 100, 0, 0)
         ));
         return view;
+    }
+
+    private List<Map<String, Object>> dashboardMetrics(DashboardSummaryRow summary) {
+        return List.of(
+                dashboardMetric("orders", "今日订单", summary.totalOrders(), "单", "当日创建订单"),
+                dashboardMetric("tickets", "支付订单", summary.paidOrders(), "单", "当日支付订单"),
+                dashboardMetric("revenue", "支付金额", summary.paidAmountCent() / 100.0, "元", "当日实收金额"),
+                dashboardMetric("pendingEntry", "待入园", summary.pendingEntryCount(), "张", "今日未核销票码"),
+                dashboardMetric("visitors", "今日入园", summary.enteredCount(), "人次", "今日票码核销"),
+                dashboardMetric("refundPending", "售后待审", summary.pendingAftersales(), "单", "待审核售后"),
+                dashboardMetric("pendingShip", "待发货", summary.pendingLogistics(), "单", "待处理物流"),
+                dashboardMetric("reviews", "评价待审", summary.pendingReviews(), "条", "待审核评价"),
+                dashboardMetric("members", "会员新增", summary.newMembers(), "人", "当日新增会员")
+        );
+    }
+
+    private Map<String, Object> dashboardMetric(String key, String title, Number value, String suffix, String description) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("key", key);
+        item.put("title", title);
+        item.put("value", value);
+        item.put("suffix", suffix);
+        item.put("trend", "实时");
+        item.put("trendDirection", "up");
+        item.put("description", description);
+        return item;
+    }
+
+    private List<Map<String, Object>> dashboardTrafficTrend(
+            OffsetDateTime now,
+            List<DashboardTrendRow> orderRows,
+            List<DashboardTrendRow> entryRows
+    ) {
+        Map<Integer, Long> ordersByHour = trendByHour(orderRows);
+        Map<Integer, Long> entriesByHour = trendByHour(entryRows);
+        List<Map<String, Object>> points = new ArrayList<>();
+        int currentHour = now.getHour();
+        for (int hour = 0; hour < 24; hour++) {
+            String time = String.format(Locale.ROOT, "%02d:00", hour);
+            long orderValue = hour <= currentHour ? ordersByHour.getOrDefault(hour, 0L) : 0L;
+            long entryValue = hour <= currentHour ? entriesByHour.getOrDefault(hour, 0L) : 0L;
+            points.add(dashboardTrendPoint(time, "线上订单", orderValue));
+            points.add(dashboardTrendPoint(time, "入园人次", entryValue));
+        }
+        return points;
+    }
+
+    private Map<Integer, Long> trendByHour(List<DashboardTrendRow> rows) {
+        LinkedHashMap<Integer, Long> result = new LinkedHashMap<>();
+        for (DashboardTrendRow row : rows) {
+            result.put(row.hourValue(), row.value());
+        }
+        return result;
+    }
+
+    private Map<String, Object> dashboardTrendPoint(String time, String category, long value) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("time", time);
+        item.put("category", category);
+        item.put("value", value);
+        return item;
+    }
+
+    private List<Map<String, Object>> dashboardChannelOrders(OffsetDateTime startAt, OffsetDateTime endExclusive) {
+        Map<String, DashboardDimensionRow> rows = dimensionRows(orderAdminMapper.dashboardChannelOrders(startAt, endExclusive));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String channel : List.of("miniProgram", "wechat", "ota", "admin", "offline")) {
+            DashboardDimensionRow row = rows.get(channel);
+            LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+            item.put("channel", channelLabel(channel));
+            item.put("orders", row == null ? 0 : row.orders());
+            item.put("amount", row == null ? 0 : row.amountCent());
+            result.add(item);
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> dashboardBusinessRevenue(OffsetDateTime startAt, OffsetDateTime endExclusive) {
+        Map<String, DashboardDimensionRow> rows = dimensionRows(orderAdminMapper.dashboardBusinessRevenue(startAt, endExclusive));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String businessType : List.of("ticket", "hotel", "mall", "dining")) {
+            DashboardDimensionRow row = rows.get(businessType);
+            LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+            item.put("category", businessTypeLabel(businessType));
+            item.put("value", row == null ? 0 : row.amountCent());
+            result.add(item);
+        }
+        return result;
+    }
+
+    private Map<String, DashboardDimensionRow> dimensionRows(List<DashboardDimensionRow> rows) {
+        LinkedHashMap<String, DashboardDimensionRow> result = new LinkedHashMap<>();
+        for (DashboardDimensionRow row : rows) {
+            result.put(row.dimension(), row);
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> dashboardAttractionRanks(OffsetDateTime startAt, OffsetDateTime endExclusive) {
+        return orderAdminMapper.dashboardAttractionRanks(startAt, endExclusive).stream()
+                .map(this::dashboardAttractionRank)
+                .toList();
+    }
+
+    private Map<String, Object> dashboardAttractionRank(DashboardRankRow row) {
+        long accessCount = row.accessCount();
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("id", row.itemId());
+        item.put("name", row.itemName());
+        item.put("area", "票务项目");
+        item.put("accessCount", accessCount);
+        item.put("likeCount", 0);
+        item.put("waitingMinutes", 0);
+        item.put("status", crowdStatus(accessCount));
+        return item;
+    }
+
+    private List<Map<String, Object>> dashboardModuleHealth(DashboardSummaryRow summary) {
+        return List.of(
+                moduleHealth("票务中心", "票务运营", summary.pendingEntryCount()),
+                moduleHealth("订单中心", "订单运营", summary.pendingPaymentOrders() + summary.riskOrders()),
+                moduleHealth("在线商城", "商城运营", summary.pendingLogistics()),
+                moduleHealth("售后服务", "客服运营", summary.pendingAftersales()),
+                moduleHealth("会员中心", "会员运营", 0)
+        );
+    }
+
+    private Map<String, Object> moduleHealth(String moduleName, String owner, long riskCount) {
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("moduleName", moduleName);
+        item.put("percent", healthPercent(riskCount));
+        item.put("owner", owner);
+        item.put("riskCount", riskCount);
+        return item;
+    }
+
+    private int healthPercent(long riskCount) {
+        return (int) Math.max(60, Math.min(100, 100 - riskCount * 5));
+    }
+
+    private List<Map<String, Object>> dashboardTodos(DashboardSummaryRow summary) {
+        List<Map<String, Object>> todos = new ArrayList<>();
+        appendDashboardTodo(todos, summary.pendingPaymentOrders(), "待支付订单需要跟进", "订单中心", "中");
+        appendDashboardTodo(todos, summary.pendingEntryCount(), "今日未核销票码待入园", "票务中心", "中");
+        appendDashboardTodo(todos, summary.pendingAftersales(), "售后申请待审核", "售后服务", "高");
+        appendDashboardTodo(todos, summary.pendingLogistics(), "商城物流待处理", "在线商城", "中");
+        appendDashboardTodo(todos, summary.pendingReviews(), "用户评价待审核", "评价审核", "低");
+        appendDashboardTodo(todos, summary.riskOrders(), "风险订单待处理", "财务风控", "高");
+        return todos;
+    }
+
+    private void appendDashboardTodo(List<Map<String, Object>> todos, long count, String title, String moduleName, String priority) {
+        if (count <= 0) {
+            return;
+        }
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("id", "dashboard_todo_" + todos.size());
+        item.put("title", title + "：" + count);
+        item.put("moduleName", moduleName);
+        item.put("priority", priority);
+        item.put("dueTime", "今日处理");
+        todos.add(item);
+    }
+
+    private String channelLabel(String channel) {
+        return switch (channel) {
+            case "wechat" -> "微信渠道";
+            case "ota" -> "OTA";
+            case "admin" -> "后台录入";
+            case "offline" -> "线下渠道";
+            default -> "小程序";
+        };
+    }
+
+    private String businessTypeLabel(String businessType) {
+        return switch (businessType) {
+            case "hotel" -> "酒店";
+            case "mall" -> "商城";
+            case "dining" -> "餐饮";
+            default -> "票务";
+        };
+    }
+
+    private String crowdStatus(long accessCount) {
+        if (accessCount >= 500) {
+            return "拥挤";
+        }
+        if (accessCount >= 100) {
+            return "繁忙";
+        }
+        return "平稳";
     }
 
     private LinkedHashMap<String, Object> baseInsight(String id, String title, String category, String metricName, Number value, String status) {

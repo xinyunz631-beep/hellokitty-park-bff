@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.repository.AdminSystemConfigRepository;
+import com.example.hellokitty.adminconfig.service.OrderAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -49,8 +50,14 @@ public class AdminLegacyPlatformController {
 
     private final AdminSystemConfigRepository systemConfigRepository;
 
-    public AdminLegacyPlatformController(AdminSystemConfigRepository systemConfigRepository) {
+    private final OrderAdminService orderAdminService;
+
+    public AdminLegacyPlatformController(
+            AdminSystemConfigRepository systemConfigRepository,
+            OrderAdminService orderAdminService
+    ) {
         this.systemConfigRepository = systemConfigRepository;
+        this.orderAdminService = orderAdminService;
     }
 
     @GetMapping("/api/content/{resourceType}")
@@ -150,19 +157,10 @@ public class AdminLegacyPlatformController {
     }
 
     @GetMapping({"/api/dashboard/overview", "/api/admin-config/dashboard/overview"})
-    @Operation(summary = "兼容管理端首页概览", description = "返回真实接口结构，空数据由后端明确给出，支持 admin-config 标准路径。")
+    @Operation(summary = "兼容管理端首页概览", description = "返回当日订单、收入、履约和待办聚合数据，支持 admin-config 标准路径。")
     public ApiResponse<Map<String, Object>> dashboardOverview() {
         log.info("兼容查询管理端首页概览");
-        Map<String, Object> overview = new LinkedHashMap<>();
-        overview.put("updatedAt", nowText());
-        overview.put("metrics", List.of());
-        overview.put("trafficTrend", List.of());
-        overview.put("channelOrders", List.of());
-        overview.put("businessRevenue", List.of());
-        overview.put("attractionRanks", List.of());
-        overview.put("moduleHealth", List.of());
-        overview.put("todos", List.of());
-        return ApiResponse.ok(overview);
+        return ApiResponse.ok(orderAdminService.dashboardOverview());
     }
 
     @GetMapping({"/api/modules/{moduleKey}/records", "/api/admin-config/modules/{moduleKey}/records"})

@@ -163,6 +163,36 @@ public interface OrderAdminMapper {
 
     AnalyticsSummaryRow analyticsSummary();
 
+    DashboardSummaryRow dashboardSummary(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<DashboardTrendRow> dashboardOrderTrend(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<DashboardTrendRow> dashboardEntryTrend(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<DashboardDimensionRow> dashboardChannelOrders(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<DashboardDimensionRow> dashboardBusinessRevenue(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<DashboardRankRow> dashboardAttractionRanks(
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
     WorkbenchSummaryRow workbenchSummary(
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
@@ -404,6 +434,45 @@ public interface OrderAdminMapper {
             long pendingAftersales,
             long pendingLogistics,
             long pendingReviews
+    ) {
+    }
+
+    record DashboardSummaryRow(
+            long totalOrders,
+            long paidOrders,
+            long pendingPaymentOrders,
+            long paidAmountCent,
+            long ticketOrders,
+            long mallOrders,
+            long hotelOrders,
+            long diningOrders,
+            long pendingEntryCount,
+            long enteredCount,
+            long pendingAftersales,
+            long pendingLogistics,
+            long pendingReviews,
+            long riskOrders,
+            long newMembers
+    ) {
+    }
+
+    record DashboardTrendRow(
+            int hourValue,
+            long value
+    ) {
+    }
+
+    record DashboardDimensionRow(
+            String dimension,
+            long orders,
+            long amountCent
+    ) {
+    }
+
+    record DashboardRankRow(
+            String itemId,
+            String itemName,
+            long accessCount
     ) {
     }
 
