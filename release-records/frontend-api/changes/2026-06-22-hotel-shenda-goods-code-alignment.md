@@ -38,3 +38,21 @@ UAT 酒店 mock 套票联调时，酒店订单支付后的深大上报仍把 `ho
    - `thirdparty_api_call_log.vendor=SHENDA`
    - `request_payload.GoodsInfo[0].goodscode` 应为房型价规配置的真实深大码
    - 不再出现 `未找到编码为：HKP-HOTEL-001的商品`
+
+## UAT 回读
+
+1. UAT 房型价规已配置深大真实商品码：
+   - `rate_suite_ticket_bundle -> benefitItems[].shendaGoodsCode=4022846961`
+   - `rate_family_ticket_bundle -> benefitItems[].shendaGoodsCode=4022846961`
+   - `rate_family_breakfast -> benefitItems[].shendaGoodsCode=4022846961`
+2. 发布后机内重放酒店下单：
+   - `POST http://127.0.0.1:8081/api/order/orders/confirm?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y`
+   - `POST http://127.0.0.1:8081/api/order/orders/unified?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&platform=WECHAT&appId=wx72b9e08ce45d3e79&externalUserId=ob7513fb5vN_2SF-bngc9tYyuG7Y`
+3. 新测试单 `HTL202606220236418262F8D0` 的 `park_order_item.attributes` 已返回：
+   - `ratePlanId=rate_suite_ticket_bundle`
+   - `roomTypeId=room_kitty_suite`
+   - `shendaGoodsCode=4022846961`
+4. 为避免残留未支付测试单，已调用：
+   - `POST http://127.0.0.1:8081/api/order/orders/HTL202606220236418262F8D0/cancel?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y`
+   - 回读结果：`park_order.order_status=CANCELED`
+   - 对应库存锁 `HKP-HOTEL-001~room_kitty_suite~rate_suite_ticket_bundle~2026-06-22` 已变为 `RELEASED`
