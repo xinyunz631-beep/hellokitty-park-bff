@@ -237,7 +237,9 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
-| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
+| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
+| 订单 | GET | `/api/bff/orders/page` | 登录 | query `sceneType?=ALL`, `status?=all/pendingPay/pendingReceive/pendingReview/aftersale/订单状态`, `page/current?`, `size/pageSize?` | `BffOrderPageResponse` | 订单中心全量分页清单；响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`，其中 `tabs[]` 返回 `key/text/count`，便于前端直接渲染全部、待付款、待使用、待评价、退款/售后 |
+| 订单 | GET | `/api/bff/orders/status-counts` | 登录 | query `sceneType?=ALL` | `BffOrderStatusCountsResponse` | 订单中心轻量状态计数；响应包含 `total/statusCounts/tabCounts/sceneCounts/tabs`；计数复用订单列表同一数据源和超时未支付过滤口径 |
 | 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |

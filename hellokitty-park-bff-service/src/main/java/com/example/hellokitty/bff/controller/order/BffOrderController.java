@@ -39,9 +39,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import tools.jackson.core.JacksonException;
@@ -60,6 +64,24 @@ public class BffOrderController {
 
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
+
+    private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
+
+    private static final List<String> ORDER_TAB_KEYS = List.of("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+
+    private static final Map<String, String> ORDER_TAB_TEXTS = Map.of(
+            "all", "全部",
+            "pendingPay", "待付款",
+            "pendingReceive", "待使用",
+            "pendingReview", "待评价",
+            "aftersale", "退款/售后"
+    );
+
+    private static final Set<String> PENDING_PAY_STATUSES = Set.of("PENDING_PAYMENT", "PAYING");
+
+    private static final Set<String> AFTERSALE_STATUSES = Set.of("REFUNDING", "REFUNDED");
+
+    private static final Set<String> REVIEW_STATUSES = Set.of("FULFILLED", "USED", "COMPLETED");
 
     private final OrderClient orderClient;
 
@@ -273,9 +295,77 @@ public class BffOrderController {
     ) {
         log.info("bff.order.list sceneType={}", sceneType);
         try {
-            return mapOrdersResponse(orderClient.list(user.externalUserId(), sceneType));
+            String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
+            if ("ALL".equals(normalizedSceneType)) {
+                return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType)));
+            }
+            return mapOrdersResponse(orderClient.list(user.externalUserId(), normalizedSceneType));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
+        }
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "分页查询订单中心全量列表", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回分页列表和状态计数。")
+    @RateLimited(resource = "bff-order-page")
+    public ApiResponse<BffOrderPageResponse> page(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(defaultValue = "ALL") String sceneType,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        log.info("bff.order.page sceneType={} status={} page={} current={} size={} pageSize={}",
+                sceneType, status, page, current, size, pageSize);
+        try {
+            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType));
+            List<BffOrderView> filteredOrders = allOrders.stream()
+                    .filter(order -> matchesOrderStatus(order, status))
+                    .toList();
+            int normalizedPage = normalizePage(current == null ? page : current);
+            int normalizedPageSize = normalizePageSize(pageSize == null ? size : pageSize);
+            int fromIndex = Math.min((normalizedPage - 1) * normalizedPageSize, filteredOrders.size());
+            int toIndex = Math.min(fromIndex + normalizedPageSize, filteredOrders.size());
+            List<BffOrderView> pageOrders = filteredOrders.subList(fromIndex, toIndex);
+            return ApiResponse.ok(new BffOrderPageResponse(
+                    pageOrders,
+                    pageOrders,
+                    filteredOrders.size(),
+                    normalizedPage,
+                    normalizedPage,
+                    normalizedPageSize,
+                    normalizedPageSize,
+                    statusCounts(allOrders),
+                    tabCounts(allOrders),
+                    sceneCounts(allOrders),
+                    tabs(allOrders)
+            ));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_PAGE_FAILED", "订单分页查询失败");
+        }
+    }
+
+    @GetMapping("/status-counts")
+    @Operation(summary = "查询订单中心状态计数", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回状态、Tab 和业态计数。")
+    @RateLimited(resource = "bff-order-status-counts")
+    public ApiResponse<BffOrderStatusCountsResponse> statusCounts(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(defaultValue = "ALL") String sceneType
+    ) {
+        log.info("bff.order.status-counts sceneType={}", sceneType);
+        try {
+            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType));
+            return ApiResponse.ok(new BffOrderStatusCountsResponse(
+                    orders.size(),
+                    statusCounts(orders),
+                    tabCounts(orders),
+                    sceneCounts(orders),
+                    tabs(orders)
+            ));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_STATUS_COUNTS_FAILED", "订单状态计数查询失败");
         }
     }
 
@@ -396,6 +486,128 @@ public class BffOrderController {
         );
     }
 
+    private List<OrderView> loadOrders(String userId, String sceneType) {
+        List<OrderView> orders = new ArrayList<>();
+        for (String normalizedSceneType : orderScenes(sceneType)) {
+            ApiResponse<List<OrderView>> response = orderClient.list(userId, normalizedSceneType);
+            if (response == null) {
+                throw new BizException("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
+            }
+            if (!response.success()) {
+                throw new BizException(
+                        firstText(response.code(), "ORDER_LIST_FAILED"),
+                        firstText(response.message(), "订单列表查询失败")
+                );
+            }
+            if (response.data() != null) {
+                orders.addAll(response.data());
+            }
+        }
+        return orders.stream()
+                .filter(Objects::nonNull)
+                .sorted(Comparator
+                        .comparing(OrderView::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(OrderView::orderNo, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    private List<String> orderScenes(String sceneType) {
+        String normalizedSceneType = normalizeUpperDefault(sceneType, "ALL");
+        if ("ALL".equals(normalizedSceneType)) {
+            return ORDER_SCENES;
+        }
+        if (ORDER_SCENES.contains(normalizedSceneType)) {
+            return List.of(normalizedSceneType);
+        }
+        throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
+    }
+
+    private boolean matchesOrderStatus(BffOrderView order, String status) {
+        if (!StringUtils.hasText(status) || "ALL".equalsIgnoreCase(status)) {
+            return true;
+        }
+        String normalizedStatus = status.trim();
+        String tabKey = orderTabKey(order);
+        if (tabKey.equalsIgnoreCase(normalizedStatus)) {
+            return true;
+        }
+        return normalizeUpperDefault(order.orderStatus(), "").equals(normalizedStatus.toUpperCase());
+    }
+
+    private Map<String, Long> statusCounts(List<BffOrderView> orders) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (BffOrderView order : orders) {
+            String status = normalizeUpperDefault(order.orderStatus(), "UNKNOWN");
+            counts.put(status, counts.getOrDefault(status, 0L) + 1);
+        }
+        return counts;
+    }
+
+    private Map<String, Long> tabCounts(List<BffOrderView> orders) {
+        Map<String, Long> counts = defaultTabCounts();
+        counts.put("all", (long) orders.size());
+        for (BffOrderView order : orders) {
+            String tabKey = orderTabKey(order);
+            if (!"all".equals(tabKey)) {
+                counts.put(tabKey, counts.getOrDefault(tabKey, 0L) + 1);
+            }
+        }
+        return counts;
+    }
+
+    private Map<String, Long> sceneCounts(List<BffOrderView> orders) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("ALL", (long) orders.size());
+        for (String scene : ORDER_SCENES) {
+            counts.put(scene, 0L);
+        }
+        for (BffOrderView order : orders) {
+            String sceneType = normalizeUpperDefault(order.sceneType(), "UNKNOWN");
+            counts.put(sceneType, counts.getOrDefault(sceneType, 0L) + 1);
+        }
+        return counts;
+    }
+
+    private List<BffOrderTabCount> tabs(List<BffOrderView> orders) {
+        Map<String, Long> counts = tabCounts(orders);
+        return ORDER_TAB_KEYS.stream()
+                .map(key -> new BffOrderTabCount(key, ORDER_TAB_TEXTS.get(key), counts.getOrDefault(key, 0L)))
+                .toList();
+    }
+
+    private Map<String, Long> defaultTabCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String key : ORDER_TAB_KEYS) {
+            counts.put(key, 0L);
+        }
+        return counts;
+    }
+
+    private String orderTabKey(BffOrderView order) {
+        String normalizedStatus = normalizeUpperDefault(order.orderStatus(), "");
+        if (PENDING_PAY_STATUSES.contains(normalizedStatus)) {
+            return "pendingPay";
+        }
+        if (AFTERSALE_STATUSES.contains(normalizedStatus)) {
+            return "aftersale";
+        }
+        if (REVIEW_STATUSES.contains(normalizedStatus)) {
+            return "pendingReview";
+        }
+        return "pendingReceive";
+    }
+
+    private int normalizePage(int value) {
+        return Math.max(value, 1);
+    }
+
+    private int normalizePageSize(Integer value) {
+        if (value == null) {
+            return 20;
+        }
+        return Math.min(Math.max(value, 1), 200);
+    }
+
     private long number(Map<String, Object> data, String key) {
         Object value = data.get(key);
         if (value instanceof Number number) {
@@ -453,6 +665,37 @@ public class BffOrderController {
     public record BffOrderPaymentResponse(
             BffOrderView order,
             Map<String, Object> prepay
+    ) {
+    }
+
+    public record BffOrderPageResponse(
+            List<BffOrderView> list,
+            List<BffOrderView> items,
+            long total,
+            int page,
+            int current,
+            int size,
+            int pageSize,
+            Map<String, Long> statusCounts,
+            Map<String, Long> tabCounts,
+            Map<String, Long> sceneCounts,
+            List<BffOrderTabCount> tabs
+    ) {
+    }
+
+    public record BffOrderStatusCountsResponse(
+            long total,
+            Map<String, Long> statusCounts,
+            Map<String, Long> tabCounts,
+            Map<String, Long> sceneCounts,
+            List<BffOrderTabCount> tabs
+    ) {
+    }
+
+    public record BffOrderTabCount(
+            String key,
+            String text,
+            long count
     ) {
     }
 }
