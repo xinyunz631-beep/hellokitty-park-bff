@@ -1150,8 +1150,197 @@
                expires_at,
                created_at,
                updated_at
-          FROM admin_marketing_coupon_export_task
+         FROM admin_marketing_coupon_export_task
          WHERE task_id = #{taskId}
            AND deleted = FALSE
     </select>
+
+    <resultMap id="NewUserGiftRecordRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$NewUserGiftRecordRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="activity_id" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="trigger_scene" javaType="java.lang.String"/>
+            <arg column="trigger_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="issue_status" javaType="java.lang.String"/>
+            <arg column="issue_message" javaType="java.lang.String"/>
+            <arg column="coupon_nos" javaType="java.lang.String"/>
+            <arg column="package_no" javaType="java.lang.String"/>
+            <arg column="popup_status" javaType="java.lang.String"/>
+            <arg column="popup_shown_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="confirmed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="retry_count" javaType="_int"/>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="NewUserGiftRecordColumns">
+        r.record_id,
+        r.activity_id,
+        r.member_no,
+        r.member_name,
+        r.member_phone,
+        r.trigger_scene,
+        r.trigger_at,
+        r.issue_status,
+        r.issue_message,
+        r.coupon_nos::text AS coupon_nos,
+        r.package_no,
+        r.popup_status,
+        r.popup_shown_at,
+        r.confirmed_at,
+        r.retry_count,
+        r.task_id,
+        r.payload::text AS payload,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="NewUserGiftRecordFilters">
+        WHERE r.deleted = FALSE
+          AND r.activity_id = #{activityId}
+        <if test="memberNo != null">
+          AND r.member_no = #{memberNo}
+        </if>
+        <if test="memberPhone != null">
+          AND regexp_replace(COALESCE(r.member_phone, ''), '[^0-9]', '', 'g') = #{memberPhone}
+        </if>
+        <if test="issueStatus != null">
+          AND r.issue_status = #{issueStatus}
+        </if>
+        <if test="popupStatus != null">
+          AND r.popup_status = #{popupStatus}
+        </if>
+        <if test="startAt != null">
+          AND r.trigger_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+          AND r.trigger_at &lt;= #{endAt}
+        </if>
+    </sql>
+
+    <select id="countNewUserGiftRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_marketing_new_user_gift_record r
+        <include refid="NewUserGiftRecordFilters"/>
+    </select>
+
+    <select id="findNewUserGiftRecords" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+        <include refid="NewUserGiftRecordFilters"/>
+         ORDER BY r.trigger_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findNewUserGiftRecord" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.activity_id = #{activityId}
+           AND (r.record_id = #{recordId} OR r.id::text = #{recordId})
+         LIMIT 1
+    </select>
+
+    <select id="findNewUserGiftRecordByMember" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.activity_id = #{activityId}
+           AND r.member_no = #{memberNo}
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestPendingNewUserGiftRecord" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.member_no = #{memberNo}
+           AND r.issue_status = 'success'
+           AND r.popup_status IN ('pending', 'shown')
+         ORDER BY r.trigger_at DESC, r.id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="upsertNewUserGiftRecord">
+        INSERT INTO admin_marketing_new_user_gift_record (
+            record_id,
+            activity_id,
+            member_no,
+            member_name,
+            member_phone,
+            trigger_scene,
+            trigger_at,
+            issue_status,
+            issue_message,
+            coupon_nos,
+            package_no,
+            popup_status,
+            popup_shown_at,
+            confirmed_at,
+            retry_count,
+            task_id,
+            payload,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{recordId},
+            #{activityId},
+            #{memberNo},
+            #{memberName},
+            #{memberPhone},
+            #{triggerScene},
+            #{triggerAt},
+            #{issueStatus},
+            #{issueMessage},
+            CAST(#{couponNos} AS jsonb),
+            #{packageNo},
+            #{popupStatus},
+            #{popupShownAt},
+            #{confirmedAt},
+            #{retryCount},
+            #{taskId},
+            CAST(#{payload} AS jsonb),
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (record_id) DO UPDATE SET
+            activity_id = EXCLUDED.activity_id,
+            member_no = EXCLUDED.member_no,
+            member_name = EXCLUDED.member_name,
+            member_phone = EXCLUDED.member_phone,
+            trigger_scene = EXCLUDED.trigger_scene,
+            trigger_at = EXCLUDED.trigger_at,
+            issue_status = EXCLUDED.issue_status,
+            issue_message = EXCLUDED.issue_message,
+            coupon_nos = EXCLUDED.coupon_nos,
+            package_no = EXCLUDED.package_no,
+            popup_status = EXCLUDED.popup_status,
+            popup_shown_at = EXCLUDED.popup_shown_at,
+            confirmed_at = EXCLUDED.confirmed_at,
+            retry_count = EXCLUDED.retry_count,
+            task_id = EXCLUDED.task_id,
+            payload = EXCLUDED.payload,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_marketing_new_user_gift_record.version + 1
+    </insert>
 </mapper>

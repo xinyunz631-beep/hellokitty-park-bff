@@ -1,5 +1,7 @@
 package com.example.hellokitty.bff.auth;
 
+import java.util.Map;
+
 /**
  * 当前 token 对应的会员登录状态。
  *
@@ -8,6 +10,7 @@ package com.example.hellokitty.bff.auth;
  */
 public record MiniProgramMemberStatusResponse(
         boolean memberLoggedIn,
-        MiniProgramMemberInfoView memberInfo
+        MiniProgramMemberInfoView memberInfo,
+        Map<String, Object> newUserGift
 ) {
 }

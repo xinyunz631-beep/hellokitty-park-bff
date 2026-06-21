@@ -351,6 +351,70 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.CLAIM_ACTIVITY, id, payload));
     }
 
+    @GetMapping("/new-user-gifts")
+    @Operation(summary = "分页查询新人注册礼活动")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> newUserGifts(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.NEW_USER_GIFT_ACTIVITY, query));
+    }
+
+    @GetMapping("/new-user-gifts/{id}")
+    @Operation(summary = "查询新人注册礼活动详情")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> newUserGift(@PathVariable String id) {
+        return ApiResponse.ok(marketingAdminService.detail(RecordType.NEW_USER_GIFT_ACTIVITY, id));
+    }
+
+    @PostMapping("/new-user-gifts")
+    @Operation(summary = "新增新人注册礼活动")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> createNewUserGift(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.NEW_USER_GIFT_ACTIVITY, payload));
+    }
+
+    @PutMapping("/new-user-gifts/{id}")
+    @Operation(summary = "编辑新人注册礼活动")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateNewUserGift(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.update(RecordType.NEW_USER_GIFT_ACTIVITY, id, payload));
+    }
+
+    @PatchMapping("/new-user-gifts/{id}/operation")
+    @Operation(summary = "操作新人注册礼活动")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operateNewUserGift(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.NEW_USER_GIFT_ACTIVITY, id, payload));
+    }
+
+    @GetMapping("/new-user-gifts/{id}/records")
+    @Operation(summary = "分页查询新人注册礼触发记录")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-record-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> newUserGiftRecords(
+            @PathVariable String id,
+            @RequestParam Map<String, String> query
+    ) {
+        return ApiResponse.ok(marketingAdminService.newUserGiftRecords(id, query));
+    }
+
+    @PostMapping("/new-user-gifts/{id}/records/{recordId}/retry")
+    @Operation(summary = "重试新人注册礼发放记录")
+    @RateLimited(resource = "admin-config-http-marketing-new-user-gift-record-retry")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> retryNewUserGiftRecord(
+            @PathVariable String id,
+            @PathVariable String recordId,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.retryNewUserGiftRecord(id, recordId, payload == null ? Map.of() : payload));
+    }
+
     @GetMapping("/issue-tasks")
     @Operation(summary = "分页查询发券任务")
     @RateLimited(resource = "admin-config-http-marketing-task-list")

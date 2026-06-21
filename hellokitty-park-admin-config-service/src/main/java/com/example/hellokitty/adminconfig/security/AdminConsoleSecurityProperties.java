@@ -47,6 +47,9 @@ public class AdminConsoleSecurityProperties {
             "/api/admin-config/mini-program/orders/reviews/**",
             "/api/admin-config/mini-program/tickets/products",
             "/api/admin-config/mini-program/tickets/products/**",
+            "/api/admin-config/mini-program/marketing/claim-activities/**",
+            "/api/admin-config/mini-program/marketing/new-user-gift",
+            "/api/admin-config/mini-program/marketing/new-user-gift/**",
             "/error"
     ));
 

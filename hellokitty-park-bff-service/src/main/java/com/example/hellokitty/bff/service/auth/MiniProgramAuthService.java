@@ -5,6 +5,7 @@ import com.example.hellokitty.bff.auth.LogoutRequest;
 import com.example.hellokitty.bff.auth.MiniProgramMemberInfoView;
 import com.example.hellokitty.bff.auth.MiniProgramMemberStatusResponse;
 import com.example.hellokitty.bff.auth.MiniProgramLoginRequest;
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
 import com.example.hellokitty.bff.auth.TokenRefreshRequest;
@@ -31,6 +32,8 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 小程序登录、刷新令牌和登出逻辑。
@@ -48,6 +51,8 @@ public class MiniProgramAuthService {
 
     private final MemberClient memberClient;
 
+    private final AdminConfigClient adminConfigClient;
+
     private final MiniProgramSecurityProperties properties;
 
     public MiniProgramAuthService(
@@ -55,12 +60,14 @@ public class MiniProgramAuthService {
             JwtTokenService jwtTokenService,
             AuthTokenStore tokenStore,
             MemberClient memberClient,
+            AdminConfigClient adminConfigClient,
             MiniProgramSecurityProperties properties
     ) {
         this.identityClient = identityClient;
         this.jwtTokenService = jwtTokenService;
         this.tokenStore = tokenStore;
         this.memberClient = memberClient;
+        this.adminConfigClient = adminConfigClient;
         this.properties = properties;
     }
 
@@ -118,22 +125,11 @@ public class MiniProgramAuthService {
      * 查询当前 token 是否已经关联到带手机号的会员资料。
      */
     public MiniProgramMemberStatusResponse memberStatus(AuthenticatedUser user) {
-        ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
-        if (response == null) {
-            throw new BizException("CRM_MEMBER_PROFILE_UNAVAILABLE", "会员资料服务暂不可用");
-        }
-        if (!response.success()) {
-            throw new BizException(
-                    firstText(response.code(), "CRM_MEMBER_PROFILE_QUERY_FAILED"),
-                    firstText(response.message(), "查询会员资料失败")
-            );
-        }
-
-        CrmMemberProfileView profile = response.data();
+        CrmMemberProfileView profile = queryProfile(user);
         if (profile == null || !StringUtils.hasText(profile.phone())) {
-            return new MiniProgramMemberStatusResponse(false, null);
+            return new MiniProgramMemberStatusResponse(false, null, null);
         }
-        return new MiniProgramMemberStatusResponse(true, toMemberInfo(profile));
+        return new MiniProgramMemberStatusResponse(true, toMemberInfo(profile), currentNewUserGift(profile));
     }
 
     /**
@@ -143,6 +139,7 @@ public class MiniProgramAuthService {
             AuthenticatedUser user,
             MiniProgramPhoneAuthorizeRequest request
     ) {
+        CrmMemberProfileView beforeProfile = queryProfile(user);
         MiniProgramPhoneNumber phoneNumber = identityClient.getPhoneNumber(
                 user.platform(),
                 user.appId(),
@@ -184,13 +181,44 @@ public class MiniProgramAuthService {
             );
         }
 
+        CrmMemberProfileView profile = response.data();
+        boolean registeredNow = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
+        Map<String, Object> newUserGift = registeredNow
+                ? triggerNewUserGift(profile)
+                : currentNewUserGift(profile);
         return new MiniProgramPhoneAuthorizeResponse(
                 phoneNumber.platform(),
                 phoneNumber.phoneNumber(),
                 phoneNumber.purePhoneNumber(),
                 phoneNumber.countryCode(),
-                BffCrmViews.profile(response.data())
+                BffCrmViews.profile(profile),
+                true,
+                registeredNow,
+                newUserGift
         );
+    }
+
+    public Map<String, Object> currentNewUserGift(AuthenticatedUser user) {
+        CrmMemberProfileView profile = queryProfile(user);
+        if (profile == null || !StringUtils.hasText(profile.phone())) {
+            return null;
+        }
+        return currentNewUserGift(profile);
+    }
+
+    public Map<String, Object> confirmNewUserGift(AuthenticatedUser user, String activityId, Map<String, Object> payload) {
+        CrmMemberProfileView profile = requireBoundProfile(user);
+        Map<String, Object> request = payload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(payload);
+        request.put("memberNo", profile.memberNo());
+        request.putIfAbsent("operator", "miniProgram");
+        ApiResponse<Map<String, Object>> response = adminConfigClient.confirmNewUserGift(activityId, request);
+        if (response == null || !response.success()) {
+            throw new BizException(
+                    response == null ? "BFF_NEW_USER_GIFT_CONFIRM_FAILED" : firstText(response.code(), "BFF_NEW_USER_GIFT_CONFIRM_FAILED"),
+                    response == null ? "确认新人礼失败" : firstText(response.message(), "确认新人礼失败")
+            );
+        }
+        return response.data();
     }
 
     private AuthTokenResponse issueTokenPair(RefreshTokenSession session) {
@@ -253,5 +281,65 @@ public class MiniProgramAuthService {
 
     private String firstText(String first, String second) {
         return StringUtils.hasText(first) ? first : second;
+    }
+
+    private CrmMemberProfileView queryProfile(AuthenticatedUser user) {
+        ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+        if (response == null) {
+            throw new BizException("CRM_MEMBER_PROFILE_UNAVAILABLE", "会员资料服务暂不可用");
+        }
+        if (!response.success()) {
+            throw new BizException(
+                    firstText(response.code(), "CRM_MEMBER_PROFILE_QUERY_FAILED"),
+                    firstText(response.message(), "查询会员资料失败")
+            );
+        }
+        return response.data();
+    }
+
+    private CrmMemberProfileView requireBoundProfile(AuthenticatedUser user) {
+        CrmMemberProfileView profile = queryProfile(user);
+        if (profile == null || !StringUtils.hasText(profile.phone()) || !StringUtils.hasText(profile.memberNo())) {
+            throw new BizException("BFF_NEW_USER_GIFT_MEMBER_REQUIRED", "当前登录态还未绑定会员手机号");
+        }
+        return profile;
+    }
+
+    private Map<String, Object> currentNewUserGift(CrmMemberProfileView profile) {
+        if (profile == null || !StringUtils.hasText(profile.memberNo())) {
+            return null;
+        }
+        ApiResponse<Map<String, Object>> response = adminConfigClient.currentNewUserGift(profile.memberNo());
+        if (response == null) {
+            throw new BizException("BFF_NEW_USER_GIFT_UNAVAILABLE", "新人礼服务暂不可用");
+        }
+        if (!response.success()) {
+            throw new BizException(
+                    firstText(response.code(), "BFF_NEW_USER_GIFT_QUERY_FAILED"),
+                    firstText(response.message(), "查询新人礼失败")
+            );
+        }
+        return response.data();
+    }
+
+    private Map<String, Object> triggerNewUserGift(CrmMemberProfileView profile) {
+        if (profile == null || !StringUtils.hasText(profile.memberNo())) {
+            return null;
+        }
+        ApiResponse<Map<String, Object>> response = adminConfigClient.triggerNewUserGift(Map.of(
+                "memberNo", profile.memberNo(),
+                "triggerScene", "register",
+                "operator", "miniProgram"
+        ));
+        if (response == null) {
+            throw new BizException("BFF_NEW_USER_GIFT_UNAVAILABLE", "新人礼服务暂不可用");
+        }
+        if (!response.success()) {
+            throw new BizException(
+                    firstText(response.code(), "BFF_NEW_USER_GIFT_TRIGGER_FAILED"),
+                    firstText(response.message(), "触发新人礼失败")
+            );
+        }
+        return response.data();
     }
 }

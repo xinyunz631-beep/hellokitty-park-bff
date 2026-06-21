@@ -176,4 +176,32 @@ public class MarketingAdminService {
     public MarketingAdminRecords.MarketingRecord grantMemberCouponAsset(String memberNo, Map<String, Object> payload) {
         return marketingAdminRepository.grantMemberCouponAsset(memberNo, payload);
     }
+
+    @RateLimited(resource = "admin-config-marketing-new-user-gift-record-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> newUserGiftRecords(String activityId, Map<String, String> query) {
+        return marketingAdminRepository.newUserGiftRecords(activityId, query);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-new-user-gift-record-retry")
+    public MarketingAdminRecords.MarketingRecord retryNewUserGiftRecord(String activityId, String recordId, Map<String, Object> payload) {
+        return marketingAdminRepository.retryNewUserGiftRecord(activityId, recordId, payload);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-mini-program-new-user-gift-current")
+    public Map<String, Object> currentNewUserGift(String memberNo) {
+        return marketingAdminRepository.currentNewUserGift(memberNo);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-mini-program-new-user-gift-trigger")
+    public Map<String, Object> triggerNewUserGift(Map<String, Object> payload) {
+        return marketingAdminRepository.triggerNewUserGift(payload);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-marketing-mini-program-new-user-gift-confirm")
+    public Map<String, Object> confirmNewUserGift(String activityId, Map<String, Object> payload) {
+        return marketingAdminRepository.confirmNewUserGift(activityId, payload);
+    }
 }

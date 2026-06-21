@@ -93,6 +93,27 @@ public interface AdminConfigClient extends ModuleStatusClient {
     ApiResponse<Map<String, Object>> miniProgramClaimActivity(@PathVariable("activityId") String activityId);
 
     /**
+     * 查询当前会员待展示新人礼。
+     */
+    @GetMapping("/mini-program/marketing/new-user-gift")
+    ApiResponse<Map<String, Object>> currentNewUserGift(@RequestParam("memberNo") String memberNo);
+
+    /**
+     * 触发新人注册礼。
+     */
+    @PostMapping("/mini-program/marketing/new-user-gift/trigger")
+    ApiResponse<Map<String, Object>> triggerNewUserGift(@RequestBody Map<String, Object> payload);
+
+    /**
+     * 回写新人礼弹窗状态。
+     */
+    @PostMapping("/mini-program/marketing/new-user-gift/{activityId}/confirm")
+    ApiResponse<Map<String, Object>> confirmNewUserGift(
+            @PathVariable("activityId") String activityId,
+            @RequestBody Map<String, Object> payload
+    );
+
+    /**
      * 查询小程序可见酒店列表。
      */
     @GetMapping("/mini-program/hotels")

@@ -75,8 +75,8 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 登录 | POST | `/api/bff/auth/mini-program/login` | 公开 | `MiniProgramLoginRequest` | `AuthTokenResponse` | 微信 `wx.login` code 或支付宝 `my.getAuthCode` authCode 换 BFF Token |
 | 登录 | POST | `/api/bff/auth/refresh` | 公开 | `TokenRefreshRequest` | `AuthTokenResponse` | 用 refreshToken 换新 accessToken、refreshToken、signSecret |
-| 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；无 `memberInfo` 时视为未成为会员 |
-| 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone` |
+| 登录 | GET | `/api/bff/auth/member/status` | 登录 | 无 | `MiniProgramMemberStatusResponse` | 用当前 token 查询是否已有带手机号的会员资料；有手机号时额外回当前待展示新人礼 `newUserGift` |
+| 登录 | POST | `/api/bff/auth/mini-program/phone/authorize` | 登录+签名 | `MiniProgramPhoneAuthorizeRequest` | `MiniProgramPhoneAuthorizeResponse` | 微信/支付宝授权手机号，成功后写入当前会员资料 `phone`；如果是本次刚注册/绑手机号，会同步触发新人礼并回 `newUserGift` |
 | 登录 | POST | `/api/bff/auth/logout` | 登录+签名 | `LogoutRequest?` | `null` | 会员登出按钮调用本接口；退出当前小程序/BFF 登录态，可选同时失效 refreshToken |
 
 ### 基础聚合
@@ -137,6 +137,8 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
 | 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；若后台券模板配置 `validityType=afterClaim`，会员券回显 `validStartAt/validEndAt` 按实际领取时刻和 `validDaysAfterClaim` 计算，不再静默回落到模板固定时间窗；不接收 `memberNo/openId/phone/externalUserId/userId` |
 | 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户已拥有的真实券包实例；`packages[]` 按 `packageNo` 聚合后台券包赠送、CRM 历史券懒同步和 promotion 同源券资产，返回 `packageId/packageStatus/packageItems[].couponNo`；旧领券中心可领取模板包移到 `claimablePackages[]` |
+| 会员券 | GET | `/api/bff/member/new-user-gift` | 登录 | 无 | `MiniProgramNewUserGiftView \| null` | 查询当前 token 用户待展示新人礼；没有待展示记录时返回 `null` |
+| 会员券 | POST | `/api/bff/member/new-user-gift/{activityId}/confirm` | 登录+签名 | `{ "recordId": "...", "action": "shown\|confirmed\|closed" }` | `{ popupStatus, confirmedAt? }` | 回写新人礼弹窗状态；当前用户身份由 token 推导，不接收 `memberNo` |
 
 ### CRM 会员功能入口
 
@@ -359,6 +361,18 @@ X-Body-Sha256
     "iconUrl": "https://...",
     "growthValue": 0,
     "status": "ENABLED"
+  },
+  "newUserGift": {
+    "activityId": "newgift_xxx",
+    "activityName": "新人注册礼",
+    "recordId": "newgift_record_xxx",
+    "popupTitle": "欢迎来到乐园",
+    "popupSubtitle": "已为你准备 3 张新人礼券",
+    "popupButtonText": "立即查看",
+    "popupImageUrl": "https://...",
+    "couponNos": ["CPN001", "CPN002", "CPN003"],
+    "giftItems": [],
+    "popupStatus": "pending"
   }
 }
 ```
@@ -368,11 +382,13 @@ X-Body-Sha256
 | `memberLoggedIn` | `true` 表示当前 token 已查询到带手机号的会员资料 |
 | `memberInfo` | 会员基础信息；未成为会员或未授权手机号时为 `null` |
 | `memberInfo.phone` | 当前会员手机号 |
+| `newUserGift` | 当前待展示新人礼；没有命中时为 `null` |
 
 前端判断规则：
 
 - `memberInfo == null`：当前小程序登录态还没有关联带手机号的会员资料，前端可拉起微信/支付宝手机号授权。
 - `memberInfo != null`：当前小程序登录态已关联会员资料，不要再次拉起手机号授权。
+- `newUserGift != null`：当前会员有待展示新人礼弹窗；前端展示后先回 `shown`，用户确认或关闭后再回 `confirmed/closed`。
 - 响应不包含 `memberNo`、`memberId`、`openId`、`externalUserId`、支付宝 `userId`。
 
 ### `MiniProgramPhoneAuthorizeResponse`
@@ -384,6 +400,21 @@ X-Body-Sha256
 | `purePhoneNumber` | 不带区号手机号；会员资料 `phone` 优先写该字段 |
 | `countryCode` | 国家或地区码，默认 `86` |
 | `profile` | 绑定手机号后的 `CrmMemberProfileView` |
+| `isRegister` | 当前授权后是否已成为带手机号会员 |
+| `registeredNow` | 是否本次授权刚完成注册/绑手机号 |
+| `newUserGift` | 本次授权后可直接展示的新人礼；没有命中时为 `null` |
+
+### `MiniProgramNewUserGiftView`
+
+| 字段 | 说明 |
+| --- | --- |
+| `activityId` | 新人礼活动 ID |
+| `activityName` | 新人礼活动名称 |
+| `recordId` | 当前会员这次触发记录 ID |
+| `popupTitle` / `popupSubtitle` / `popupButtonText` / `popupImageUrl` | 弹窗展示文案和图片 |
+| `couponNos` | 本次实际发到会员名下的券号列表，顺序和 `giftItems[]` 对齐 |
+| `giftItems[]` | 固定 3 项展示礼品；每项返回 `couponTemplateId/couponName/imageUrl/amountText/thresholdText/validityText/couponNo` |
+| `popupStatus` | `pending` 或 `shown` |
 
 ### `BffImageUploadResponse`
 

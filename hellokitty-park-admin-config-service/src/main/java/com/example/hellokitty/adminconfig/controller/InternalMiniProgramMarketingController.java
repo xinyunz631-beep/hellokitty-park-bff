@@ -9,7 +9,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
@@ -38,6 +41,29 @@ public class InternalMiniProgramMarketingController {
         Map<String, Object> view = miniProgramActivityView(record);
         view.put("claimable", claimable(view));
         return ApiResponse.ok(view);
+    }
+
+    @GetMapping("/new-user-gift")
+    @Operation(summary = "查询当前会员待展示新人礼", description = "BFF 内部按会员编号读取当前待展示弹窗，只返回运行态字段。")
+    public ApiResponse<Map<String, Object>> currentNewUserGift(@RequestParam String memberNo) {
+        return ApiResponse.ok(marketingAdminService.currentNewUserGift(memberNo));
+    }
+
+    @PostMapping("/new-user-gift/trigger")
+    @Operation(summary = "触发新人注册礼发放", description = "BFF 在手机号授权成功后按会员编号触发新人礼；命中已发放待展示记录时直接回当前记录。")
+    public ApiResponse<Map<String, Object>> triggerNewUserGift(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.triggerNewUserGift(payload == null ? Map.of() : payload));
+    }
+
+    @PostMapping("/new-user-gift/{activityId}/confirm")
+    @Operation(summary = "确认或关闭新人礼弹窗", description = "BFF 内部回写弹窗 shown/confirmed/closed 状态。")
+    public ApiResponse<Map<String, Object>> confirmNewUserGift(
+            @PathVariable String activityId,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.confirmNewUserGift(activityId, payload == null ? Map.of() : payload));
     }
 
     private Map<String, Object> miniProgramActivityView(Map<String, Object> record) {

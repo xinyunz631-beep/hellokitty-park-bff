@@ -316,6 +316,62 @@ public interface MarketingAdminMapper {
 
     CouponInstanceExportTaskRow findCouponInstanceExportTaskById(@Param("taskId") String taskId);
 
+    long countNewUserGiftRecords(
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo,
+            @Param("memberPhone") String memberPhone,
+            @Param("issueStatus") String issueStatus,
+            @Param("popupStatus") String popupStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt
+    );
+
+    List<NewUserGiftRecordRow> findNewUserGiftRecords(
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo,
+            @Param("memberPhone") String memberPhone,
+            @Param("issueStatus") String issueStatus,
+            @Param("popupStatus") String popupStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    NewUserGiftRecordRow findNewUserGiftRecord(
+            @Param("activityId") String activityId,
+            @Param("recordId") String recordId
+    );
+
+    NewUserGiftRecordRow findNewUserGiftRecordByMember(
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo
+    );
+
+    NewUserGiftRecordRow findLatestPendingNewUserGiftRecord(@Param("memberNo") String memberNo);
+
+    int upsertNewUserGiftRecord(
+            @Param("recordId") String recordId,
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo,
+            @Param("memberName") String memberName,
+            @Param("memberPhone") String memberPhone,
+            @Param("triggerScene") String triggerScene,
+            @Param("triggerAt") OffsetDateTime triggerAt,
+            @Param("issueStatus") String issueStatus,
+            @Param("issueMessage") String issueMessage,
+            @Param("couponNos") String couponNos,
+            @Param("packageNo") String packageNo,
+            @Param("popupStatus") String popupStatus,
+            @Param("popupShownAt") OffsetDateTime popupShownAt,
+            @Param("confirmedAt") OffsetDateTime confirmedAt,
+            @Param("retryCount") int retryCount,
+            @Param("taskId") String taskId,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     record MarketingRow(
             String id,
             String recordId,
@@ -432,6 +488,29 @@ public interface MarketingAdminMapper {
             OffsetDateTime startedAt,
             OffsetDateTime finishedAt,
             OffsetDateTime expiresAt,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record NewUserGiftRecordRow(
+            String recordId,
+            String activityId,
+            String memberNo,
+            String memberName,
+            String memberPhone,
+            String triggerScene,
+            OffsetDateTime triggerAt,
+            String issueStatus,
+            String issueMessage,
+            String couponNos,
+            String packageNo,
+            String popupStatus,
+            OffsetDateTime popupShownAt,
+            OffsetDateTime confirmedAt,
+            int retryCount,
+            String taskId,
+            String payload,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {

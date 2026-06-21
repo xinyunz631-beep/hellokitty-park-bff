@@ -10,6 +10,7 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.IssueRecip
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCouponAssetRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.NewUserGiftRecordRow;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
@@ -79,6 +80,10 @@ public class MarketingAdminRepository {
     private static final String ISSUE_TASK_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_REQUIRED";
 
     private static final String ISSUE_TASK_FIELD_INVALID_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_INVALID";
+
+    private static final String NEW_USER_GIFT_FIELD_REQUIRED_CODE = "ADMIN_NEW_USER_GIFT_FIELD_REQUIRED";
+
+    private static final String NEW_USER_GIFT_FIELD_INVALID_CODE = "ADMIN_NEW_USER_GIFT_FIELD_INVALID";
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -164,6 +169,9 @@ public class MarketingAdminRepository {
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
         next.putAll(sanitizeUpdatePayload(type, mutablePayload(payload)));
+        if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            validateNewUserGiftActivityPayload(row.recordId(), next, false);
+        }
         return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
     }
 
@@ -175,6 +183,9 @@ public class MarketingAdminRepository {
         Map<String, Object> next = readPayload(row.payload());
         next.putAll(mutablePayload(payload));
         applyOperationDefaults(type, next);
+        if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            validateNewUserGiftActivityOperation(row.recordId(), next, OffsetDateTime.now(DEFAULT_ZONE));
+        }
         appendOperation(type, next, "状态调整", text(next.get("remark")));
         return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
     }
@@ -814,6 +825,797 @@ public class MarketingAdminRepository {
         return couponPackageInstance(normalizedPackageNo);
     }
 
+    public PageResult<MarketingAdminRecords.MarketingRecord> newUserGiftRecords(
+            String activityId,
+            Map<String, String> query
+    ) {
+        String normalizedActivityId = trimToNull(activityId);
+        if (normalizedActivityId == null) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_NOT_FOUND", "新人注册礼活动不存在");
+        }
+        resolve(RecordType.NEW_USER_GIFT_ACTIVITY, normalizedActivityId);
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery);
+        String memberNo = trimToNull(safeQuery.get("memberNo"));
+        String memberPhone = normalizePhone(safeQuery.get("memberPhone"));
+        String issueStatus = trimToNull(safeQuery.get("issueStatus"));
+        String popupStatus = trimToNull(safeQuery.get("popupStatus"));
+        OffsetDateTime startAt = parseApiTime(trimToNull(safeQuery.get("startAt")));
+        OffsetDateTime endAt = parseApiTime(trimToNull(safeQuery.get("endAt")));
+        long total = marketingAdminMapper.countNewUserGiftRecords(
+                normalizedActivityId,
+                memberNo,
+                memberPhone,
+                issueStatus,
+                popupStatus,
+                startAt,
+                endAt
+        );
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findNewUserGiftRecords(
+                        normalizedActivityId,
+                        memberNo,
+                        memberPhone,
+                        issueStatus,
+                        popupStatus,
+                        startAt,
+                        endAt,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toNewUserGiftRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public MarketingAdminRecords.MarketingRecord retryNewUserGiftRecord(
+            String activityId,
+            String recordId,
+            Map<String, Object> payload
+    ) {
+        String normalizedActivityId = trimToNull(activityId);
+        if (normalizedActivityId == null) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_NOT_FOUND", "新人注册礼活动不存在");
+        }
+        NewUserGiftRecordRow row = requireNewUserGiftRecordRow(normalizedActivityId, recordId);
+        if (!Set.of("failed", "pending").contains(firstText(row.issueStatus(), "pending"))) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_RECORD_NOT_RETRYABLE", "当前触发记录不能重试");
+        }
+        MemberProfileRow member = marketingAdminMapper.findMemberProfileByMemberNo(row.memberNo());
+        if (member == null) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在或已停用");
+        }
+        requirePromotionBindableMember(member);
+        MarketingRow activityRow = resolve(RecordType.NEW_USER_GIFT_ACTIVITY, normalizedActivityId);
+        Map<String, Object> request = mutablePayload(payload);
+        Map<String, Object> view = issueNewUserGiftActivity(
+                activityRow,
+                member,
+                row,
+                firstText(text(request.get("triggerScene")), "manualRetry"),
+                normalizeOperator(text(request.get("operator"))),
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+        return toNewUserGiftRecord(requireNewUserGiftRecordRow(normalizedActivityId, row.recordId()));
+    }
+
+    public Map<String, Object> currentNewUserGift(String memberNo) {
+        String normalizedMemberNo = trimToNull(memberNo);
+        if (normalizedMemberNo == null) {
+            return null;
+        }
+        NewUserGiftRecordRow row = marketingAdminMapper.findLatestPendingNewUserGiftRecord(normalizedMemberNo);
+        return row == null ? null : currentNewUserGiftView(row, OffsetDateTime.now(DEFAULT_ZONE));
+    }
+
+    public Map<String, Object> triggerNewUserGift(Map<String, Object> payload) {
+        Map<String, Object> request = mutablePayload(payload);
+        String memberNo = requireFieldText(request, "memberNo", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+        MemberProfileRow member = marketingAdminMapper.findMemberProfileByMemberNo(memberNo);
+        if (member == null) {
+            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在或已停用");
+        }
+        MarketingRow activityRow = currentNewUserGiftActivity(OffsetDateTime.now(DEFAULT_ZONE));
+        if (activityRow == null) {
+            return null;
+        }
+        NewUserGiftRecordRow existing = marketingAdminMapper.findNewUserGiftRecordByMember(activityRow.recordId(), member.memberNo());
+        if (existing != null) {
+            Map<String, Object> existingView = currentNewUserGiftView(existing, OffsetDateTime.now(DEFAULT_ZONE));
+            if (existingView != null) {
+                return existingView;
+            }
+            if (!Set.of("failed", "pending").contains(firstText(existing.issueStatus(), "pending"))) {
+                return null;
+            }
+        }
+        requirePromotionBindableMember(member);
+        return issueNewUserGiftActivity(
+                activityRow,
+                member,
+                existing,
+                firstText(text(request.get("triggerScene")), "register"),
+                normalizeOperator(text(request.get("operator"))),
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+    }
+
+    public Map<String, Object> confirmNewUserGift(String activityId, Map<String, Object> payload) {
+        String normalizedActivityId = trimToNull(activityId);
+        if (normalizedActivityId == null) {
+            throw new BizException("BFF_NEW_USER_GIFT_NOT_FOUND", "当前会员没有待展示新人礼");
+        }
+        Map<String, Object> request = mutablePayload(payload);
+        String memberNo = requireFieldText(request, "memberNo", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+        String recordId = requireFieldText(request, "recordId", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+        String action = requireFieldEnum(
+                request,
+                "action",
+                Set.of("shown", "confirmed", "closed"),
+                NEW_USER_GIFT_FIELD_REQUIRED_CODE,
+                NEW_USER_GIFT_FIELD_INVALID_CODE
+        );
+        NewUserGiftRecordRow row = requireNewUserGiftRecordRow(normalizedActivityId, recordId);
+        if (!memberNo.equals(row.memberNo())) {
+            throw new BizException("BFF_NEW_USER_GIFT_RECORD_INVALID", "记录与当前会员不匹配");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> activityPayload = readPayload(resolve(RecordType.NEW_USER_GIFT_ACTIVITY, normalizedActivityId).payload());
+        if (newUserGiftExpired(activityPayload, now)) {
+            upsertNewUserGiftRecord(row, row.issueStatus(), row.issueMessage(), couponNoList(row.couponNos()), row.packageNo(), "expired",
+                    row.popupShownAt(), row.confirmedAt(), row.retryCount(), row.taskId(), readPayload(row.payload()), now,
+                    normalizeOperator(text(request.get("operator"))));
+            throw new BizException("BFF_NEW_USER_GIFT_EXPIRED", "新人礼已过期");
+        }
+        String popupStatus = firstText(row.popupStatus(), "pending");
+        OffsetDateTime popupShownAt = row.popupShownAt();
+        OffsetDateTime confirmedAt = row.confirmedAt();
+        if ("shown".equals(action)) {
+            popupStatus = "shown";
+            popupShownAt = popupShownAt == null ? now : popupShownAt;
+        } else {
+            popupStatus = "confirmed";
+            popupShownAt = popupShownAt == null ? now : popupShownAt;
+            confirmedAt = confirmedAt == null ? now : confirmedAt;
+        }
+        upsertNewUserGiftRecord(row, row.issueStatus(), row.issueMessage(), couponNoList(row.couponNos()), row.packageNo(), popupStatus,
+                popupShownAt, confirmedAt, row.retryCount(), row.taskId(), readPayload(row.payload()), now,
+                normalizeOperator(text(request.get("operator"))));
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("popupStatus", popupStatus);
+        response.put("confirmedAt", confirmedAt == null ? null : formatTime(confirmedAt));
+        return sanitizeMarketingResponse(response);
+    }
+
+    private void validateNewUserGiftActivityOperation(String activityId, Map<String, Object> payload, OffsetDateTime now) {
+        String operation = normalizeOperation(payload);
+        if (!StringUtils.hasText(operation)) {
+            return;
+        }
+        switch (operation) {
+            case "publish", "resume" -> {
+                validateNewUserGiftActivityPayload(activityId, payload, false);
+                if ("ended".equals(newUserGiftLifecycleStatus(payload, now))) {
+                    throw new BizException("ADMIN_NEW_USER_GIFT_STATUS_INVALID", "活动已过期，不能发布或恢复");
+                }
+            }
+            case "pause" -> {
+                String status = firstText(text(payload.get("activityStatus")), "draft");
+                if (!Set.of("running", "scheduled", "paused").contains(status)) {
+                    throw new BizException("ADMIN_NEW_USER_GIFT_STATUS_INVALID", "当前活动状态不允许暂停");
+                }
+            }
+            case "end", "syncStock" -> {
+            }
+            default -> throw new BizException("ADMIN_NEW_USER_GIFT_STATUS_INVALID", "当前活动状态不允许该操作");
+        }
+    }
+
+    private void validateNewUserGiftOverlap(
+            String activityId,
+            OffsetDateTime startAt,
+            OffsetDateTime endAt,
+            String publishStatus,
+            String activityStatus
+    ) {
+        if (!"published".equals(publishStatus) || !Set.of("scheduled", "running", "paused").contains(activityStatus)) {
+            return;
+        }
+        List<MarketingRow> rows = marketingAdminMapper.findRecords(
+                RecordType.NEW_USER_GIFT_ACTIVITY.tableName(),
+                null,
+                "published",
+                null,
+                200,
+                0
+        );
+        for (MarketingRow row : rows) {
+            if (StringUtils.hasText(activityId) && activityId.equals(row.recordId())) {
+                continue;
+            }
+            Map<String, Object> payload = readPayload(row.payload());
+            String rowStatus = firstText(text(payload.get("activityStatus")), row.status());
+            if (!Set.of("scheduled", "running", "paused").contains(rowStatus)) {
+                continue;
+            }
+            OffsetDateTime rowStartAt = parseApiTime(firstText(text(payload.get("startAt")), text(payload.get("effectiveAt"))));
+            OffsetDateTime rowEndAt = parseApiTime(firstText(text(payload.get("endAt")), text(payload.get("expiredAt"))));
+            if (rowStartAt == null || rowEndAt == null) {
+                continue;
+            }
+            if (startAt.isBefore(rowEndAt) && endAt.isAfter(rowStartAt)) {
+                throw new BizException("ADMIN_NEW_USER_GIFT_OVERLAP", "存在时间重叠的有效新人注册礼");
+            }
+        }
+    }
+
+    private String newUserGiftLifecycleStatus(Map<String, Object> payload, OffsetDateTime now) {
+        OffsetDateTime startAt = parseApiTime(firstText(text(payload.get("startAt")), text(payload.get("effectiveAt"))));
+        OffsetDateTime endAt = parseApiTime(firstText(text(payload.get("endAt")), text(payload.get("expiredAt"))));
+        if (endAt != null && !now.isBefore(endAt)) {
+            return "ended";
+        }
+        if (startAt != null && now.isBefore(startAt)) {
+            return "scheduled";
+        }
+        return "running";
+    }
+
+    private void applyNewUserGiftStats(Map<String, Object> payload, String activityId) {
+        NewUserGiftStats stats = summarizeNewUserGiftStats(activityId);
+        payload.put("triggeredCount", stats.triggeredCount());
+        payload.put("issuedCount", stats.issuedCount());
+        payload.put("failedCount", stats.failedCount());
+        payload.put("shownCount", stats.shownCount());
+        payload.put("confirmedCount", stats.confirmedCount());
+        payload.put("claimedPackageCount", stats.claimedPackageCount());
+    }
+
+    private NewUserGiftStats summarizeNewUserGiftStats(String activityId) {
+        List<NewUserGiftRecordRow> rows = marketingAdminMapper.findNewUserGiftRecords(
+                activityId,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1000,
+                0
+        );
+        long triggeredCount = rows.size();
+        long issuedCount = rows.stream().filter(row -> "success".equals(row.issueStatus())).count();
+        long failedCount = rows.stream().filter(row -> "failed".equals(row.issueStatus())).count();
+        long shownCount = rows.stream().filter(row -> Set.of("shown", "confirmed").contains(firstText(row.popupStatus(), "pending"))).count();
+        long confirmedCount = rows.stream().filter(row -> "confirmed".equals(row.popupStatus())).count();
+        long claimedPackageCount = rows.stream().filter(row -> StringUtils.hasText(trimToNull(row.packageNo()))).count();
+        return new NewUserGiftStats(triggeredCount, issuedCount, failedCount, shownCount, confirmedCount, claimedPackageCount);
+    }
+
+    private MarketingAdminRecords.MarketingRecord toNewUserGiftRecord(NewUserGiftRecordRow row) {
+        Map<String, Object> payload = readPayload(row.payload());
+        payload.put("recordId", row.recordId());
+        payload.put("activityId", row.activityId());
+        payload.putIfAbsent("memberNo", row.memberNo());
+        payload.putIfAbsent("memberName", row.memberName());
+        payload.put("memberPhone", maskPhone(row.memberPhone()));
+        payload.putIfAbsent("triggerScene", row.triggerScene());
+        payload.putIfAbsent("triggerAt", formatTime(row.triggerAt()));
+        payload.putIfAbsent("issueStatus", row.issueStatus());
+        payload.putIfAbsent("issueMessage", row.issueMessage());
+        payload.put("couponNos", couponNoList(row.couponNos()));
+        payload.putIfAbsent("packageNo", row.packageNo());
+        payload.putIfAbsent("popupStatus", row.popupStatus());
+        payload.put("popupShownAt", row.popupShownAt() == null ? null : formatTime(row.popupShownAt()));
+        payload.put("confirmedAt", row.confirmedAt() == null ? null : formatTime(row.confirmedAt()));
+        payload.putIfAbsent("retryCount", row.retryCount());
+        payload.putIfAbsent("taskId", row.taskId());
+        payload.putIfAbsent("createdAt", formatTime(row.createdAt()));
+        payload.put("updatedAt", formatTime(row.updatedAt()));
+        return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(payload));
+    }
+
+    private NewUserGiftRecordRow requireNewUserGiftRecordRow(String activityId, String recordId) {
+        String normalizedRecordId = trimToNull(recordId);
+        if (normalizedRecordId == null) {
+            throw new BizException("BFF_NEW_USER_GIFT_RECORD_INVALID", "记录 ID 不能为空");
+        }
+        NewUserGiftRecordRow row = marketingAdminMapper.findNewUserGiftRecord(activityId, normalizedRecordId);
+        if (row == null) {
+            throw new BizException("BFF_NEW_USER_GIFT_RECORD_INVALID", "记录不存在或已失效");
+        }
+        return row;
+    }
+
+    private Map<String, Object> currentNewUserGiftView(NewUserGiftRecordRow row, OffsetDateTime now) {
+        if (!"success".equals(firstText(row.issueStatus(), "pending"))) {
+            return null;
+        }
+        if (!Set.of("pending", "shown").contains(firstText(row.popupStatus(), "pending"))) {
+            return null;
+        }
+        MarketingRow activityRow;
+        try {
+            activityRow = resolve(RecordType.NEW_USER_GIFT_ACTIVITY, row.activityId());
+        } catch (BizException exception) {
+            return null;
+        }
+        Map<String, Object> activityPayload = readPayload(activityRow.payload());
+        if (newUserGiftExpired(activityPayload, now)) {
+            upsertNewUserGiftRecord(
+                    row,
+                    row.issueStatus(),
+                    row.issueMessage(),
+                    couponNoList(row.couponNos()),
+                    row.packageNo(),
+                    "expired",
+                    row.popupShownAt(),
+                    row.confirmedAt(),
+                    row.retryCount(),
+                    row.taskId(),
+                    readPayload(row.payload()),
+                    now,
+                    "system"
+            );
+            return null;
+        }
+        return toNewUserGiftBffView(row, activityPayload);
+    }
+
+    private boolean newUserGiftExpired(Map<String, Object> activityPayload, OffsetDateTime now) {
+        OffsetDateTime expiredAt = parseApiTime(firstText(text(activityPayload.get("endAt")), text(activityPayload.get("expiredAt"))));
+        return expiredAt != null && !now.isBefore(expiredAt);
+    }
+
+    private MarketingRow currentNewUserGiftActivity(OffsetDateTime now) {
+        List<MarketingRow> rows = marketingAdminMapper.findRecords(
+                RecordType.NEW_USER_GIFT_ACTIVITY.tableName(),
+                null,
+                "published",
+                null,
+                200,
+                0
+        );
+        for (MarketingRow row : rows) {
+            Map<String, Object> payload = readPayload(row.payload());
+            String status = firstText(text(payload.get("activityStatus")), row.status());
+            if (!Set.of("scheduled", "running").contains(status)) {
+                continue;
+            }
+            OffsetDateTime startAt = parseApiTime(firstText(text(payload.get("startAt")), text(payload.get("effectiveAt"))));
+            OffsetDateTime endAt = parseApiTime(firstText(text(payload.get("endAt")), text(payload.get("expiredAt"))));
+            if ((startAt == null || !now.isBefore(startAt)) && (endAt == null || now.isBefore(endAt))) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> issueNewUserGiftActivity(
+            MarketingRow activityRow,
+            MemberProfileRow member,
+            NewUserGiftRecordRow existing,
+            String triggerScene,
+            String operator,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> activityPayload = readPayload(activityRow.payload());
+        List<Map<String, Object>> giftItems = newUserGiftGiftItems(activityPayload);
+        List<String> couponNos = couponNoList(existing == null ? null : existing.couponNos());
+        ensureCouponSlots(couponNos, giftItems.size());
+        int missingCount = 0;
+        for (String couponNo : couponNos) {
+            if (!StringUtils.hasText(couponNo)) {
+                missingCount++;
+            }
+        }
+        if (missingCount == 0 && existing != null) {
+            return currentNewUserGiftView(existing, now);
+        }
+        String taskId = existing != null && StringUtils.hasText(trimToNull(existing.taskId()))
+                ? existing.taskId()
+                : "task_" + UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> baseTask = newUserGiftTaskPayload(activityRow.recordId(), activityPayload, member, taskId, operator, missingCount, now);
+        MarketingAdminRecords.MarketingRecord runningTask = persist(RecordType.ISSUE_TASK, taskId, baseTask, now, existing == null || !StringUtils.hasText(trimToNull(existing == null ? null : existing.taskId())));
+        upsertCrmIssueTask(taskId, runningTask, now, "NEW_USER_GIFT");
+        int successCount = 0;
+        int failCount = 0;
+        int skippedCount = 0;
+        Map<String, Map<String, Object>> templateCache = new HashMap<>();
+        for (int index = 0; index < giftItems.size(); index++) {
+            if (StringUtils.hasText(trimToNull(couponNos.get(index)))) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>(giftItems.get(index));
+            String couponTemplateId = firstText(text(item.get("giftObjectId")), text(item.get("couponTemplateId")));
+            Map<String, Object> templatePayload = cachedRecordPayload(templateCache, RecordType.COUPON_TEMPLATE, couponTemplateId);
+            Map<String, Object> issueItemPayload = new LinkedHashMap<>(item);
+            issueItemPayload.put("couponTemplateId", couponTemplateId);
+            issueItemPayload.put("couponTemplateName", firstText(text(item.get("giftObjectName")), title(RecordType.COUPON_TEMPLATE, templatePayload), couponTemplateId));
+            issueItemPayload.put("batchId", firstText(text(item.get("batchId")), text(templatePayload.get("batchId")), "batch_default"));
+            issueItemPayload.put("activityId", activityRow.recordId());
+            issueItemPayload.put("activityName", firstText(text(activityPayload.get("activityName")), activityRow.recordId()));
+            issueItemPayload.put("giftMode", firstText(text(activityPayload.get("giftMode")), "couponList"));
+            issueItemPayload.put("sourceName", "新人注册礼");
+            issueItemPayload.put("sceneType", "ALL");
+            Map<String, Object> taskPayload = new LinkedHashMap<>(baseTask);
+            taskPayload.put("couponTemplateId", couponTemplateId);
+            taskPayload.put("couponTemplateName", issueItemPayload.get("couponTemplateName"));
+            taskPayload.put("batchId", issueItemPayload.get("batchId"));
+            taskPayload.put("expiredAt", formatNullableTime(newUserGiftIssueExpiredAt(templatePayload, now)));
+            IssueExecutionResult result = issueCouponInstances(
+                    taskId,
+                    "NEW_USER_GIFT",
+                    List.of(member),
+                    List.of(new CouponIssueItem(couponTemplateId, text(issueItemPayload.get("batchId")), 1, issueItemPayload)),
+                    taskPayload,
+                    now
+            );
+            successCount += result.successCount();
+            failCount += result.failCount();
+            skippedCount += result.skippedCount();
+            if (!result.couponNos().isEmpty()) {
+                couponNos.set(index, result.couponNos().get(0));
+            }
+        }
+        String issueStatus;
+        String issueMessage = null;
+        if (failCount > 0) {
+            issueStatus = "failed";
+            issueMessage = "新人礼发券失败，请在后台参与记录页重试";
+        } else if (skippedCount > 0 && successCount == 0) {
+            issueStatus = "skipped";
+            issueMessage = "新人礼已幂等跳过";
+        } else if (skippedCount > 0) {
+            issueStatus = "failed";
+            issueMessage = "新人礼部分发放失败，请在后台参与记录页重试";
+        } else {
+            issueStatus = "success";
+        }
+        Map<String, Object> existingPayload = existing == null ? new LinkedHashMap<>() : readPayload(existing.payload());
+        String popupStatus = "success".equals(issueStatus)
+                ? firstText(existing == null ? null : existing.popupStatus(), "pending")
+                : firstText(existing == null ? null : existing.popupStatus(), "none");
+        OffsetDateTime popupShownAt = existing == null ? null : existing.popupShownAt();
+        OffsetDateTime confirmedAt = existing == null ? null : existing.confirmedAt();
+        int retryCount = existing == null ? 0 : existing.retryCount() + 1;
+        Map<String, Object> recordPayload = newUserGiftRecordPayload(
+                activityRow.recordId(),
+                activityPayload,
+                member,
+                existing == null ? "newgift_record_" + UUID.randomUUID().toString().replace("-", "") : existing.recordId(),
+                taskId,
+                triggerScene,
+                couponNos,
+                popupStatus,
+                popupShownAt,
+                confirmedAt,
+                retryCount,
+                now,
+                existingPayload
+        );
+        String recordId = text(recordPayload.get("recordId"));
+        upsertNewUserGiftRecord(
+                new NewUserGiftRecordRow(
+                        recordId,
+                        activityRow.recordId(),
+                        member.memberNo(),
+                        member.memberName(),
+                        member.memberPhone(),
+                        triggerScene,
+                        now,
+                        issueStatus,
+                        issueMessage,
+                        writeJsonValue(couponNos, List.of()),
+                        text(recordPayload.get("packageNo")),
+                        popupStatus,
+                        popupShownAt,
+                        confirmedAt,
+                        retryCount,
+                        taskId,
+                        writeJsonValue(recordPayload, Map.of()),
+                        now,
+                        now
+                ),
+                issueStatus,
+                issueMessage,
+                couponNos,
+                text(recordPayload.get("packageNo")),
+                popupStatus,
+                popupShownAt,
+                confirmedAt,
+                retryCount,
+                taskId,
+                recordPayload,
+                now,
+                operator
+        );
+        Map<String, Object> completedTask = new LinkedHashMap<>(runningTask);
+        completedTask.put("taskStatus", failCount + skippedCount > 0 ? "partiallyCompleted" : "completed");
+        completedTask.put("syncStatus", failCount + skippedCount > 0 ? "PARTIALLY_COMPLETED" : "COMPLETED");
+        completedTask.put("successCount", successCount);
+        completedTask.put("failCount", failCount);
+        completedTask.put("skippedCount", skippedCount);
+        completedTask.put("executedAt", formatTime(now));
+        MarketingAdminRecords.MarketingRecord completedTaskRecord = persist(RecordType.ISSUE_TASK, taskId, completedTask, now, false);
+        upsertCrmIssueTask(taskId, completedTaskRecord, now, "NEW_USER_GIFT");
+        if (!"success".equals(issueStatus)) {
+            return null;
+        }
+        return currentNewUserGiftView(requireNewUserGiftRecordRow(activityRow.recordId(), recordId), now);
+    }
+
+    private Map<String, Object> newUserGiftTaskPayload(
+            String activityId,
+            Map<String, Object> activityPayload,
+            MemberProfileRow member,
+            String taskId,
+            String operator,
+            int estimatedCoupons,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("taskId", taskId);
+        task.put("taskName", firstText(text(activityPayload.get("activityName")), "新人注册礼") + "-自动发券");
+        task.put("source", "NEW_USER_GIFT");
+        task.put("sourceName", "新人注册礼");
+        task.put("activityId", activityId);
+        task.put("activityName", firstText(text(activityPayload.get("activityName")), activityId));
+        task.put("issueMode", "targeted");
+        task.put("issueTargetType", "singleMember");
+        task.put("targetMemberNo", member.memberNo());
+        task.put("targetMobile", member.memberPhone());
+        task.put("estimatedMembers", 1);
+        task.put("estimatedCoupons", Math.max(1, estimatedCoupons));
+        task.put("approvalStatus", "approved");
+        task.put("taskStatus", "running");
+        task.put("operator", operator);
+        task.put("businessType", "coupon");
+        task.put("sceneType", "ALL");
+        task.put("createdAt", formatTime(now));
+        return task;
+    }
+
+    private Map<String, Object> newUserGiftRecordPayload(
+            String activityId,
+            Map<String, Object> activityPayload,
+            MemberProfileRow member,
+            String recordId,
+            String taskId,
+            String triggerScene,
+            List<String> couponNos,
+            String popupStatus,
+            OffsetDateTime popupShownAt,
+            OffsetDateTime confirmedAt,
+            int retryCount,
+            OffsetDateTime now,
+            Map<String, Object> existingPayload
+    ) {
+        Map<String, Object> payload = existingPayload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(existingPayload);
+        payload.put("recordId", recordId);
+        payload.put("activityId", activityId);
+        payload.put("activityName", firstText(text(activityPayload.get("activityName")), activityId));
+        payload.put("giftMode", firstText(text(activityPayload.get("giftMode")), "couponList"));
+        payload.put("couponPackageId", text(activityPayload.get("couponPackageId")));
+        payload.put("couponPackageName", text(activityPayload.get("couponPackageName")));
+        payload.put("memberNo", member.memberNo());
+        payload.put("memberName", member.memberName());
+        payload.put("memberPhone", member.memberPhone());
+        payload.put("triggerScene", triggerScene);
+        payload.put("triggerAt", formatTime(now));
+        payload.put("taskId", taskId);
+        payload.put("popupTitle", text(activityPayload.get("popupTitle")));
+        payload.put("popupSubtitle", text(activityPayload.get("popupSubtitle")));
+        payload.put("popupButtonText", text(activityPayload.get("popupButtonText")));
+        payload.put("popupImageUrl", text(activityPayload.get("popupImageUrl")));
+        payload.put("couponNos", couponNos);
+        payload.put("packageNo", text(payload.get("packageNo")));
+        payload.put("popupStatus", popupStatus);
+        payload.put("popupShownAt", popupShownAt == null ? null : formatTime(popupShownAt));
+        payload.put("confirmedAt", confirmedAt == null ? null : formatTime(confirmedAt));
+        payload.put("retryCount", retryCount);
+        payload.put("issuedAt", firstText(text(payload.get("issuedAt")), formatTime(now)));
+        payload.put("giftItems", decorateNewUserGiftItems(activityPayload, couponNos));
+        return payload;
+    }
+
+    private Map<String, Object> toNewUserGiftBffView(NewUserGiftRecordRow row, Map<String, Object> activityPayload) {
+        Map<String, Object> payload = readPayload(row.payload());
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("activityId", row.activityId());
+        view.put("activityName", firstText(text(payload.get("activityName")), firstText(text(activityPayload.get("activityName")), row.activityId())));
+        view.put("recordId", row.recordId());
+        view.put("popupTitle", firstText(text(payload.get("popupTitle")), text(activityPayload.get("popupTitle"))));
+        view.put("popupSubtitle", firstText(text(payload.get("popupSubtitle")), text(activityPayload.get("popupSubtitle"))));
+        view.put("popupButtonText", firstText(text(payload.get("popupButtonText")), text(activityPayload.get("popupButtonText"))));
+        view.put("popupImageUrl", firstText(text(payload.get("popupImageUrl")), text(activityPayload.get("popupImageUrl"))));
+        view.put("couponNos", couponNoList(row.couponNos()));
+        view.put("packageNo", row.packageNo());
+        view.put("giftItems", payload.get("giftItems") instanceof List<?> ? payload.get("giftItems") : decorateNewUserGiftItems(activityPayload, couponNoList(row.couponNos())));
+        view.put("issuedAt", firstText(text(payload.get("issuedAt")), formatTime(row.createdAt())));
+        view.put("popupStatus", firstText(row.popupStatus(), "pending"));
+        return sanitizeMarketingResponse(view);
+    }
+
+    private List<Map<String, Object>> decorateNewUserGiftItems(Map<String, Object> activityPayload, List<String> couponNos) {
+        List<Map<String, Object>> items = newUserGiftGiftItems(activityPayload);
+        List<Map<String, Object>> decorated = new ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            Map<String, Object> item = new LinkedHashMap<>(items.get(index));
+            item.put("couponTemplateId", firstText(text(item.get("giftObjectId")), text(item.get("couponTemplateId"))));
+            item.put("couponName", firstText(text(item.get("giftObjectName")), text(item.get("couponName"))));
+            item.put("imageUrl", firstText(text(item.get("giftImageUrl")), text(item.get("imageUrl"))));
+            item.put("couponNo", index < couponNos.size() ? couponNos.get(index) : null);
+            decorated.add(sanitizeMarketingResponse(item));
+        }
+        return decorated;
+    }
+
+    private List<Map<String, Object>> newUserGiftGiftItems(Map<String, Object> activityPayload) {
+        Object raw = activityPayload.get("giftItems");
+        if (!(raw instanceof List<?> items)) {
+            return List.of();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : items) {
+            if (item instanceof Map<?, ?> map) {
+                result.add(stringMap(map));
+            }
+        }
+        return result;
+    }
+
+    private OffsetDateTime newUserGiftIssueExpiredAt(Map<String, Object> templatePayload, OffsetDateTime now) {
+        String validityType = firstText(text(templatePayload.get("validityType")), "fixed");
+        if ("afterClaim".equals(validityType)) {
+            int days = Math.max(0, intValue(templatePayload.get("validDaysAfterClaim"), 0));
+            return days > 0 ? now.plusDays(days) : null;
+        }
+        return parseApiTime(firstNonBlank(
+                text(templatePayload.get("validEndAt")),
+                text(templatePayload.get("endAt")),
+                text(templatePayload.get("expiredAt"))
+        ));
+    }
+
+    private void upsertNewUserGiftRecord(
+            NewUserGiftRecordRow current,
+            String issueStatus,
+            String issueMessage,
+            List<String> couponNos,
+            String packageNo,
+            String popupStatus,
+            OffsetDateTime popupShownAt,
+            OffsetDateTime confirmedAt,
+            int retryCount,
+            String taskId,
+            Map<String, Object> payload,
+            OffsetDateTime now,
+            String operator
+    ) {
+        marketingAdminMapper.upsertNewUserGiftRecord(
+                current.recordId(),
+                current.activityId(),
+                current.memberNo(),
+                firstText(current.memberName(), text(payload.get("memberName"))),
+                firstText(current.memberPhone(), text(payload.get("memberPhone"))),
+                firstText(text(payload.get("triggerScene")), current.triggerScene()),
+                current.triggerAt() == null ? now : current.triggerAt(),
+                issueStatus,
+                issueMessage,
+                writeJsonValue(couponNos, List.of()),
+                packageNo,
+                popupStatus,
+                popupShownAt,
+                confirmedAt,
+                retryCount,
+                taskId,
+                writeJsonValue(payload, Map.of()),
+                operator,
+                now
+        );
+    }
+
+    private List<String> couponNoList(String rawValue) {
+        List<String> values = new ArrayList<>();
+        if (!StringUtils.hasText(trimToNull(rawValue))) {
+            return values;
+        }
+        try {
+            List<Object> source = objectMapper.readValue(rawValue, LIST_TYPE);
+            for (Object item : source) {
+                values.add(trimToNull(item == null ? null : String.valueOf(item)));
+            }
+            return values;
+        } catch (JacksonException exception) {
+            log.warn("marketing.new-user-gift.coupon-nos.parse-failed raw={}", rawValue, exception);
+            return values;
+        }
+    }
+
+    private void ensureCouponSlots(List<String> couponNos, int size) {
+        while (couponNos.size() < size) {
+            couponNos.add(null);
+        }
+    }
+
+    private String buildCouponAmountText(Map<String, Object> templatePayload) {
+        String couponType = firstText(text(templatePayload.get("couponType")), "amount");
+        if ("discount".equals(couponType)) {
+            String discountRate = firstText(text(templatePayload.get("discountRate")), text(templatePayload.get("discountPercent")));
+            return StringUtils.hasText(discountRate) ? discountRate + " 折" : "折扣券";
+        }
+        Long amountCent = parseLong(firstNonNull(templatePayload.get("discountAmountCent"), templatePayload.get("amountCent")));
+        if (amountCent != null && amountCent > 0) {
+            return formatCentAmount(amountCent);
+        }
+        String amount = firstText(text(templatePayload.get("amount")), text(templatePayload.get("discountAmount")));
+        return StringUtils.hasText(amount) ? "￥" + amount : "优惠券";
+    }
+
+    private String buildCouponThresholdText(Map<String, Object> templatePayload) {
+        String thresholdText = trimToNull(text(templatePayload.get("thresholdText")));
+        if (thresholdText != null) {
+            return thresholdText;
+        }
+        Long thresholdCent = parseLong(firstNonNull(templatePayload.get("thresholdAmountCent"), templatePayload.get("minSpendCent")));
+        if (thresholdCent != null && thresholdCent > 0) {
+            return "满 " + formatCentAmount(thresholdCent) + " 可用";
+        }
+        String thresholdAmount = trimToNull(text(templatePayload.get("thresholdAmount")));
+        if (thresholdAmount != null) {
+            return "满 ￥" + thresholdAmount + " 可用";
+        }
+        return "无门槛";
+    }
+
+    private String buildCouponValidityText(Map<String, Object> templatePayload) {
+        String validityText = trimToNull(text(templatePayload.get("validityText")));
+        if (validityText != null) {
+            return validityText;
+        }
+        String validityType = firstText(text(templatePayload.get("validityType")), "fixed");
+        if ("afterClaim".equals(validityType)) {
+            int days = Math.max(0, intValue(templatePayload.get("validDaysAfterClaim"), 0));
+            return days > 0 ? "领取后 " + days + " 天有效" : "有效期以后端规则为准";
+        }
+        String validStartAt = firstNonBlank(text(templatePayload.get("validStartAt")), text(templatePayload.get("startAt")));
+        String validEndAt = firstNonBlank(text(templatePayload.get("validEndAt")), text(templatePayload.get("endAt")));
+        if (StringUtils.hasText(validStartAt) && StringUtils.hasText(validEndAt)) {
+            return validStartAt + " 至 " + validEndAt;
+        }
+        return "有效期以后端规则为准";
+    }
+
+    private String formatCentAmount(long cent) {
+        BigDecimal value = BigDecimal.valueOf(cent).movePointLeft(2).stripTrailingZeros();
+        return "￥" + value.toPlainString();
+    }
+
+    private Long parseLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return new BigDecimal(String.valueOf(value).trim()).longValue();
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private String formatNullableTime(OffsetDateTime value) {
+        return value == null ? null : formatTime(value);
+    }
+
+    private void putIfMissing(Map<String, Object> payload, String key, Object value) {
+        if (!payload.containsKey(key) || payload.get(key) == null || "".equals(String.valueOf(payload.get(key)).trim())) {
+            payload.put(key, value);
+        }
+    }
+
     private MarketingAdminRecords.MarketingRecord operateIssueTask(String identity, Map<String, Object> payload) {
         MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
         Map<String, Object> next = readPayload(row.payload());
@@ -946,6 +1748,9 @@ public class MarketingAdminRepository {
             sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
             validateClaimActivityCreatePayload(next);
+        } else if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            sanitizeNewUserGiftActivityPayload(next);
+            validateNewUserGiftActivityPayload(null, next, true);
         }
         return next;
     }
@@ -963,8 +1768,38 @@ public class MarketingAdminRepository {
         } else if (type == RecordType.CLAIM_ACTIVITY) {
             sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
+        } else if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            sanitizeNewUserGiftActivityPayload(next);
         }
         return next;
+    }
+
+    private void sanitizeNewUserGiftActivityPayload(Map<String, Object> payload) {
+        payload.remove("activityId");
+        payload.remove("activityCode");
+        payload.remove("triggeredCount");
+        payload.remove("issuedCount");
+        payload.remove("failedCount");
+        payload.remove("shownCount");
+        payload.remove("confirmedCount");
+        payload.remove("claimedPackageCount");
+        payload.remove("auditRecords");
+        payload.remove("operator");
+        payload.remove("updatedAt");
+        Object rawGiftItems = payload.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> giftItems)) {
+            return;
+        }
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object giftItem : giftItems) {
+            if (!(giftItem instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> nextItem = new LinkedHashMap<>(stringMap(map));
+            nextItem.remove("giftId");
+            sanitizedItems.add(nextItem);
+        }
+        payload.put("giftItems", sanitizedItems);
     }
 
     private void sanitizeCampaignPayload(Map<String, Object> payload) {
@@ -1400,6 +2235,92 @@ public class MarketingAdminRepository {
             sanitizedItems.add(nextItem);
         }
         payload.put("giftItems", sanitizedItems);
+    }
+
+    private void validateNewUserGiftActivityPayload(String activityId, Map<String, Object> payload, boolean create) {
+        payload.put("activityName", requireFieldText(payload, "activityName", NEW_USER_GIFT_FIELD_REQUIRED_CODE));
+        String giftMode = requireFieldEnum(
+                payload,
+                "giftMode",
+                Set.of("couponList", "couponPackage"),
+                NEW_USER_GIFT_FIELD_REQUIRED_CODE,
+                NEW_USER_GIFT_FIELD_INVALID_CODE
+        );
+        payload.put("giftMode", giftMode);
+        payload.put("triggerType", "register");
+        payload.put("channel", "miniProgram");
+        payload.put("channels", List.of("miniProgram"));
+        payload.put("memberScope", "allNewMembers");
+        payload.put("limitPerMember", 1);
+        payload.put("dedupeKey", "memberNoActivityId");
+        payload.put("popupTitle", requireFieldText(payload, "popupTitle", NEW_USER_GIFT_FIELD_REQUIRED_CODE));
+        payload.put("popupSubtitle", requireFieldText(payload, "popupSubtitle", NEW_USER_GIFT_FIELD_REQUIRED_CODE));
+        payload.put("popupButtonText", requireFieldText(payload, "popupButtonText", NEW_USER_GIFT_FIELD_REQUIRED_CODE));
+        String startAtText = requireFieldText(payload, "startAt", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+        String endAtText = requireFieldText(payload, "endAt", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+        OffsetDateTime startAt = parseApiTime(startAtText);
+        OffsetDateTime endAt = parseApiTime(endAtText);
+        if (startAt == null || endAt == null || !endAt.isAfter(startAt)) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_TIME_RANGE_INVALID", "活动有效期不合法");
+        }
+        payload.put("effectiveAt", startAtText);
+        payload.put("expiredAt", endAtText);
+        if ("couponPackage".equals(giftMode)) {
+            String couponPackageId = requireFieldText(payload, "couponPackageId", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+            payload.put("couponPackageId", couponPackageId);
+            Map<String, Object> packagePayload = cachedRecordPayload(new HashMap<>(), RecordType.COUPON_PACKAGE, couponPackageId);
+            if (packagePayload.isEmpty()) {
+                throw new BizException("ADMIN_NEW_USER_GIFT_PACKAGE_NOT_FOUND", "新人礼券包不存在");
+            }
+            payload.put("couponPackageName", firstText(
+                    text(payload.get("couponPackageName")),
+                    title(RecordType.COUPON_PACKAGE, packagePayload),
+                    couponPackageId
+            ));
+        } else {
+            payload.remove("couponPackageId");
+            payload.remove("couponPackageName");
+        }
+        Object rawGiftItems = payload.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> giftItems) || giftItems.size() != 3) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置三张券");
+        }
+        Map<String, Map<String, Object>> templateCache = new HashMap<>();
+        List<Map<String, Object>> sanitizedItems = new ArrayList<>();
+        for (Object rawGiftItem : giftItems) {
+            if (!(rawGiftItem instanceof Map<?, ?> map)) {
+                throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置三张券");
+            }
+            Map<String, Object> item = new LinkedHashMap<>(stringMap(map));
+            String couponTemplateId = requireFieldText(item, "giftObjectId", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
+            Map<String, Object> templatePayload = cachedRecordPayload(templateCache, RecordType.COUPON_TEMPLATE, couponTemplateId);
+            if (templatePayload.isEmpty()) {
+                throw new BizException("ADMIN_NEW_USER_GIFT_COUPON_UNAVAILABLE", "存在无效的新人礼券模板");
+            }
+            item.put("giftType", "coupon");
+            item.put("giftObjectId", couponTemplateId);
+            item.put("giftObjectName", firstText(
+                    text(item.get("giftObjectName")),
+                    title(RecordType.COUPON_TEMPLATE, templatePayload),
+                    couponTemplateId
+            ));
+            item.put("sendNumber", 1);
+            putIfMissing(item, "amountText", buildCouponAmountText(templatePayload));
+            putIfMissing(item, "thresholdText", buildCouponThresholdText(templatePayload));
+            putIfMissing(item, "validityText", buildCouponValidityText(templatePayload));
+            putIfMissing(item, "giftImageUrl", firstText(text(templatePayload.get("mobileImageUrl")), text(templatePayload.get("imageUrl"))));
+            sanitizedItems.add(item);
+        }
+        payload.put("giftItems", sanitizedItems);
+        if ("published".equals(firstNonBlank(text(payload.get("publishStatus")), "draft"))) {
+            validateNewUserGiftOverlap(
+                    activityId,
+                    startAt,
+                    endAt,
+                    firstNonBlank(text(payload.get("publishStatus")), "draft"),
+                    firstNonBlank(text(payload.get("activityStatus")), "draft")
+            );
+        }
     }
 
     private void sanitizeCouponPackageGrantPayload(Map<String, Object> payload) {
@@ -2730,6 +3651,31 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("activityStatus", "draft");
                 applyClaimActivityEntryDefaults(payload, recordId, now);
             }
+            case NEW_USER_GIFT_ACTIVITY -> {
+                payload.putIfAbsent("activityCode", recordId);
+                payload.putIfAbsent("activityName", title(type, payload));
+                payload.putIfAbsent("triggerType", "register");
+                payload.putIfAbsent("channel", "miniProgram");
+                payload.putIfAbsent("channels", List.of("miniProgram"));
+                payload.putIfAbsent("memberScope", "allNewMembers");
+                payload.putIfAbsent("limitPerMember", 1);
+                payload.putIfAbsent("dedupeKey", "memberNoActivityId");
+                payload.putIfAbsent("giftMode", "couponList");
+                payload.putIfAbsent("giftItems", List.of());
+                payload.putIfAbsent("startAt", nowText);
+                payload.putIfAbsent("endAt", now.plusDays(90).format(API_SECOND_TIME_FORMATTER));
+                payload.putIfAbsent("effectiveAt", firstText(text(payload.get("startAt")), nowText));
+                payload.putIfAbsent("expiredAt", firstText(text(payload.get("endAt")), text(payload.get("effectiveAt"))));
+                payload.putIfAbsent("activityStatus", "draft");
+                payload.putIfAbsent("triggeredCount", 0);
+                payload.putIfAbsent("issuedCount", 0);
+                payload.putIfAbsent("failedCount", 0);
+                payload.putIfAbsent("shownCount", 0);
+                payload.putIfAbsent("confirmedCount", 0);
+                payload.putIfAbsent("claimedPackageCount", 0);
+                payload.putIfAbsent("riskTags", List.of());
+                payload.putIfAbsent("auditRecords", List.of(operationRecord(create ? "create" : "update", "保存新人注册礼活动")));
+            }
             case ISSUE_TASK -> {
                 applyIssueTaskContentDefaults(payload);
                 payload.putIfAbsent("taskName", title(type, payload));
@@ -2875,6 +3821,26 @@ public class MarketingAdminRepository {
                 }
             }
         }
+        if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            switch (operationType) {
+                case "publish" -> {
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", newUserGiftLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
+                }
+                case "pause" -> payload.put("activityStatus", "paused");
+                case "resume" -> {
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", newUserGiftLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
+                }
+                case "end" -> {
+                    payload.put("publishStatus", "offline");
+                    payload.put("activityStatus", "ended");
+                }
+                case "syncStock" -> payload.putIfAbsent("activityStatus", firstNonBlank(text(payload.get("activityStatus")), "running"));
+                default -> {
+                }
+            }
+        }
         if (type == RecordType.ISSUE_TASK) {
             switch (operationType) {
                 case "submitReview" -> {
@@ -2905,6 +3871,9 @@ public class MarketingAdminRepository {
         payload.putIfAbsent("operator", row.operator());
         payload.putIfAbsent("createdAt", formatTime(row.createdAt()));
         payload.put("updatedAt", formatTime(row.updatedAt()));
+        if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
+            applyNewUserGiftStats(payload, row.recordId());
+        }
         return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(payload));
     }
 
@@ -4278,6 +5247,14 @@ public class MarketingAdminRepository {
                 "activityStatus",
                 List.of("activityName", "batchTitle", "activityId")
         ),
+        NEW_USER_GIFT_ACTIVITY(
+                "admin_marketing_new_user_gift_activity",
+                "activityId",
+                "newgift_",
+                "新人注册礼",
+                "activityStatus",
+                List.of("activityName", "activityCode", "activityId")
+        ),
         ISSUE_TASK(
                 "admin_marketing_issue_task",
                 "taskId",
@@ -4358,5 +5335,15 @@ public class MarketingAdminRepository {
     }
 
     private record PageWindow(int page, int limit, int offset) {
+    }
+
+    private record NewUserGiftStats(
+            long triggeredCount,
+            long issuedCount,
+            long failedCount,
+            long shownCount,
+            long confirmedCount,
+            long claimedPackageCount
+    ) {
     }
 }

@@ -2,6 +2,7 @@ package com.example.hellokitty.bff.controller.member;
 
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
@@ -10,6 +11,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,8 +33,11 @@ public class BffMemberCouponController {
 
     private final PromotionClient promotionClient;
 
-    public BffMemberCouponController(PromotionClient promotionClient) {
+    private final MiniProgramAuthService miniProgramAuthService;
+
+    public BffMemberCouponController(PromotionClient promotionClient, MiniProgramAuthService miniProgramAuthService) {
         this.promotionClient = promotionClient;
+        this.miniProgramAuthService = miniProgramAuthService;
     }
 
     /**
@@ -64,6 +71,35 @@ public class BffMemberCouponController {
         log.info("bff.member.coupon-packages platform={} appId={} sceneType={}",
                 user.platform(), user.appId(), sceneType);
         return hideCurrentUser(promotionClient.couponPackages(user.externalUserId(), sceneType));
+    }
+
+    /**
+     * 查询当前会员待展示新人礼。
+     */
+    @GetMapping("/new-user-gift")
+    @RateLimited(resource = "bff-member-new-user-gift")
+    @Operation(summary = "查询当前会员新人礼", description = "BFF 由当前 token 推导会员身份，不接受前端传 memberNo。")
+    public ApiResponse<Map<String, Object>> newUserGift(
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        log.info("bff.member.new-user-gift platform={} appId={}", user.platform(), user.appId());
+        return ApiResponse.ok(miniProgramAuthService.currentNewUserGift(user));
+    }
+
+    /**
+     * 回写新人礼弹窗状态。
+     */
+    @PostMapping("/new-user-gift/{activityId}/confirm")
+    @RateLimited(resource = "bff-member-new-user-gift-confirm")
+    @Operation(summary = "确认新人礼弹窗", description = "当前登录用户回写新人礼弹窗 shown/confirmed/closed 状态。")
+    public ApiResponse<Map<String, Object>> confirmNewUserGift(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String activityId,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        log.info("bff.member.new-user-gift.confirm platform={} appId={} activityId={}",
+                user.platform(), user.appId(), activityId);
+        return ApiResponse.ok(miniProgramAuthService.confirmNewUserGift(user, activityId, payload));
     }
 
     private ApiResponse<Map<String, Object>> hideCurrentUser(ApiResponse<Map<String, Object>> response) {
