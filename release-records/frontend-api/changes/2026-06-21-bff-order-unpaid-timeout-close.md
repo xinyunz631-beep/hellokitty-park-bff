@@ -25,4 +25,8 @@
 
 ## 验证
 
-- 待执行本地编译和 UAT 发布后补充验证结果。
+- 本地编译通过：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-order-service,hellokitty-park-xxl-job-service -am compile`。
+- UAT 已发布 `order`、`xxl-job`，外部 `GET /bff/actuator/health` 返回 `200 UP`，服务端 `order:8081`、`xxl-job:8087` Actuator 均返回 `UP`。
+- UAT XXL-JOB 已配置并启用任务 `orderUnpaidTimeoutCloseJobHandler`：`Cron = 0 0/5 * * * ?`，`JobParam = 30`，阻塞策略 `SERIAL_EXECUTION`。
+- UAT 自动调度验证：`2026-06-21 21:45:00` 调度日志 `trigger_code=200`、`handle_code=200`，下一次触发时间推进到 `2026-06-21 21:50:00`。
+- UAT 数据验证：调度前当天超过 30 分钟未支付订单 4 单；调度后剩余 0 单，4 单均置为 `CLOSED/CANCELED`，并写入 `PAYMENT_TIMEOUT_CLOSE` 状态事件。
