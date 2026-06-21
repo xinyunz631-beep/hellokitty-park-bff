@@ -44,7 +44,7 @@
                released_at = CURRENT_TIMESTAMP,
                release_reason = 'PAYMENT_TIMEOUT',
                updated_at = CURRENT_TIMESTAMP,
-               version = version + 1
+               version = l.version + 1
           FROM park_order o
          WHERE l.order_no = o.order_no
            AND l.lock_status = 'LOCKED'
@@ -58,7 +58,7 @@
                lock_order_no = NULL,
                locked_at = NULL,
                updated_at = CURRENT_TIMESTAMP,
-               version = version + 1
+               version = c.version + 1
           FROM park_order o
          WHERE c.lock_order_no = o.order_no
            AND c.coupon_status = 'LOCKED'
@@ -71,7 +71,7 @@
                released_at = CURRENT_TIMESTAMP,
                release_reason = 'PAYMENT_TIMEOUT',
                updated_at = CURRENT_TIMESTAMP,
-               version = version + 1
+               version = s.version + 1
           FROM park_order o
          WHERE s.order_no = o.order_no
            AND s.snapshot_status = 'LOCKED'
@@ -84,7 +84,7 @@
                fulfillment_status = 'CANCELED',
                canceled_at = CURRENT_TIMESTAMP,
                updated_at = CURRENT_TIMESTAMP,
-               version = version + 1
+               version = o.version + 1
          WHERE <include refid="ExpiredTodayUnpaidOrderFilter"/>
     </update>
 </mapper>
