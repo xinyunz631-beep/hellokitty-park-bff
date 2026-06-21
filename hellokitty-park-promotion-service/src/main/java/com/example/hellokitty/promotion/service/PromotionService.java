@@ -15,6 +15,7 @@ import com.example.hellokitty.promotion.dto.PromotionCouponAssetView;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponExchangeRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponPackageItemView;
 import com.example.hellokitty.promotion.dto.PromotionCouponPackageView;
 import com.example.hellokitty.promotion.dto.PromotionCouponPackagesResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
@@ -23,6 +24,7 @@ import com.example.hellokitty.promotion.dto.PromotionCouponTemplateView;
 import com.example.hellokitty.promotion.dto.PromotionCouponView;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionMemberCouponPackageView;
 import com.example.hellokitty.promotion.dto.PromotionMemberCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
@@ -123,12 +125,16 @@ public class PromotionService {
         OffsetDateTime bizTime = bizDate.equals(today)
                 ? OffsetDateTime.now(DEFAULT_ZONE)
                 : bizDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
-        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(request.sceneType(), bizDate).orElse(null);
-        if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
+        List<PromotionHolidayInfo> holidayInfos = resolveHolidayInfos(
+                request.sceneType(),
+                businessDates(request.sceneType(), bizDate, resolveRequestDate(request, "checkInDate"), resolveRequestDate(request, "checkOutDate"))
+        );
+        PromotionHolidayInfo holidayInfo = firstUnavailableHoliday(holidayInfos).orElse(null);
+        if (holidayInfo != null) {
             throw new BizException("PROMOTION_HOLIDAY_UNAVAILABLE",
                     "当前日期不允许使用促销：" + holidayInfo.holidayDate() + " " + holidayInfo.holidayName());
         }
-        boolean holidayMode = holidayInfo != null;
+        boolean holidayMode = !holidayInfos.isEmpty();
 
         List<PromotionActivity> activities = dataRepository.findActivities(request.sceneType(), bizTime, holidayMode);
         List<PromotionCandidate> automaticCandidates = ruleEngine.evaluate(request, activities);
@@ -196,14 +202,18 @@ public class PromotionService {
         OffsetDateTime bizTime = businessDate.equals(today)
                 ? OffsetDateTime.now(DEFAULT_ZONE)
                 : businessDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
-        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(sceneType, businessDate).orElse(null);
-        if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
+        List<PromotionHolidayInfo> holidayInfos = resolveHolidayInfos(
+                sceneType,
+                businessDates(sceneType, businessDate, checkInDate, checkOutDate)
+        );
+        if (firstUnavailableHoliday(holidayInfos).isPresent()) {
             return new AvailableCouponsResponse(sceneType, userId, List.of());
         }
         List<String> targetIds = mergeIds(itemIds, skuIds);
-        log.info("promotion.coupons.available.resolve sceneType={} userId={} orderAmountCent={} businessDate={} checkOutDate={} targetIds={}",
-                sceneType, userId, orderAmountCent, businessDate, checkOutDate, targetIds);
-        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, holidayInfo != null, targetIds);
+        log.info("promotion.coupons.available.resolve sceneType={} userId={} orderAmountCent={} businessDate={} checkOutDate={} holidayDates={} targetIds={}",
+                sceneType, userId, orderAmountCent, businessDate, checkOutDate,
+                holidayInfos.stream().map(PromotionHolidayInfo::holidayDate).toList(), targetIds);
+        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, !holidayInfos.isEmpty(), targetIds);
         return new AvailableCouponsResponse(sceneType, userId, toCouponViews(coupons, List.of(), null));
     }
 
@@ -248,14 +258,128 @@ public class PromotionService {
     }
 
     /**
-     * 查询当前用户可领取券包。当前券包由 promotion 券模板直接生成，不依赖 admin-config worker。
+     * 查询当前用户已拥有的真实券包实例，同时保留可领取模板包兼容旧领券中心。
      */
     public PromotionCouponPackagesResponse couponPackages(PromotionSceneType sceneType, String userId) {
         OffsetDateTime bizTime = OffsetDateTime.now();
-        List<PromotionCouponPackageView> packages = dataRepository.findClaimableTemplates(userId, sceneType, bizTime).stream()
+        syncMissingMemberCoupons(userId, sceneType);
+        List<PromotionCouponAssetRecord> allCoupons = dataRepository.findMemberCoupons(userId, sceneType, null, bizTime);
+        List<PromotionMemberCouponPackageView> packages = ownedCouponPackages(allCoupons);
+        List<PromotionCouponPackageView> claimablePackages = dataRepository.findClaimableTemplates(userId, sceneType, bizTime).stream()
                 .map(this::toPackageView)
                 .toList();
-        return new PromotionCouponPackagesResponse(sceneType, packages);
+        return new PromotionCouponPackagesResponse(sceneType, packages, claimablePackages);
+    }
+
+    private List<PromotionMemberCouponPackageView> ownedCouponPackages(List<PromotionCouponAssetRecord> coupons) {
+        Map<String, List<PromotionCouponAssetRecord>> grouped = coupons.stream()
+                .filter(coupon -> StringUtils.hasText(coupon.getPackageNo()))
+                .collect(Collectors.groupingBy(
+                        PromotionCouponAssetRecord::getPackageNo,
+                        LinkedHashMap::new,
+                        Collectors.toList()
+                ));
+        return grouped.entrySet().stream()
+                .map(entry -> toMemberPackageView(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    private PromotionMemberCouponPackageView toMemberPackageView(String packageNo, List<PromotionCouponAssetRecord> records) {
+        List<PromotionCouponAssetRecord> ordered = records.stream()
+                .sorted((left, right) -> {
+                    OffsetDateTime leftTime = left.getIssuedAt();
+                    OffsetDateTime rightTime = right.getIssuedAt();
+                    if (!Objects.equals(leftTime, rightTime)) {
+                        if (leftTime == null) {
+                            return 1;
+                        }
+                        if (rightTime == null) {
+                            return -1;
+                        }
+                        return leftTime.compareTo(rightTime);
+                    }
+                    return firstNonBlank(left.getCouponNo(), "").compareTo(firstNonBlank(right.getCouponNo(), ""));
+                })
+                .toList();
+        List<PromotionCouponPackageItemView> items = ordered.stream()
+                .map(this::toPackageItemView)
+                .toList();
+        return new PromotionMemberCouponPackageView(
+                packageNo,
+                firstNonBlank(firstValue(ordered, PromotionCouponAssetRecord::getPackageId), packageNo),
+                firstNonBlank(
+                        firstValue(ordered, PromotionCouponAssetRecord::getPackageName),
+                        firstValue(ordered, PromotionCouponAssetRecord::getSourceName),
+                        packageNo
+                ),
+                packageStatus(ordered),
+                PromotionSceneType.valueOf(firstNonBlank(firstValue(ordered, PromotionCouponAssetRecord::getSceneType), "ALL")),
+                firstValue(ordered, PromotionCouponAssetRecord::getSource),
+                firstValue(ordered, PromotionCouponAssetRecord::getSourceName),
+                ordered.stream().map(PromotionCouponAssetRecord::getIssuedAt).filter(Objects::nonNull).min(OffsetDateTime::compareTo).orElse(null),
+                ordered.stream().map(PromotionCouponAssetRecord::getValidEndAt).filter(Objects::nonNull).max(OffsetDateTime::compareTo).orElse(null),
+                ordered.size(),
+                countStatus(ordered, CouponStatus.AVAILABLE, CouponStatus.LOCKED),
+                countStatus(ordered, CouponStatus.USED),
+                countStatus(ordered, CouponStatus.EXPIRED),
+                items
+        );
+    }
+
+    private PromotionCouponPackageItemView toPackageItemView(PromotionCouponAssetRecord record) {
+        CouponStatus status = CouponStatus.valueOf(record.getCouponStatus());
+        return new PromotionCouponPackageItemView(
+                record.getCouponNo(),
+                record.getTemplateNo(),
+                record.getCouponName(),
+                PromotionSceneType.valueOf(record.getSceneType()),
+                record.getCouponType(),
+                status,
+                couponReason(status),
+                record.getIssuedAt(),
+                record.getValidStartAt(),
+                record.getValidEndAt(),
+                record.getLockedAt(),
+                record.getUsedAt(),
+                record.getSource(),
+                record.getSourceName(),
+                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
+        );
+    }
+
+    private String packageStatus(List<PromotionCouponAssetRecord> records) {
+        int total = records.size();
+        int active = countStatus(records, CouponStatus.AVAILABLE, CouponStatus.LOCKED);
+        int used = countStatus(records, CouponStatus.USED);
+        int expired = countStatus(records, CouponStatus.EXPIRED);
+        if (active == total) {
+            return "available";
+        }
+        if (active > 0) {
+            return "partiallyAvailable";
+        }
+        if (used == total) {
+            return "used";
+        }
+        if (expired == total) {
+            return "expired";
+        }
+        return "unavailable";
+    }
+
+    private int countStatus(List<PromotionCouponAssetRecord> records, CouponStatus... statuses) {
+        Set<String> expected = Arrays.stream(statuses).map(Enum::name).collect(Collectors.toSet());
+        return (int) records.stream()
+                .filter(record -> expected.contains(record.getCouponStatus()))
+                .count();
+    }
+
+    private String firstValue(List<PromotionCouponAssetRecord> records, Function<PromotionCouponAssetRecord, String> extractor) {
+        return records.stream()
+                .map(extractor)
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -272,7 +396,9 @@ public class PromotionService {
         if (template == null) {
             throw new BizException("PROMOTION_COUPON_NOT_CLAIMABLE", "优惠券当前不可领取");
         }
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, "claim", "领券");
+        String source = StringUtils.hasText(request.activityId()) ? "claimActivity" : "claim";
+        String sourceName = firstNonBlank(request.activityName(), "领券");
+        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, source, sourceName);
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
@@ -961,6 +1087,40 @@ public class PromotionService {
         return dataRepository.findHoliday(sceneType, bizDate);
     }
 
+    private List<PromotionHolidayInfo> resolveHolidayInfos(PromotionSceneType sceneType, List<LocalDate> bizDates) {
+        return bizDates.stream()
+                .map(date -> resolveHolidayInfo(sceneType, date))
+                .flatMap(Optional::stream)
+                .toList();
+    }
+
+    private Optional<PromotionHolidayInfo> firstUnavailableHoliday(List<PromotionHolidayInfo> holidayInfos) {
+        return holidayInfos.stream()
+                .filter(info -> !info.promotionAvailable())
+                .findFirst();
+    }
+
+    private List<LocalDate> businessDates(
+            PromotionSceneType sceneType,
+            LocalDate businessDate,
+            LocalDate checkInDate,
+            LocalDate checkOutDate
+    ) {
+        if (sceneType == PromotionSceneType.HOTEL
+                && checkInDate != null
+                && checkOutDate != null
+                && checkOutDate.isAfter(checkInDate)) {
+            List<LocalDate> dates = new ArrayList<>();
+            LocalDate cursor = checkInDate;
+            while (cursor.isBefore(checkOutDate) && dates.size() < 62) {
+                dates.add(cursor);
+                cursor = cursor.plusDays(1);
+            }
+            return dates;
+        }
+        return List.of(businessDate);
+    }
+
     private LocalDate resolveBizDate(PromotionQuoteRequest request) {
         LocalDate contextDate = parseDate(request.context());
         if (contextDate != null) {
@@ -971,6 +1131,18 @@ public class PromotionService {
                 .filter(date -> date != null)
                 .findFirst()
                 .orElse(LocalDate.now());
+    }
+
+    private LocalDate resolveRequestDate(PromotionQuoteRequest request, String key) {
+        LocalDate contextDate = parseDate(request.context(), key);
+        if (contextDate != null) {
+            return contextDate;
+        }
+        return request.items().stream()
+                .map(item -> parseDate(item.attributes(), key))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
     private LocalDate firstDate(LocalDate... values) {
@@ -1054,10 +1226,14 @@ public class PromotionService {
     }
 
     private LocalDate parseDate(Map<String, String> context) {
+        return parseDate(context, "visitDate", "checkInDate", "bizDate", "orderDate", "useDate");
+    }
+
+    private LocalDate parseDate(Map<String, String> context, String... keys) {
         if (CollectionUtils.isEmpty(context)) {
             return null;
         }
-        for (String key : List.of("visitDate", "checkInDate", "bizDate", "orderDate", "useDate")) {
+        for (String key : keys) {
             String value = context.get(key);
             if (value == null || value.isBlank()) {
                 continue;

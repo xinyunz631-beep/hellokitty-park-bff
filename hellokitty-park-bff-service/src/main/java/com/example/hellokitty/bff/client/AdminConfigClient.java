@@ -87,6 +87,12 @@ public interface AdminConfigClient extends ModuleStatusClient {
     ApiResponse<CrmEntryConfigItemView> crmEntryItem(@PathVariable("itemNo") String itemNo);
 
     /**
+     * 查询小程序可领取营销活动。
+     */
+    @GetMapping("/mini-program/marketing/claim-activities/{activityId}")
+    ApiResponse<Map<String, Object>> miniProgramClaimActivity(@PathVariable("activityId") String activityId);
+
+    /**
      * 查询小程序可见酒店列表。
      */
     @GetMapping("/mini-program/hotels")

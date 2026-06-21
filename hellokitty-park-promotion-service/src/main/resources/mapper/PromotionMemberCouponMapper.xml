@@ -45,6 +45,8 @@
         <result column="source" property="source"/>
         <result column="source_name" property="sourceName"/>
         <result column="package_no" property="packageNo"/>
+        <result column="package_id" property="packageId"/>
+        <result column="package_name" property="packageName"/>
         <result column="refund_return_status" property="refundReturnStatus"/>
     </resultMap>
 
@@ -178,6 +180,14 @@
                 'CRM发券'
             ) AS source_name,
             NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'packageId', ''),
+                NULLIF(c.extra_payload ->> 'packageCode', '')
+            ) AS package_id,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'packageName', ''),
+                NULLIF(c.extra_payload ->> 'sourceName', '')
+            ) AS package_name,
             CASE
                 WHEN c.coupon_status = 'RETURNED' THEN 'returned'
                 WHEN c.coupon_status = 'VOIDED' THEN 'voided'
@@ -249,9 +259,21 @@
                 mc.source,
                 mc.source_name,
                 mc.package_no,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageId', ''),
+                    NULLIF(c.extra_payload ->> 'packageCode', '')
+                ) AS package_id,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageName', ''),
+                    NULLIF(c.extra_payload ->> 'sourceName', ''),
+                    mc.source_name
+                ) AS package_name,
                 mc.refund_return_status
             FROM promotion_member_coupon mc
             INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = mc.coupon_no
+                  AND c.deleted = FALSE
             WHERE mc.user_id = #{userId}
             <if test="sceneType != null and sceneType != ''">
               AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL' OR ct.scene_type = 'ALL')
@@ -312,9 +334,21 @@
                 mc.source,
                 mc.source_name,
                 mc.package_no,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageId', ''),
+                    NULLIF(c.extra_payload ->> 'packageCode', '')
+                ) AS package_id,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageName', ''),
+                    NULLIF(c.extra_payload ->> 'sourceName', ''),
+                    mc.source_name
+                ) AS package_name,
                 mc.refund_return_status
             FROM promotion_member_coupon mc
             INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = mc.coupon_no
+                  AND c.deleted = FALSE
             WHERE mc.user_id = #{userId}
               AND mc.coupon_no = #{couponNo}
         ) asset

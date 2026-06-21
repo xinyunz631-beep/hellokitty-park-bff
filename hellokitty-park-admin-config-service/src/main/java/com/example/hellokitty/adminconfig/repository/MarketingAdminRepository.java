@@ -240,6 +240,7 @@ public class MarketingAdminRepository {
         completedTask.put("successCount", result.successCount());
         completedTask.put("failCount", result.failCount());
         completedTask.put("skippedCount", result.skippedCount());
+        completedTask.put("couponNos", result.couponNos());
         completedTask.put("executedAt", formatTime(now));
         MarketingAdminRecords.MarketingRecord completedRecord = persist(RecordType.ISSUE_TASK, taskId, completedTask, now, false);
         upsertCrmIssueTask(taskId, completedRecord, now, "PACKAGE_GRANT");
@@ -881,6 +882,7 @@ public class MarketingAdminRepository {
         payload.put("successCount", result.successCount());
         payload.put("failCount", result.failCount() + missingCount);
         payload.put("skippedCount", result.skippedCount());
+        payload.put("couponNos", result.couponNos());
         payload.put("executedAt", formatTime(now));
         appendOperation(RecordType.ISSUE_TASK, payload, operationDescription(operation), text(payload.get("remark")));
         MarketingAdminRecords.MarketingRecord completed = persist(RecordType.ISSUE_TASK, taskId, payload, now, false);
@@ -3203,6 +3205,7 @@ public class MarketingAdminRepository {
         result.put("memberName", member.memberName());
         result.put("memberPhone", member.memberPhone());
         result.put("packageNos", issueResult.successCount() > 0 ? List.of(packageNo) : List.of());
+        result.put("couponNos", issueResult.couponNos());
         result.put("successCount", issueResult.failCount() > 0 ? 0 : sendNumber);
         result.put("failCount", issueResult.failCount() > 0 ? sendNumber : 0);
         result.put("skippedCount", issueResult.skippedCount());

@@ -10,6 +10,10 @@ public record PromotionCouponClaimRequest(
         String userId,
 
         @NotBlank(message = "券模板编号不能为空")
-        String templateNo
+        String templateNo,
+
+        String activityId,
+
+        String activityName
 ) {
 }

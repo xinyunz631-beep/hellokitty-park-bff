@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.controller.promotion;
 
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -46,10 +47,12 @@ public class BffPromotionController {
             "externalUserId"
     );
 
+    private final AdminConfigClient adminConfigClient;
     private final PromotionClient promotionClient;
     private final ObjectMapper objectMapper;
 
-    public BffPromotionController(PromotionClient promotionClient, ObjectMapper objectMapper) {
+    public BffPromotionController(AdminConfigClient adminConfigClient, PromotionClient promotionClient, ObjectMapper objectMapper) {
+        this.adminConfigClient = adminConfigClient;
         this.promotionClient = promotionClient;
         this.objectMapper = objectMapper;
     }
@@ -124,7 +127,10 @@ public class BffPromotionController {
             @RequestBody Map<String, Object> request
     ) {
         Map<String, Object> payload = withCurrentUser(request, user);
-        log.info("bff.promotion.coupons.claim templateNo={}", payload.get("templateNo"));
+        if (StringUtils.hasText(text(payload.get("activityId"))) && !StringUtils.hasText(text(payload.get("templateNo")))) {
+            return hideCurrentUser(claimActivityCoupons(payload));
+        }
+        log.info("bff.promotion.coupons.claim templateNo={} activityId={}", payload.get("templateNo"), payload.get("activityId"));
         return hideCurrentUser(promotionResponse(
                 () -> promotionClient.claimCoupon(payload),
                 "PROMOTION_COUPON_CLAIM_FAILED",
@@ -203,6 +209,119 @@ public class BffPromotionController {
         FRONTEND_IDENTITY_FIELDS.forEach(payload::remove);
         payload.put("userId", user.externalUserId());
         return payload;
+    }
+
+    private ApiResponse<Map<String, Object>> claimActivityCoupons(Map<String, Object> payload) {
+        String activityId = text(payload.get("activityId"));
+        log.info("bff.promotion.coupons.claim activityId={}", activityId);
+        ApiResponse<Map<String, Object>> activityResponse = promotionResponse(
+                () -> adminConfigClient.miniProgramClaimActivity(activityId),
+                "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
+                "领券活动暂不可用"
+        );
+        if (activityResponse == null || !activityResponse.success() || activityResponse.data() == null) {
+            return ApiResponse.failure(
+                    activityResponse == null ? "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE" : activityResponse.code(),
+                    activityResponse == null ? "领券活动暂不可用" : activityResponse.message()
+            );
+        }
+        Map<String, Object> activity = activityResponse.data();
+        if (!booleanValue(activity.get("claimable"))) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_NOT_AVAILABLE", "领券活动当前不可领取");
+        }
+        List<Map<String, Object>> giftItems = claimGiftItems(activity.get("giftItems"));
+        if (giftItems.isEmpty()) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_EMPTY", "领券活动未配置可领取优惠券");
+        }
+        List<Map<String, Object>> coupons = new java.util.ArrayList<>();
+        List<String> couponNos = new java.util.ArrayList<>();
+        for (Map<String, Object> giftItem : giftItems) {
+            String templateNo = firstText(text(giftItem.get("giftObjectId")), text(giftItem.get("couponTemplateId")), text(giftItem.get("templateNo")));
+            int sendNumber = Math.max(1, intValue(giftItem.get("sendNumber"), 1));
+            for (int index = 0; index < sendNumber; index++) {
+                Map<String, Object> claimPayload = new LinkedHashMap<>(payload);
+                claimPayload.put("templateNo", templateNo);
+                claimPayload.put("activityId", activityId);
+                claimPayload.put("activityName", activity.get("activityName"));
+                ApiResponse<Map<String, Object>> claimResponse = promotionResponse(
+                        () -> promotionClient.claimCoupon(claimPayload),
+                        "PROMOTION_COUPON_CLAIM_FAILED",
+                        "优惠券领取服务暂不可用"
+                );
+                if (claimResponse == null || !claimResponse.success() || claimResponse.data() == null) {
+                    return ApiResponse.failure(
+                            claimResponse == null ? "PROMOTION_COUPON_CLAIM_FAILED" : claimResponse.code(),
+                            claimResponse == null ? "优惠券领取服务暂不可用" : claimResponse.message()
+                    );
+                }
+                Map<String, Object> coupon = objectMap(claimResponse.data().get("coupon"));
+                coupons.add(coupon);
+                String couponNo = text(coupon.get("couponNo"));
+                if (StringUtils.hasText(couponNo)) {
+                    couponNos.add(couponNo);
+                }
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("activityId", activityId);
+        result.put("activityName", activity.get("activityName"));
+        result.put("couponNos", couponNos);
+        result.put("coupons", coupons);
+        result.put("successCount", coupons.size());
+        result.put("failCount", 0);
+        return ApiResponse.ok(result);
+    }
+
+    private List<Map<String, Object>> claimGiftItems(Object value) {
+        if (!(value instanceof List<?> items)) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Map.class::isInstance)
+                .map(item -> objectMap(item))
+                .filter(item -> "coupon".equals(text(item.get("giftType"))))
+                .filter(item -> StringUtils.hasText(firstText(
+                        text(item.get("giftObjectId")),
+                        text(item.get("couponTemplateId")),
+                        text(item.get("templateNo"))
+                )))
+                .toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> objectMap(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            map.forEach((key, itemValue) -> result.put(String.valueOf(key), itemValue));
+            return result;
+        }
+        return Map.of();
+    }
+
+    private boolean booleanValue(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        return Boolean.parseBoolean(text(value));
+    }
+
+    private int intValue(Object value, int defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return defaultValue;
+        }
+    }
+
+    private String text(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     private ApiResponse<Map<String, Object>> hideCurrentUser(ApiResponse<Map<String, Object>> response) {

@@ -33,6 +33,8 @@ public class PromotionCouponAssetRecord {
     private String source;
     private String sourceName;
     private String packageNo;
+    private String packageId;
+    private String packageName;
     private String refundReturnStatus;
 
     public String getCouponNo() {
@@ -233,6 +235,22 @@ public class PromotionCouponAssetRecord {
 
     public void setPackageNo(String packageNo) {
         this.packageNo = packageNo;
+    }
+
+    public String getPackageId() {
+        return packageId;
+    }
+
+    public void setPackageId(String packageId) {
+        this.packageId = packageId;
+    }
+
+    public String getPackageName() {
+        return packageName;
+    }
+
+    public void setPackageName(String packageName) {
+        this.packageName = packageName;
     }
 
     public String getRefundReturnStatus() {

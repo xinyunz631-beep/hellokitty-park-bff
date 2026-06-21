@@ -9,6 +9,7 @@ import java.util.List;
  */
 public record PromotionCouponPackagesResponse(
         PromotionSceneType sceneType,
-        List<PromotionCouponPackageView> packages
+        List<PromotionMemberCouponPackageView> packages,
+        List<PromotionCouponPackageView> claimablePackages
 ) {
 }

@@ -283,6 +283,68 @@ class PromotionServiceTest {
         assertThat(repository.lastBackfillSceneType).isEqualTo(PromotionSceneType.MALL);
     }
 
+    @Test
+    void couponPackagesShouldReturnOwnedPackageInstances() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");
+        PromotionCouponAssetRecord second = couponRecord("CP-PKG-002", "PKG-001", "pkg_template_001", "亲子券包", "USED");
+        repository.memberCoupons = List.of(first, second);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.couponPackages(PromotionSceneType.MALL, "USER-PKG");
+
+        assertThat(response.packages()).hasSize(1);
+        assertThat(response.packages().get(0).packageNo()).isEqualTo("PKG-001");
+        assertThat(response.packages().get(0).packageId()).isEqualTo("pkg_template_001");
+        assertThat(response.packages().get(0).packageStatus()).isEqualTo("partiallyAvailable");
+        assertThat(response.packages().get(0).packageItems())
+                .extracting("couponNo")
+                .containsExactly("CP-PKG-001", "CP-PKG-002");
+        assertThat(repository.backfillCount).isEqualTo(1);
+    }
+
+    @Test
+    void hotelQuoteShouldRejectWhenAnyStayDateIsPromotionUnavailable() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.holidays = Map.of(
+                LocalDate.parse("2026-07-02"),
+                new PromotionHolidayInfo(PromotionSceneType.HOTEL, LocalDate.parse("2026-07-02"), "酒店满房日", "BLACKOUT_DAY", false, 1)
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionQuoteRequest request = new PromotionQuoteRequest(
+                PromotionSceneType.HOTEL,
+                "USER-HOTEL",
+                "NORMAL",
+                "WECHAT",
+                List.of(new PromotionQuoteItem("L1", "hotel_kitty", PromotionItemType.SKU, "主题房", null, null, 10000, 1, Map.of(
+                        "checkInDate", "2026-07-01",
+                        "checkOutDate", "2026-07-03"
+                ))),
+                0,
+                List.of(),
+                Map.of("checkInDate", "2026-07-01", "checkOutDate", "2026-07-03")
+        );
+
+        assertThatThrownBy(() -> service.quote(request))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("酒店满房日");
+    }
+
     private PromotionQuoteRequest mallRequest() {
         return new PromotionQuoteRequest(
                 PromotionSceneType.MALL,
@@ -297,6 +359,35 @@ class PromotionServiceTest {
                 List.of(),
                 Map.of("province", "Shanghai")
         );
+    }
+
+    private PromotionCouponAssetRecord couponRecord(
+            String couponNo,
+            String packageNo,
+            String packageId,
+            String packageName,
+            String status
+    ) {
+        PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
+        record.setCouponNo(couponNo);
+        record.setTemplateNo("TPL-" + couponNo);
+        record.setCouponName("测试券");
+        record.setUserId("USER-PKG");
+        record.setSceneType("MALL");
+        record.setCouponType("amount");
+        record.setThresholdAmountCent(0L);
+        record.setDiscountAmountCent(100L);
+        record.setCouponStatus(status);
+        record.setIssuedAt(OffsetDateTime.parse("2026-06-22T10:00:00+08:00"));
+        record.setValidStartAt(OffsetDateTime.parse("2026-06-22T10:00:00+08:00"));
+        record.setValidEndAt(OffsetDateTime.parse("2026-07-22T10:00:00+08:00"));
+        record.setSource("PACKAGE_GRANT");
+        record.setSourceName("后台赠送券包");
+        record.setPackageNo(packageNo);
+        record.setPackageId(packageId);
+        record.setPackageName(packageName);
+        record.setRefundReturnStatus("none");
+        return record;
     }
 
     private static class NoopPromotionSnapshotMapper implements PromotionSnapshotMapper {
@@ -353,6 +444,9 @@ class PromotionServiceTest {
         private int backfillCount;
         private String lastBackfillUserId;
         private PromotionSceneType lastBackfillSceneType;
+        private List<PromotionCouponAssetRecord> memberCoupons = List.of();
+        private List<PromotionCouponTemplateRecord> claimableTemplates = List.of();
+        private Map<LocalDate, PromotionHolidayInfo> holidays = Map.of();
 
         @Override
         public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
@@ -386,7 +480,7 @@ class PromotionServiceTest {
                 CouponStatus status,
                 OffsetDateTime bizTime
         ) {
-            return List.of();
+            return memberCoupons;
         }
 
         @Override
@@ -400,7 +494,7 @@ class PromotionServiceTest {
                 PromotionSceneType sceneType,
                 OffsetDateTime bizTime
         ) {
-            return List.of();
+            return claimableTemplates;
         }
 
         @Override
@@ -423,7 +517,7 @@ class PromotionServiceTest {
 
         @Override
         public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
-            return Optional.empty();
+            return Optional.ofNullable(holidays.get(holidayDate));
         }
 
         @Override
