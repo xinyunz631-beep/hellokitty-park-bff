@@ -157,8 +157,15 @@
                 'hotelName', p.hotel_name,
                 'roomTypeId', r.room_type_id,
                 'roomTitle', r.title_template,
+                'skuId', rp.rate_plan_id,
                 'ratePlanId', rp.rate_plan_id,
                 'ratePlanTitle', rp.title,
+                'shendaGoodsCode', COALESCE((
+                    SELECT NULLIF(benefit ->> 'shendaGoodsCode', '')
+                      FROM jsonb_array_elements(rp.benefit_items) benefit
+                     WHERE NULLIF(benefit ->> 'shendaGoodsCode', '') IS NOT NULL
+                     LIMIT 1
+                ), ''),
                 'inventoryDate', i.inventory_date::text,
                 'checkInDate', #{checkInDate}::text,
                 'checkOutDate', #{checkOutDate}::text,

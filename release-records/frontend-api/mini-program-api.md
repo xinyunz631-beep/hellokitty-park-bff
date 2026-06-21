@@ -465,6 +465,7 @@ X-Body-Sha256
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
+- 酒店订单上报深大商品码时，后端会优先读取房型价规 `benefitItems[].shendaGoodsCode`；前端下单入参保持 `hotelId/roomTypeId/ratePlanId` 不变，不需要新增字段。
 - 票务退款先向智游宝退票，再走支付退款和本地库存/履约/订单状态更新；票务退款 payload 不包含 `shenda`，不调用深大退款。非票务退款继续保留现有深大退款上报/补偿逻辑。
 - 商米 APK 核销小程序 CRM 券不调用智游宝，核销成功时后端按实际抵扣金额上报深大券订单。
 - 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
