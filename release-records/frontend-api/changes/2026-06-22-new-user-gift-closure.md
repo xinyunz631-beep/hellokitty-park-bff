@@ -31,4 +31,17 @@
 
 - `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service,hellokitty-park-member-service,hellokitty-park-common -am -DskipTests compile`
 - `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=MarketingAdminRepositoryTest test`
-- 待随本次 `admin-config,bff` 发布到 UAT 后补公网鉴权和路由回读证据
+- 运行时代码提交：`13e4f42 feat(multi): 补齐新人注册礼后台与小程序闭环`
+- UAT 发布：服务器侧 Jenkins job shell fallback，模块 `admin-config,bff`；该路径会真实执行 Jenkins 维护的 deploy shell，但不会生成标准 Jenkins Web build 记录
+- UAT 服务健康：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` -> `200 UP`
+  - `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` -> `200 success=true`
+- UAT 鉴权与路由边界：
+  - 匿名 `GET /api/admin-config/marketing/new-user-gifts?page=1&size=1` -> `401 ADMIN_AUTH_TOKEN_MISSING`
+  - 匿名 `GET /api/admin-config/mini-program/marketing/new-user-gift?memberNo=SMOKE` -> `200 success=true data=null`
+  - 匿名 `GET /api/bff/auth/member/status` -> `401 AUTH_TOKEN_MISSING`
+  - 匿名 `GET /api/bff/member/new-user-gift` -> `401 AUTH_TOKEN_MISSING`
+  - 匿名 `POST /api/bff/auth/mini-program/phone/authorize` body `{}` -> `401 AUTH_TOKEN_MISSING`
+- UAT 数据库补充：
+  - 当前 `hellokitty_park` 库不存在 `flyway_schema_history_admin_config`，自动迁移未接管这套 admin-config 表结构
+  - 已手工执行 `V52__create_admin_new_user_gift_tables.sql`，确认 `admin_marketing_new_user_gift_activity`、`admin_marketing_new_user_gift_record` 已存在
