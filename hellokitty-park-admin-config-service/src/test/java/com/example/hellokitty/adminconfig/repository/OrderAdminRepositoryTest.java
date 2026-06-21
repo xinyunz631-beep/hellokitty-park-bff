@@ -6,6 +6,8 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -311,6 +313,60 @@ class OrderAdminRepositoryTest {
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T23:59:00+08:00"));
         assertThat(filtersCaptor.getValue()).contains("businessType").contains("ticket");
         assertThat(columnsCaptor.getValue()).contains("orderNo").contains("paidAmountCent");
+    }
+
+    @Test
+    void workbenchMapsCancelledTodoTitleToCancelOrder() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(new WorkbenchTodoRow(
+                        "risk",
+                        "high",
+                        "TKT202606211726298DC70C54",
+                        "TKT202606211726298DC70C54",
+                        "ticket",
+                        "关闭订单",
+                        "cancelled",
+                        6120L,
+                        OffsetDateTime.parse("2026-06-21T17:26:00+08:00"),
+                        "/trade/order/risk"
+                )));
+
+        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).hasSize(1);
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("取消订单");
+    }
+
+    @Test
+    void workbenchKeepsClosedTodoTitleAsCloseOrder() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(new WorkbenchTodoRow(
+                        "risk",
+                        "high",
+                        "TKT202606211726298DC70C55",
+                        "TKT202606211726298DC70C55",
+                        "ticket",
+                        "关闭订单",
+                        "closed",
+                        6120L,
+                        OffsetDateTime.parse("2026-06-21T17:27:00+08:00"),
+                        "/trade/order/risk"
+                )));
+
+        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).hasSize(1);
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
     }
 
     private OrderRow orderRow(

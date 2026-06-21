@@ -872,12 +872,22 @@ public class OrderAdminRepository {
         view.put("orderNo", row.orderNo());
         view.put("bizNo", row.bizNo());
         view.put("businessType", row.businessType());
-        view.put("title", row.title());
+        view.put("title", normalizeWorkbenchTodoTitle(row.status(), row.title()));
         view.put("status", row.status());
         view.put("amountCent", row.amountCent());
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("routePath", row.routePath());
         return view;
+    }
+
+    private String normalizeWorkbenchTodoTitle(String status, String title) {
+        if ("cancelled".equals(status)) {
+            return "取消订单";
+        }
+        if ("closed".equals(status)) {
+            return "关闭订单";
+        }
+        return title;
     }
 
     private Map<String, Object> toTimelineEvent(TimelineEventRow row) {

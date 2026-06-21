@@ -1132,7 +1132,8 @@
                      <include refid="BusinessTypeExpression"/> AS business_type,
                      CASE
                          WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE') THEN '退款风险'
-                         WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN '关闭订单'
+                         WHEN o.order_status = 'CANCELED' THEN '取消订单'
+                         WHEN o.order_status = 'CLOSED' THEN '关闭订单'
                          WHEN o.order_status = 'REFUNDED' THEN '已退款订单'
                          ELSE '风险订单'
                      END AS title,
