@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
@@ -312,6 +313,55 @@ class MemberAdminRepositoryTest {
             assertThat(item.bizNo()).isEqualTo("ORD-GROWTH-1");
             assertThat(item.bizNoDisplay()).isEqualTo("ORD-GROWTH-1");
         });
+    }
+
+    @Test
+    void entryItemViewSerializationShouldOmitNullNumericFields() throws Exception {
+        EntryItemView view = new EntryItemView(
+                "MOCKCRM_P1_GROUP_SERVICE",
+                "SERVICE",
+                "团队预约专属客服",
+                "企业/团队会员专属接待服务",
+                "https://hellokitty-uat.yoursite.xin/ng/hotel/mock-20260610/hotel_lobby_pool.jpg",
+                "https://hellokitty-uat.yoursite.xin/ng/hotel/mock-20260610/hotel_lobby_pool.jpg",
+                "PAGE",
+                "/pages/member/service/group",
+                null,
+                null,
+                null,
+                null,
+                200,
+                178,
+                22,
+                3,
+                "service",
+                List.of("L3", "L4"),
+                "企业",
+                "服务",
+                110,
+                List.of(),
+                "{\"scene\":\"groupService\",\"mock\":true}",
+                "<p>团队预约专属客服，UAT 测试数据。</p>",
+                "UAT P1 团队服务入口",
+                "published",
+                List.of("miniProgram", "admin"),
+                "2026-06-01 00:00",
+                "2026-12-31 23:59",
+                "实业部运营",
+                "2026-06-21 02:37"
+        );
+
+        String json = new ObjectMapper().writeValueAsString(view);
+
+        assertThat(json)
+                .doesNotContain("\"priceCent\"")
+                .doesNotContain("\"originalPriceCent\"")
+                .doesNotContain("\"pointsCost\"")
+                .doesNotContain("\"originalPointsCost\"");
+        assertThat(json)
+                .contains("\"stockTotal\":200")
+                .contains("\"stockAvailable\":178")
+                .contains("\"limitPerMember\":3");
     }
 
     private MemberExportTaskRow exportTaskRow(String downloadUrl) {

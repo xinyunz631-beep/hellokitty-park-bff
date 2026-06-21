@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.dto.member;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.NotBlank;
 
 import java.util.List;
@@ -489,6 +490,7 @@ public final class MemberAdminRecords {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record EntryItemView(
             String itemNo,
             String itemType,

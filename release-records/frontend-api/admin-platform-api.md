@@ -704,6 +704,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `BenefitView.benefitType` 支持 `birthday`、`parking`、`couponPack`、`discount`、`service`、`activity`。
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
+- `EntryItemView` 的金额、K 币、库存、限领等数值字段在当前入口不适用时会直接省略，不再返回 JSON `null`；前端按“字段缺失即无该能力”处理。
 - `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/channelUsers/cardAssets/transactionRecords/levelChangeRecords/benefitRecords/pointsRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords/storedValueRecords/cardStateRecords`。
 - `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
 - `couponHoldings/transactionRecords/pointsRecords` 现在会补 `orderNoDisplay`，成长值记录列表会补 `bizNoDisplay`；当前别名直接镜像既有 `businessNo/orderNo/bizNo` 事实字段，供 hkp-admin 会员 360 新列直接展示。
