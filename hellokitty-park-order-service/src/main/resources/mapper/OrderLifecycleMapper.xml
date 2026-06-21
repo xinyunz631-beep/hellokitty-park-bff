@@ -150,6 +150,10 @@
          WHERE user_id = #{userId}
            AND scene_type = #{sceneType}
            AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
          ORDER BY created_at DESC, id DESC
          LIMIT #{limit}
     </select>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.xxljob.mapper.OrderUnpaidTimeoutCloseMapper">
+
+    <sql id="ExpiredTodayUnpaidOrderFilter">
+        o.deleted = FALSE
+        AND o.order_status IN ('PENDING_PAYMENT', 'PAYING')
+        AND o.created_at &gt;= CURRENT_DATE
+        AND o.created_at &lt;= CURRENT_TIMESTAMP - (#{timeoutMinutes} * INTERVAL '1 minute')
+    </sql>
+
+    <insert id="insertTimeoutCloseEvents">
+        INSERT INTO park_order_status_event (
+            order_no, event_type, from_status, to_status, operator_type, operator_id, event_payload, created_at
+        )
+        SELECT o.order_no,
+               'PAYMENT_TIMEOUT_CLOSE',
+               o.order_status,
+               'CLOSED',
+               'SYSTEM',
+               'xxl-job',
+               jsonb_build_object(
+                   'reason', 'PAYMENT_TIMEOUT',
+                   'timeoutMinutes', #{timeoutMinutes},
+                   'createdAt', o.created_at
+               ),
+               CURRENT_TIMESTAMP
+          FROM park_order o
+         WHERE <include refid="ExpiredTodayUnpaidOrderFilter"/>
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM park_order_status_event e
+                WHERE e.order_no = o.order_no
+                  AND e.event_type = 'PAYMENT_TIMEOUT_CLOSE'
+                  AND e.to_status = 'CLOSED'
+           )
+    </insert>
+
+    <update id="releaseInventoryLocks">
+        UPDATE park_order_inventory_lock l
+           SET lock_status = 'RELEASED',
+               released_at = CURRENT_TIMESTAMP,
+               release_reason = 'PAYMENT_TIMEOUT',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+          FROM park_order o
+         WHERE l.order_no = o.order_no
+           AND l.lock_status = 'LOCKED'
+           AND <include refid="ExpiredTodayUnpaidOrderFilter"/>
+    </update>
+
+    <update id="releasePromotionCoupons">
+        UPDATE promotion_member_coupon c
+           SET coupon_status = 'AVAILABLE',
+               lock_snapshot_no = NULL,
+               lock_order_no = NULL,
+               locked_at = NULL,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+          FROM park_order o
+         WHERE c.lock_order_no = o.order_no
+           AND c.coupon_status = 'LOCKED'
+           AND <include refid="ExpiredTodayUnpaidOrderFilter"/>
+    </update>
+
+    <update id="releasePromotionSnapshots">
+        UPDATE promotion_snapshot s
+           SET snapshot_status = 'RELEASED',
+               released_at = CURRENT_TIMESTAMP,
+               release_reason = 'PAYMENT_TIMEOUT',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+          FROM park_order o
+         WHERE s.order_no = o.order_no
+           AND s.snapshot_status = 'LOCKED'
+           AND <include refid="ExpiredTodayUnpaidOrderFilter"/>
+    </update>
+
+    <update id="closeExpiredUnpaidOrders">
+        UPDATE park_order o
+           SET order_status = 'CLOSED',
+               fulfillment_status = 'CANCELED',
+               canceled_at = CURRENT_TIMESTAMP,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE <include refid="ExpiredTodayUnpaidOrderFilter"/>
+    </update>
+</mapper>

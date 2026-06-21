@@ -171,7 +171,7 @@ X-Body-Sha256
 | 商城 | GET | `/api/bff/mall/recommendations` | 登录 | query `placement?`, `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见推荐位 |
 | 商城 | GET | `/api/bff/mall/gifts/available` | 登录 | query `orderAmountCent=0`, `itemIds?`, `skuIds?`, `quantity=0`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询当前订单可用赠品规则；按金额、件数、商品范围和有效期过滤 |
 | 商城评价 | GET | `/api/bff/mall/reviews` | 登录 | query `productId`, `page?`, `size?` | `MallReviewsData` | 商品详情和评价列表页读取真实商城评价；仅返回审核通过记录，响应文本、标签、头像和图片 URL 会经过 `MallRuntimeSanitizer` 净化 |
-| 商城评价 | GET | `/api/bff/mall/reviews/mine` | 登录 | 无 | `MemberReviewLookupData` | 查询当前 token 用户已提交的商城评价，用于订单页判断是否还处于待评价 |
+| 商城评价 | GET | `/api/bff/mall/reviews/mine` | 登录 | 无 | `MemberReviewLookupData` | 查询当前 token 用户已提交的商城评价，用于订单页判断是否还处于待评价；该接口不返回订单列表，也不承载待支付订单过滤 |
 | 商城收藏 | GET | `/api/bff/mall/favorites` | 登录 | 无 | `FavoritesData` | 查询当前登录用户真实收藏列表；后端走 member-service 收藏事实链路，并结合后台商城商品实时判断 `invalid` 失效态 |
 | 商城收藏 | POST | `/api/bff/mall/favorites` | 登录+签名 | `{ "productId": "...", "spuId": "..." }`，二选一 | `FavoriteMutationResult` | 收藏商城商品；后端校验商品已发布、在售且开放 `miniProgram` 渠道 |
 | 商城收藏 | DELETE | `/api/bff/mall/favorites/{productId}` | 登录+签名 | path `productId` | `FavoriteMutationResult` | 取消收藏商城商品；仍只按当前 token 用户处理，不接受会员号或 openId |
@@ -237,7 +237,7 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
-| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId` |
+| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
 | 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |
