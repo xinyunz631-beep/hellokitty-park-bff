@@ -876,14 +876,12 @@ public class PromotionService {
 
     private List<PromotionCandidate> toCouponCandidates(PromotionQuoteRequest request, List<MemberCoupon> availableCoupons) {
         List<String> selectedCouponNos = CollectionUtils.isEmpty(request.selectedCouponNos())
-                ? availableCoupons.stream().map(MemberCoupon::getCouponNo).toList()
+                ? List.of()
                 : request.selectedCouponNos();
-        if (!CollectionUtils.isEmpty(request.selectedCouponNos())) {
-            for (String couponNo : selectedCouponNos) {
-                boolean exists = availableCoupons.stream().anyMatch(coupon -> coupon.getCouponNo().equals(couponNo));
-                if (!exists) {
-                    throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "选择的优惠券不可用");
-                }
+        for (String couponNo : selectedCouponNos) {
+            boolean exists = availableCoupons.stream().anyMatch(coupon -> coupon.getCouponNo().equals(couponNo));
+            if (!exists) {
+                throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "选择的优惠券不可用");
             }
         }
         return availableCoupons.stream()

@@ -436,7 +436,7 @@ X-Body-Sha256
 | `paymentChannel` | 否 | 不传默认 `WECHAT` |
 | `items` | 是 | `OrderSelectionItem[]` |
 | `freightAmountCent` | 是 | 运费，单位分；非商城通常传 `0` |
-| `selectedCouponNos` | 否 | 用户选择的优惠券编号；`HOTEL` 场景可参与优惠券 |
+| `selectedCouponNos` | 否 | 用户选择的优惠券编号；`HOTEL` 场景可参与优惠券；为空数组或不传表示本次确认/下单不自动带券 |
 | `context` | 否 | 订单级上下文，例如 `visitDate`、`checkInDate`、`checkOutDate` |
 | `contactName` | 否 | 联系人 |
 | `contactPhone` | 否 | 联系电话 |
@@ -492,6 +492,7 @@ X-Body-Sha256
 ### 促销和支付身份规则
 
 - `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
+- `POST /api/bff/promotion/quote`、`POST /api/bff/orders/confirm`、`POST /api/bff/orders/unified`：`selectedCouponNos` 为空数组或不传时，只返回当前订单可用券列表，不自动替用户套用任何券；只有前端显式传入券号时，后端才会把对应券参与试算。
 - `GET /api/bff/promotion/coupons/available`：前端只传业务条件 `sceneType/orderAmountCent/itemIds/skuIds/visitDate/checkInDate/checkOutDate`，当前用户由 BFF 从 token 派生。`itemIds/skuIds` 可重复 query 或逗号分隔；后端按 `promotion_coupon_template.target_scope=ITEM/SKU` 和 `target_ids` 过滤目标商品券，整单券不受影响。管理端券模板若只传 `applicableObjectIds`，后端会在保存时推导并同步真实 `target_scope/target_ids`，不再默认写成 `ORDER`；若模板同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，后端会把同源 `scene_type` 写成 `ALL`，避免多业态券被静默压成首项场景。
 - `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。`member/coupons` 读取前会把当前 token 用户缺失在 `promotion_member_coupon`、但仍存在于 CRM 券实例表的历史券按用户懒同步。
 - `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/coupons/refund-return`：同样先以当前 token 用户做历史 CRM 券懒同步，再继续可用券过滤或退款退券，不要求前端补任何用户标识。

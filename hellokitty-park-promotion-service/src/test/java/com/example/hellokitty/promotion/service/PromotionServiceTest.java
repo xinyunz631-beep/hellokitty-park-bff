@@ -67,7 +67,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L2", "TICKET_CHILD", PromotionItemType.TICKET, "儿童票", "CHILD_TICKET", null, 9900, 1, Map.of("visitDate", "2026-05-01"))
                 ),
                 0,
-                List.of(),
+                List.of("CP_TICKET_BIRTHDAY_50"),
                 Map.of("visitDate", "2026-05-01")
         ));
 
@@ -92,7 +92,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
                 ),
                 1200,
-                List.of(),
+                List.of("CP_MALL_PLATFORM_20"),
                 Map.of("province", "Shanghai")
         ));
 
@@ -116,7 +116,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L3", "DISH_FRIES", PromotionItemType.DISH, "薯条", "SNACK", null, 1800, 1, Map.of("storeId", "STORE01"))
                 ),
                 600,
-                List.of(),
+                List.of("CP_DINING_10"),
                 Map.of("deliveryType", "DELIVERY")
         ));
 
@@ -201,6 +201,30 @@ class PromotionServiceTest {
         assertThatThrownBy(() -> promotionService.quote(request))
                 .isInstanceOf(BizException.class)
                 .hasMessage("选择的优惠券不可用");
+    }
+
+    @Test
+    void quoteWithoutSelectedCouponShouldNotAutoApplyAvailableCoupons() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                null,
+                Map.of("province", "Shanghai")
+        ));
+
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_MALL_ORDER_200_30", "ACT_MALL_FREE_FREIGHT")
+                .doesNotContain("CP_MALL_PLATFORM_20");
+        assertThat(response.discountAmountCent()).isEqualTo(4200);
+        assertThat(response.payableAmountCent()).isEqualTo(19800);
     }
 
     @Test
