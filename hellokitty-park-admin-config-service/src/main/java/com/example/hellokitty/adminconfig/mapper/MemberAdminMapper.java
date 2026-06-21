@@ -105,6 +105,17 @@ public interface MemberAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int completeProfileExportTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now,
+            @Param("expiresAt") OffsetDateTime expiresAt
+    );
+
     long countProfileExportTasks(
             @Param("exportType") String exportType,
             @Param("keyword") String keyword,
@@ -139,6 +150,19 @@ public interface MemberAdminMapper {
     int submitImportTask(
             @Param("taskId") String taskId,
             @Param("status") String status,
+            @Param("submitPayload") String submitPayload,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
+    int finishImportTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("totalCount") int totalCount,
+            @Param("successCount") int successCount,
+            @Param("failCount") int failCount,
+            @Param("errorFileUrl") String errorFileUrl,
+            @Param("errorRowsSnapshot") String errorRowsSnapshot,
             @Param("submitPayload") String submitPayload,
             @Param("operatorName") String operatorName,
             @Param("now") OffsetDateTime now
@@ -205,6 +229,20 @@ public interface MemberAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateMemberTags(
+            @Param("memberNo") String memberNo,
+            @Param("memberTags") String memberTags,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int upsertLegacyMemberBind(
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("legacyMemberNo") String legacyMemberNo,
+            @Param("now") OffsetDateTime now
+    );
+
     long countChangeRecords(
             @Param("memberNo") String memberNo,
             @Param("keyword") String keyword,
@@ -226,6 +264,10 @@ public interface MemberAdminMapper {
     long countBlacklist(@Param("keyword") String keyword);
 
     List<MemberBlacklistRow> findBlacklistRows(@Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") int offset);
+
+    long countRemovedBlacklist(@Param("keyword") String keyword);
+
+    List<MemberBlacklistRow> findRemovedBlacklistRows(@Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") int offset);
 
     long countLevels(@Param("keyword") String keyword, @Param("publishStatus") String publishStatus);
 
@@ -634,7 +676,10 @@ public interface MemberAdminMapper {
             String riskFlags,
             String reason,
             String operatorName,
-            OffsetDateTime joinedAt
+            OffsetDateTime joinedAt,
+            String status,
+            OffsetDateTime removedAt,
+            String removeReason
     ) {
     }
 

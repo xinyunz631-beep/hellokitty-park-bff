@@ -22,10 +22,12 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileO
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository;
+import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -136,6 +138,11 @@ public class MemberAdminService {
         return memberAdminRepository.downloadProfileExportTask(taskId);
     }
 
+    @RateLimited(resource = "admin-config-member-profile-export-task-file")
+    public ExportFileDownload profileExportTaskFile(String taskId) {
+        return memberAdminRepository.exportTaskFile(taskId);
+    }
+
     @Transactional
     @RateLimited(resource = "admin-config-member-export-create")
     public Map<String, Object> createExport(Map<String, Object> request) {
@@ -160,6 +167,11 @@ public class MemberAdminService {
         return memberAdminRepository.downloadExportTask(exportId);
     }
 
+    @RateLimited(resource = "admin-config-member-export-task-file")
+    public ExportFileDownload exportTaskFile(String exportId) {
+        return memberAdminRepository.exportTaskFile(exportId);
+    }
+
     @Transactional
     @RateLimited(resource = "admin-config-member-import-upload")
     public Map<String, Object> uploadImport(Map<String, Object> request) {
@@ -168,8 +180,15 @@ public class MemberAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-member-import-upload-multipart")
-    public Map<String, Object> uploadImport(String importType, String fileName, String contentType, Long fileSize, String operator) {
-        return memberAdminRepository.uploadImport(importType, fileName, contentType, fileSize, operator);
+    public Map<String, Object> uploadImport(
+            String importType,
+            String fileName,
+            String contentType,
+            Long fileSize,
+            String operator,
+            MultipartFile file
+    ) {
+        return memberAdminRepository.uploadImport(importType, fileName, contentType, fileSize, operator, file);
     }
 
     @Transactional
@@ -206,8 +225,14 @@ public class MemberAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-member-asset-adjustment-upload-multipart")
-    public Map<String, Object> uploadAssetAdjustment(Map<String, String> request, String fileName, String contentType, Long fileSize) {
-        return memberAdminRepository.uploadAssetAdjustment(request, fileName, contentType, fileSize);
+    public Map<String, Object> uploadAssetAdjustment(
+            Map<String, String> request,
+            String fileName,
+            String contentType,
+            Long fileSize,
+            MultipartFile file
+    ) {
+        return memberAdminRepository.uploadAssetAdjustment(request, fileName, contentType, fileSize, file);
     }
 
     @Transactional
@@ -283,6 +308,12 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-benefit-grant")
     public BenefitView grantBenefit(String id, BenefitGrantRequest request) {
         return memberAdminRepository.grantBenefit(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-benefit-grant")
+    public BenefitView grantBenefit(String id, BenefitGrantRequest request, MultipartFile file) {
+        return memberAdminRepository.grantBenefit(id, request, file);
     }
 
     @RateLimited(resource = "admin-config-member-level-list")

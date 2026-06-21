@@ -220,6 +220,9 @@
             <arg column="reason" javaType="java.lang.String"/>
             <arg column="operator_name" javaType="java.lang.String"/>
             <arg column="joined_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="blacklist_status" javaType="java.lang.String"/>
+            <arg column="removed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remove_reason" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -885,6 +888,22 @@
         )
     </insert>
 
+    <update id="completeProfileExportTask">
+        UPDATE admin_member_export_task
+           SET status = #{status},
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               failure_reason = #{failureReason},
+               started_at = COALESCE(started_at, #{now}),
+               finished_at = #{now},
+               expires_at = #{expiresAt},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
     <select id="countProfileExportTasks" resultType="long">
         SELECT COUNT(*)
           FROM admin_member_export_task
@@ -966,6 +985,25 @@
                submit_payload = CAST(#{submitPayload} AS jsonb),
                operator_name = #{operatorName},
                submitted_at = #{now},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="finishImportTask">
+        UPDATE admin_member_import_task
+           SET status = #{status},
+               total_count = #{totalCount},
+               success_count = #{successCount},
+               fail_count = #{failCount},
+               error_file_url = #{errorFileUrl},
+               error_rows_snapshot = CAST(#{errorRowsSnapshot} AS jsonb),
+               submit_payload = CAST(#{submitPayload} AS jsonb),
+               operator_name = #{operatorName},
+               submitted_at = COALESCE(submitted_at, #{now}),
+               finished_at = #{now},
                updated_by = #{operatorName},
                updated_at = #{now},
                version = version + 1
@@ -1055,6 +1093,29 @@
             #{operationNo}, #{memberNo}, #{operationType}, CAST(#{payload} AS jsonb), #{reason}, #{remark},
             #{operator}, #{now}
         )
+    </insert>
+
+    <update id="updateMemberTags">
+        UPDATE crm_member_profile
+           SET member_tags = CAST(#{memberTags} AS jsonb),
+               updated_at = #{now},
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="upsertLegacyMemberBind">
+        INSERT INTO crm_legacy_member_bind (
+            member_no, phone, legacy_member_no, bind_status, created_at, updated_at, version
+        ) VALUES (
+            #{memberNo}, #{phone}, #{legacyMemberNo}, 'BOUND', #{now}, #{now}, 0
+        )
+        ON CONFLICT (member_no) DO UPDATE
+           SET phone = EXCLUDED.phone,
+               legacy_member_no = EXCLUDED.legacy_member_no,
+               bind_status = 'BOUND',
+               updated_at = EXCLUDED.updated_at,
+               version = crm_legacy_member_bind.version + 1
     </insert>
 
     <sql id="ChangeRecordFilters">
@@ -1157,10 +1218,57 @@
                p.risk_flags::text AS risk_flags,
                bl.reason,
                bl.operator_name,
-               COALESCE(bl.created_at, p.updated_at) AS joined_at
+               COALESCE(bl.created_at, p.updated_at) AS joined_at,
+               'active' AS blacklist_status,
+               NULL::timestamptz AS removed_at,
+               NULL::varchar AS remove_reason
         <include refid="BlacklistFrom"/>
         <include refid="BlacklistFilters"/>
          ORDER BY joined_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="RemovedBlacklistFilters">
+        WHERE l.operation_type = 'removeBlacklist'
+        <if test="keyword != null">
+           AND (l.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.operation_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countRemovedBlacklist" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="RemovedBlacklistFilters"/>
+    </select>
+
+    <select id="findRemovedBlacklistRows" resultMap="MemberBlacklistRowMap">
+        SELECT l.member_no,
+               COALESCE(p.nick_name, l.member_no) AS member_name,
+               p.phone,
+               p.risk_flags::text AS risk_flags,
+               add_log.reason,
+               add_log.operator_name,
+               add_log.created_at AS joined_at,
+               'removed' AS blacklist_status,
+               l.created_at AS removed_at,
+               COALESCE(l.reason, l.remark) AS remove_reason
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+          LEFT JOIN LATERAL (
+              SELECT a.reason, a.operator_name, a.created_at
+                FROM admin_member_profile_operation_log a
+               WHERE a.member_no = l.member_no
+                 AND a.operation_type = 'blacklist'
+                 AND a.created_at &lt;= l.created_at
+               ORDER BY a.created_at DESC, a.id DESC
+               LIMIT 1
+          ) add_log ON TRUE
+        <include refid="RemovedBlacklistFilters"/>
+         ORDER BY l.created_at DESC, l.id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 

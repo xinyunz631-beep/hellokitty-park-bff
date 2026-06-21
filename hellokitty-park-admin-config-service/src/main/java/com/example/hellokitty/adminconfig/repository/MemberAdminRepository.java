@@ -59,15 +59,31 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransac
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.StoreOptionRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -117,6 +133,10 @@ public class MemberAdminRepository {
     private static final Pattern PHONE_KEYWORD_PATTERN = Pattern.compile("\\d{7,15}");
 
     private static final Pattern MEMBER_NO_KEYWORD_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{5,}");
+
+    private static final Path EXPORT_ROOT = Path.of(System.getProperty("java.io.tmpdir"), "hellokitty-admin-member-exports");
+
+    private static final int MAX_SYNC_ROWS = 50_000;
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
@@ -398,19 +418,20 @@ public class MemberAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
         }
+        MemberProfileRow afterRow = resolveProfile(row.memberNo());
         payload.put("cardNo", firstText(row.primaryCardNo(), row.memberNo()));
         payload.put("operationType", operationType);
         memberAdminMapper.insertProfileOperationLog(
                 "MEMBER_CARD_OP_" + UUID.randomUUID().toString().replace("-", ""),
                 row.memberNo(),
                 operationLogType(operationType),
-                writeJson(payload, "{}"),
+                writeJson(profileOperationPayload(payload, row, afterRow), "{}"),
                 trimToNull(text(payload.get("reason"))),
                 trimToNull(text(payload.get("remark"))),
                 normalizeOperator(firstText(text(payload.get("operatorName")), text(payload.get("operator")))),
                 now
         );
-        return toMemberCardDetail(resolveProfile(row.memberNo()));
+        return toMemberCardDetail(afterRow);
     }
 
     public ProfileView createProfile(ProfileCreateRequest request) {
@@ -589,7 +610,7 @@ public class MemberAdminRepository {
                 taskName,
                 normalizedExportObject,
                 exportFormat,
-                "queued",
+                "processing",
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -599,12 +620,43 @@ public class MemberAdminRepository {
                 writeJson(columns, List.of()),
                 now
         );
+        try {
+            ExportFile exportFile = buildExportFile(
+                    taskId,
+                    taskName,
+                    normalizedExportObject,
+                    exportFormat,
+                    normalizedFilters,
+                    timeWindow
+            );
+            memberAdminMapper.completeProfileExportTask(
+                    taskId,
+                    "finished",
+                    exportFile.downloadUrl(),
+                    exportFile.filePath().toString(),
+                    null,
+                    operator,
+                    now,
+                    now.plusDays(7)
+            );
+        } catch (RuntimeException exception) {
+            memberAdminMapper.completeProfileExportTask(
+                    taskId,
+                    "failed",
+                    null,
+                    null,
+                    exception.getMessage(),
+                    operator,
+                    now,
+                    now.plusDays(1)
+            );
+        }
         MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
         return toProfileExportTask(row == null
-                ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null,
+                ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "failed",
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, "导出任务未返回",
                 writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
-                null, null, null, now, now)
+                now, now, now.plusDays(1), now, now)
                 : row);
     }
 
@@ -652,6 +704,29 @@ public class MemberAdminRepository {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("downloadUrl", row.downloadUrl());
         return view;
+    }
+
+    public ExportFileDownload exportTaskFile(String taskId) {
+        MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(requireText(taskId, "taskId"));
+        if (row == null) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_NOT_FOUND", "会员导出任务不存在");
+        }
+        if (!StringUtils.hasText(row.filePath())) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_NOT_READY", "导出任务尚未生成下载文件，请稍后重试");
+        }
+        Path path = Path.of(row.filePath());
+        if (!Files.isRegularFile(path)) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_MISSING", "导出文件不存在，请重新导出");
+        }
+        try {
+            String fileName = path.getFileName().toString();
+            String contentType = "xlsx".equalsIgnoreCase(row.exportFormat())
+                    ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    : "text/csv;charset=UTF-8";
+            return new ExportFileDownload(fileName, contentType, Files.readAllBytes(path));
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_READ_FAILED", "读取导出文件失败");
+        }
     }
 
     public Map<String, Object> createExport(Map<String, Object> request) {
@@ -728,27 +803,53 @@ public class MemberAdminRepository {
                 : row);
     }
 
-    public Map<String, Object> uploadImport(String importType, String fileName, String contentType, Long fileSize, String operator) {
+    public Map<String, Object> uploadImport(
+            String importType,
+            String fileName,
+            String contentType,
+            Long fileSize,
+            String operator,
+            MultipartFile file
+    ) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("importType", normalizeImportType(importType));
         payload.put("fileName", requireText(fileName, "fileName"));
         payload.put("contentType", trimToNull(contentType));
         payload.put("fileSize", fileSize);
         payload.put("operator", operator);
+        List<Map<String, Object>> rows = parseMultipartRows(file);
+        if (!rows.isEmpty()) {
+            payload.put("rows", rows);
+            payload.put("columns", new ArrayList<>(rows.get(0).keySet()));
+        }
         return uploadImport(payload);
     }
 
     public Map<String, Object> submitImport(String taskId, Map<String, Object> request) {
-        Map<String, Object> payload = mutable(request);
         String normalizedTaskId = requireText(taskId, "taskId");
         MemberImportTaskRow existing = memberAdminMapper.findImportTaskByIdentity(normalizedTaskId);
         if (existing == null) {
             throw new BizException("ADMIN_MEMBER_IMPORT_TASK_NOT_FOUND", "会员导入任务不存在");
         }
+        Map<String, Object> payload = new LinkedHashMap<>(readMap(existing.submitPayload()));
+        payload.putAll(mutable(request));
+        String importType = normalizeImportType(text(payload.get("importType")));
+        payload.put("importType", importType);
         String operator = normalizeOperator(text(payload.get("operator")));
-        int affected = memberAdminMapper.submitImportTask(
+        ImportExecutionResult result = switch (importType) {
+            case "tag" -> executeTagImport(payload, operator);
+            case "legacyBind" -> executeLegacyBindImport(payload, operator);
+            default -> executeProfileImport(payload, operator);
+        };
+        String status = result.successCount() > 0 && result.failCount() == 0 ? "finished" : result.successCount() > 0 ? "finished" : "failed";
+        int affected = memberAdminMapper.finishImportTask(
                 normalizedTaskId,
-                "queued",
+                status,
+                result.totalCount(),
+                result.successCount(),
+                result.failCount(),
+                result.failCount() > 0 ? "/api/admin-config/members/imports/" + normalizedTaskId + "/errors" : null,
+                writeJson(result.errors(), List.of()),
                 writeJson(payload, Map.of()),
                 operator,
                 OffsetDateTime.now(DEFAULT_ZONE)
@@ -835,7 +936,13 @@ public class MemberAdminRepository {
                 : row);
     }
 
-    public Map<String, Object> uploadAssetAdjustment(Map<String, String> request, String fileName, String contentType, Long fileSize) {
+    public Map<String, Object> uploadAssetAdjustment(
+            Map<String, String> request,
+            String fileName,
+            String contentType,
+            Long fileSize,
+            MultipartFile file
+    ) {
         Map<String, Object> payload = new LinkedHashMap<>();
         if (request != null) {
             payload.putAll(request);
@@ -843,6 +950,11 @@ public class MemberAdminRepository {
         payload.put("fileName", firstText(fileName, text(payload.get("fileName"))));
         payload.put("contentType", trimToNull(contentType));
         payload.put("fileSize", fileSize);
+        List<Map<String, Object>> rows = parseMultipartRows(file);
+        if (!rows.isEmpty()) {
+            payload.put("rows", rows);
+            payload.put("columns", new ArrayList<>(rows.get(0).keySet()));
+        }
         return uploadAssetAdjustment(payload);
     }
 
@@ -852,9 +964,15 @@ public class MemberAdminRepository {
         submitPayload.putAll(mutable(request));
         submitPayload.put("importType", "assetAdjustment");
         String operator = normalizeOperator(firstText(text(submitPayload.get("operatorName")), text(submitPayload.get("operator"))));
-        int affected = memberAdminMapper.submitImportTask(
+        ImportExecutionResult result = executeAssetAdjustment(submitPayload, operator);
+        int affected = memberAdminMapper.finishImportTask(
                 existing.taskId(),
-                "queued",
+                result.successCount() > 0 && result.failCount() == 0 ? "finished" : result.successCount() > 0 ? "finished" : "failed",
+                result.totalCount(),
+                result.successCount(),
+                result.failCount(),
+                result.failCount() > 0 ? "/api/admin-config/members/asset-adjustments/" + existing.taskId() + "/errors" : null,
+                writeJson(result.errors(), List.of()),
                 writeJson(submitPayload, Map.of()),
                 operator,
                 OffsetDateTime.now(DEFAULT_ZONE)
@@ -937,17 +1055,18 @@ public class MemberAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
         }
+        MemberProfileRow afterRow = resolveProfile(row.memberNo());
         memberAdminMapper.insertProfileOperationLog(
                 "MEMBER_OP_" + UUID.randomUUID().toString().replace("-", ""),
                 row.memberNo(),
                 operationType,
-                writeJson(request, "{}"),
+                writeJson(profileOperationPayload(request, row, afterRow), "{}"),
                 trimToNull(request.reason()),
                 trimToNull(request.remark()),
                 normalizeOperator(request.operator()),
                 now
         );
-        return toProfileDetailView(resolveProfile(row.memberNo()));
+        return toProfileDetailView(afterRow);
     }
 
     public PageResult<ChangeRecordView> changeRecords(
@@ -988,7 +1107,12 @@ public class MemberAdminRepository {
         PageWindow window = pageWindow(page, size);
         String normalizedStatus = normalizeOptionalBlacklistStatus(status);
         if ("removed".equals(normalizedStatus)) {
-            return new PageResult<>(0, List.of());
+            long total = memberAdminMapper.countRemovedBlacklist(trimToNull(keyword));
+            List<BlacklistView> list = memberAdminMapper.findRemovedBlacklistRows(trimToNull(keyword), window.limit(), window.offset())
+                    .stream()
+                    .map(this::toBlacklistView)
+                    .toList();
+            return new PageResult<>(total, list);
         }
         long total = memberAdminMapper.countBlacklist(trimToNull(keyword));
         List<BlacklistView> list = memberAdminMapper.findBlacklistRows(trimToNull(keyword), window.limit(), window.offset())
@@ -1124,15 +1248,30 @@ public class MemberAdminRepository {
     }
 
     public BenefitView grantBenefit(String benefitNo, BenefitGrantRequest request) {
+        return grantBenefit(benefitNo, request, null);
+    }
+
+    public BenefitView grantBenefit(String benefitNo, BenefitGrantRequest request, MultipartFile file) {
         MemberBenefitRow row = resolveBenefit(benefitNo);
         List<BenefitGrantBatch> batches = new ArrayList<>(readList(
                 row.grantBatches(),
                 BENEFIT_GRANT_BATCH_LIST_TYPE,
                 List.of()
         ));
+        List<BenefitClaimRecord> claimRecords = new ArrayList<>(readList(
+                row.claimRecords(),
+                BENEFIT_CLAIM_LIST_TYPE,
+                List.of()
+        ));
         OffsetDateTime now = OffsetDateTime.now();
+        String batchNo = "BENEFIT_GRANT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        List<Map<String, Object>> memberRows = parseMultipartRows(file);
+        if (memberRows.isEmpty()) {
+            memberRows = extractRows(requestToMap(request));
+        }
+        BenefitGrantExecutionResult result = executeBenefitGrant(row, request, batchNo, memberRows, claimRecords, now);
         batches.add(0, new BenefitGrantBatch(
-                "BENEFIT_GRANT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+                batchNo,
                 row.benefitNo(),
                 row.benefitTitle(),
                 requireText(request.fileName(), "fileName"),
@@ -1141,19 +1280,19 @@ public class MemberAdminRepository {
                 trimToNull(request.cardLevelName()),
                 trimToNull(firstText(request.shopName(), request.storeName())),
                 formatTime(now),
-                null,
-                "processing",
-                0,
-                0,
-                0L,
+                formatTime(now),
+                result.successCount() > 0 && result.failCount() == 0 ? "finished" : result.successCount() > 0 ? "partialFinished" : "failed",
+                result.successCount(),
+                result.failCount(),
+                result.totalAmountCent(),
                 normalizeOperator(request.operator()),
-                trimToNull(firstText(request.operatorRemark(), request.remark(), request.grantReason()))
+                result.failCount() > 0 ? "benefit-grant-errors:" + result.failCount() : null
         ));
         int affected = memberAdminMapper.appendBenefitGrantBatch(
                 row.benefitNo(),
                 writeJson(batches, List.of()),
-                writeJson(readList(row.claimRecords(), BENEFIT_CLAIM_LIST_TYPE, List.of()), List.of()),
-                0,
+                writeJson(claimRecords, List.of()),
+                result.successCount(),
                 normalizeOperator(request.operator()),
                 now
         );
@@ -1725,7 +1864,21 @@ public class MemberAdminRepository {
     }
 
     private List<RightsCard> rightsCards(MemberProfileRow row) {
-        return List.of();
+        return memberAdminMapper.findBenefitRows(null, null, 200, 0)
+                .stream()
+                .flatMap(benefit -> readList(benefit.claimRecords(), BENEFIT_CLAIM_LIST_TYPE, List.of())
+                        .stream()
+                        .filter(record -> normalizedEquals(record.memberNo(), row.memberNo()))
+                        .map(record -> new RightsCard(
+                                firstText(record.claimRecordId(), "RIGHTS:" + benefit.benefitNo() + ":" + row.memberNo()),
+                                defaultText(benefit.benefitTitle(), "会员权益"),
+                                firstText(row.memberSchemeName(), row.levelName(), benefit.benefitTitle()),
+                                firstText(record.validUntil(), formatTime(benefit.expiredAt())),
+                                defaultText(record.status(), "claimed"),
+                                List.of(benefit.benefitNo())
+                        )))
+                .limit(20)
+                .toList();
     }
 
     private List<TransactionRecord> transactionRecords(MemberProfileRow row) {
@@ -2119,13 +2272,14 @@ public class MemberAdminRepository {
     }
 
     private ChangeRecordView toChangeRecordView(MemberChangeRecordRow row) {
+        Map<String, Object> payload = readMap(row.payload());
         return new ChangeRecordView(
                 row.changeNo(),
                 row.memberNo(),
                 defaultText(row.memberName(), "微信用户"),
                 toChangeType(row.operationType()),
-                null,
-                row.payload(),
+                changeValue(payload, "beforeValue", "before"),
+                changeValue(payload, "afterValue", "after"),
                 row.reason(),
                 row.operatorName(),
                 formatTime(row.changedAt()),
@@ -2142,9 +2296,9 @@ public class MemberAdminRepository {
                 row.reason(),
                 row.operatorName(),
                 formatTime(row.joinedAt()),
-                "active",
-                null,
-                null
+                defaultText(row.status(), "active"),
+                formatTime(row.removedAt()),
+                row.removeReason()
         );
     }
 
@@ -2854,6 +3008,824 @@ public class MemberAdminRepository {
         return Set.of("true", "1", "yes", "y", "on").contains(text.toLowerCase(Locale.ROOT));
     }
 
+    private ExportFile buildExportFile(
+            String taskId,
+            String taskName,
+            String exportObject,
+            String exportFormat,
+            Map<String, Object> filters,
+            TimeWindow timeWindow
+    ) {
+        List<Map<String, Object>> rows = exportRows(exportObject, filters, timeWindow);
+        String fileName = taskId + "." + exportFormat;
+        Path filePath = EXPORT_ROOT.resolve(fileName);
+        try {
+            Files.createDirectories(EXPORT_ROOT);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
+            Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            return new ExportFile(filePath, "/api/admin-config/members/exports/" + taskId + "/file");
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
+        }
+    }
+
+    private List<Map<String, Object>> exportRows(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
+        String keyword = trimToNull(text(filters.get("keyword")));
+        return switch (toApiExportObject(exportObject)) {
+            case "address" -> memberAdminMapper.findAddressRows(keyword, MAX_SYNC_ROWS, 0)
+                    .stream()
+                    .map(row -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("addressNo", row.addressNo());
+                        item.put("memberNo", row.memberNo());
+                        item.put("memberName", row.nickName());
+                        item.put("contactName", row.contactName());
+                        item.put("phone", row.phone());
+                        item.put("provinceName", row.provinceName());
+                        item.put("cityName", row.cityName());
+                        item.put("districtName", row.districtName());
+                        item.put("detailAddress", row.detailAddress());
+                        item.put("defaultAddress", row.defaultAddress());
+                        item.put("updatedAt", formatTime(row.updatedAt()));
+                        return item;
+                    })
+                    .toList();
+            case "code" -> memberAdminMapper.findCodeRows(keyword, MAX_SYNC_ROWS, 0)
+                    .stream()
+                    .map(row -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("memberNo", row.memberNo());
+                        item.put("memberName", row.nickName());
+                        item.put("legacyBound", row.legacyBound());
+                        item.put("legacyMemberNo", row.legacyMemberNo());
+                        item.put("writeOffCount", row.writeOffCount());
+                        item.put("lastWriteOffAt", formatTime(row.lastWriteOffAt()));
+                        return item;
+                    })
+                    .toList();
+            case "change" -> memberAdminMapper.findChangeRecordRows(null, keyword, null, timeWindow.startAt(), timeWindow.endAt(), MAX_SYNC_ROWS, 0)
+                    .stream()
+                    .map(row -> {
+                        ChangeRecordView view = toChangeRecordView(row);
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("changeNo", view.changeNo());
+                        item.put("memberNo", view.memberNo());
+                        item.put("memberName", view.memberName());
+                        item.put("changeType", view.changeType());
+                        item.put("beforeValue", view.beforeValue());
+                        item.put("afterValue", view.afterValue());
+                        item.put("reason", view.reason());
+                        item.put("operatorName", view.operatorName());
+                        item.put("changedAt", view.changedAt());
+                        item.put("remark", view.remark());
+                        return item;
+                    })
+                    .toList();
+            case "blacklist" -> memberAdminMapper.findBlacklistRows(keyword, MAX_SYNC_ROWS, 0)
+                    .stream()
+                    .map(row -> {
+                        BlacklistView view = toBlacklistView(row);
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("memberNo", view.memberNo());
+                        item.put("memberName", view.memberName());
+                        item.put("phone", view.phone());
+                        item.put("riskTags", view.riskTags());
+                        item.put("reason", view.reason());
+                        item.put("operatorName", view.operatorName());
+                        item.put("joinedAt", view.joinedAt());
+                        item.put("status", view.status());
+                        return item;
+                    })
+                    .toList();
+            case "asset" -> profileExportRows(keyword, text(filters.get("status")), true);
+            default -> profileExportRows(keyword, text(filters.get("status")), false);
+        };
+    }
+
+    private List<Map<String, Object>> profileExportRows(String keyword, String status, boolean assetOnly) {
+        String phoneKeyword = exactPhoneKeyword(keyword);
+        String memberNoKeyword = exactMemberNoKeyword(keyword);
+        String fuzzyKeyword = phoneKeyword != null || memberNoKeyword != null ? null : keyword;
+        return memberAdminMapper.findProfileRows(
+                        fuzzyKeyword,
+                        memberNoKeyword,
+                        phoneKeyword,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        normalizeOptionalMemberStatus(status),
+                        MAX_SYNC_ROWS,
+                        0
+                )
+                .stream()
+                .map(row -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("memberNo", row.memberNo());
+                    item.put("memberName", defaultText(row.nickName(), "微信用户"));
+                    item.put("phone", row.phone());
+                    item.put("levelCode", row.levelCode());
+                    item.put("levelName", row.levelName());
+                    item.put("memberSchemeName", row.memberSchemeName());
+                    item.put("primaryCardNo", row.primaryCardNo());
+                    item.put("pointsBalance", row.pointsBalance());
+                    item.put("growthValue", row.growthValue());
+                    item.put("principalBalanceCent", row.principalBalanceCent());
+                    item.put("giftBalanceCent", row.giftBalanceCent());
+                    item.put("frozenBalanceCent", row.frozenBalanceCent());
+                    item.put("cardBalanceCent", row.cardBalanceCent());
+                    if (!assetOnly) {
+                        item.put("memberType", row.memberType());
+                        item.put("status", row.status());
+                        item.put("blacklistFlag", row.blacklistFlag());
+                        item.put("legacyBound", row.legacyBound());
+                        item.put("legacyMemberNo", row.legacyMemberNo());
+                        item.put("joinStoreName", row.joinStoreName());
+                        item.put("registeredAt", formatTime(row.registeredAt()));
+                    }
+                    item.put("updatedAt", formatTime(row.updatedAt()));
+                    return item;
+                })
+                .toList();
+    }
+
+    private byte[] csvBytes(List<Map<String, Object>> rows) {
+        List<String> headers = exportHeaders(rows);
+        StringBuilder builder = new StringBuilder();
+        builder.append('\uFEFF');
+        builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
+        for (Map<String, Object> row : rows) {
+            builder.append(String.join(",", headers.stream()
+                    .map(header -> escapeCsv(exportValue(row.get(header))))
+                    .toList())).append('\n');
+        }
+        return builder.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] xlsxBytes(String taskName, List<Map<String, Object>> rows) throws IOException {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet(safeSheetName(taskName));
+            List<String> headers = exportHeaders(rows);
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                headerRow.createCell(i).setCellValue(headers.get(i));
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                Row sheetRow = sheet.createRow(rowIndex + 1);
+                Map<String, Object> row = rows.get(rowIndex);
+                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
+                }
+            }
+            workbook.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private List<String> exportHeaders(List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) {
+            return List.of("empty");
+        }
+        return new ArrayList<>(rows.get(0).keySet());
+    }
+
+    private String exportValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof List<?> || value instanceof Map<?, ?>) {
+            return writeJson(value, value instanceof List<?> ? List.of() : Map.of());
+        }
+        return String.valueOf(value);
+    }
+
+    private String escapeCsv(String value) {
+        String normalized = value == null ? "" : value;
+        if (normalized.contains(",") || normalized.contains("\"") || normalized.contains("\n") || normalized.contains("\r")) {
+            return "\"" + normalized.replace("\"", "\"\"") + "\"";
+        }
+        return normalized;
+    }
+
+    private String safeSheetName(String taskName) {
+        String normalized = defaultText(taskName, "member-export").replaceAll("[\\\\/?*\\[\\]:]", "-");
+        return normalized.length() > 31 ? normalized.substring(0, 31) : normalized;
+    }
+
+    private List<Map<String, Object>> parseMultipartRows(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            return List.of();
+        }
+        String fileName = defaultText(file.getOriginalFilename(), "");
+        try {
+            byte[] bytes = file.getBytes();
+            String lowerName = fileName.toLowerCase(Locale.ROOT);
+            if (lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) {
+                return parseWorkbookRows(bytes);
+            }
+            return parseDelimitedRows(new String(bytes, StandardCharsets.UTF_8));
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_MEMBER_IMPORT_FILE_READ_FAILED", "读取上传文件失败");
+        }
+    }
+
+    private List<Map<String, Object>> parseWorkbookRows(byte[] bytes) throws IOException {
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = workbook.getNumberOfSheets() == 0 ? null : workbook.getSheetAt(0);
+            if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
+                return List.of();
+            }
+            DataFormatter formatter = new DataFormatter();
+            Row header = sheet.getRow(sheet.getFirstRowNum());
+            List<String> headers = workbookHeaders(header, formatter);
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (int i = sheet.getFirstRowNum() + 1; i <= sheet.getLastRowNum() && rows.size() < MAX_SYNC_ROWS; i++) {
+                Row sourceRow = sheet.getRow(i);
+                if (sourceRow == null) {
+                    continue;
+                }
+                LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+                boolean hasValue = false;
+                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                    Cell cell = sourceRow.getCell(columnIndex);
+                    String value = cell == null ? null : trimToNull(formatter.formatCellValue(cell));
+                    if (value != null) {
+                        hasValue = true;
+                    }
+                    item.put(headers.get(columnIndex), value);
+                }
+                if (hasValue) {
+                    rows.add(item);
+                }
+            }
+            return rows;
+        }
+    }
+
+    private List<String> workbookHeaders(Row header, DataFormatter formatter) {
+        if (header == null) {
+            return List.of();
+        }
+        List<String> headers = new ArrayList<>();
+        for (int i = 0; i < header.getLastCellNum(); i++) {
+            String headerName = trimToNull(formatter.formatCellValue(header.getCell(i)));
+            headers.add(headerName == null ? "column" + (i + 1) : headerName);
+        }
+        return headers;
+    }
+
+    private List<Map<String, Object>> parseDelimitedRows(String content) {
+        String normalized = content.replace("\r\n", "\n").replace('\r', '\n');
+        List<String> lines = normalized.lines()
+                .filter(StringUtils::hasText)
+                .toList();
+        if (lines.isEmpty()) {
+            return List.of();
+        }
+        List<String> headers = parseCsvLine(lines.get(0));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 1; i < lines.size() && rows.size() < MAX_SYNC_ROWS; i++) {
+            List<String> values = parseCsvLine(lines.get(i));
+            LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+            boolean hasValue = false;
+            for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                String value = columnIndex < values.size() ? trimToNull(values.get(columnIndex)) : null;
+                if (value != null) {
+                    hasValue = true;
+                }
+                String header = defaultText(headers.get(columnIndex), "column" + (columnIndex + 1));
+                item.put(header, value);
+            }
+            if (hasValue) {
+                rows.add(item);
+            }
+        }
+        return rows;
+    }
+
+    private List<String> parseCsvLine(String line) {
+        List<String> values = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (ch == '"') {
+                if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (ch == ',' && !quoted) {
+                values.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        values.add(current.toString());
+        return values;
+    }
+
+    private List<Map<String, Object>> extractRows(Map<String, Object> payload) {
+        for (String key : List.of("rows", "items", "members", "memberRows", "data")) {
+            List<Map<String, Object>> rows = asMapRows(payload.get(key));
+            if (!rows.isEmpty()) {
+                return rows;
+            }
+        }
+        List<String> memberNos = readStringList(payload.get("memberNos"));
+        if (!memberNos.isEmpty()) {
+            return memberNos.stream()
+                    .map(memberNo -> {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("memberNo", memberNo);
+                        return row;
+                    })
+                    .toList();
+        }
+        return List.of();
+    }
+
+    private List<Map<String, Object>> asMapRows(Object value) {
+        if (value instanceof List<?> list) {
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> raw) {
+                    LinkedHashMap<String, Object> row = new LinkedHashMap<>();
+                    raw.forEach((key, rowValue) -> row.put(String.valueOf(key), rowValue));
+                    rows.add(row);
+                } else if (item != null) {
+                    LinkedHashMap<String, Object> row = new LinkedHashMap<>();
+                    row.put("memberNo", String.valueOf(item));
+                    rows.add(row);
+                }
+            }
+            return rows;
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                List<Map<String, Object>> rows = objectMapper.readValue(text, OBJECT_MAP_LIST_TYPE);
+                return rows == null ? List.of() : rows;
+            } catch (Exception ignored) {
+                return List.of();
+            }
+        }
+        return List.of();
+    }
+
+    private ImportExecutionResult executeProfileImport(Map<String, Object> payload, String operator) {
+        List<Map<String, Object>> rows = extractRows(payload);
+        if (rows.isEmpty()) {
+            return new ImportExecutionResult(0, 0, 1, List.of(errorRow(0, "未读取到导入会员行", Map.of())));
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int success = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            try {
+                String phone = requireText(rowText(row, "phone", "mobile", "手机号", "联系电话"), "phone");
+                String phoneCountryCode = normalizePhoneCountryCode(firstText(rowText(row, "phoneCountryCode", "区号"), text(payload.get("phoneCountryCode"))));
+                String memberNo = firstText(rowText(row, "memberNo", "会员编号", "会员号"), nextMemberNo());
+                String cardNo = trimToNull(rowText(row, "cardNo", "primaryCardNo", "会员卡号", "卡号"));
+                MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
+                if (duplicated != null) {
+                    errors.add(errorRow(i + 1, "会员已存在：" + duplicated.memberNo(), row));
+                    continue;
+                }
+                String levelCode = defaultText(firstText(rowText(row, "levelCode", "等级编码"), text(payload.get("levelCode"))), "L1");
+                MemberLevelRow level = resolveLevel(levelCode);
+                OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+                memberAdminMapper.insertProfile(
+                        memberNo,
+                        "WECHAT",
+                        "ADMIN_IMPORT",
+                        "IMPORT:" + memberNo,
+                        defaultText(rowText(row, "nickName", "memberName", "name", "会员姓名", "昵称"), "线下会员"),
+                        phoneCountryCode,
+                        phone,
+                        normalizeMemberType(firstText(rowText(row, "memberType", "会员类型"), text(payload.get("memberType")))),
+                        firstText(rowText(row, "memberSchemeId", "会员方案编码"), text(payload.get("memberSchemeId"))),
+                        firstText(rowText(row, "memberSchemeName", "会员方案"), text(payload.get("memberSchemeName"))),
+                        cardNo,
+                        level.levelCode(),
+                        defaultText(firstText(rowText(row, "sourceChannel", "来源渠道"), text(payload.get("sourceChannel"))), "import"),
+                        firstText(rowText(row, "joinStoreId", "入会门店编码"), text(payload.get("joinStoreId"))),
+                        firstText(rowText(row, "joinStoreName", "入会门店"), text(payload.get("joinStoreName"))),
+                        firstText(rowText(row, "firstCardBrandName", "卡品牌"), rowText(row, "memberSchemeName", "会员方案"), level.levelName(), "会员卡"),
+                        trimToNull(firstText(rowText(row, "remark", "备注"), text(payload.get("remark")))),
+                        operator,
+                        now
+                );
+                memberAdminMapper.insertMemberStatIfAbsent(memberNo, now);
+                MemberProfileRow afterRow = resolveProfile(memberNo);
+                memberAdminMapper.insertProfileOperationLog(
+                        "MEMBER_IMPORT_" + UUID.randomUUID().toString().replace("-", ""),
+                        memberNo,
+                        "profileImport",
+                        writeJson(profileOperationPayload(row, null, afterRow), "{}"),
+                        trimToNull(text(payload.get("reason"))),
+                        trimToNull(text(payload.get("remark"))),
+                        operator,
+                        now
+                );
+                success++;
+            } catch (RuntimeException exception) {
+                errors.add(errorRow(i + 1, exception.getMessage(), row));
+            }
+        }
+        return new ImportExecutionResult(rows.size(), success, errors.size(), errors);
+    }
+
+    private ImportExecutionResult executeTagImport(Map<String, Object> payload, String operator) {
+        List<Map<String, Object>> rows = extractRows(payload);
+        if (rows.isEmpty()) {
+            return new ImportExecutionResult(0, 0, 1, List.of(errorRow(0, "未读取到导入标签行", Map.of())));
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int success = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            try {
+                MemberProfileRow profile = requireProfileFromRow(row);
+                List<String> tags = rowTags(row);
+                if (tags.isEmpty()) {
+                    errors.add(errorRow(i + 1, "memberTags/tags 不能为空", row));
+                    continue;
+                }
+                List<String> merged = new ArrayList<>(new LinkedHashSet<>(readList(profile.memberTags(), STRING_LIST_TYPE, List.of())));
+                for (String tag : tags) {
+                    if (!merged.contains(tag)) {
+                        merged.add(tag);
+                    }
+                }
+                OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+                memberAdminMapper.updateMemberTags(profile.memberNo(), writeJson(merged, List.of()), operator, now);
+                MemberProfileRow afterRow = resolveProfile(profile.memberNo());
+                memberAdminMapper.insertProfileOperationLog(
+                        "MEMBER_TAG_IMPORT_" + UUID.randomUUID().toString().replace("-", ""),
+                        profile.memberNo(),
+                        "tagImport",
+                        writeJson(profileOperationPayload(row, profile, afterRow), "{}"),
+                        trimToNull(text(payload.get("reason"))),
+                        trimToNull(text(payload.get("remark"))),
+                        operator,
+                        now
+                );
+                success++;
+            } catch (RuntimeException exception) {
+                errors.add(errorRow(i + 1, exception.getMessage(), row));
+            }
+        }
+        return new ImportExecutionResult(rows.size(), success, errors.size(), errors);
+    }
+
+    private ImportExecutionResult executeLegacyBindImport(Map<String, Object> payload, String operator) {
+        List<Map<String, Object>> rows = extractRows(payload);
+        if (rows.isEmpty()) {
+            return new ImportExecutionResult(0, 0, 1, List.of(errorRow(0, "未读取到老会员绑定行", Map.of())));
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int success = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            try {
+                MemberProfileRow profile = requireProfileFromRow(row);
+                String legacyMemberNo = requireText(rowText(row, "legacyMemberNo", "oldMemberNo", "老会员编号", "旧会员编号"), "legacyMemberNo");
+                String bindPhone = requireText(firstText(profile.phone(), rowText(row, "phone", "手机号")), "phone");
+                OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+                memberAdminMapper.upsertLegacyMemberBind(profile.memberNo(), bindPhone, legacyMemberNo, now);
+                applyAssetChangeIfPresent(profile, row, "legacyBindAssetTransfer", operator, payload);
+                MemberProfileRow afterRow = resolveProfile(profile.memberNo());
+                memberAdminMapper.insertProfileOperationLog(
+                        "MEMBER_LEGACY_BIND_" + UUID.randomUUID().toString().replace("-", ""),
+                        profile.memberNo(),
+                        "legacyBind",
+                        writeJson(profileOperationPayload(row, profile, afterRow), "{}"),
+                        trimToNull(text(payload.get("reason"))),
+                        trimToNull(text(payload.get("remark"))),
+                        operator,
+                        now
+                );
+                success++;
+            } catch (RuntimeException exception) {
+                errors.add(errorRow(i + 1, exception.getMessage(), row));
+            }
+        }
+        return new ImportExecutionResult(rows.size(), success, errors.size(), errors);
+    }
+
+    private ImportExecutionResult executeAssetAdjustment(Map<String, Object> payload, String operator) {
+        List<Map<String, Object>> rows = extractRows(payload);
+        if (rows.isEmpty()) {
+            return new ImportExecutionResult(0, 0, 1, List.of(errorRow(0, "未读取到资产调整行", Map.of())));
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int success = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            try {
+                MemberProfileRow profile = requireProfileFromRow(row);
+                if (!applyAssetChangeIfPresent(profile, row, "adjustAsset", operator, payload)) {
+                    errors.add(errorRow(i + 1, "未提供资产调整值", row));
+                    continue;
+                }
+                success++;
+            } catch (RuntimeException exception) {
+                errors.add(errorRow(i + 1, exception.getMessage(), row));
+            }
+        }
+        return new ImportExecutionResult(rows.size(), success, errors.size(), errors);
+    }
+
+    private BenefitGrantExecutionResult executeBenefitGrant(
+            MemberBenefitRow benefit,
+            BenefitGrantRequest request,
+            String batchNo,
+            List<Map<String, Object>> rows,
+            List<BenefitClaimRecord> claimRecords,
+            OffsetDateTime now
+    ) {
+        if (rows.isEmpty()) {
+            return new BenefitGrantExecutionResult(0, 1, 0L);
+        }
+        String operator = normalizeOperator(request.operator());
+        int success = 0;
+        int fail = 0;
+        long totalAmountCent = 0L;
+        Set<String> alreadyClaimed = new LinkedHashSet<>();
+        for (BenefitClaimRecord record : claimRecords) {
+            if (normalizedEquals(record.status(), "claimed") || normalizedEquals(record.status(), "available")) {
+                alreadyClaimed.add(record.memberNo());
+            }
+        }
+        for (Map<String, Object> row : rows) {
+            try {
+                MemberProfileRow profile = requireProfileFromRow(row);
+                if (alreadyClaimed.contains(profile.memberNo())) {
+                    fail++;
+                    continue;
+                }
+                Long amountCent = firstLong(
+                        rowCent(row, "paidAmountCent", "权益金额分", "金额分"),
+                        rowMoneyCent(row, "paidAmount", "amount", "权益金额", "金额")
+                );
+                long amount = defaultLong(amountCent, 0L);
+                totalAmountCent += amount;
+                claimRecords.add(new BenefitClaimRecord(
+                        "BENEFIT_CLAIM_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                        profile.memberNo(),
+                        defaultText(profile.nickName(), "微信用户"),
+                        profile.phone(),
+                        profile.levelName(),
+                        defaultText(firstText(rowText(row, "claimMode", "领取方式"), benefit.claimMode()), "manual"),
+                        batchNo,
+                        request.fileName(),
+                        formatTime(now),
+                        firstText(rowText(row, "validUntil", "expiredAt", "有效期至"), formatTime(benefit.expiredAt())),
+                        amount,
+                        "claimed",
+                        operator,
+                        trimToNull(firstText(rowText(row, "remark", "备注"), request.remark(), request.grantReason()))
+                ));
+                alreadyClaimed.add(profile.memberNo());
+                success++;
+            } catch (RuntimeException exception) {
+                fail++;
+            }
+        }
+        return new BenefitGrantExecutionResult(success, fail, totalAmountCent);
+    }
+
+    private boolean applyAssetChangeIfPresent(
+            MemberProfileRow profile,
+            Map<String, Object> row,
+            String operationType,
+            String operator,
+            Map<String, Object> context
+    ) {
+        Long principalChangeCent = firstLong(
+                rowCent(row, "principalChangeCent", "本金调整分", "本金变动分"),
+                rowMoneyCent(row, "principalChange", "principalAmount", "本金调整", "本金金额", "amount", "调整金额")
+        );
+        Long giftChangeCent = firstLong(
+                rowCent(row, "giftChangeCent", "赠送金调整分", "赠送金变动分"),
+                rowMoneyCent(row, "giftChange", "giftAmount", "赠送金调整", "赠送金金额")
+        );
+        Long pointsChange = rowCent(row, "pointsChange", "points", "积分调整", "积分");
+        Long growthChange = rowCent(row, "growthChange", "growth", "成长值调整", "成长值");
+        if (principalChangeCent == null && giftChangeCent == null && pointsChange == null && growthChange == null) {
+            return false;
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = memberAdminMapper.updateProfileOperation(
+                profile.memberNo(),
+                null,
+                null,
+                null,
+                growthChange,
+                pointsChange,
+                principalChangeCent,
+                giftChangeCent,
+                null,
+                null,
+                operator,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
+        }
+        MemberProfileRow afterRow = resolveProfile(profile.memberNo());
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>(row);
+        payload.put("operationType", operationType);
+        payload.put("principalChangeCent", principalChangeCent);
+        payload.put("giftChangeCent", giftChangeCent);
+        payload.put("pointsChange", pointsChange);
+        payload.put("growthChange", growthChange);
+        memberAdminMapper.insertProfileOperationLog(
+                "MEMBER_ASSET_BATCH_" + UUID.randomUUID().toString().replace("-", ""),
+                profile.memberNo(),
+                operationType,
+                writeJson(profileOperationPayload(payload, profile, afterRow), "{}"),
+                trimToNull(text(context.get("reason"))),
+                trimToNull(text(context.get("remark"))),
+                operator,
+                now
+        );
+        return true;
+    }
+
+    private MemberProfileRow requireProfileFromRow(Map<String, Object> row) {
+        MemberProfileRow profile = profileFromRow(row);
+        if (profile == null) {
+            throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
+        }
+        return profile;
+    }
+
+    private MemberProfileRow profileFromRow(Map<String, Object> row) {
+        String memberNo = trimToNull(rowText(row, "memberNo", "会员编号", "会员号"));
+        String phone = trimToNull(rowText(row, "phone", "mobile", "手机号", "联系电话"));
+        String phoneCountryCode = trimToNull(rowText(row, "phoneCountryCode", "区号"));
+        String cardNo = trimToNull(rowText(row, "cardNo", "primaryCardNo", "会员卡号", "卡号"));
+        if (memberNo == null && phone == null && cardNo == null) {
+            return null;
+        }
+        return memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
+    }
+
+    private String rowText(Map<String, Object> row, String... aliases) {
+        for (String alias : aliases) {
+            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                if (normalizeHeader(entry.getKey()).equals(normalizeHeader(alias))) {
+                    String value = trimToNull(text(entry.getValue()));
+                    if (value != null) {
+                        return value;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private String normalizeHeader(String value) {
+        return defaultText(value, "")
+                .replace("\uFEFF", "")
+                .replaceAll("[\\s_\\-:/：（）()]", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private List<String> rowTags(Map<String, Object> row) {
+        String text = rowText(row, "memberTags", "tags", "会员标签", "标签");
+        if (text == null) {
+            return List.of();
+        }
+        String[] parts = text.split("[,，;；|]");
+        List<String> tags = new ArrayList<>();
+        for (String part : parts) {
+            String tag = trimToNull(part);
+            if (tag != null && !tags.contains(tag)) {
+                tags.add(tag);
+            }
+        }
+        return tags;
+    }
+
+    private Long rowCent(Map<String, Object> row, String... aliases) {
+        String value = rowText(row, aliases);
+        return value == null ? null : optionalLong(value);
+    }
+
+    private Long rowMoneyCent(Map<String, Object> row, String... aliases) {
+        String value = rowText(row, aliases);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(value.replace(",", ""))
+                    .multiply(BigDecimal.valueOf(100))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new BizException("ADMIN_MEMBER_NUMBER_INVALID", "金额参数不合法：" + value);
+        }
+    }
+
+    private Long firstLong(Long... values) {
+        for (Long value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, Object> errorRow(int rowNo, String reason, Map<String, Object> source) {
+        LinkedHashMap<String, Object> error = new LinkedHashMap<>();
+        error.put("rowNo", rowNo);
+        error.put("reason", reason);
+        error.put("row", source);
+        return error;
+    }
+
+    private Map<String, Object> requestToMap(BenefitGrantRequest request) {
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("fileName", request.fileName());
+        payload.put("needRegister", request.needRegister());
+        payload.put("allowRegister", request.allowRegister());
+        payload.put("memberSchemeId", request.memberSchemeId());
+        payload.put("memberSchemeName", request.memberSchemeName());
+        payload.put("cardLevelCode", request.cardLevelCode());
+        payload.put("cardLevelName", request.cardLevelName());
+        payload.put("storeId", request.storeId());
+        payload.put("storeName", request.storeName());
+        payload.put("shopId", request.shopId());
+        payload.put("shopName", request.shopName());
+        payload.put("grantReason", request.grantReason());
+        payload.put("operatorRemark", request.operatorRemark());
+        payload.put("remark", request.remark());
+        payload.put("operator", request.operator());
+        return payload;
+    }
+
+    private Map<String, Object> profileOperationPayload(Object request, MemberProfileRow beforeRow, MemberProfileRow afterRow) {
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>(objectToMap(request));
+        Map<String, Object> before = beforeRow == null ? null : profileSnapshot(beforeRow);
+        Map<String, Object> after = afterRow == null ? null : profileSnapshot(afterRow);
+        if (before != null) {
+            payload.put("before", before);
+            payload.put("beforeValue", writeJson(before, Map.of()));
+        }
+        if (after != null) {
+            payload.put("after", after);
+            payload.put("afterValue", writeJson(after, Map.of()));
+        }
+        return payload;
+    }
+
+    private Map<String, Object> objectToMap(Object value) {
+        if (value instanceof Map<?, ?> raw) {
+            LinkedHashMap<String, Object> map = new LinkedHashMap<>();
+            raw.forEach((key, item) -> map.put(String.valueOf(key), item));
+            return map;
+        }
+        return readMap(writeJson(value, Map.of()));
+    }
+
+    private Map<String, Object> profileSnapshot(MemberProfileRow row) {
+        LinkedHashMap<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("memberNo", row.memberNo());
+        snapshot.put("phone", row.phone());
+        snapshot.put("levelCode", row.levelCode());
+        snapshot.put("levelName", row.levelName());
+        snapshot.put("pointsBalance", row.pointsBalance());
+        snapshot.put("growthValue", row.growthValue());
+        snapshot.put("principalBalanceCent", row.principalBalanceCent());
+        snapshot.put("giftBalanceCent", row.giftBalanceCent());
+        snapshot.put("frozenBalanceCent", row.frozenBalanceCent());
+        snapshot.put("cardBalanceCent", row.cardBalanceCent());
+        snapshot.put("blacklistFlag", row.blacklistFlag());
+        snapshot.put("riskFlags", readList(row.riskFlags(), STRING_LIST_TYPE, List.of()));
+        snapshot.put("memberTags", readList(row.memberTags(), STRING_LIST_TYPE, List.of()));
+        snapshot.put("legacyBound", row.legacyBound());
+        snapshot.put("legacyMemberNo", row.legacyMemberNo());
+        snapshot.put("status", row.status());
+        return snapshot;
+    }
+
+    private String changeValue(Map<String, Object> payload, String key, String fallbackKey) {
+        Object value = payload.get(key);
+        if (value != null) {
+            return value instanceof String text ? text : writeJson(value, Map.of());
+        }
+        Object fallback = payload.get(fallbackKey);
+        if (fallback != null) {
+            return fallback instanceof String text ? text : writeJson(fallback, Map.of());
+        }
+        return "after".equals(fallbackKey) ? writeJson(payload, Map.of()) : null;
+    }
+
     private <T> List<T> defaultList(List<T> value, List<T> defaultValue) {
         return value == null || value.isEmpty() ? defaultValue : value;
     }
@@ -2892,6 +3864,18 @@ public class MemberAdminRepository {
         int normalizedPage = Math.max(page, 1);
         int normalizedSize = Math.max(1, Math.min(size, 200));
         return new PageWindow(normalizedSize, (normalizedPage - 1) * normalizedSize);
+    }
+
+    public record ExportFileDownload(String fileName, String contentType, byte[] content) {
+    }
+
+    private record ExportFile(Path filePath, String downloadUrl) {
+    }
+
+    private record ImportExecutionResult(int totalCount, int successCount, int failCount, List<Map<String, Object>> errors) {
+    }
+
+    private record BenefitGrantExecutionResult(int successCount, int failCount, long totalAmountCent) {
     }
 
     private record PageWindow(int limit, int offset) {

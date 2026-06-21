@@ -21,6 +21,7 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileL
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
+import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.service.MemberAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -30,7 +31,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -201,7 +204,7 @@ public class MemberAdminController {
     }
 
     @PostMapping("/profiles/export")
-    @Operation(summary = "创建会员档案导出任务", description = "创建 queued 导出任务，文件由后续异步 worker 生成。")
+    @Operation(summary = "创建会员档案导出任务", description = "创建导出任务并同步生成下载文件。")
     @RateLimited(resource = "admin-config-http-member-profile-export-create")
     public ApiResponse<Map<String, Object>> createProfileExport(
             @RequestBody(required = false) Map<String, Object> request
@@ -237,15 +240,23 @@ public class MemberAdminController {
     }
 
     @GetMapping("/profiles/export-tasks/{taskId}/download")
-    @Operation(summary = "下载会员档案导出文件", description = "仅任务已有 downloadUrl 时返回；文件未生成时返回业务错误。")
+    @Operation(summary = "下载会员档案导出文件", description = "任务已生成文件时返回 downloadUrl；文件未生成时返回业务错误。")
     @RateLimited(resource = "admin-config-http-member-profile-export-task-download")
     public ApiResponse<Map<String, Object>> downloadProfileExportTask(@PathVariable String taskId) {
         log.info("下载会员档案导出文件 taskId={}", taskId);
         return ApiResponse.ok(memberAdminService.downloadProfileExportTask(taskId));
     }
 
+    @GetMapping("/profiles/export-tasks/{taskId}/file")
+    @Operation(summary = "读取会员档案导出文件", description = "返回导出任务生成的 CSV/XLSX 文件内容。")
+    @RateLimited(resource = "admin-config-http-member-profile-export-task-file")
+    public ResponseEntity<byte[]> profileExportTaskFile(@PathVariable String taskId) {
+        log.info("读取会员档案导出文件 taskId={}", taskId);
+        return exportFileResponse(memberAdminService.profileExportTaskFile(taskId));
+    }
+
     @PostMapping("/exports")
-    @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；当前 profile/profiles 复用会员档案导出任务存储。")
+    @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；同步生成 profile/address/code/change/blacklist/asset 文件。")
     @RateLimited(resource = "admin-config-http-member-export-create")
     public ApiResponse<Map<String, Object>> createExport(
             @RequestBody(required = false) Map<String, Object> request
@@ -284,11 +295,19 @@ public class MemberAdminController {
     }
 
     @GetMapping("/exports/{exportId}/download")
-    @Operation(summary = "下载会员中心导出文件", description = "仅导出任务已有 downloadUrl 时返回；文件未生成时返回业务错误。")
+    @Operation(summary = "下载会员中心导出文件", description = "任务已生成文件时返回 downloadUrl；文件未生成时返回业务错误。")
     @RateLimited(resource = "admin-config-http-member-export-task-download")
     public ApiResponse<Map<String, Object>> downloadExportTask(@PathVariable String exportId) {
         log.info("下载会员中心导出文件 exportId={}", exportId);
         return ApiResponse.ok(memberAdminService.downloadExportTask(exportId));
+    }
+
+    @GetMapping("/exports/{exportId}/file")
+    @Operation(summary = "读取会员中心导出文件", description = "返回导出任务生成的 CSV/XLSX 文件内容。")
+    @RateLimited(resource = "admin-config-http-member-export-task-file")
+    public ResponseEntity<byte[]> exportTaskFile(@PathVariable String exportId) {
+        log.info("读取会员中心导出文件 exportId={}", exportId);
+        return exportFileResponse(memberAdminService.exportTaskFile(exportId));
     }
 
     @PostMapping(value = "/imports/upload", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -300,7 +319,7 @@ public class MemberAdminController {
     }
 
     @PostMapping(value = "/imports/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "创建会员批量导入上传任务", description = "兼容 multipart/form-data，登记 importType 和文件名，不同步写会员资料。")
+    @Operation(summary = "创建会员批量导入上传任务", description = "兼容 multipart/form-data，读取 CSV/XLSX 名单并登记 uploaded 任务。")
     @RateLimited(resource = "admin-config-http-member-import-upload-multipart")
     public ApiResponse<Map<String, Object>> uploadImportMultipart(
             @RequestParam(required = false) String importType,
@@ -314,12 +333,13 @@ public class MemberAdminController {
                 fileName,
                 file == null ? null : file.getContentType(),
                 file == null ? null : file.getSize(),
-                operator
+                operator,
+                file
         ));
     }
 
     @PostMapping("/imports/{taskId}/submit")
-    @Operation(summary = "提交会员批量导入任务", description = "把 uploaded 任务提交为 queued，实际导入由后续 worker 承接。")
+    @Operation(summary = "提交会员批量导入任务", description = "同步执行会员导入，回填成功/失败统计和错误行。")
     @RateLimited(resource = "admin-config-http-member-import-submit")
     public ApiResponse<Map<String, Object>> submitImport(
             @PathVariable String taskId,
@@ -395,7 +415,7 @@ public class MemberAdminController {
     }
 
     @PostMapping(value = "/asset-adjustments/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "创建会员资产调整上传任务", description = "兼容 multipart/form-data，登记文件名和调整参数，不同步修改会员资产。")
+    @Operation(summary = "创建会员资产调整上传任务", description = "兼容 multipart/form-data，读取 CSV/XLSX 明细并登记 uploaded 任务。")
     @RateLimited(resource = "admin-config-http-member-asset-adjustment-upload-multipart")
     public ApiResponse<Map<String, Object>> uploadAssetAdjustmentMultipart(
             @RequestParam Map<String, String> request,
@@ -407,12 +427,13 @@ public class MemberAdminController {
                 request,
                 fileName,
                 file == null ? null : file.getContentType(),
-                file == null ? null : file.getSize()
+                file == null ? null : file.getSize(),
+                file
         ));
     }
 
     @PostMapping("/asset-adjustments/{taskId}/submit")
-    @Operation(summary = "提交会员资产调整任务", description = "把 uploaded 资产调整任务提交为 queued，实际执行由后续 worker 承接。")
+    @Operation(summary = "提交会员资产调整任务", description = "同步执行会员资产调整，回填成功/失败统计和错误行。")
     @RateLimited(resource = "admin-config-http-member-asset-adjustment-submit")
     public ApiResponse<Map<String, Object>> submitAssetAdjustment(
             @PathVariable String taskId,
@@ -547,7 +568,7 @@ public class MemberAdminController {
     }
 
     @PostMapping(value = "/benefits/{id}/grant", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "提交会员权益发放批次", description = "记录权益批量发放任务，实际执行由后续批处理承接。")
+    @Operation(summary = "提交会员权益发放批次", description = "按请求提交权益发放批次；无名单时批次会返回 failed。")
     @RateLimited(resource = "admin-config-http-member-benefit-grant")
     public ApiResponse<BenefitView> grantBenefit(
             @PathVariable String id,
@@ -558,7 +579,7 @@ public class MemberAdminController {
     }
 
     @PostMapping(value = "/benefits/{id}/grant", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "提交会员权益发放批次", description = "兼容前端上传发放名单的 multipart 请求；当前记录批次元数据，实际执行由后续批处理承接。")
+    @Operation(summary = "提交会员权益发放批次", description = "兼容前端上传发放名单的 multipart 请求，同步生成领取记录和批次统计。")
     @RateLimited(resource = "admin-config-http-member-benefit-grant")
     public ApiResponse<BenefitView> grantBenefitMultipart(
             @PathVariable String id,
@@ -601,7 +622,14 @@ public class MemberAdminController {
                 remark,
                 operator
         );
-        return ApiResponse.ok(memberAdminService.grantBenefit(id, request));
+        return ApiResponse.ok(memberAdminService.grantBenefit(id, request, file));
+    }
+
+    private ResponseEntity<byte[]> exportFileResponse(ExportFileDownload download) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(download.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + download.fileName() + "\"")
+                .body(download.content());
     }
 
     @GetMapping("/levels")
