@@ -25,4 +25,10 @@
 ## 验证
 
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service -am compile`。
-- UAT 发布验证待本次提交后回填。
+- 已提交 `160bb77` 并推送 `origin/uat`。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `bff`；服务器侧 Maven 构建 `hellokitty-park-common`、`hellokitty-park-bff-service` 成功，`hellokitty-bff` 重启后 supervisor 状态为 `RUNNING`。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，traceId=`54dd88ecb9804b708361f891b89a09bc`。
+- 匿名 `GET /api/bff/orders/page?sceneType=ALL&page=1&pageSize=1` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`6de56e498c4f47f1960f17d8fd872378`，证明公网路径进入 BFF 鉴权链路。
+- 匿名 `GET /api/bff/orders/status-counts?sceneType=ALL` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`77d4d0722312478b9e6a67660fcb14eb`。
+- 匿名 `GET /api/bff/orders?sceneType=ALL` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`eab3ea7ddde746848d53d3830c730987`。
+- UAT OpenAPI 已包含 `/api/bff/orders/page`、`/api/bff/orders/status-counts`，并生成 `BffOrderPageResponse`、`BffOrderStatusCountsResponse`、`BffOrderTabCount` schema。
