@@ -1183,6 +1183,71 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void executeIssueTaskDerivesRealTemplateIdentityFromBatch() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_issue_task", "task_batch_only"),
+                new LinkedHashMap<>(Map.of(
+                        "taskId", "task_batch_only",
+                        "taskName", "批次发券",
+                        "issueMode", "SINGLE",
+                        "targetMobile", "13800138000",
+                        "batchId", "batch_real_1",
+                        "taskStatus", "waiting",
+                        "approvalStatus", "approved",
+                        "issueItems", List.of(
+                                Map.of(
+                                        "itemType", "coupon",
+                                        "couponBatchId", "batch_real_1",
+                                        "sendNumber", 1
+                                )
+                        )
+                )),
+                key("admin_marketing_coupon_batch", "batch_real_1"),
+                new LinkedHashMap<>(Map.of(
+                        "batchId", "batch_real_1",
+                        "batchName", "618 发券批次",
+                        "templateId", "coupon_tpl_real_1",
+                        "templateTitle", "618 满减券"
+                )),
+                key("admin_marketing_coupon_template", "coupon_tpl_real_1"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_real_1",
+                        "title", "618 满减券",
+                        "couponCode", "coupon_tpl_real_1"
+                ))
+        ));
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.findMemberProfilesByPhones(List.of("13800138000")))
+                .thenReturn(List.of(new MemberProfileRow("MBR-001", "顾悠悠", "13800138000", "wx-user-001")));
+        when(mapper.insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_real_1"),
+                eq("task_batch_only"), eq("AVAILABLE"), any(), any(), anyString(), eq("ISSUE_TASK"), anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueRecipient(anyString(), eq("task_batch_only"), eq(0), eq("MBR-001"),
+                eq("13800138000"), anyString(), eq("coupon_tpl_real_1"), eq("SUCCESS"), isNull(),
+                anyString(), any())).thenReturn(1);
+        when(mapper.insertIssueFlowLog(anyString(), eq("task_batch_only"), anyString(), anyString(), eq("COUPON_ISSUED"),
+                eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+
+        repository.patchStatus(
+                MarketingAdminRepository.RecordType.ISSUE_TASK,
+                "task_batch_only",
+                Map.of("operation", "execute")
+        );
+
+        ArgumentCaptor<String> instancePayloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_real_1"),
+                eq("task_batch_only"), eq("AVAILABLE"), any(), any(), anyString(), eq("ISSUE_TASK"), instancePayloadCaptor.capture(), any());
+        Map<String, Object> payload = objectMapper.readValue(instancePayloadCaptor.getValue(), MAP_TYPE);
+        assertThat(payload.get("couponTemplateId")).isEqualTo("coupon_tpl_real_1");
+        assertThat(payload.get("couponTemplateName")).isEqualTo("618 满减券");
+        assertThat(payload.get("batchId")).isEqualTo("batch_real_1");
+        assertThat(payload.get("batchTitle")).isEqualTo("618 发券批次");
+        verify(mapper).upsertPromotionMemberCoupon(anyString(), eq("coupon_tpl_real_1"), eq("wx-user-001"),
+                anyString(), eq("AVAILABLE"), any(), eq("task"), anyString(), isNull(), any());
+    }
+
+    @Test
     void operateCouponInstanceBackfillsMissingPromotionCouponBeforeUpdatingStatus() {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-20T10:00:00+08:00");
         MarketingAdminMapper.CouponInstanceRow row = new MarketingAdminMapper.CouponInstanceRow(

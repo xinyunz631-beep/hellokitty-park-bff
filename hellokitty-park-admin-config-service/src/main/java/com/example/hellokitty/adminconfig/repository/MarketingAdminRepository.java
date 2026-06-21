@@ -2060,6 +2060,98 @@ public class MarketingAdminRepository {
         }
     }
 
+    private List<CouponIssueItem> resolveCouponIssueItems(List<CouponIssueItem> items, Map<String, Object> taskPayload) {
+        if (items.isEmpty()) {
+            return items;
+        }
+        Map<String, Map<String, Object>> batchPayloadCache = new HashMap<>();
+        Map<String, Map<String, Object>> templatePayloadCache = new HashMap<>();
+        List<CouponIssueItem> resolvedItems = new ArrayList<>(items.size());
+        for (CouponIssueItem item : items) {
+            Map<String, Object> payload = new LinkedHashMap<>(item.payload());
+            String batchId = trimToNull(firstText(
+                    item.batchId(),
+                    text(payload.get("batchId")),
+                    text(payload.get("couponBatchId")),
+                    text(taskPayload.get("batchId"))
+            ));
+            String templateId = trimToNull(firstText(
+                    item.couponTemplateId(),
+                    text(payload.get("couponTemplateId")),
+                    text(payload.get("templateId")),
+                    text(taskPayload.get("couponTemplateId")),
+                    text(taskPayload.get("templateId"))
+            ));
+            String templateName = trimToNull(firstText(
+                    text(payload.get("couponTemplateName")),
+                    text(payload.get("templateName")),
+                    text(taskPayload.get("couponTemplateName")),
+                    text(taskPayload.get("templateName"))
+            ));
+            String batchTitle = trimToNull(firstText(
+                    text(payload.get("batchTitle")),
+                    text(payload.get("batchName")),
+                    text(taskPayload.get("batchTitle")),
+                    text(taskPayload.get("batchName"))
+            ));
+
+            Map<String, Object> batchPayload = cachedRecordPayload(batchPayloadCache, RecordType.COUPON_BATCH, batchId);
+            if (isPlaceholderCouponTemplateId(templateId)) {
+                templateId = trimToNull(firstText(
+                        text(batchPayload.get("templateId")),
+                        text(batchPayload.get("couponTemplateId")),
+                        templateId
+                ));
+            }
+            if (!StringUtils.hasText(batchTitle) || "发券批次".equals(batchTitle)) {
+                batchTitle = firstText(text(batchPayload.get("batchName")), text(batchPayload.get("templateTitle")), batchTitle);
+            }
+            if (!StringUtils.hasText(templateName) || "优惠券模板".equals(templateName)) {
+                templateName = firstText(text(batchPayload.get("templateTitle")), templateName);
+            }
+
+            Map<String, Object> templatePayload = cachedRecordPayload(templatePayloadCache, RecordType.COUPON_TEMPLATE, templateId);
+            if (!StringUtils.hasText(templateName) || "优惠券模板".equals(templateName)) {
+                templateName = firstText(title(RecordType.COUPON_TEMPLATE, templatePayload), text(templatePayload.get("couponCode")), templateName);
+            }
+
+            String normalizedTemplateId = firstText(templateId, "coupon_template");
+            String normalizedBatchId = firstText(batchId, "batch_default");
+            payload.put("couponTemplateId", normalizedTemplateId);
+            payload.put("couponTemplateName", firstText(templateName, text(batchPayload.get("templateTitle")), "优惠券模板"));
+            payload.put("batchId", normalizedBatchId);
+            if (StringUtils.hasText(batchTitle)) {
+                payload.put("batchTitle", batchTitle);
+            }
+            resolvedItems.add(new CouponIssueItem(normalizedTemplateId, normalizedBatchId, item.quantity(), payload));
+        }
+        return resolvedItems;
+    }
+
+    private Map<String, Object> cachedRecordPayload(
+            Map<String, Map<String, Object>> cache,
+            RecordType type,
+            String identity
+    ) {
+        String normalizedIdentity = trimToNull(identity);
+        if (!StringUtils.hasText(normalizedIdentity)) {
+            return Map.of();
+        }
+        Map<String, Object> cached = cache.get(normalizedIdentity);
+        if (cached != null) {
+            return cached;
+        }
+        MarketingRow row = marketingAdminMapper.findRecordByIdentity(type.tableName(), normalizedIdentity);
+        Map<String, Object> payload = row == null ? Map.of() : readPayload(row.payload());
+        cache.put(normalizedIdentity, payload);
+        return payload;
+    }
+
+    private boolean isPlaceholderCouponTemplateId(String templateId) {
+        String normalized = trimToNull(templateId);
+        return !StringUtils.hasText(normalized) || "coupon_template".equals(normalized);
+    }
+
     private IssueExecutionResult issueCouponInstances(
             String taskId,
             String source,
@@ -2072,6 +2164,7 @@ public class MarketingAdminRepository {
         int failCount = 0;
         int skippedCount = 0;
         List<String> couponNos = new ArrayList<>();
+        List<CouponIssueItem> resolvedItems = resolveCouponIssueItems(items, taskPayload);
         String operator = normalizeOperator(text(taskPayload.get("operator")));
         OffsetDateTime expiredAt = parseApiTime(firstNonBlank(
                 text(taskPayload.get("expiredAt")),
@@ -2079,7 +2172,7 @@ public class MarketingAdminRepository {
                 text(taskPayload.get("endAt"))
         ));
         for (MemberProfileRow member : members) {
-            for (CouponIssueItem item : items) {
+            for (CouponIssueItem item : resolvedItems) {
                 for (int index = 0; index < item.quantity(); index++) {
                     if (!StringUtils.hasText(trimToNull(member.externalUserId()))) {
                         String recipientId = "recipient_" + UUID.randomUUID().toString().replace("-", "");

@@ -20,6 +20,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderView;
 import org.springframework.stereotype.Service;
@@ -118,8 +119,7 @@ public class BffOrderAftersaleService {
      * 读取当前会员的商城售后记录列表。
      */
     public AftersaleListData list(AuthenticatedUser user) {
-        List<AftersaleRecordData> records = requireOk(orderClient.list(user.externalUserId(), "MALL"), "订单服务暂不可用", "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE")
-                .stream()
+        List<AftersaleRecordData> records = fetchAllMallOrders(user.externalUserId()).stream()
                 .filter(this::isMallAftersaleRecord)
                 .sorted((left, right) -> compareTime(right.updatedAt(), right.createdAt(), left.updatedAt(), left.createdAt()))
                 .map(this::toAftersaleRecord)
@@ -135,6 +135,25 @@ public class BffOrderAftersaleService {
                 records,
                 null
         );
+    }
+
+    private List<OrderView> fetchAllMallOrders(String userId) {
+        List<OrderView> orders = new java.util.ArrayList<>();
+        int page = 1;
+        boolean hasMore;
+        do {
+            OrderPageResult<OrderView> result = requireOk(
+                    orderClient.list(userId, "MALL", page, 100),
+                    "订单服务暂不可用",
+                    "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
+            );
+            if (result != null && result.list() != null) {
+                orders.addAll(result.list());
+            }
+            hasMore = result != null && result.hasMore();
+            page++;
+        } while (hasMore);
+        return List.copyOf(orders);
     }
 
     /**

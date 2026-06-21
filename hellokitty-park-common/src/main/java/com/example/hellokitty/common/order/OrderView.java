@@ -21,12 +21,17 @@ public record OrderView(
         long payableAmountCent,
         String quoteSnapshotNo,
         String promotionSnapshotNo,
+        String payNo,
+        String paymentStatus,
+        List<String> selectedCouponNos,
         String contactName,
         String contactPhone,
         String remark,
         Map<String, String> context,
         List<OrderItemView> items,
         List<Map<String, Object>> ticketVouchers,
+        OffsetDateTime paidAt,
+        OffsetDateTime payExpireAt,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
 ) {

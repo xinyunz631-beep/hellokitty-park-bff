@@ -3,14 +3,19 @@ package com.example.hellokitty.order.service;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
+import com.example.hellokitty.common.order.OrderStatusCountsView;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
@@ -75,6 +80,9 @@ public class UnifiedOrderService {
     private static final Logger log = LoggerFactory.getLogger(UnifiedOrderService.class);
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
 
     private static final TypeReference<List<Map<String, Object>>> OBJECT_MAP_LIST_TYPE = new TypeReference<>() {
@@ -170,12 +178,111 @@ public class UnifiedOrderService {
         return loadOrder(userId, orderNo, true);
     }
 
-    public List<OrderView> list(String userId, String sceneType) {
+    public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
         String normalizedUserId = required(userId, "userId");
-        String normalizedSceneType = normalizeSceneType(sceneType);
-        return lifecycleMapper.findUserOrderNos(normalizedUserId, normalizedSceneType, 50).stream()
+        String normalizedSceneType = normalizeListSceneType(sceneType);
+        int resolvedPage = resolvePage(page);
+        int resolvedSize = resolvePageSize(size);
+        int offset = (resolvedPage - 1) * resolvedSize;
+        long total = lifecycleMapper.countUserOrders(normalizedUserId, normalizedSceneType);
+        List<OrderView> orders = lifecycleMapper.findUserOrderNos(normalizedUserId, normalizedSceneType, resolvedSize, offset).stream()
                 .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
                 .toList();
+        return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
+    }
+
+    public OrderStatusCountsView statusCounts(String userId) {
+        String normalizedUserId = required(userId, "userId");
+        OrderLifecycleMapper.OrderStatusCountsRow counts = lifecycleMapper.countUserOrderStatusSummary(normalizedUserId);
+        if (counts == null) {
+            return new OrderStatusCountsView(0, 0, 0, 0);
+        }
+        return new OrderStatusCountsView(
+                toCount(counts.pendingPayCount()),
+                toCount(counts.pendingReceiveCount()),
+                toCount(counts.pendingReviewCount()),
+                toCount(counts.aftersaleCount())
+        );
+    }
+
+    @Transactional
+    public OrderConfirmReceiveResponse confirmReceive(String userId, String orderNo, OrderConfirmReceiveRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (!"MALL".equalsIgnoreCase(row.sceneType())) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_SCENE_INVALID", "当前订单不是商城订单");
+        }
+        OffsetDateTime now = request == null || request.receivedAt() == null ? OffsetDateTime.now() : request.receivedAt();
+        String status = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        if ("COMPLETED".equals(status)) {
+            return new OrderConfirmReceiveResponse(
+                    row.orderNo(),
+                    "COMPLETED",
+                    "FULFILLED",
+                    resolveCompletedMallReviewStatus(lifecycleMapper.findLatestReviewStatus(row.orderNo())),
+                    now
+            );
+        }
+        if (!List.of("FULFILLING", "WAIT_USE", "FULFILLED", "USED", "PART_USED").contains(status)) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_NOT_ALLOWED", "当前订单状态不允许确认收货");
+        }
+        int updated = lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("FULFILLING", "WAIT_USE", "FULFILLED", "USED", "PART_USED"),
+                "COMPLETED",
+                "FULFILLED",
+                null,
+                null
+        );
+        if (updated <= 0) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_NOT_ALLOWED", "当前订单状态不允许确认收货");
+        }
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "CONFIRM_RECEIVE",
+                row.orderStatus(),
+                "COMPLETED",
+                "USER",
+                row.userId(),
+                toJson(jsonPayload(
+                        "receivedAt", now,
+                        "remark", request == null ? "" : firstNonBlank(request.remark())
+                ))
+        );
+        return new OrderConfirmReceiveResponse(
+                row.orderNo(),
+                "COMPLETED",
+                "FULFILLED",
+                resolveCompletedMallReviewStatus(lifecycleMapper.findLatestReviewStatus(row.orderNo())),
+                now
+        );
+    }
+
+    public OrderStatusSnapshotView statusSnapshot(String userId, String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        OrderLifecycleMapper.AuxiliaryStatusRow aftersale = lifecycleMapper.findLatestAftersaleStatus(row.orderNo());
+        OrderLifecycleMapper.AuxiliaryStatusRow logistics = lifecycleMapper.findLatestLogisticsStatus(row.orderNo());
+        OrderLifecycleMapper.AuxiliaryStatusRow review = lifecycleMapper.findLatestReviewStatus(row.orderNo());
+        OffsetDateTime updatedAt = latestUpdatedAt(row.updatedAt(), aftersale, logistics, review);
+        long version = snapshotVersion(updatedAt);
+        List<OrderStatusSnapshotView.TicketVoucherSummary> ticketSummaries = ticketVoucherSummaries(row);
+        return new OrderStatusSnapshotView(
+                row.orderNo(),
+                row.sceneType(),
+                firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT),
+                paymentStatus(row),
+                resolveFulfillmentStatus(row),
+                resolveRefundStatus(row),
+                resolveAftersaleStatus(row, aftersale),
+                resolveLogisticsStatus(row, logistics),
+                resolveReviewStatus(row, review),
+                firstNonBlank(row.payNo()),
+                version,
+                updatedAt,
+                "TICKET".equalsIgnoreCase(row.sceneType()) ? version : 0L,
+                ticketSummaries
+        );
     }
 
     @Transactional
@@ -2276,15 +2383,189 @@ public class UnifiedOrderService {
                 row.payableAmountCent(),
                 row.quoteSnapshotNo(),
                 row.promotionSnapshotNo(),
+                row.payNo(),
+                paymentStatus(row),
+                stringListOf(row.selectedCouponNos()),
                 row.contactName(),
                 row.contactPhone(),
                 row.remark(),
                 attributesOf(row.contextPayload()),
                 items,
                 ticketVouchers(row, requireTicketVoucherImage),
+                row.paidAt(),
+                payExpireAt(row),
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private String paymentStatus(OrderLifecycleMapper.OrderRow row) {
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        if (List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "AFTER_SALE").contains(orderStatus)
+                || List.of("REQUESTED", "PROCESSING", "PART_REFUNDED").contains(refundStatus)) {
+            return "refunding";
+        }
+        if ("REFUNDED".equals(orderStatus) || "REFUNDED".equals(refundStatus)) {
+            return "refunded";
+        }
+        if (List.of("PAID", "FULFILLING", "WAIT_USE", "FULFILLED", "PART_USED", "USED", "COMPLETED").contains(orderStatus)) {
+            return "paid";
+        }
+        if ("CLOSED".equals(orderStatus) && row.paidAt() != null) {
+            return "paid";
+        }
+        return "unpaid";
+    }
+
+    private OffsetDateTime payExpireAt(OrderLifecycleMapper.OrderRow row) {
+        return row.createdAt() == null ? null : row.createdAt().plusMinutes(30);
+    }
+
+    private String resolveFulfillmentStatus(OrderLifecycleMapper.OrderRow row) {
+        String fulfillmentStatus = firstNonBlank(row.fulfillmentStatus()).toUpperCase(Locale.ROOT);
+        if (StringUtils.hasText(fulfillmentStatus)) {
+            return fulfillmentStatus;
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        return switch (orderStatus) {
+            case "FULFILLING", "WAIT_USE", "PART_USED" -> "PROCESSING";
+            case "FULFILLED", "USED", "COMPLETED" -> "FULFILLED";
+            case "CANCELED", "CLOSED" -> "CANCELED";
+            case "REFUNDED" -> "REFUNDED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveRefundStatus(OrderLifecycleMapper.OrderRow row) {
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        if (StringUtils.hasText(refundStatus)) {
+            return refundStatus;
+        }
+        return "NONE";
+    }
+
+    private String resolveAftersaleStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow aftersale
+    ) {
+        if (aftersale != null && StringUtils.hasText(aftersale.status())) {
+            return normalizeAuxiliaryStatus(aftersale.status());
+        }
+        String refundStatus = resolveRefundStatus(row);
+        return switch (refundStatus) {
+            case "REQUESTED", "PROCESSING", "PART_REFUNDED" -> "PROCESSING";
+            case "REFUNDED" -> "COMPLETED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveLogisticsStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow logistics
+    ) {
+        if (!"MALL".equalsIgnoreCase(row.sceneType())) {
+            return "NONE";
+        }
+        if (logistics != null && StringUtils.hasText(logistics.status())) {
+            return normalizeAuxiliaryStatus(logistics.status());
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        return switch (orderStatus) {
+            case "FULFILLING", "WAIT_USE", "PART_USED" -> "DELIVERING";
+            case "FULFILLED", "USED", "COMPLETED" -> "SIGNED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveReviewStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow review
+    ) {
+        if (review != null && StringUtils.hasText(review.status())) {
+            return normalizeAuxiliaryStatus(review.status());
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        if ("MALL".equalsIgnoreCase(row.sceneType())
+                && List.of("FULFILLED", "USED", "COMPLETED").contains(orderStatus)) {
+            return "PENDING_REVIEW";
+        }
+        return "NONE";
+    }
+
+    private String resolveCompletedMallReviewStatus(OrderLifecycleMapper.AuxiliaryStatusRow review) {
+        if (review != null && StringUtils.hasText(review.status())) {
+            return normalizeAuxiliaryStatus(review.status());
+        }
+        return "PENDING_REVIEW";
+    }
+
+    private String normalizeAuxiliaryStatus(String status) {
+        if (!StringUtils.hasText(status)) {
+            return "NONE";
+        }
+        return switch (status.trim()) {
+            case "pendingReview" -> "PENDING_REVIEW";
+            case "pendingShipment" -> "PENDING_SHIPMENT";
+            case "inTransit" -> "IN_TRANSIT";
+            default -> status.trim().toUpperCase(Locale.ROOT);
+        };
+    }
+
+    private OffsetDateTime latestUpdatedAt(
+            OffsetDateTime base,
+            OrderLifecycleMapper.AuxiliaryStatusRow aftersale,
+            OrderLifecycleMapper.AuxiliaryStatusRow logistics,
+            OrderLifecycleMapper.AuxiliaryStatusRow review
+    ) {
+        OffsetDateTime latest = base == null ? OffsetDateTime.now() : base;
+        latest = later(latest, aftersale == null ? null : aftersale.updatedAt());
+        latest = later(latest, logistics == null ? null : logistics.updatedAt());
+        latest = later(latest, review == null ? null : review.updatedAt());
+        return latest;
+    }
+
+    private OffsetDateTime later(OffsetDateTime current, OffsetDateTime candidate) {
+        if (candidate == null) {
+            return current;
+        }
+        if (current == null || candidate.isAfter(current)) {
+            return candidate;
+        }
+        return current;
+    }
+
+    private long snapshotVersion(OffsetDateTime updatedAt) {
+        return updatedAt == null ? 0L : Math.max(updatedAt.toInstant().toEpochMilli(), 1L);
+    }
+
+    private List<OrderStatusSnapshotView.TicketVoucherSummary> ticketVoucherSummaries(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"TICKET".equalsIgnoreCase(row.sceneType())) {
+            return List.of();
+        }
+        return ticketVouchers(row, false).stream()
+                .map(voucher -> new OrderStatusSnapshotView.TicketVoucherSummary(
+                        firstNonBlank(textOptional(voucher, "ticketCode").orElse("")),
+                        firstNonBlank(textOptional(voucher, "voucherCode").orElse("")),
+                        firstNonBlank(textOptional(voucher, "ticketStatus").orElse("NONE")).toUpperCase(Locale.ROOT),
+                        intValue(voucher.get("usedNum")),
+                        intValue(voucher.get("totalNum"))
+                ))
+                .toList();
+    }
+
+    private int intValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
     }
 
     private OrderView loadOrderForCreateResponse(String userId, String orderNo, boolean ticketPaymentBypassed) {
@@ -2440,6 +2721,17 @@ public class UnifiedOrderService {
         }
     }
 
+    private List<String> stringListOf(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            return List.copyOf(objectMapper.readValue(json, STRING_LIST_TYPE));
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
+        }
+    }
+
     private String valueFromContext(OrderLifecycleMapper.OrderRow row, String key, String defaultValue) {
         return Optional.ofNullable(attributesOf(row.contextPayload()).get(key))
                 .filter(StringUtils::hasText)
@@ -2477,6 +2769,29 @@ public class UnifiedOrderService {
             case "TICKET", "MALL", "HOTEL", "DINING" -> normalized;
             default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + normalized);
         };
+    }
+
+    private String normalizeListSceneType(String sceneType) {
+        if (!StringUtils.hasText(sceneType)) {
+            return "ALL";
+        }
+        String normalized = sceneType.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "ALL", "TICKET", "MALL", "HOTEL", "DINING" -> normalized;
+            default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + normalized);
+        };
+    }
+
+    private int resolvePage(int page) {
+        return Math.max(1, page);
+    }
+
+    private int resolvePageSize(int pageSize) {
+        return Math.max(1, Math.min(pageSize, 100));
+    }
+
+    private int toCount(long value) {
+        return Math.toIntExact(Math.max(0L, value));
     }
 
     private String normalizeDefault(String value, String defaultValue) {

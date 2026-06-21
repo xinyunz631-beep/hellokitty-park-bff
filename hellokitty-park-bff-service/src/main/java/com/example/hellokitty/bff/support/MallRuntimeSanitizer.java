@@ -158,12 +158,17 @@ public final class MallRuntimeSanitizer {
                 view.payableAmountCent(),
                 view.quoteSnapshotNo(),
                 view.promotionSnapshotNo(),
+                view.payNo(),
+                view.paymentStatus(),
+                view.selectedCouponNos(),
                 sanitizeText(view.contactName()),
                 view.contactPhone(),
                 sanitizeText(view.remark()),
                 sanitizeStringMap(view.context()),
                 sanitizeOrderItems(view.items()),
                 view.ticketVouchers(),
+                view.paidAt(),
+                view.payExpireAt(),
                 view.createdAt(),
                 view.updatedAt()
         );

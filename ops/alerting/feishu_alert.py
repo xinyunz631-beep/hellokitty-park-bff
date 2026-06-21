@@ -152,6 +152,24 @@ class FeishuClient:
             timeout=self.timeout,
         )
 
+    def reply_text(self, message_id: str, text: str) -> dict:
+        if not message_id:
+            raise FeishuError("message_id is required for reply")
+        if not text.strip():
+            raise FeishuError("reply text is required")
+        token = self.tenant_access_token()
+        message_id_path = urllib.parse.quote(message_id, safe="")
+        return request_json(
+            "POST",
+            f"{FEISHU_BASE_URL}/im/v1/messages/{message_id_path}/reply",
+            token=token,
+            payload={
+                "msg_type": "text",
+                "content": json.dumps({"text": text}, ensure_ascii=False),
+            },
+            timeout=self.timeout,
+        )
+
     def send_direct_phone_urgent_cards(
         self,
         user_id_list: list[str],
@@ -372,6 +390,10 @@ def main() -> int:
         choices=["open_id", "union_id", "user_id"],
     )
 
+    reply_parser = subparsers.add_parser("reply-text", help="Reply a plain text message to an existing Feishu message")
+    reply_parser.add_argument("--message-id", required=True)
+    reply_parser.add_argument("--text", required=True)
+
     args = parser.parse_args()
     try:
         client = client_from_env(args.config)
@@ -401,6 +423,20 @@ def main() -> int:
                     ],
                     ensure_ascii=False,
                     indent=2,
+                )
+            )
+            return 0
+
+        if args.command == "reply-text":
+            result = client.reply_text(args.message_id, args.text)
+            print(
+                json.dumps(
+                    {
+                        "code": result.get("code", 0),
+                        "msg": result.get("msg", "success"),
+                        "message_id": message_id_from_result(result),
+                    },
+                    ensure_ascii=False,
                 )
             )
             return 0

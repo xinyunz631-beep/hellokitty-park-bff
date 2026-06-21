@@ -9,13 +9,17 @@ import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateRequest;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
@@ -271,6 +275,23 @@ public class BffOrderController {
         );
     }
 
+    @PostMapping("/{orderNo}/confirm-receive")
+    @Operation(summary = "确认收货", description = "商城订单会员确认收货，不要求额外签名。")
+    @RateLimited(resource = "bff-order-confirm-receive")
+    public ApiResponse<OrderConfirmReceiveResponse> confirmReceive(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo,
+            @RequestBody(required = false) OrderConfirmReceiveRequest request
+    ) {
+        log.info("bff.order.confirm.receive orderNo={}", orderNo);
+        return orderResponse(
+                () -> orderClient.confirmReceive(orderNo, user.externalUserId(),
+                        request == null ? new OrderConfirmReceiveRequest(null, null) : request),
+                "ORDER_CONFIRM_RECEIVE_FAILED",
+                "确认收货失败"
+        );
+    }
+
     @GetMapping({"/{orderNo}", "/{orderNo}/detail"})
     @Operation(summary = "查询订单详情", description = "小程序订单详情页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-order-detail")
@@ -286,6 +307,21 @@ public class BffOrderController {
         }
     }
 
+    @GetMapping("/{orderNo}/status-snapshot")
+    @Operation(summary = "查询订单状态轻量快照", description = "供小程序静默轮询状态变化，不要求额外签名。")
+    @RateLimited(resource = "bff-order-status-snapshot")
+    public ApiResponse<OrderStatusSnapshotView> statusSnapshot(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo
+    ) {
+        log.info("bff.order.status.snapshot orderNo={}", orderNo);
+        return orderResponse(
+                () -> orderClient.statusSnapshot(orderNo, user.externalUserId()),
+                "ORDER_STATUS_SNAPSHOT_FAILED",
+                "订单状态快照查询失败"
+        );
+    }
+
     @GetMapping
     @Operation(summary = "查询订单列表", description = "小程序我的订单页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
     @RateLimited(resource = "bff-order-list")
@@ -296,10 +332,7 @@ public class BffOrderController {
         log.info("bff.order.list sceneType={}", sceneType);
         try {
             String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
-            if ("ALL".equals(normalizedSceneType)) {
-                return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType)));
-            }
-            return mapOrdersResponse(orderClient.list(user.externalUserId(), normalizedSceneType));
+            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType)));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
         }
@@ -474,34 +507,29 @@ public class BffOrderController {
         );
     }
 
-    private ApiResponse<List<BffOrderView>> mapOrdersResponse(ApiResponse<List<OrderView>> response) {
-        if (response == null) {
-            return ApiResponse.failure("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
-        }
-        return new ApiResponse<>(
-                response.success(),
-                response.code(),
-                response.message(),
-                BffOrderViews.orders(response.data())
-        );
-    }
-
     private List<OrderView> loadOrders(String userId, String sceneType) {
         List<OrderView> orders = new ArrayList<>();
         for (String normalizedSceneType : orderScenes(sceneType)) {
-            ApiResponse<List<OrderView>> response = orderClient.list(userId, normalizedSceneType);
-            if (response == null) {
-                throw new BizException("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
-            }
-            if (!response.success()) {
-                throw new BizException(
-                        firstText(response.code(), "ORDER_LIST_FAILED"),
-                        firstText(response.message(), "订单列表查询失败")
-                );
-            }
-            if (response.data() != null) {
-                orders.addAll(response.data());
-            }
+            int page = 1;
+            boolean hasMore;
+            do {
+                ApiResponse<OrderPageResult<OrderView>> response = orderClient.list(userId, normalizedSceneType, page, 100);
+                if (response == null) {
+                    throw new BizException("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
+                }
+                if (!response.success()) {
+                    throw new BizException(
+                            firstText(response.code(), "ORDER_LIST_FAILED"),
+                            firstText(response.message(), "订单列表查询失败")
+                    );
+                }
+                OrderPageResult<OrderView> result = response.data();
+                if (result != null && result.list() != null) {
+                    orders.addAll(result.list());
+                }
+                hasMore = result != null && result.hasMore();
+                page++;
+            } while (hasMore);
         }
         return orders.stream()
                 .filter(Objects::nonNull)

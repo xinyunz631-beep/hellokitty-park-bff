@@ -148,7 +148,9 @@
         SELECT order_no
           FROM park_order
          WHERE user_id = #{userId}
-           AND scene_type = #{sceneType}
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
            AND deleted = FALSE
            AND NOT (
                order_status IN ('PENDING_PAYMENT', 'PAYING')

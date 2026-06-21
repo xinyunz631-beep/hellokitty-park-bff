@@ -42,6 +42,9 @@ public class OrderRepository {
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+
     private final JdbcTemplate jdbcTemplate;
 
     private final StringRedisTemplate redisTemplate;
@@ -186,8 +189,9 @@ public class OrderRepository {
                             SELECT order_no, user_id, scene_type, order_status, payment_channel, channel,
                                    original_amount_cent, freight_amount_cent, discount_amount_cent,
                                    freight_discount_cent, payable_amount_cent, quote_snapshot_no,
-                                   promotion_snapshot_no, contact_name, contact_phone, remark, context_payload,
-                                   created_at, updated_at
+                                   promotion_snapshot_no, COALESCE(selected_coupon_nos, '[]'::jsonb)::text AS selected_coupon_nos,
+                                   pay_no, contact_name, contact_phone, remark, context_payload,
+                                   paid_at, created_at, updated_at
                               FROM park_order
                              WHERE user_id = ?
                                AND order_no = ?
@@ -215,12 +219,17 @@ public class OrderRepository {
                     row.payableAmountCent(),
                     row.quoteSnapshotNo(),
                     row.promotionSnapshotNo(),
+                    row.payNo(),
+                    paymentStatus(row.orderStatus(), row.paidAt(), null),
+                    readStringList(row.selectedCouponNos()),
                     row.contactName(),
                     row.contactPhone(),
                     row.remark(),
                     readMap(row.contextPayload()),
                     items,
                     List.of(),
+                    row.paidAt(),
+                    row.createdAt() == null ? null : row.createdAt().plusMinutes(30),
                     row.createdAt(),
                     row.updatedAt()
             ));
@@ -258,10 +267,13 @@ public class OrderRepository {
                 rs.getLong("payable_amount_cent"),
                 rs.getString("quote_snapshot_no"),
                 rs.getString("promotion_snapshot_no"),
+                rs.getString("selected_coupon_nos"),
+                rs.getString("pay_no"),
                 rs.getString("contact_name"),
                 rs.getString("contact_phone"),
                 rs.getString("remark"),
                 rs.getString("context_payload"),
+                rs.getObject("paid_at", OffsetDateTime.class),
                 rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("updated_at", OffsetDateTime.class)
         );
@@ -344,6 +356,37 @@ public class OrderRepository {
         }
     }
 
+    private List<String> readStringList(String value) {
+        try {
+            if (!StringUtils.hasText(value)) {
+                return List.of();
+            }
+            return objectMapper.readValue(value, STRING_LIST_TYPE);
+        } catch (Exception ex) {
+            log.warn("订单 JSON 数组解析失败 message={}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private String paymentStatus(String orderStatus, OffsetDateTime paidAt, String refundStatus) {
+        String normalizedOrderStatus = StringUtils.hasText(orderStatus) ? orderStatus.trim().toUpperCase() : "";
+        String normalizedRefundStatus = StringUtils.hasText(refundStatus) ? refundStatus.trim().toUpperCase() : "";
+        if (List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "AFTER_SALE").contains(normalizedOrderStatus)
+                || List.of("REQUESTED", "PROCESSING", "PART_REFUNDED").contains(normalizedRefundStatus)) {
+            return "refunding";
+        }
+        if ("REFUNDED".equals(normalizedOrderStatus) || "REFUNDED".equals(normalizedRefundStatus)) {
+            return "refunded";
+        }
+        if (List.of("PAID", "FULFILLING", "WAIT_USE", "FULFILLED", "PART_USED", "USED", "COMPLETED").contains(normalizedOrderStatus)) {
+            return "paid";
+        }
+        if ("CLOSED".equals(normalizedOrderStatus) && paidAt != null) {
+            return "paid";
+        }
+        return "unpaid";
+    }
+
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
@@ -385,10 +428,13 @@ public class OrderRepository {
             long payableAmountCent,
             String quoteSnapshotNo,
             String promotionSnapshotNo,
+            String selectedCouponNos,
+            String payNo,
             String contactName,
             String contactPhone,
             String remark,
             String contextPayload,
+            OffsetDateTime paidAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {

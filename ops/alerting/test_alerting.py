@@ -94,6 +94,29 @@ class AlertingTest(unittest.TestCase):
         self.assertIn("user_id_type=open_id", calls[1][1])
         self.assertEqual({"user_id_list": ["ou_user_1"]}, calls[1][2]["payload"])
 
+    def test_reply_text_uses_message_reply_endpoint(self) -> None:
+        calls = []
+
+        def fake_request(method: str, url: str, **kwargs) -> dict:
+            calls.append((method, url, kwargs))
+            if "/auth/v3/tenant_access_token/internal" in url:
+                return {"code": 0, "tenant_access_token": "tenant-token"}
+            return {"code": 0, "data": {"message_id": "om_reply"}}
+
+        with patch("feishu_alert.request_json", side_effect=fake_request):
+            client = FeishuClient("cli_test", "secret")
+            client.reply_text("om_parent", "已处理，结论：no-backend-gap")
+
+        self.assertEqual("POST", calls[1][0])
+        self.assertIn("/im/v1/messages/om_parent/reply", calls[1][1])
+        self.assertEqual(
+            {
+                "msg_type": "text",
+                "content": "{\"text\": \"已处理，结论：no-backend-gap\"}",
+            },
+            calls[1][2]["payload"],
+        )
+
     def test_monitor_phone_urgent_uses_group_message(self) -> None:
         calls = []
 

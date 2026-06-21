@@ -4,10 +4,14 @@ import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
+import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,49 +50,15 @@ class BffOrderControllerTest {
                 "token-1",
                 Instant.parse("2026-06-20T15:00:00Z")
         );
-        OrderView pendingOrder = new OrderView(
+        OrderView pendingOrder = buildOrder(
                 "TKT20260620150000ABCDEF01",
-                "external-user-1",
                 "TICKET",
-                "PENDING_PAYMENT",
-                "WECHAT",
-                "WECHAT",
-                6800L,
-                0L,
-                0L,
-                0L,
-                6800L,
-                "quote-1",
-                "promotion-1",
-                "张三",
-                "13800000000",
-                null,
-                Map.of(),
-                List.of(),
-                List.of(),
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00")
         );
-        OrderView payingOrder = new OrderView(
+        OrderView payingOrder = buildOrder(
                 "TKT20260620150000ABCDEF01",
-                "external-user-1",
                 "TICKET",
-                "PAYING",
-                "WECHAT",
-                "WECHAT",
-                6800L,
-                0L,
-                0L,
-                0L,
-                6800L,
-                "quote-1",
-                "promotion-1",
-                "张三",
-                "13800000000",
-                null,
-                Map.of(),
-                List.of(),
-                List.of(),
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:00:01+08:00")
         );
@@ -114,5 +84,263 @@ class BffOrderControllerTest {
                 "wx72b9e08ce45d3e79".equals(payload.get("appId"))
                         && "WECHAT".equals(payload.get("channel"))
         ));
+    }
+
+    @Test
+    void listShouldAggregateOrdersWhenSceneTypeAll() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderView ticketOrder = buildOrder(
+                "TKT20260620150000ABCDEF01",
+                "TICKET",
+                OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:05:00+08:00")
+        );
+        OrderView hotelOrder = buildOrder(
+                "HTL20260620150000ABCDEF01",
+                "HOTEL",
+                OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:07:00+08:00")
+        );
+        OrderView mallOrder = buildOrder(
+                "MAL20260620150000ABCDEF01",
+                "MALL",
+                OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:06:00+08:00")
+        );
+
+        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(ticketOrder), 1, 100)));
+        when(orderClient.list("external-user-1", "MALL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(mallOrder), 1, 100)));
+        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(hotelOrder), 1, 100)));
+
+        ApiResponse<List<BffOrderView>> response = controller.list(user, "ALL");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).extracting(BffOrderView::orderNo)
+                .containsExactly(
+                        "TKT20260620150000ABCDEF01",
+                        "MAL20260620150000ABCDEF01",
+                        "HTL20260620150000ABCDEF01"
+                );
+        verify(orderClient).list("external-user-1", "TICKET", 1, 100);
+        verify(orderClient).list("external-user-1", "MALL", 1, 100);
+        verify(orderClient).list("external-user-1", "HOTEL", 1, 100);
+    }
+
+    @Test
+    void statusCountsShouldAggregateAcrossScenes() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderView pendingPayOrder = buildOrder(
+                "TKT20260620150000ABCDEF01",
+                "TICKET",
+                "PENDING_PAYMENT",
+                OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:05:00+08:00")
+        );
+        OrderView pendingReceiveOrder = buildOrder(
+                "MAL20260620150000ABCDEF01",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-20T15:01:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:06:00+08:00")
+        );
+        OrderView pendingReviewOrder = buildOrder(
+                "MAL20260620150000ABCDEF02",
+                "MALL",
+                "COMPLETED",
+                OffsetDateTime.parse("2026-06-20T15:02:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:07:00+08:00")
+        );
+        OrderView aftersaleOrder = buildOrder(
+                "HTL20260620150000ABCDEF01",
+                "HOTEL",
+                "REFUNDING",
+                OffsetDateTime.parse("2026-06-20T15:03:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:08:00+08:00")
+        );
+
+        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(pendingPayOrder), 1, 100)));
+        when(orderClient.list("external-user-1", "MALL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(pendingReceiveOrder, pendingReviewOrder), 1, 100)));
+        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(aftersaleOrder), 1, 100)));
+
+        ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().total()).isEqualTo(4);
+        assertThat(response.data().sceneCounts()).containsEntry("ALL", 4L).containsEntry("TICKET", 1L).containsEntry("MALL", 2L).containsEntry("HOTEL", 1L);
+        assertThat(response.data().statusCounts()).containsEntry("PENDING_PAYMENT", 1L).containsEntry("FULFILLING", 1L).containsEntry("COMPLETED", 1L).containsEntry("REFUNDING", 1L);
+        assertThat(response.data().tabCounts()).containsEntry("pendingPay", 1L).containsEntry("pendingReceive", 1L).containsEntry("pendingReview", 1L).containsEntry("aftersale", 1L);
+        assertThat(response.data().tabs()).extracting(BffOrderController.BffOrderTabCount::key)
+                .containsExactly("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+    }
+
+    @Test
+    void confirmReceiveShouldProxyOrderConfirmReceive() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderConfirmReceiveResponse payload = new OrderConfirmReceiveResponse(
+                "MAL20260620150000ABCDEF01",
+                "COMPLETED",
+                "FULFILLED",
+                "PENDING_REVIEW",
+                OffsetDateTime.parse("2026-06-20T16:00:00+08:00")
+        );
+        OrderConfirmReceiveRequest request = new OrderConfirmReceiveRequest(
+                OffsetDateTime.parse("2026-06-20T16:00:00+08:00"),
+                "会员确认收货"
+        );
+        when(orderClient.confirmReceive("MAL20260620150000ABCDEF01", "external-user-1", request))
+                .thenReturn(ApiResponse.ok(payload));
+
+        ApiResponse<OrderConfirmReceiveResponse> response = controller.confirmReceive(
+                user,
+                "MAL20260620150000ABCDEF01",
+                request
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).isEqualTo(payload);
+        verify(orderClient).confirmReceive("MAL20260620150000ABCDEF01", "external-user-1", request);
+    }
+
+    @Test
+    void statusSnapshotShouldProxyOrderSnapshot() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderStatusSnapshotView payload = new OrderStatusSnapshotView(
+                "MAL20260620150000ABCDEF01",
+                "MALL",
+                "FULFILLING",
+                "paid",
+                "PROCESSING",
+                "NONE",
+                "NONE",
+                "DELIVERING",
+                "NONE",
+                "PAY20260620150000ABCDEF01",
+                1718870400000L,
+                OffsetDateTime.parse("2026-06-20T16:00:00+08:00"),
+                0L,
+                List.of()
+        );
+        when(orderClient.statusSnapshot("MAL20260620150000ABCDEF01", "external-user-1"))
+                .thenReturn(ApiResponse.ok(payload));
+
+        ApiResponse<OrderStatusSnapshotView> response = controller.statusSnapshot(
+                user,
+                "MAL20260620150000ABCDEF01"
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).isEqualTo(payload);
+        verify(orderClient).statusSnapshot("MAL20260620150000ABCDEF01", "external-user-1");
+    }
+
+    private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt);
+    }
+
+    private OrderView buildOrder(
+            String orderNo,
+            String sceneType,
+            String orderStatus,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+        return new OrderView(
+                orderNo,
+                "external-user-1",
+                sceneType,
+                orderStatus,
+                "WECHAT",
+                "WECHAT",
+                6800L,
+                0L,
+                0L,
+                0L,
+                6800L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "unpaid",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(),
+                List.of(),
+                List.of(),
+                null,
+                createdAt.plusMinutes(30),
+                createdAt,
+                updatedAt
+        );
     }
 }

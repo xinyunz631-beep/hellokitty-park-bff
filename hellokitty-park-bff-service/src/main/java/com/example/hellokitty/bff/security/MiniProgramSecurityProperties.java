@@ -141,6 +141,7 @@ public class MiniProgramSecurityProperties {
                 "/api/bff/orders/confirm",
                 "/api/bff/orders",
                 "/api/bff/orders/*/pay",
+                "/api/bff/orders/*/confirm-receive",
                 "/api/bff/pay/prepay",
                 "/api/bff/tickets/products/calendar-batch"
         ));

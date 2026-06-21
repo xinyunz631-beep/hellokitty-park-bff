@@ -59,8 +59,22 @@ public interface OrderLifecycleMapper {
     List<String> findUserOrderNos(
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,
-            @Param("limit") int limit
+            @Param("limit") int limit,
+            @Param("offset") int offset
     );
+
+    long countUserOrders(
+            @Param("userId") String userId,
+            @Param("sceneType") String sceneType
+    );
+
+    OrderStatusCountsRow countUserOrderStatusSummary(@Param("userId") String userId);
+
+    AuxiliaryStatusRow findLatestAftersaleStatus(@Param("orderNo") String orderNo);
+
+    AuxiliaryStatusRow findLatestLogisticsStatus(@Param("orderNo") String orderNo);
+
+    AuxiliaryStatusRow findLatestReviewStatus(@Param("orderNo") String orderNo);
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
 
@@ -264,6 +278,7 @@ public interface OrderLifecycleMapper {
             long payableAmountCent,
             String quoteSnapshotNo,
             String promotionSnapshotNo,
+            String selectedCouponNos,
             String payNo,
             String fulfillmentStatus,
             String refundStatus,
@@ -271,6 +286,7 @@ public interface OrderLifecycleMapper {
             String contactPhone,
             String remark,
             String contextPayload,
+            OffsetDateTime paidAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
@@ -314,6 +330,20 @@ public interface OrderLifecycleMapper {
             int remainingUseTimes,
             int usedTimes,
             String refundStatus
+    ) {
+    }
+
+    record OrderStatusCountsRow(
+            long pendingPayCount,
+            long pendingReceiveCount,
+            long pendingReviewCount,
+            long aftersaleCount
+    ) {
+    }
+
+    record AuxiliaryStatusRow(
+            String status,
+            OffsetDateTime updatedAt
     ) {
     }
 }
