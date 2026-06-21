@@ -27,3 +27,11 @@
 
 - `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service,hellokitty-park-promotion-service -am -DskipTests compile`
 - `~/.local/bin/mvn -q -pl hellokitty-park-promotion-service -am -Dtest=PromotionServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
+- 运行时代码提交：`86b5075 feat(multi): 补齐券包和活动领券闭环`
+- UAT 发布：服务器侧 Jenkins job shell fallback，`BUILD_NUMBER=codex-coupon-gap-86b5075`，模块 `admin-config,promotion,bff`
+- 服务器 Jenkins 工作区：`/opt/hellokitty-park/jenkins-workspaces/hellokitty-park-deploy` 的 `HEAD=86b5075`
+- UAT 内网健康：`admin-config:8086`、`promotion:8082`、`bff:8080` 均返回 `UP`，supervisor 均为 `RUNNING`
+- UAT 外网健康：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，traceId=`479fd5b050224878a75f02e96e4522e7`
+- UAT 外网状态：`GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，traceId=`7261e08bdd784e44a043e81c2a5353b3`
+- UAT 鉴权边界：匿名 `GET /api/admin-config/mini-program/marketing/claim-activities/SMOKE-NOT-EXISTS` 返回 `400 ADMIN_MARKETING_RECORD_NOT_FOUND`，证明新增只读路径已开放但仍走业务校验，traceId=`6cfad1a59355436bbcdf5d40189337f1`
+- UAT 鉴权边界：匿名 `GET /api/bff/member/coupon-packages?sceneType=MALL` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`ff0dbc7213a749848b9273e0e5fcd3a0`
