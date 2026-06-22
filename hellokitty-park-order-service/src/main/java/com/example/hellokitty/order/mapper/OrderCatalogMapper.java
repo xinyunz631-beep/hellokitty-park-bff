@@ -32,6 +32,13 @@ public interface OrderCatalogMapper {
             @Param("checkOutDate") LocalDate checkOutDate
     );
 
+    String findOrderItemImage(
+            @Param("sceneType") String sceneType,
+            @Param("itemId") String itemId,
+            @Param("skuId") String skuId,
+            @Param("categoryId") String categoryId
+    );
+
     record CatalogItemRow(
             String inventoryKey,
             String itemId,

@@ -5,6 +5,7 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
@@ -30,6 +31,71 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UnifiedOrderServiceTest {
+
+    @Test
+    void detailShouldBackfillOrderItemImageWhenSnapshotMissingImageAttributes() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 15, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "SPU-001",
+                "SKU",
+                "Hello Kitty 花园套房乐园套票",
+                "ROOM-001",
+                "hotel",
+                100L,
+                1,
+                100L,
+                "{\"skuId\":\"SKU-001\",\"skuName\":\"标准\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(catalogMapper.findOrderItemImage("MALL", "SPU-001", "SKU-001", "ROOM-001"))
+                .thenReturn("https://image.hellokittypark.cn/order-item.jpg");
+
+        OrderView view = service.detail("external-user-1", "MAL202606220001");
+
+        Map<String, String> attributes = view.items().get(0).attributes();
+        assertThat(attributes.get("imageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+        assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+        assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+    }
+
+    @Test
+    void detailShouldFillOrderItemImageAliasesWhenSnapshotHasOneImageField() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 15, 45, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "SPU-001",
+                "SKU",
+                "Hello Kitty 花园套房乐园套票",
+                "ROOM-001",
+                "hotel",
+                100L,
+                1,
+                100L,
+                "{\"skuId\":\"SKU-001\",\"imageUrl\":\"https://image.hellokittypark.cn/snapshot.jpg\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+
+        OrderView view = service.detail("external-user-1", "MAL202606220001");
+
+        Map<String, String> attributes = view.items().get(0).attributes();
+        assertThat(attributes.get("imageUrl")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        verify(catalogMapper, never()).findOrderItemImage(any(), any(), any(), any());
+    }
 
     @Test
     void confirmReceiveShouldCompleteMallOrder() {
@@ -452,6 +518,20 @@ class UnifiedOrderServiceTest {
 
     private UnifiedOrderService service(OrderLifecycleMapper lifecycleMapper) {
         return service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderThirdPartyService.class));
+    }
+
+    private UnifiedOrderService service(OrderCatalogMapper catalogMapper, OrderLifecycleMapper lifecycleMapper) {
+        return new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                mock(OrderThirdPartyService.class),
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                "PARK",
+                "PARK"
+        );
     }
 
     private UnifiedOrderService service(

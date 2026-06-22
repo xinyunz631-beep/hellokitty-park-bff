@@ -2709,7 +2709,7 @@ public class UnifiedOrderService {
                         item.unitPriceCent(),
                         item.quantity(),
                         item.amountCent(),
-                        attributesOf(item.attributes())
+                        enrichOrderItemImage(row.sceneType(), item, attributesOf(item.attributes()))
                 ))
                 .toList();
         return new OrderView(
@@ -2759,6 +2759,52 @@ public class UnifiedOrderService {
             return "paid";
         }
         return "unpaid";
+    }
+
+    private Map<String, String> enrichOrderItemImage(
+            String sceneType,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes
+    ) {
+        String existingImageUrl = firstOrderItemImage(attributes);
+        if (StringUtils.hasText(existingImageUrl)) {
+            return fillOrderItemImageAliases(attributes, existingImageUrl);
+        }
+        if (item == null) {
+            return attributes;
+        }
+        String imageUrl = catalogMapper.findOrderItemImage(
+                firstNonBlank(sceneType).toUpperCase(Locale.ROOT),
+                item.itemId(),
+                attributes == null ? "" : attributes.get("skuId"),
+                item.categoryId()
+        );
+        if (!StringUtils.hasText(imageUrl)) {
+            return attributes;
+        }
+        return fillOrderItemImageAliases(attributes, imageUrl);
+    }
+
+    private Map<String, String> fillOrderItemImageAliases(Map<String, String> attributes, String imageUrl) {
+        if (!StringUtils.hasText(imageUrl)) {
+            return attributes;
+        }
+        Map<String, String> enriched = new LinkedHashMap<>(attributes == null ? Map.of() : attributes);
+        putIfText(enriched, "imageUrl", imageUrl);
+        putIfText(enriched, "imageSrc", imageUrl);
+        putIfText(enriched, "mainImageUrl", imageUrl);
+        return enriched;
+    }
+
+    private String firstOrderItemImage(Map<String, String> attributes) {
+        if (attributes == null) {
+            return "";
+        }
+        return firstNonBlank(
+                attributes.get("imageUrl"),
+                attributes.get("imageSrc"),
+                attributes.get("mainImageUrl")
+        );
     }
 
     private OffsetDateTime payExpireAt(OrderLifecycleMapper.OrderRow row) {
