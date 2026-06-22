@@ -76,3 +76,10 @@
 - 二次发布后，UAT 机内 `GET http://127.0.0.1:8081/api/order/orders?userId=codex-uat-order-verify-a639475&sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=262bf3f4ca354fcba4b986131305335d`。
 - 本窗口使用短 TTL 的临时 BFF access session 做登录态只读复验，外部 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=9de8725c58e5496fb159005bfc7f399d`；`GET https://hellokitty-uat.yoursite.xin/api/bff/orders/status-counts?sceneType=ALL` 返回 `200 success=true`，`X-Trace-Id=715ecf8e031f4ba2a6d7efad5fb28cec`。
 - 本次临时验证用户没有现成订单，因此响应 `data=[]`，只能确认登录态聚合查询已恢复；`payNo/paymentStatus/selectedCouponNos/paidAt/payExpireAt` 的非空业务样例仍需要用真实有单会员再补一轮回读。
+- 2026-06-22 已将修复提交 `d873aabab32d6a823a655d01532e06fb656c93fe` 通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-d873aab-order-fix` 再次发布 `order`。
+- 发布前，UAT 机内使用真实有单用户 `ob7513fb5vN_2SF-bngc9tYyuG7Y` 调 `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=10` 仍返回 `{"success":false,"code":"INTERNAL_ERROR","message":"/api/order/orders failed"}`。
+- 本次发布后，同一真实有单用户在 UAT 机内回读 `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=0c56e42ca804429e830355c4bbaa7f86`，并回读到非空 `data.list`。
+- 本窗口复用该用户当前在线的 BFF 登录态，从公网调用 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=08758a079abb42c2bd499afe5bceb664`；响应为真实非空列表，已观察到：
+  - 酒店单含非空 `paidAt/payNo`
+  - 商城单正常返回 `selectedCouponNos=[]`
+  - 票务、商城、酒店三业态可同屏聚合返回

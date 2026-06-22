@@ -39,3 +39,7 @@
   - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，traceId=`9de8725c58e5496fb159005bfc7f399d`
   - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/status-counts?sceneType=ALL` 返回 `200 success=true`，traceId=`715ecf8e031f4ba2a6d7efad5fb28cec`
 - 本次验证用户无现成订单，返回空列表和零计数；这已足够证明分页映射缺口已修复，后续如需联调真实 Tab 计数，可再换成有单会员复测。
+- 2026-06-22 用户继续反馈“有订单用户”访问 `GET /api/bff/orders?sceneType=ALL&page=1&size=10` 仍会报 `INTERNAL_ERROR /api/order/orders failed`；对应修复提交为 `d873aabab32d6a823a655d01532e06fb656c93fe`，补齐了 `selected_coupon_nos`、`paid_at` 和 `countUserOrderStatusSummary` 的 XML 映射。
+- 同日已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-d873aab-order-fix` 再次发布 `order`。
+- 发布后，UAT 机内针对真实有单用户 `ob7513fb5vN_2SF-bngc9tYyuG7Y` 回读 `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=10` 返回 `200 success=true`，traceId=`0c56e42ca804429e830355c4bbaa7f86`，非空列表已同时包含 `TICKET/MALL/HOTEL` 订单。
+- 本窗口复用该用户当前在线的 BFF 登录态，从公网调用 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，traceId=`08758a079abb42c2bd499afe5bceb664`，确认“有订单用户”链路已恢复，不再落到 `/api/order/orders failed`。
