@@ -67,13 +67,12 @@
 - `~/.local/bin/mvn -q -pl hellokitty-park-bff-service,hellokitty-park-order-service,hellokitty-park-common -am -DskipTests compile`
 - `~/.local/bin/mvn -q -pl hellokitty-park-bff-service,hellokitty-park-order-service,hellokitty-park-common -am -Dtest=BffOrderControllerTest -Dsurefire.failIfNoSpecifiedTests=false test`
 
-## UAT 验证建议
+## UAT 发布验证
 
-- 登录态调用：
-  - `GET /api/bff/orders?sceneType=ALL`
-  - `GET /api/bff/orders/{orderNo}`
-- 核对：
-  - 列表和详情都返回 `payNo/paymentStatus/selectedCouponNos/paidAt/payExpireAt`
-  - 未支付订单 `paymentStatus=unpaid` 且有 `payExpireAt`
-  - 已支付订单 `paymentStatus=paid` 且有 `paidAt/payNo`
-  - 退款中/已退款订单分别回显 `refunding/refunded`
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-1b48fb5-cb62172-838c141` 发布 `bff,order`。
+- 外部匿名 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `401 AUTH_TOKEN_MISSING`，`X-Trace-Id=8d65d3d8ed5d4f3cabebbf669fe528f9`，说明 BFF 外层路由与鉴权链路已恢复。
+- 用户在浏览器 Preview 看到的登录态 `success=false, code=INTERNAL_ERROR, message="/api/order/orders failed"` 首轮已在 UAT 机内复现：`GET http://127.0.0.1:8081/api/order/orders?userId=SMOKE&sceneType=TICKET&page=1&size=5` 返回 `500 INTERNAL_ERROR`，`X-Trace-Id=4d87dd4ba2c240c581000ea44445d5ca`。
+- 2026-06-22 已将修复提交 `a639475f8c2b3a2745e131d9283ea6a09c0b797f` 通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-a639475-order-fix` 二次发布 `order`。
+- 二次发布后，UAT 机内 `GET http://127.0.0.1:8081/api/order/orders?userId=codex-uat-order-verify-a639475&sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=262bf3f4ca354fcba4b986131305335d`。
+- 本窗口使用短 TTL 的临时 BFF access session 做登录态只读复验，外部 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，`X-Trace-Id=9de8725c58e5496fb159005bfc7f399d`；`GET https://hellokitty-uat.yoursite.xin/api/bff/orders/status-counts?sceneType=ALL` 返回 `200 success=true`，`X-Trace-Id=715ecf8e031f4ba2a6d7efad5fb28cec`。
+- 本次临时验证用户没有现成订单，因此响应 `data=[]`，只能确认登录态聚合查询已恢复；`payNo/paymentStatus/selectedCouponNos/paidAt/payExpireAt` 的非空业务样例仍需要用真实有单会员再补一轮回读。

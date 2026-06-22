@@ -35,20 +35,9 @@
   - 管理端控制台登录态
   - 匿名访问仍返回 `401 ADMIN_AUTH_TOKEN_MISSING`
 
-## UAT 验证
+## UAT 发布结果
 
-- `GET /api/admin-config/auth/captcha` 返回 `200 OK`
-- `POST /api/admin-config/auth/login` 使用 `admin` 登录返回 `200 OK`
-- 登录态 `POST /api/admin-config/system/configs` 批量写入 11 条样例均返回 `200 OK`
-- 登录态回查：
-  - `notifications=1` -> `NOTICE-REFUND-RESULT`
-  - `dictionaries=1` -> `DICT-ORDER-STATUS`
-  - `messageTemplates=1` -> `MSG-TPL-COUPON-EXPIRE`
-  - `messageChannels=1` -> `MSG-CHANNEL-WXA-HKITTY`
-  - `messageRecords=1` -> `MSG-RECORD-SUB-COUPON-EXPIRE`
-  - `eventTopics=1` -> `EVENT-TOPIC-MEMBER`
-  - `eventScenes=1` -> `EVENT-SCENE-COUPON`
-  - `events=1` -> `EVENT-META-COUPON-WILL-EXPIRE`
-  - `tasks=1` -> `TASK-COUPON-EXPIRE-NOTICE`
-  - `integrations=1` -> `INT-WECHAT-MINI`
-  - `exports=1` -> `EXPORT-MEMBER-COUPON-0604`
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-1b48fb5-cb62172-838c141` 发布 `admin-config,bff,order,member`。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`X-Trace-Id=e38439a4994a4f10a1afd36fd4597c64`。
+- 外部匿名 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/system/configs?kind=notifications&page=1&size=5` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`X-Trace-Id=7eb37963bb7a4a8d8b1a506c91621df8`，说明系统配置列表路由和管理端鉴权仍正常。
+- 本发布窗口未持有后台登录态，11 类样例值的登录态回读没有在此窗口执行；如需逐项确认 `NOTICE-REFUND-RESULT`、`DICT-ORDER-STATUS` 等样例键值，需用控制台 token 补查。

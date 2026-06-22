@@ -38,7 +38,9 @@
 - `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service -am -DskipTests compile`
 - `git diff --check`
 
-## 发布说明
+## UAT 发布结果
 
-- 当前只完成本地代码和测试验证。
-- 还没有发布到 UAT，本记录不能视为 UAT 已修复。
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-1b48fb5-cb62172-838c141` 发布 `admin-config,bff,order,member`。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`X-Trace-Id=e38439a4994a4f10a1afd36fd4597c64`。
+- 本发布窗口没有后台登录态和可复用的定向发券样例会员，未对 `/api/admin-config/marketing/coupon-instances`、`/api/bff/member/coupons`、`/api/bff/promotion/coupons/available` 做业务数据回读。
+- 如需继续验证 `couponTemplateId/couponTemplateName/batchTitle` 是否已按真实模板事实回填，需要用后台账号执行具体发券任务后再回查券实例列表与详情。

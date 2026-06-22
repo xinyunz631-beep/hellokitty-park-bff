@@ -27,3 +27,10 @@
 
 - `~/.local/bin/mvn -q -pl hellokitty-park-member-service,hellokitty-park-common -am -DskipTests compile`
 - `~/.local/bin/mvn -q -pl hellokitty-park-member-service,hellokitty-park-common -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=CrmMemberRepositoryTest test`
+
+## UAT 发布结果
+
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-1b48fb5-cb62172-838c141` 发布 `member,admin-config,order,bff`。
+- UAT 机内 `http://127.0.0.1:8083/actuator/health` 返回 `{"groups":["liveness","readiness"],"status":"UP"}`，member 模块已完成重启上线。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`X-Trace-Id=1fc1b995cf964cd0b4bd38b28bf537d4`。
+- 本发布窗口没有可复用的登录态会员样例，未对 `/api/bff/crm/entries/exchanges` 与 `/api/bff/member/kcoin/exchanges` 做登录态业务回读；当前只确认 member 模块已随本次 UAT 发布上线。

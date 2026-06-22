@@ -30,7 +30,12 @@
 - 不新增接口。
 - 继续沿用现有管理端和小程序登录态鉴权。
 
-## 发布说明
+## UAT 发布验证
 
-- 当前只补迁移脚本。
-- 待随本次 `admin-config` 发布到 UAT 后，再补回实际查询证据。
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-1b48fb5-cb62172-838c141` 发布 `admin-config,bff,order,member`。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/mini-program/tickets/products?page=1&size=10` 返回 `200`，`X-Trace-Id=1f96e4e532f049889d5619c50b1a9f30`。
+- 同一响应里已回读 3 个 `publishStatus=pendingReview` 样例：
+  - `TICKET_PENDING_NIGHT_SHOW_202606`
+  - `TICKET_PENDING_FIREWORKS_FAMILY_202606`
+  - `TICKET_PENDING_FASTPASS_CASTLE_202606`
+- 这说明 V49 样例数据已在 UAT 生效，小程序和后台审核链路可以直接拿这三条待审核票务商品联调。
