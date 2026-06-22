@@ -12,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -102,6 +103,53 @@ class CrmMemberRepositoryTest {
             assertThat(section).hasFieldOrPropertyWithValue("title", "高级会员");
             assertThat(section).hasFieldOrPropertyWithValue("content", "成长值达到 30000 可升级为高级会员。可参与专属活动");
         });
+    }
+
+    @Test
+    void memberCodeTokenShouldRotateByThirtySecondSlot() throws Exception {
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                mock(StringRedisTemplate.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        Method slotMethod = CrmMemberRepository.class.getDeclaredMethod("resolveMemberCodeSlotStart", OffsetDateTime.class);
+        slotMethod.setAccessible(true);
+        Method tokenMethod = CrmMemberRepository.class.getDeclaredMethod("buildMemberCodeToken", String.class, OffsetDateTime.class);
+        tokenMethod.setAccessible(true);
+
+        OffsetDateTime first = OffsetDateTime.parse("2026-06-22T10:20:17+08:00");
+        OffsetDateTime second = OffsetDateTime.parse("2026-06-22T10:20:42+08:00");
+        OffsetDateTime firstSlot = (OffsetDateTime) slotMethod.invoke(repository, first);
+        OffsetDateTime secondSlot = (OffsetDateTime) slotMethod.invoke(repository, second);
+
+        String firstToken = (String) tokenMethod.invoke(repository, "MBR_1", firstSlot);
+        String secondToken = (String) tokenMethod.invoke(repository, "MBR_1", secondSlot);
+
+        assertThat(firstSlot).isEqualTo(OffsetDateTime.parse("2026-06-22T10:20:00+08:00"));
+        assertThat(secondSlot).isEqualTo(OffsetDateTime.parse("2026-06-22T10:20:30+08:00"));
+        assertThat(firstToken).startsWith("MEMBER_CODE_TOKEN:");
+        assertThat(secondToken).startsWith("MEMBER_CODE_TOKEN:");
+        assertThat(secondToken).isNotEqualTo(firstToken);
+    }
+
+    @Test
+    void memberCodeCacheTtlShouldNotExceedCurrentThirtySecondWindow() throws Exception {
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                mock(StringRedisTemplate.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        Method slotMethod = CrmMemberRepository.class.getDeclaredMethod("resolveMemberCodeSlotStart", OffsetDateTime.class);
+        slotMethod.setAccessible(true);
+        Method ttlMethod = CrmMemberRepository.class.getDeclaredMethod("resolveMemberCodeCacheTtl", OffsetDateTime.class, OffsetDateTime.class);
+        ttlMethod.setAccessible(true);
+
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:17+08:00");
+        OffsetDateTime slotStart = (OffsetDateTime) slotMethod.invoke(repository, now);
+        Duration ttl = (Duration) ttlMethod.invoke(repository, now, slotStart);
+
+        assertThat(ttl).isGreaterThan(Duration.ofSeconds(0));
+        assertThat(ttl).isLessThanOrEqualTo(Duration.ofSeconds(14));
     }
 
     private CrmMemberProfileView profile(long growthValue) {

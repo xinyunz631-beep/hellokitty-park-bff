@@ -33,6 +33,7 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -60,6 +61,10 @@ public class CrmMemberRepository {
     private static final Logger log = LoggerFactory.getLogger(CrmMemberRepository.class);
 
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
+
+    private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
+
+    private static final String MEMBER_CODE_TOKEN_PREFIX = "MEMBER_CODE_TOKEN:";
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -513,21 +518,27 @@ public class CrmMemberRepository {
 
     public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = findOrCreateProfile(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withNano(0);
+        OffsetDateTime slotStart = resolveMemberCodeSlotStart(now);
+        String expectedQrContent = buildMemberCodeToken(profile.memberNo(), slotStart);
         String redisKey = CrmRedisKeys.memberCode(profile.memberNo());
         Optional<CrmMemberCodeView> cached = readOne(redisKey, CrmMemberCodeView.class);
-        if (cached.isPresent()) {
+        if (cached.isPresent()
+                && expectedQrContent.equals(cached.get().qrContent())
+                && cached.get().updatedAt() != null
+                && !cached.get().updatedAt().isBefore(slotStart)) {
             return cached.get();
         }
 
         Optional<LegacyBindRow> legacyBind = loadLegacyBind(profile.memberNo());
         CrmMemberCodeView view = new CrmMemberCodeView(
                 profile.memberNo(),
-                "HKP_MEMBER:" + profile.memberNo(),
+                expectedQrContent,
                 legacyBind.isPresent(),
                 legacyBind.map(LegacyBindRow::legacyMemberNo).orElse(null),
-                legacyBind.map(LegacyBindRow::updatedAt).orElse(profile.updatedAt())
+                slotStart
         );
-        writeOne(redisKey, view);
+        writeOne(redisKey, view, resolveMemberCodeCacheTtl(now, slotStart));
         return view;
     }
 
@@ -1511,8 +1522,12 @@ public class CrmMemberRepository {
     }
 
     private void writeOne(String redisKey, Object value) {
+        writeOne(redisKey, value, CACHE_TTL);
+    }
+
+    private void writeOne(String redisKey, Object value, Duration ttl) {
         try {
-            redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(value), CACHE_TTL);
+            redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(value), ttl);
         } catch (Exception ex) {
             log.warn("写入 CRM 缓存失败 redisKey={} message={}", redisKey, ex.getMessage());
         }
@@ -1532,6 +1547,24 @@ public class CrmMemberRepository {
 
     private void evictAddresses(String memberNo) {
         redisTemplate.delete(CrmRedisKeys.memberAddresses(memberNo));
+    }
+
+    private OffsetDateTime resolveMemberCodeSlotStart(OffsetDateTime now) {
+        long slotOffset = Math.floorMod(now.toEpochSecond(), MEMBER_CODE_REFRESH_INTERVAL.getSeconds());
+        return now.minusSeconds(slotOffset).withNano(0);
+    }
+
+    private Duration resolveMemberCodeCacheTtl(OffsetDateTime now, OffsetDateTime slotStart) {
+        Duration ttl = Duration.between(now, slotStart.plus(MEMBER_CODE_REFRESH_INTERVAL));
+        if (ttl.isNegative() || ttl.isZero()) {
+            return Duration.ofSeconds(1);
+        }
+        return ttl.plusSeconds(1);
+    }
+
+    private String buildMemberCodeToken(String memberNo, OffsetDateTime slotStart) {
+        String tokenSeed = memberNo + ":" + slotStart.toEpochSecond();
+        return MEMBER_CODE_TOKEN_PREFIX + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
     }
 
     private void evictFavorites(String memberNo) {
