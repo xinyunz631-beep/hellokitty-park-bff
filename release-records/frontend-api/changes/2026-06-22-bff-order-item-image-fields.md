@@ -48,3 +48,9 @@
   - 票务单 `TKT2026062213245143ADB640` 返回 `items[0].attributes.imageUrl/imageSrc/mainImageUrl=https://hellokitty-uat.yoursite.xin/ng/ticket/mock-20260610/ticket_adult.jpg`
   - 酒店单 `HTL20260622131802A50AD3BD` 返回 `items[0].attributes.imageUrl/imageSrc/mainImageUrl=https://hellokitty-uat.yoursite.xin/ng/hotel/mock-20260610/hotel_room_suite.jpg`
   - 样例图片 `https://hellokitty-uat.yoursite.xin/ng/ticket/mock-20260610/ticket_adult.jpg` 返回 `200 OK`
+- 2026-06-22 追加修复历史酒店订单缺 `skuId` 的图片回填 SQL 报错：
+  - UAT 复现请求 `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=10` 返回 `500`，traceId=`f3aae6bf586249aa90eb91e0e570381f`
+  - 根因为历史酒店订单 item 快照缺 `skuId`，`findOrderItemImage` 的 `#{skuId} IS NULL OR ...` 在 PostgreSQL 中触发 `could not determine data type of parameter`
+  - 已提交 `9412640` 并通过服务器侧 Jenkins job shell fallback 重新发布 `order`
+  - 同请求发布后返回 `200`，traceId=`320a6115a40d4df4acfe490de5d6d0cc`，返回 `total=32/pageSize=10/hasMore=true`
+  - 历史酒店单 `HTL20260622012328B1012791` 已返回 `items[0].attributes.imageUrl/imageSrc/mainImageUrl=https://hellokitty-uat.yoursite.xin/ng/hotel/mock-20260610/hotel_room_suite.jpg`
