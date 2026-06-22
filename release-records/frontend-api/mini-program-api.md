@@ -133,7 +133,7 @@ X-Body-Sha256
 | CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `BffCrmMemberAddressView` | 新增或编辑地址 |
 | CRM | POST | `/api/bff/crm/addresses/delete` | 登录+签名 | `{ "addressNo": "..." }` | `null` | 逻辑删除地址 |
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
-| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
+| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；`qrContent` 为 `MEMBER_CODE_TOKEN:*` 动态展示令牌，按 30 秒时间片轮换；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
 | 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；若后台券模板配置 `validityType=afterClaim`，会员券回显 `validStartAt/validEndAt` 按实际领取时刻和 `validDaysAfterClaim` 计算，不再静默回落到模板固定时间窗；不接收 `memberNo/openId/phone/externalUserId/userId` |
 | 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户已拥有的真实券包实例；`packages[]` 按 `packageNo` 聚合后台券包赠送、CRM 历史券懒同步和 promotion 同源券资产，返回 `packageId/packageStatus/packageItems[].couponNo`；旧领券中心可领取模板包移到 `claimablePackages[]` |
@@ -580,7 +580,7 @@ X-Body-Sha256
 | `BffImageUploadResponse` | `imageUrl` |
 | `BffCrmMemberProfileView` | `nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status`；不包含 `memberNo/platform/appId/externalUserId` |
 | `BffCrmMemberAddressView` | `addressNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status`；不包含 `memberNo` |
-| `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
+| `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；其中 `qrContent` 为 30 秒轮换的 `MEMBER_CODE_TOKEN:*`，`updatedAt` 为当前二维码时间片起点；不包含 `memberNo/legacyMemberNo` |
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status`、`templateNo`、`couponTemplateId`、`exchangeCode`、`couponQuantity` |
 | `BffHotelProfileView` | `hotelId`、`hotelName`、`label`、`heroTitle`、`heroSubtitle`、`address`、`areaText`、`latitude`、`longitude`、`introText/introRichText`、`phoneNumber`、`galleryImages`、`checkInTimeText`、`checkOutTimeText`、`bookingWindowDays`、`maxNights`、`maxRooms`、`channels`、`effectiveAt`、`expiredAt` |
