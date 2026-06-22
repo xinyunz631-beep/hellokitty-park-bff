@@ -37,6 +37,11 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 按小程序外部身份查询会员编号。
+     */
+    String selectMemberNoByExternalUserId(@Param("userId") String userId);
+
+    /**
      * 查询用户券资产。
      */
     List<PromotionCouponAssetRecord> selectMemberCoupons(
@@ -104,6 +109,34 @@ public interface PromotionMemberCouponMapper {
             @Param("expiredAt") OffsetDateTime expiredAt,
             @Param("source") String source,
             @Param("sourceName") String sourceName
+    );
+
+    /**
+     * 同步写入 CRM 券实例，承接小程序直领/兑换产生的会员券事实。
+     */
+    int insertCrmCouponInstance(
+            @Param("couponNo") String couponNo,
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("memberNo") String memberNo,
+            @Param("templateNo") String templateNo,
+            @Param("templateName") String templateName,
+            @Param("sceneType") String sceneType,
+            @Param("issuedAt") OffsetDateTime issuedAt,
+            @Param("validStartAt") OffsetDateTime validStartAt,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("source") String source,
+            @Param("sourceName") String sourceName,
+            @Param("activityId") String activityId,
+            @Param("activityName") String activityName,
+            @Param("operationName") String operationName
+    );
+
+    /**
+     * 累加领券活动的领取计数，保证后台活动统计可回读真实领取结果。
+     */
+    int increaseClaimActivityClaimedCount(
+            @Param("activityId") String activityId,
+            @Param("claimCount") int claimCount
     );
 
     /**

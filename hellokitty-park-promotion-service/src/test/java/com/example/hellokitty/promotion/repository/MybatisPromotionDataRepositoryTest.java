@@ -57,6 +57,7 @@ class MybatisPromotionDataRepositoryTest {
     void issueCouponShouldUseRelativeExpiryForAfterClaimTemplate() {
         PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
         template.setTemplateNo("TPL_AFTER_CLAIM");
+        template.setTemplateName("After Claim Coupon");
         template.setSceneType("MALL");
         template.setValidityType("AFTER_CLAIM");
         template.setValidDaysAfterClaim(7);
@@ -73,13 +74,33 @@ class MybatisPromotionDataRepositoryTest {
                 org.mockito.ArgumentMatchers.eq("manual"),
                 org.mockito.ArgumentMatchers.eq("手工领取")
         )).thenReturn(1);
+        when(memberCouponMapper.selectMemberNoByExternalUserId("USER10001")).thenReturn("MBR10001");
+        when(memberCouponMapper.insertCrmCouponInstance(
+                org.mockito.ArgumentMatchers.eq("CP_AFTER_CLAIM_001"),
+                org.mockito.ArgumentMatchers.eq("CP_AFTER_CLAIM_001"),
+                org.mockito.ArgumentMatchers.eq("MBR10001"),
+                org.mockito.ArgumentMatchers.eq("TPL_AFTER_CLAIM"),
+                org.mockito.ArgumentMatchers.eq("After Claim Coupon"),
+                org.mockito.ArgumentMatchers.eq("MALL"),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("manual"),
+                org.mockito.ArgumentMatchers.eq("手工领取"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq("手工领取")
+        )).thenReturn(1);
 
         OffsetDateTime before = OffsetDateTime.now();
-        repository.issueCoupon("CP_AFTER_CLAIM_001", template, "USER10001", "manual", "手工领取");
+        repository.issueCoupon("CP_AFTER_CLAIM_001", template, "USER10001", "manual", "手工领取", null, null);
         OffsetDateTime after = OffsetDateTime.now();
 
         ArgumentCaptor<OffsetDateTime> issuedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         ArgumentCaptor<OffsetDateTime> expiredAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> crmIssuedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> crmValidStartAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> crmExpiredAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         verify(memberCouponMapper).insertMemberCoupon(
                 org.mockito.ArgumentMatchers.eq("CP_AFTER_CLAIM_001"),
                 org.mockito.ArgumentMatchers.eq("TPL_AFTER_CLAIM"),
@@ -92,5 +113,92 @@ class MybatisPromotionDataRepositoryTest {
         );
         assertThat(issuedAtCaptor.getValue()).isBetween(before, after);
         assertThat(expiredAtCaptor.getValue()).isBetween(before.plusDays(7), after.plusDays(7));
+        verify(memberCouponMapper).insertCrmCouponInstance(
+                org.mockito.ArgumentMatchers.eq("CP_AFTER_CLAIM_001"),
+                org.mockito.ArgumentMatchers.eq("CP_AFTER_CLAIM_001"),
+                org.mockito.ArgumentMatchers.eq("MBR10001"),
+                org.mockito.ArgumentMatchers.eq("TPL_AFTER_CLAIM"),
+                org.mockito.ArgumentMatchers.eq("After Claim Coupon"),
+                org.mockito.ArgumentMatchers.eq("MALL"),
+                crmIssuedAtCaptor.capture(),
+                crmValidStartAtCaptor.capture(),
+                crmExpiredAtCaptor.capture(),
+                org.mockito.ArgumentMatchers.eq("manual"),
+                org.mockito.ArgumentMatchers.eq("手工领取"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq("手工领取")
+        );
+        assertThat(crmIssuedAtCaptor.getValue()).isEqualTo(issuedAtCaptor.getValue());
+        assertThat(crmValidStartAtCaptor.getValue()).isEqualTo(issuedAtCaptor.getValue());
+        assertThat(crmExpiredAtCaptor.getValue()).isEqualTo(expiredAtCaptor.getValue());
+    }
+
+    @Test
+    void issueCouponShouldMirrorClaimActivityIntoCrmInstanceAndUpdateClaimedCount() {
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_ACTIVITY");
+        template.setTemplateName("Activity Coupon");
+        template.setSceneType("MALL");
+        template.setValidityType("FIXED");
+        template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+
+        when(memberCouponMapper.increaseIssuedStock("TPL_ACTIVITY")).thenReturn(1);
+        when(memberCouponMapper.insertMemberCoupon(
+                org.mockito.ArgumentMatchers.eq("CP_ACTIVITY_001"),
+                org.mockito.ArgumentMatchers.eq("TPL_ACTIVITY"),
+                org.mockito.ArgumentMatchers.eq("USER10001"),
+                org.mockito.ArgumentMatchers.eq("MALL"),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("claimActivity"),
+                org.mockito.ArgumentMatchers.eq("618 领券活动")
+        )).thenReturn(1);
+        when(memberCouponMapper.selectMemberNoByExternalUserId("USER10001")).thenReturn("MBR10001");
+        when(memberCouponMapper.insertCrmCouponInstance(
+                org.mockito.ArgumentMatchers.eq("CP_ACTIVITY_001"),
+                org.mockito.ArgumentMatchers.eq("CP_ACTIVITY_001"),
+                org.mockito.ArgumentMatchers.eq("MBR10001"),
+                org.mockito.ArgumentMatchers.eq("TPL_ACTIVITY"),
+                org.mockito.ArgumentMatchers.eq("Activity Coupon"),
+                org.mockito.ArgumentMatchers.eq("MALL"),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("claimActivity"),
+                org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("claim_activity_001"),
+                org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("领券活动领取")
+        )).thenReturn(1);
+
+        repository.issueCoupon(
+                "CP_ACTIVITY_001",
+                template,
+                "USER10001",
+                "claimActivity",
+                "618 领券活动",
+                "claim_activity_001",
+                "618 领券活动"
+        );
+
+        verify(memberCouponMapper).insertCrmCouponInstance(
+                org.mockito.ArgumentMatchers.eq("CP_ACTIVITY_001"),
+                org.mockito.ArgumentMatchers.eq("CP_ACTIVITY_001"),
+                org.mockito.ArgumentMatchers.eq("MBR10001"),
+                org.mockito.ArgumentMatchers.eq("TPL_ACTIVITY"),
+                org.mockito.ArgumentMatchers.eq("Activity Coupon"),
+                org.mockito.ArgumentMatchers.eq("MALL"),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("claimActivity"),
+                org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("claim_activity_001"),
+                org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("领券活动领取")
+        );
+        verify(memberCouponMapper).increaseClaimActivityClaimedCount("claim_activity_001", 1);
     }
 }

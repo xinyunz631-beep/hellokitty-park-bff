@@ -491,6 +491,42 @@ class PromotionServiceTest {
     }
 
     @Test
+    void claimCouponShouldForwardActivityIdentityToRepository() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_ACTIVITY");
+        template.setTemplateName("活动券");
+        template.setSceneType("MALL");
+        template.setValidityType("FIXED");
+        template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        repository.claimableTemplates = List.of(template);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.claimCoupon(new com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest(
+                "USER-CLAIM",
+                "TPL_ACTIVITY",
+                "claim_activity_001",
+                "618 领券活动"
+        ));
+
+        assertThat(response.coupon().couponNo()).startsWith("CP");
+        assertThat(repository.lastIssuedUserId).isEqualTo("USER-CLAIM");
+        assertThat(repository.lastIssuedTemplateNo).isEqualTo("TPL_ACTIVITY");
+        assertThat(repository.lastIssuedSource).isEqualTo("claimActivity");
+        assertThat(repository.lastIssuedSourceName).isEqualTo("618 领券活动");
+        assertThat(repository.lastIssuedActivityId).isEqualTo("claim_activity_001");
+        assertThat(repository.lastIssuedActivityName).isEqualTo("618 领券活动");
+    }
+
+    @Test
     void hotelQuoteShouldRejectWhenAnyStayDateIsPromotionUnavailable() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         repository.holidays = Map.of(
@@ -644,6 +680,12 @@ class PromotionServiceTest {
         private int refundReturnInvocationCount;
         private final Map<String, Long> decreasedTemplateUsedCounts = new java.util.LinkedHashMap<>();
         private final Map<String, PromotionRefundReturnOperationRecord> refundReturnOperations = new java.util.LinkedHashMap<>();
+        private String lastIssuedUserId;
+        private String lastIssuedTemplateNo;
+        private String lastIssuedSource;
+        private String lastIssuedSourceName;
+        private String lastIssuedActivityId;
+        private String lastIssuedActivityName;
 
         @Override
         public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
@@ -696,7 +738,10 @@ class PromotionServiceTest {
 
         @Override
         public PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime) {
-            return null;
+            return claimableTemplates.stream()
+                    .filter(template -> templateNo.equals(template.getTemplateNo()))
+                    .findFirst()
+                    .orElse(null);
         }
 
         @Override
@@ -705,7 +750,21 @@ class PromotionServiceTest {
         }
 
         @Override
-        public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
+        public void issueCoupon(
+                String couponNo,
+                PromotionCouponTemplateRecord template,
+                String userId,
+                String source,
+                String sourceName,
+                String activityId,
+                String activityName
+        ) {
+            lastIssuedUserId = userId;
+            lastIssuedTemplateNo = template == null ? null : template.getTemplateNo();
+            lastIssuedSource = source;
+            lastIssuedSourceName = sourceName;
+            lastIssuedActivityId = activityId;
+            lastIssuedActivityName = activityName;
         }
 
         @Override

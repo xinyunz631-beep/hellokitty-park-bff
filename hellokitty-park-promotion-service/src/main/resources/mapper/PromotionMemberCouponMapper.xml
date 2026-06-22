@@ -218,6 +218,15 @@
         ORDER BY c.issued_at DESC NULLS LAST, c.id DESC
     </select>
 
+    <select id="selectMemberNoByExternalUserId" resultType="string">
+        SELECT p.member_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND p.external_user_id = #{userId}
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
     <select id="selectMemberCoupons" resultMap="PromotionCouponAssetRecordMap">
         SELECT *
         FROM (
@@ -505,6 +514,87 @@
             #{source}, #{sourceName}, 'none'
         )
     </insert>
+
+    <insert id="insertCrmCouponInstance">
+        INSERT INTO crm_member_coupon_instance (
+            coupon_instance_no,
+            idempotency_key,
+            source_task_no,
+            source_recipient_no,
+            member_no,
+            template_no,
+            coupon_code,
+            scene_type,
+            issue_channel,
+            coupon_status,
+            valid_start_at,
+            valid_end_at,
+            issued_at,
+            expired_at,
+            extra_payload,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{idempotencyKey},
+            '',
+            '',
+            #{memberNo},
+            #{templateNo},
+            #{couponNo},
+            COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+            'API',
+            'AVAILABLE',
+            #{validStartAt},
+            #{expiredAt},
+            #{issuedAt},
+            #{expiredAt},
+            jsonb_strip_nulls(
+                jsonb_build_object(
+                    'source', #{source},
+                    'sourceName', #{sourceName},
+                    'sourceId', #{activityId},
+                    'couponTemplateId', #{templateNo},
+                    'couponTemplateName', #{templateName},
+                    'sceneType', COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+                    'activityId', #{activityId},
+                    'activityName', #{activityName},
+                    'claimActivityId', #{activityId},
+                    'claimActivityName', #{activityName},
+                    'operationRecords', jsonb_build_array(
+                        jsonb_strip_nulls(
+                            jsonb_build_object(
+                                'operationType', #{source},
+                                'operationName', #{operationName},
+                                'operatedAt', #{issuedAt}
+                            )
+                        )
+                    )
+                )
+            ),
+            #{issuedAt},
+            #{issuedAt},
+            FALSE,
+            0
+        )
+        ON CONFLICT (coupon_instance_no) DO NOTHING
+    </insert>
+
+    <update id="increaseClaimActivityClaimedCount">
+        UPDATE admin_marketing_claim_activity
+           SET payload = jsonb_set(
+                   payload,
+                   '{claimedCount}',
+                   to_jsonb(COALESCE((payload ->> 'claimedCount')::bigint, 0) + #{claimCount}),
+                   true
+               ),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE record_id = #{activityId}
+           AND deleted = FALSE
+    </update>
 
     <insert id="upsertMemberCouponFromCrm">
         INSERT INTO promotion_member_coupon (

@@ -229,6 +229,10 @@ public class BffPromotionController {
         if (!booleanValue(activity.get("claimable"))) {
             return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_NOT_AVAILABLE", "领券活动当前不可领取");
         }
+        String claimMethod = text(activity.get("claimMethod"));
+        if (StringUtils.hasText(claimMethod) && !"manualClaim".equals(claimMethod)) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_METHOD_UNSUPPORTED", "当前领券活动不支持手动领取");
+        }
         List<Map<String, Object>> giftItems = claimGiftItems(activity.get("giftItems"));
         if (giftItems.isEmpty()) {
             return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_EMPTY", "领券活动未配置可领取优惠券");

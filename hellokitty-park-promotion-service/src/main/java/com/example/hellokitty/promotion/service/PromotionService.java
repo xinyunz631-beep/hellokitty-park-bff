@@ -415,7 +415,15 @@ public class PromotionService {
         }
         String source = StringUtils.hasText(request.activityId()) ? "claimActivity" : "claim";
         String sourceName = firstNonBlank(request.activityName(), "领券");
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, source, sourceName);
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                source,
+                sourceName,
+                request.activityId(),
+                request.activityName()
+        );
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
@@ -435,7 +443,15 @@ public class PromotionService {
         if (template == null) {
             throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不存在、已使用或已过期");
         }
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, "exchange", "兑换码兑换");
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                "exchange",
+                "兑换码兑换",
+                null,
+                null
+        );
         dataRepository.markExchangeCodeUsed(request.exchangeCode(), request.userId(), coupon.couponNo());
         log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
                 request.userId(), template.getTemplateNo(), coupon.couponNo());
@@ -1048,11 +1064,13 @@ public class PromotionService {
             PromotionCouponTemplateRecord template,
             OffsetDateTime bizTime,
             String source,
-            String sourceName
+            String sourceName,
+            String activityId,
+            String activityName
     ) {
         requireClaimable(template);
         String couponNo = nextNo("CP");
-        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName);
+        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
         if (asset != null) {
             return toAssetView(asset);

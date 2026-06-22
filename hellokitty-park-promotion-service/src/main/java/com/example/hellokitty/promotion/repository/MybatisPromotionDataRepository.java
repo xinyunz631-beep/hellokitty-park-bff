@@ -130,24 +130,59 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
+    public void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    ) {
         int stockAffected = memberCouponMapper.increaseIssuedStock(template.getTemplateNo());
         if (stockAffected == 0) {
             throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
         }
         OffsetDateTime issuedAt = OffsetDateTime.now();
+        OffsetDateTime expiredAt = resolveExpiredAt(template, issuedAt);
         int inserted = memberCouponMapper.insertMemberCoupon(
                 couponNo,
                 template.getTemplateNo(),
                 userId,
                 template.getSceneType(),
                 issuedAt,
-                resolveExpiredAt(template, issuedAt),
+                expiredAt,
                 source,
                 sourceName
         );
         if (inserted == 0) {
             throw new BizException("PROMOTION_COUPON_ISSUE_FAILED", "优惠券发放失败");
+        }
+        String memberNo = memberCouponMapper.selectMemberNoByExternalUserId(userId);
+        if (!StringUtils.hasText(memberNo)) {
+            throw new BizException("PROMOTION_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在，不能生成同源券实例");
+        }
+        int crmInserted = memberCouponMapper.insertCrmCouponInstance(
+                couponNo,
+                couponNo,
+                memberNo.trim(),
+                template.getTemplateNo(),
+                template.getTemplateName(),
+                template.getSceneType(),
+                issuedAt,
+                issuedAt,
+                expiredAt,
+                source,
+                sourceName,
+                activityId,
+                activityName,
+                claimOperationName(source, sourceName)
+        );
+        if (crmInserted == 0) {
+            throw new BizException("PROMOTION_COUPON_ISSUE_FAILED", "CRM 券实例写入失败");
+        }
+        if (StringUtils.hasText(activityId)) {
+            memberCouponMapper.increaseClaimActivityClaimedCount(activityId.trim(), 1);
         }
     }
 
@@ -324,5 +359,27 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             }
         }
         return template.getValidEndAt();
+    }
+
+    private String claimOperationName(String source, String sourceName) {
+        if ("claimActivity".equals(source)) {
+            return "领券活动领取";
+        }
+        if ("exchange".equals(source)) {
+            return "兑换码兑换";
+        }
+        return firstNonBlank(sourceName, "手工领取");
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 }

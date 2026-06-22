@@ -78,7 +78,15 @@ public interface PromotionDataRepository {
     /**
      * 发放用户券实例。
      */
-    void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName);
+    void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    );
 
     /**
      * 标记兑换码已使用。
