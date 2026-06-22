@@ -68,7 +68,21 @@
 
 ## UAT 发布验证
 
-- 待本次 `bff,promotion` 发布后补：
-  - 外部 health/status
-  - 匿名鉴权返回
-  - 登录态订单详情字段回读
+- 已提交 `2739c27 fix(bff,promotion): 补齐订单详情优惠券事实读模型`
+- 已通过服务器侧 Jenkins job shell fallback 发布 `bff,promotion`
+  - build number: `codex-order-coupon-facts-2739c27`
+- 外部健康检查：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+    - `200 UP`
+    - `traceId=99e9c47596f3455b8e66ea6bef319bc6`
+- 关联链路健康检查：
+  - `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status`
+    - `200 success=true`
+    - `traceId=15f23fabb24c4b5aabf80eed0f6f54e5`
+- 匿名鉴权返回：
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/TKT_SMOKE/detail`
+    - `401 AUTH_TOKEN_MISSING`
+    - `traceId=9ff4db45550d4cd3b5f0e0495f49ff49`
+- 说明：
+  - 本轮已证明 `bff` 外部路由、鉴权和新读模型发布后的运行基线正常。
+  - 本窗口未持有可复用登录态会员样本，真实订单详情非空字段回读待后续业务补测。
