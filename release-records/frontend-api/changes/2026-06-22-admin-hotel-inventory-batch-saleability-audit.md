@@ -4,6 +4,7 @@
 
 - 日期：2026-06-22
 - 分支：`uat`
+- 提交：`eaef2c6`
 - 影响端：后端管理平台、hkp-admin
 - 变更类型：接口新增 / 行为补齐 / 审计落库
 
@@ -51,4 +52,9 @@
 
 ## 发布记录
 
-- 待本次 `admin-config` 发布后回填。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config`。
+- 服务端构建 `hellokitty-park-admin-config-service` 成功，`hellokitty-admin-config` 已重启并在 8086 健康检查返回 `UP`。
+- 外部 `GET /bff/actuator/health` 返回 `200 UP`，`traceId=d16f4d995c8b4f629eecc13103b02eed`。
+- 外部 `GET /api/admin-config/status` 返回 `200 success=true`，`traceId=9d0dc652d6664c78b4c2269ed4a049ce`。
+- 匿名 `GET /api/admin-config/hotel/inventory/audit?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`traceId=2de9d3f40fbd48bc844242136b0b157e`。
+- 匿名 `POST /api/admin-config/hotel/inventory/saleability-check` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`traceId=d97bf1e8e5d64f89a296f5e5269db077`，说明新路由已在线且控制台鉴权链正常。
