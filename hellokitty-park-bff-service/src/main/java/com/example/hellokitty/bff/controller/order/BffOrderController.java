@@ -85,6 +85,15 @@ public class BffOrderController {
 
     private static final Set<String> AFTERSALE_STATUSES = Set.of("REFUNDING", "REFUNDED");
 
+    private static final Set<String> PENDING_RECEIVE_STATUSES = Set.of(
+            "PAID",
+            "FULFILLING",
+            "WAIT_USE",
+            "PART_USED",
+            "PARTIALLY_USED",
+            "PARTIALLYUSED"
+    );
+
     private static final Set<String> REVIEW_STATUSES = Set.of("FULFILLED", "USED", "COMPLETED");
 
     private final OrderClient orderClient;
@@ -622,7 +631,10 @@ public class BffOrderController {
         if (REVIEW_STATUSES.contains(normalizedStatus)) {
             return "pendingReview";
         }
-        return "pendingReceive";
+        if (PENDING_RECEIVE_STATUSES.contains(normalizedStatus)) {
+            return "pendingReceive";
+        }
+        return "all";
     }
 
     private int normalizePage(int value) {

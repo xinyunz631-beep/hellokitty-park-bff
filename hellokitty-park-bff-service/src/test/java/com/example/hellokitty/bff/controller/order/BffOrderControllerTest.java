@@ -192,23 +192,87 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:03:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:08:00+08:00")
         );
+        OrderView canceledOrder = buildOrder(
+                "HTL20260620150000ABCDEF02",
+                "HOTEL",
+                "CANCELED",
+                OffsetDateTime.parse("2026-06-20T15:04:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
+        );
 
         when(orderClient.list("external-user-1", "TICKET", 1, 100))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(pendingPayOrder), 1, 100)));
         when(orderClient.list("external-user-1", "MALL", 1, 100))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(pendingReceiveOrder, pendingReviewOrder), 1, 100)));
         when(orderClient.list("external-user-1", "HOTEL", 1, 100))
-                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(aftersaleOrder), 1, 100)));
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(aftersaleOrder, canceledOrder), 1, 100)));
 
         ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL");
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data().total()).isEqualTo(4);
-        assertThat(response.data().sceneCounts()).containsEntry("ALL", 4L).containsEntry("TICKET", 1L).containsEntry("MALL", 2L).containsEntry("HOTEL", 1L);
-        assertThat(response.data().statusCounts()).containsEntry("PENDING_PAYMENT", 1L).containsEntry("FULFILLING", 1L).containsEntry("COMPLETED", 1L).containsEntry("REFUNDING", 1L);
+        assertThat(response.data().total()).isEqualTo(5);
+        assertThat(response.data().sceneCounts()).containsEntry("ALL", 5L).containsEntry("TICKET", 1L).containsEntry("MALL", 2L).containsEntry("HOTEL", 2L);
+        assertThat(response.data().statusCounts()).containsEntry("PENDING_PAYMENT", 1L).containsEntry("FULFILLING", 1L).containsEntry("COMPLETED", 1L).containsEntry("REFUNDING", 1L).containsEntry("CANCELED", 1L);
         assertThat(response.data().tabCounts()).containsEntry("pendingPay", 1L).containsEntry("pendingReceive", 1L).containsEntry("pendingReview", 1L).containsEntry("aftersale", 1L);
         assertThat(response.data().tabs()).extracting(BffOrderController.BffOrderTabCount::key)
                 .containsExactly("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+    }
+
+    @Test
+    void pageShouldNotReturnCanceledOrderForPendingReceiveTab() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderView pendingReceiveOrder = buildOrder(
+                "MAL20260620150000ABCDEF01",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-20T15:01:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:06:00+08:00")
+        );
+        OrderView canceledOrder = buildOrder(
+                "HTL20260620150000ABCDEF01",
+                "HOTEL",
+                "CANCELED",
+                OffsetDateTime.parse("2026-06-20T15:02:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:07:00+08:00")
+        );
+
+        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+        when(orderClient.list("external-user-1", "MALL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(pendingReceiveOrder), 1, 100)));
+        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(canceledOrder), 1, 100)));
+
+        ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
+                user,
+                "ALL",
+                "pendingReceive",
+                1,
+                null,
+                null,
+                10
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().list()).extracting(BffOrderView::orderNo)
+                .containsExactly("MAL20260620150000ABCDEF01");
+        assertThat(response.data().tabCounts()).containsEntry("pendingReceive", 1L);
     }
 
     @Test

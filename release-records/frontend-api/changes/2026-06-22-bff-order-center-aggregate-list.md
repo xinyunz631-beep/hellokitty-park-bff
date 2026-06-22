@@ -10,13 +10,14 @@
 - 新增 `GET /api/bff/orders/page`，默认 `sceneType=ALL`，支持 `status` 和 `page/current/size/pageSize`，响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`。
 - 新增 `GET /api/bff/orders/status-counts`，默认 `sceneType=ALL`，轻量返回 `total/statusCounts/tabCounts/sceneCounts/tabs`。
 - 聚合接口复用下游 `order-service` 既有 `list` 查询，因此仍沿用 30 分钟超时未支付过滤：`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的订单不会进入列表或计数。
+- 修复 `pendingReceive` Tab 过滤口径：仅 `PAID/FULFILLING/WAIT_USE/PART_USED/PARTIALLY_USED` 等待使用/履约中状态进入待使用；`CANCELED/CANCELLED/CLOSED` 只保留在 `all` 或原始订单状态筛选中，不再出现在待使用列表和角标。
 
 ## 前端影响
 
 - 旧代码可继续使用 `GET /api/bff/orders?sceneType=TICKET/MALL/HOTEL`。
 - 订单中心可直接改用 `GET /api/bff/orders/page?sceneType=ALL&page=1&pageSize=20` 做全量列表。
 - Tab 数量可读 `tabCounts` 或 `tabs[]`；若只需要数量，可调用 `GET /api/bff/orders/status-counts?sceneType=ALL`。
-- `status` 支持 `all/pendingPay/pendingReceive/pendingReview/aftersale`，也支持直接传原始订单状态如 `PENDING_PAYMENT`。
+- `status` 支持 `all/pendingPay/pendingReceive/pendingReview/aftersale`，也支持直接传原始订单状态如 `PENDING_PAYMENT`；其中 `pendingReceive` 不包含已取消或已关闭订单。
 
 ## 鉴权和签名
 
@@ -25,6 +26,9 @@
 ## 验证
 
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service -am compile`。
+- 本轮待使用过滤修复本地验证通过：
+  - `~/.local/bin/mvn -q -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-bff-service -am -Dtest=BffOrderControllerTest test`
+  - `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service -am compile`
 - 已提交 `160bb77` 并推送 `origin/uat`。
 - UAT 已通过服务器侧 Jenkins job shell fallback 发布 `bff`；服务器侧 Maven 构建 `hellokitty-park-common`、`hellokitty-park-bff-service` 成功，`hellokitty-bff` 重启后 supervisor 状态为 `RUNNING`。
 - 外部 `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，traceId=`54dd88ecb9804b708361f891b89a09bc`。
