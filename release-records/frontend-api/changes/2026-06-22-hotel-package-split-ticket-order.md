@@ -1,4 +1,4 @@
-# 酒店套票支付后自动拆出门票子单
+# 酒店套票门票子单开关默认关闭
 
 ## 背景
 
@@ -82,14 +82,23 @@
 - `~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
 - `~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-order-service,hellokitty-park-admin-config-service -am compile`
 
-## UAT 验证建议
+## UAT 验证结果
 
-1. 当前 UAT 先保持 `hellokitty.order.hotel-package.ticket-order-enabled=false`。
-2. 选 `rate_suite_ticket_bundle / 花园套房乐园套票` 重新支付下单，确认：
-   - 只生成酒店主单
-   - 不生成门票子单
-   - 深大上报成功
-3. 若后续业务确认接入智游宝，再打开开关并回归：
+1. 当前 UAT 保持 `hellokitty.order.hotel-package.ticket-order-enabled=false`。
+2. 使用酒店套票 `rate_suite_ticket_bundle / 花园套房乐园套票` 做了实单验证：
+   - 酒店主单：`HTL202606221924279AE0EC5F`
+   - 主单支付推进后状态：`WAIT_USE`
+   - 未生成任何 `sceneType=TICKET` 子单
+   - 酒店履约：`HOTEL_BOOKING` 成功
+   - 三方调用：仅有 1 条深大 `uploadBill` 成功记录
+   - 未出现智游宝出票调用
+3. 为避免留下测试脏单，同单已做退款收口：
+   - 退款单：`RF202606221949328939C47C`
+   - 主单状态：`REFUNDED`
+   - 库存锁状态：`REFUNDED`
+   - 深大退款上报成功
+   - 智游宝退款状态：`SKIPPED`
+4. 若后续业务确认接入智游宝，再打开开关并回归：
    - 自动拆单
    - 智游宝出票
    - 级联退款
