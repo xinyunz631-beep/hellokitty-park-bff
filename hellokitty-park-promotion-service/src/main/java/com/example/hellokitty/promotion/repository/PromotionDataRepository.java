@@ -126,6 +126,11 @@ public interface PromotionDataRepository {
     PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey);
 
     /**
+     * 按订单查询退款退券操作记录。
+     */
+    List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo);
+
+    /**
      * 创建退款退券幂等占位。
      */
     boolean createRefundReturnOperation(

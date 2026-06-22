@@ -173,6 +173,15 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo) {
+        return refundReturnOperations.values().stream()
+                .filter(record -> userId.equals(record.getUserId()))
+                .filter(record -> orderNo.equals(record.getOrderNo()))
+                .sorted(Comparator.comparing(PromotionRefundReturnOperationRecord::getOperatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+    }
+
+    @Override
     public boolean createRefundReturnOperation(
             String userId,
             String idempotencyKey,

@@ -4,6 +4,7 @@ import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
+import com.example.hellokitty.bff.order.BffOrderRejectedCouponView;
 import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -13,6 +14,8 @@ import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -442,6 +446,76 @@ class BffOrderControllerTest {
         assertThat(response.success()).isTrue();
         assertThat(response.data()).isEqualTo(payload);
         verify(orderClient).statusSnapshot("MAL20260620150000ABCDEF01", "external-user-1");
+    }
+
+    @Test
+    void detailShouldIncludeCouponFactsFromPromotionService() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-20T15:00:00Z")
+        );
+        OrderView order = new OrderView(
+                "MAL20260620150000ABCDEF01",
+                "external-user-1",
+                "MALL",
+                "REFUNDING",
+                "WECHAT",
+                "WECHAT",
+                6800L,
+                0L,
+                1200L,
+                0L,
+                5600L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "paid",
+                List.of("CP-SEL-001", "CP-RET-001"),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(),
+                List.of(),
+                List.of(),
+                OffsetDateTime.parse("2026-06-20T15:05:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:30:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-20T15:10:00+08:00")
+        );
+        PromotionOrderCouponFactsView facts = new PromotionOrderCouponFactsView(
+                List.of("CP-SEL-001"),
+                List.of(),
+                List.of(),
+                List.of("CP-RET-001"),
+                List.of(new OrderRejectedCouponView("CP-PEND-001", "退款返还待人工审核", "退款返还待人工审核", "pendingReview"))
+        );
+        when(orderClient.detail("MAL20260620150000ABCDEF01", "external-user-1"))
+                .thenReturn(ApiResponse.ok(order));
+        when(promotionClient.orderCouponFacts("external-user-1", "MAL20260620150000ABCDEF01", "promotion-1"))
+                .thenReturn(ApiResponse.ok(facts));
+
+        ApiResponse<BffOrderView> response = controller.detail(user, "MAL20260620150000ABCDEF01");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().appliedCouponNos()).containsExactly("CP-SEL-001");
+        assertThat(response.data().refundReturnedCouponNos()).containsExactly("CP-RET-001");
+        assertThat(response.data().rejectedCoupons())
+                .extracting(BffOrderRejectedCouponView::couponNo, BffOrderRejectedCouponView::status)
+                .containsExactly(tuple("CP-PEND-001", "pendingReview"));
+        verify(promotionClient).orderCouponFacts("external-user-1", "MAL20260620150000ABCDEF01", "promotion-1");
     }
 
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {

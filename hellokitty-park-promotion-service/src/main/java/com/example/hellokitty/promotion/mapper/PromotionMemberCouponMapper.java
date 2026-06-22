@@ -176,6 +176,14 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 按订单号查询退款退券操作记录。
+     */
+    List<PromotionRefundReturnOperationRecord> selectRefundReturnOperationsByOrderNo(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo
+    );
+
+    /**
      * 创建退款退券幂等占位记录。
      */
     int insertRefundReturnOperation(

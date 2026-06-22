@@ -751,6 +751,27 @@
           AND idempotency_key = #{idempotencyKey}
     </select>
 
+    <select id="selectRefundReturnOperationsByOrderNo" resultMap="PromotionRefundReturnOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            returned_count,
+            returned_coupon_nos,
+            pending_review_count,
+            pending_review_coupon_nos,
+            not_returned_count,
+            not_returned_coupon_nos,
+            operated_at
+        FROM promotion_refund_return_operation
+        WHERE user_id = #{userId}
+          AND order_no = #{orderNo}
+        ORDER BY operated_at ASC NULLS LAST, updated_at ASC, created_at ASC
+    </select>
+
     <insert id="insertRefundReturnOperation">
         INSERT INTO promotion_refund_return_operation (
             user_id,

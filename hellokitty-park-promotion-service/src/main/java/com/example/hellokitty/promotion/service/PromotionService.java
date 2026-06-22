@@ -3,6 +3,8 @@ package com.example.hellokitty.promotion.service;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
@@ -630,6 +632,59 @@ public class PromotionService {
         return response;
     }
 
+    public PromotionOrderCouponFactsView orderCouponFacts(String userId, String orderNo, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
+            return emptyOrderCouponFacts();
+        }
+        StoredPromotionSnapshot snapshot = loadOrderCouponSnapshot(userId, promotionSnapshotNo);
+        List<String> selectedCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(snapshot.getRequest().selectedCouponNos());
+        List<String> snapshotCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(couponNos(snapshot));
+        List<String> appliedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.USED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> lockedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.LOCKED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> releasedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.RELEASED
+                ? snapshotCouponNos
+                : List.of();
+        List<PromotionRefundReturnOperationRecord> refundOperations = dataRepository.findRefundReturnOperationsByOrderNo(userId, orderNo.trim());
+        List<String> refundReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getReturnedCouponNos);
+        List<String> pendingReviewCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getPendingReviewCouponNos);
+        List<String> notReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getNotReturnedCouponNos);
+
+        LinkedHashSet<String> currentFacts = new LinkedHashSet<>();
+        currentFacts.addAll(appliedCouponNos);
+        currentFacts.addAll(lockedCouponNos);
+        currentFacts.addAll(releasedCouponNos);
+        currentFacts.addAll(refundReturnedCouponNos);
+
+        String rejectedReason = resolveRejectedReason(snapshot);
+        Map<String, OrderRejectedCouponView> rejectedCoupons = new LinkedHashMap<>();
+        for (String couponNo : selectedCouponNos) {
+            if (!currentFacts.contains(couponNo)) {
+                putRejectedCoupon(rejectedCoupons, couponNo, rejectedReason, "rejected");
+            }
+        }
+        for (String couponNo : pendingReviewCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还待人工审核", "pendingReview");
+        }
+        for (String couponNo : notReturnedCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还未生效", "notReturned");
+        }
+        return new PromotionOrderCouponFactsView(
+                appliedCouponNos,
+                lockedCouponNos,
+                releasedCouponNos,
+                refundReturnedCouponNos,
+                List.copyOf(rejectedCoupons.values())
+        );
+    }
+
     private PromotionCouponRefundReturnResponse findRefundReturnIdempotentResponse(
             PromotionCouponRefundReturnRequest request,
             String idempotencyKey,
@@ -769,6 +824,59 @@ public class PromotionService {
         }
     }
 
+    private List<String> collectOperationCouponNos(
+            List<PromotionRefundReturnOperationRecord> operations,
+            Function<PromotionRefundReturnOperationRecord, String> extractor
+    ) {
+        if (CollectionUtils.isEmpty(operations)) {
+            return List.of();
+        }
+        LinkedHashSet<String> couponNos = new LinkedHashSet<>();
+        operations.stream()
+                .map(extractor)
+                .filter(StringUtils::hasText)
+                .map(this::readCouponNos)
+                .forEach(couponNos::addAll);
+        return List.copyOf(couponNos);
+    }
+
+    private void putRejectedCoupon(
+            Map<String, OrderRejectedCouponView> target,
+            String couponNo,
+            String reason,
+            String status
+    ) {
+        if (!StringUtils.hasText(couponNo)) {
+            return;
+        }
+        String normalizedCouponNo = couponNo.trim();
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        target.putIfAbsent(
+                normalizedCouponNo,
+                new OrderRejectedCouponView(
+                        normalizedCouponNo,
+                        normalizedReason,
+                        normalizedReason,
+                        status
+                )
+        );
+    }
+
+    private String resolveRejectedReason(StoredPromotionSnapshot snapshot) {
+        if (snapshot == null || CollectionUtils.isEmpty(snapshot.getResponse().mutualExclusionMessages())) {
+            return "未命中后端优惠规则";
+        }
+        return snapshot.getResponse().mutualExclusionMessages().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .findFirst()
+                .orElse("未命中后端优惠规则");
+    }
+
+    private PromotionOrderCouponFactsView emptyOrderCouponFacts() {
+        return new PromotionOrderCouponFactsView(List.of(), List.of(), List.of(), List.of(), List.of());
+    }
+
     private List<String> normalizeCouponNos(List<String> couponNos) {
         if (couponNos == null || couponNos.isEmpty()) {
             return List.of();
@@ -890,6 +998,24 @@ public class PromotionService {
         } catch (JacksonException | IllegalArgumentException exception) {
             throw new BizException("PROMOTION_SNAPSHOT_PAYLOAD_INVALID", "促销快照内容解析失败");
         }
+    }
+
+    private StoredPromotionSnapshot loadOrderCouponSnapshot(String userId, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(promotionSnapshotNo)) {
+            return null;
+        }
+        String snapshotNo = promotionSnapshotNo.trim();
+        StoredPromotionSnapshot snapshot = snapshots.get(snapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(snapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(snapshotNo, snapshot);
+            }
+        }
+        if (snapshot != null) {
+            assertSnapshotUser(snapshot, userId);
+        }
+        return snapshot;
     }
 
     private void assertSnapshotUser(StoredPromotionSnapshot snapshot, String userId) {

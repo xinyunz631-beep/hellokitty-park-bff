@@ -3,6 +3,8 @@ package com.example.hellokitty.bff.order;
 import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
 import java.util.List;
 
@@ -15,6 +17,10 @@ public final class BffOrderViews {
     }
 
     public static BffOrderView order(OrderView view) {
+        return order(view, null);
+    }
+
+    public static BffOrderView order(OrderView view, PromotionOrderCouponFactsView facts) {
         if (view == null) {
             return null;
         }
@@ -35,6 +41,11 @@ public final class BffOrderViews {
                 sanitizedView.payNo(),
                 sanitizedView.paymentStatus(),
                 sanitizedView.selectedCouponNos(),
+                facts == null ? null : facts.appliedCouponNos(),
+                facts == null ? null : facts.lockedCouponNos(),
+                facts == null ? null : facts.releasedCouponNos(),
+                facts == null ? null : facts.refundReturnedCouponNos(),
+                mapRejectedCoupons(facts == null ? null : facts.rejectedCoupons()),
                 sanitizedView.contactName(),
                 sanitizedView.contactPhone(),
                 sanitizedView.remark(),
@@ -46,6 +57,20 @@ public final class BffOrderViews {
                 sanitizedView.createdAt(),
                 sanitizedView.updatedAt()
         );
+    }
+
+    private static List<BffOrderRejectedCouponView> mapRejectedCoupons(List<OrderRejectedCouponView> rejectedCoupons) {
+        if (rejectedCoupons == null) {
+            return null;
+        }
+        return rejectedCoupons.stream()
+                .map(coupon -> new BffOrderRejectedCouponView(
+                        coupon.couponNo(),
+                        coupon.reason(),
+                        coupon.unavailableReason(),
+                        coupon.status()
+                ))
+                .toList();
     }
 
     public static List<BffOrderView> orders(List<OrderView> views) {

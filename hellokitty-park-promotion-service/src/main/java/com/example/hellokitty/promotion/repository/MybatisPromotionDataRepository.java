@@ -222,6 +222,11 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo) {
+        return memberCouponMapper.selectRefundReturnOperationsByOrderNo(userId, orderNo);
+    }
+
+    @Override
     public boolean createRefundReturnOperation(
             String userId,
             String idempotencyKey,
