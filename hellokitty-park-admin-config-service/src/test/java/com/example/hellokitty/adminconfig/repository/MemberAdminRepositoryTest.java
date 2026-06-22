@@ -3,8 +3,11 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberBenefitRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberGrowthRecordRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberGrowthSchemeRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberLevelRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponHoldingRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
@@ -23,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -40,6 +44,9 @@ class MemberAdminRepositoryTest {
 
     @Test
     void createProfileExportPersistsQueuedTask() {
+        when(mapper.findProfileExportTaskByIdentity(anyString()))
+                .thenAnswer(invocation -> exportTaskRow(invocation.getArgument(0), "finished", "/api/admin-config/members/exports/download"));
+
         Map<String, Object> response = repository.createProfileExport(Map.of(
                 "exportFormat", "XLSX",
                 "filters", Map.of(
@@ -61,7 +68,7 @@ class MemberAdminRepositoryTest {
                 taskNameCaptor.capture(),
                 eq("profiles"),
                 eq("xlsx"),
-                eq("queued"),
+                eq("processing"),
                 any(OffsetDateTime.class),
                 any(OffsetDateTime.class),
                 eq("客服A"),
@@ -78,13 +85,13 @@ class MemberAdminRepositoryTest {
         assertThat(filtersCaptor.getValue()).contains("\"status\":\"active\"");
         assertThat(columnsCaptor.getValue()).contains("memberNo", "nickName", "phone");
         assertThat(response.get("taskId")).isEqualTo(taskIdCaptor.getValue());
-        assertThat(response.get("status")).isEqualTo("queued");
-        assertThat(response.get("downloadUrl")).isNull();
+        assertThat(response.get("status")).isEqualTo("finished");
+        assertThat(response.get("downloadUrl")).isEqualTo("/api/admin-config/members/exports/download");
     }
 
     @Test
     void downloadProfileExportTaskRejectsNotReadyFile() {
-        when(mapper.findProfileExportTaskByIdentity("MEM-1")).thenReturn(exportTaskRow(null));
+        when(mapper.findProfileExportTaskByIdentity("MEM-1")).thenReturn(exportTaskRow("MEM-1", "queued", null));
 
         assertThatThrownBy(() -> repository.downloadProfileExportTask("MEM-1"))
                 .isInstanceOf(BizException.class)
@@ -316,6 +323,85 @@ class MemberAdminRepositoryTest {
     }
 
     @Test
+    void findLevelsShouldFilterByMemberSchemeId() {
+        when(mapper.findMemberSchemes(null, null, 50_000, 0))
+                .thenReturn(List.of(memberSchemeRow("scheme_family", "亲子成长方案")));
+        when(mapper.findGrowthSchemeRows(null, null, null, 50_000, 0))
+                .thenReturn(List.of(growthSchemeRow("growth_default_trade", "scheme_family", List.of("L1", "L2"))));
+        when(mapper.findLevelRows(null, null, 50_000, 0))
+                .thenReturn(List.of(levelRow("L1", "入门会员"), levelRow("L9", "游客会员")));
+
+        var result = repository.findLevels(null, "scheme_family", null, 1, 20);
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.list()).singleElement().satisfies(level -> {
+            assertThat(level.levelCode()).isEqualTo("L1");
+            assertThat(level.memberSchemeIds()).containsExactly("scheme_family");
+            assertThat(level.memberSchemeNames()).containsExactly("亲子成长方案");
+        });
+    }
+
+    @Test
+    void findBenefitsShouldFilterByMemberSchemeId() {
+        when(mapper.findMemberSchemes(null, null, 50_000, 0))
+                .thenReturn(List.of(memberSchemeRow("scheme_family", "亲子成长方案")));
+        when(mapper.findGrowthSchemeRows(null, null, null, 50_000, 0))
+                .thenReturn(List.of(growthSchemeRow("growth_default_trade", "scheme_family", List.of("L1"))));
+        when(mapper.findBenefitRows(null, null, 50_000, 0))
+                .thenReturn(List.of(
+                        benefitRow("BEN-1", "L1", List.of("L1")),
+                        benefitRow("BEN-9", "L9", List.of("L9"))
+                ));
+
+        var result = repository.findBenefits(null, "scheme_family", null, 1, 20);
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.list()).singleElement().satisfies(benefit -> {
+            assertThat(benefit.benefitNo()).isEqualTo("BEN-1");
+            assertThat(benefit.memberSchemeIds()).containsExactly("scheme_family");
+            assertThat(benefit.memberSchemeNames()).containsExactly("亲子成长方案");
+        });
+    }
+
+    @Test
+    void findGrowthSchemesShouldIncludeLinkedGrowthScheme() {
+        when(mapper.findMemberSchemes(null, null, 50_000, 0))
+                .thenReturn(List.of(memberSchemeRow("scheme_family", "亲子成长方案")));
+        when(mapper.findGrowthSchemeRows(null, null, null, 50_000, 0))
+                .thenReturn(List.of(growthSchemeRow("growth_default_trade", null, List.of("L1"))));
+
+        var result = repository.findGrowthSchemes(null, "scheme_family", null, null, 1, 20);
+
+        assertThat(result.total()).isEqualTo(1);
+        assertThat(result.list()).singleElement().satisfies(scheme -> assertThat(scheme.schemeId()).isEqualTo("growth_default_trade"));
+    }
+
+    @Test
+    void schemeConfigurationShouldAggregateSchemeScopedOptions() {
+        when(mapper.findMemberSchemeByIdentity("scheme_family"))
+                .thenReturn(memberSchemeRow("scheme_family", "亲子成长方案"));
+        when(mapper.findMemberSchemes(null, null, 50_000, 0))
+                .thenReturn(List.of(memberSchemeRow("scheme_family", "亲子成长方案")));
+        when(mapper.findGrowthSchemeRows(null, null, null, 50_000, 0))
+                .thenReturn(List.of(growthSchemeRow("growth_default_trade", "scheme_family", List.of("L1"))));
+        when(mapper.findLevelRows(null, null, 50_000, 0))
+                .thenReturn(List.of(levelRow("L1", "入门会员")));
+        when(mapper.findBenefitRows(null, null, 50_000, 0))
+                .thenReturn(List.of(benefitRow("BEN-1", "L1", List.of("L1"))));
+        when(mapper.findStoreOptions(null, null, 1000))
+                .thenReturn(List.of(new MemberAdminMapper.StoreOptionRow("STORE-1", "乐园门店", "selfStore", "self")));
+
+        Map<String, Object> result = repository.schemeConfiguration("scheme_family");
+
+        assertThat(result.get("scheme")).isInstanceOf(Map.class);
+        assertThat((List<?>) result.get("levels")).hasSize(1);
+        assertThat((List<?>) result.get("benefits")).hasSize(1);
+        assertThat((List<?>) result.get("growthSchemes")).hasSize(1);
+        assertThat((List<?>) result.get("joinStores")).hasSize(1);
+        assertThat((List<?>) result.get("allStores")).hasSize(1);
+    }
+
+    @Test
     void entryItemViewSerializationShouldOmitNullNumericFields() throws Exception {
         EntryItemView view = new EntryItemView(
                 "MOCKCRM_P1_GROUP_SERVICE",
@@ -364,14 +450,14 @@ class MemberAdminRepositoryTest {
                 .contains("\"limitPerMember\":3");
     }
 
-    private MemberExportTaskRow exportTaskRow(String downloadUrl) {
+    private MemberExportTaskRow exportTaskRow(String taskId, String status, String downloadUrl) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
         return new MemberExportTaskRow(
-                "MEM-1",
+                taskId,
                 "会员档案导出-20260612160000",
                 "profiles",
                 "xlsx",
-                "queued",
+                status,
                 null,
                 null,
                 "客服A",
@@ -404,6 +490,105 @@ class MemberAdminRepositoryTest {
                 now,
                 now
         );
+    }
+
+    private MemberLevelRow levelRow(String levelCode, String levelName) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberLevelRow(
+                levelCode,
+                levelName,
+                1,
+                0L,
+                1.0,
+                365,
+                365,
+                30,
+                "retain",
+                "[]",
+                "#FFC23D",
+                null,
+                1,
+                "published",
+                "[\"miniProgram\"]",
+                now,
+                null,
+                "等级说明",
+                now
+        );
+    }
+
+    private MemberBenefitRow benefitRow(String benefitNo, String levelCode, List<String> targetLevelCodes) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberBenefitRow(
+                benefitNo,
+                levelCode,
+                writeJson(targetLevelCodes),
+                "COUPON",
+                "权益标题",
+                "权益摘要",
+                null,
+                null,
+                1,
+                "权益说明",
+                "[]",
+                "[]",
+                "autoIssue",
+                1,
+                "year",
+                30,
+                0,
+                0,
+                now,
+                "[]",
+                "[]",
+                "published",
+                "[\"miniProgram\"]",
+                now,
+                null,
+                "运营A",
+                now
+        );
+    }
+
+    private MemberGrowthSchemeRow growthSchemeRow(String schemeId, String memberSchemeId, List<String> levelCodes) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
+        return new MemberGrowthSchemeRow(
+                schemeId,
+                "成长值方案",
+                memberSchemeId,
+                memberSchemeId == null ? null : "亲子成长方案",
+                "enabled",
+                "published",
+                writeJson(levelCodes),
+                "[\"orderPaid\"]",
+                "paidAmount",
+                100L,
+                10L,
+                true,
+                1.0,
+                "never",
+                null,
+                null,
+                null,
+                null,
+                null,
+                "retain",
+                "[]",
+                "[\"miniProgram\"]",
+                now,
+                null,
+                "成长值说明",
+                "运营A",
+                now
+        );
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return new ObjectMapper().writeValueAsString(value);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private MemberProfileRow memberProfileRow(String memberNo, String phoneCountryCode, String phone) {

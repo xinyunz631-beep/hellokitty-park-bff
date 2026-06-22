@@ -49,6 +49,7 @@ public class MemberAdminService {
             String keyword,
             String levelCode,
             String memberType,
+            String memberSchemeId,
             String sourceChannel,
             Boolean legacyBound,
             String riskFlag,
@@ -56,7 +57,7 @@ public class MemberAdminService {
             int page,
             int size
     ) {
-        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, sourceChannel, legacyBound, riskFlag, status, page, size);
+        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound, riskFlag, status, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-profile-detail")
@@ -283,8 +284,8 @@ public class MemberAdminService {
     }
 
     @RateLimited(resource = "admin-config-member-benefit-list")
-    public PageResult<BenefitView> benefits(String keyword, String publishStatus, int page, int size) {
-        return memberAdminRepository.findBenefits(keyword, publishStatus, page, size);
+    public PageResult<BenefitView> benefits(String keyword, String memberSchemeId, String publishStatus, int page, int size) {
+        return memberAdminRepository.findBenefits(keyword, memberSchemeId, publishStatus, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-benefit-detail")
@@ -317,8 +318,8 @@ public class MemberAdminService {
     }
 
     @RateLimited(resource = "admin-config-member-level-list")
-    public PageResult<LevelRuleView> levels(String keyword, String publishStatus, int page, int size) {
-        return memberAdminRepository.findLevels(keyword, publishStatus, page, size);
+    public PageResult<LevelRuleView> levels(String keyword, String memberSchemeId, String publishStatus, int page, int size) {
+        return memberAdminRepository.findLevels(keyword, memberSchemeId, publishStatus, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-level-detail")
@@ -346,12 +347,13 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-growth-scheme-list")
     public PageResult<GrowthSchemeView> growthSchemes(
             String keyword,
+            String memberSchemeId,
             String schemeStatus,
             String publishStatus,
             int page,
             int size
     ) {
-        return memberAdminRepository.findGrowthSchemes(keyword, schemeStatus, publishStatus, page, size);
+        return memberAdminRepository.findGrowthSchemes(keyword, memberSchemeId, schemeStatus, publishStatus, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-growth-scheme-detail")
@@ -385,6 +387,11 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-scheme-detail")
     public Map<String, Object> scheme(String id) {
         return memberAdminRepository.scheme(id);
+    }
+
+    @RateLimited(resource = "admin-config-member-scheme-configuration")
+    public Map<String, Object> schemeConfiguration(String id) {
+        return memberAdminRepository.schemeConfiguration(id);
     }
 
     @Transactional

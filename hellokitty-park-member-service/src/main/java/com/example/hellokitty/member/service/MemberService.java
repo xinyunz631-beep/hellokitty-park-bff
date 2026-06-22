@@ -58,8 +58,8 @@ public class MemberService {
     @RateLimited(resource = "member-service-crm-center")
     public CrmMemberCenterView center(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = crmMemberRepository.findOrCreateProfile(identity);
-        List<CrmMemberLevelRuleView> levels = crmMemberRepository.findActiveLevels();
-        List<CrmMemberBenefitView> benefits = crmMemberRepository.findActiveBenefits(profile.levelCode());
+        List<CrmMemberLevelRuleView> levels = crmMemberRepository.findActiveLevels(profile.memberSchemeId(), profile.levelCode());
+        List<CrmMemberBenefitView> benefits = crmMemberRepository.findActiveBenefits(profile.memberSchemeId(), profile.levelCode());
         return new CrmMemberCenterView(profile, levels, benefits);
     }
 

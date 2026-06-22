@@ -71,6 +71,7 @@ public class MemberAdminController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String levelCode,
             @RequestParam(required = false) String memberType,
+            @RequestParam(required = false) String memberSchemeId,
             @RequestParam(required = false) String sourceChannel,
             @RequestParam(required = false) Boolean legacyBound,
             @RequestParam(required = false) String riskFlag,
@@ -81,12 +82,13 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员档案 keyword={} levelCode={} memberType={} sourceChannel={} legacyBound={} riskFlag={} status={} page={} size={}",
-                keyword, levelCode, memberType, sourceChannel, legacyBound, riskFlag, status, pageRequest.page(), pageRequest.size());
+        log.info("查询会员档案 keyword={} levelCode={} memberType={} memberSchemeId={} sourceChannel={} legacyBound={} riskFlag={} status={} page={} size={}",
+                keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound, riskFlag, status, pageRequest.page(), pageRequest.size());
         return ApiResponse.ok(memberAdminService.profiles(
                 keyword,
                 levelCode,
                 memberType,
+                memberSchemeId,
                 sourceChannel,
                 legacyBound,
                 riskFlag,
@@ -529,6 +531,7 @@ public class MemberAdminController {
     @RateLimited(resource = "admin-config-http-member-benefit-list")
     public ApiResponse<PageResult<BenefitView>> benefits(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String memberSchemeId,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
@@ -536,8 +539,8 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员权益 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, pageRequest.page(), pageRequest.size());
-        return ApiResponse.ok(memberAdminService.benefits(keyword, publishStatus, pageRequest.page(), pageRequest.size()));
+        log.info("查询会员权益 keyword={} memberSchemeId={} publishStatus={} page={} size={}", keyword, memberSchemeId, publishStatus, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.benefits(keyword, memberSchemeId, publishStatus, pageRequest.page(), pageRequest.size()));
     }
 
     @GetMapping("/benefits/{id}")
@@ -637,6 +640,7 @@ public class MemberAdminController {
     @RateLimited(resource = "admin-config-http-member-level-list")
     public ApiResponse<PageResult<LevelRuleView>> levels(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String memberSchemeId,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
@@ -644,8 +648,8 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员等级 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, pageRequest.page(), pageRequest.size());
-        return ApiResponse.ok(memberAdminService.levels(keyword, publishStatus, pageRequest.page(), pageRequest.size()));
+        log.info("查询会员等级 keyword={} memberSchemeId={} publishStatus={} page={} size={}", keyword, memberSchemeId, publishStatus, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.levels(keyword, memberSchemeId, publishStatus, pageRequest.page(), pageRequest.size()));
     }
 
     @GetMapping("/levels/{id}")
@@ -695,6 +699,7 @@ public class MemberAdminController {
     @RateLimited(resource = "admin-config-http-member-growth-scheme-list")
     public ApiResponse<PageResult<GrowthSchemeView>> growthSchemes(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String memberSchemeId,
             @RequestParam(required = false) String schemeStatus,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(defaultValue = "1") int page,
@@ -703,10 +708,11 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询成长值方案 keyword={} schemeStatus={} publishStatus={} page={} size={}",
-                keyword, schemeStatus, publishStatus, pageRequest.page(), pageRequest.size());
+        log.info("查询成长值方案 keyword={} memberSchemeId={} schemeStatus={} publishStatus={} page={} size={}",
+                keyword, memberSchemeId, schemeStatus, publishStatus, pageRequest.page(), pageRequest.size());
         return ApiResponse.ok(memberAdminService.growthSchemes(
                 keyword,
+                memberSchemeId,
                 schemeStatus,
                 publishStatus,
                 pageRequest.page(),
@@ -774,6 +780,14 @@ public class MemberAdminController {
     public ApiResponse<Map<String, Object>> scheme(@PathVariable String id) {
         log.info("查询会员方案详情 id={}", id);
         return ApiResponse.ok(memberAdminService.scheme(id));
+    }
+
+    @GetMapping("/schemes/{id}/configuration")
+    @Operation(summary = "查询会员方案聚合配置", description = "按会员方案聚合返回关联等级、成长值方案、权益和门店字典，供补录、权益发放和成长值配置联动。")
+    @RateLimited(resource = "admin-config-http-member-scheme-configuration")
+    public ApiResponse<Map<String, Object>> schemeConfiguration(@PathVariable String id) {
+        log.info("查询会员方案聚合配置 id={}", id);
+        return ApiResponse.ok(memberAdminService.schemeConfiguration(id));
     }
 
     @PostMapping("/schemes")

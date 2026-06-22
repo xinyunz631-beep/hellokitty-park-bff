@@ -671,7 +671,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；`keyword` 对完整手机号/会员编号走精确匹配，对昵称走模糊匹配；黑名单页用 `riskFlag=blacklist` |
+| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `memberSchemeId?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；`keyword` 对完整手机号/会员编号走精确匹配，对昵称走模糊匹配；黑名单页用 `riskFlag=blacklist`；传 `memberSchemeId` 时按会员方案真实过滤 |
 | 会员档案 | GET | `/api/admin-config/members/profiles/lookup` | query `keyword?`, `memberNo?`, `phoneCountryCode?`, `phone?`, `cardNo?` | `ProfileLookupView` | 会员补录/线下开卡前置查询；至少传一个查询条件；命中返回 `exists/canCreate=false/suggestedAction/targetMemberNo/targetPhone/targetJoinStoreId/targetJoinStoreName/targetCards` 等目标会员信息，未命中返回 `exists=false/canCreate=true/suggestedAction=create` |
 | 会员档案 | POST | `/api/admin-config/members/profiles` | `ProfileCreateRequest`：`phone`, `phoneCountryCode?`, `cardNo?`, `memberNo?`, `memberSchemeId?`, `memberSchemeName?`, `levelCode?`, `joinStoreId?`, `joinStoreName?`, `sourceChannel=offlineManual?`, `supplementMode?`, `targetMemberNo?`, `openCard?`, `cardSchemeId?`, `cardSchemeName?`, `cardType?`, `autoGenerateCardNo?`, `operatorReason?`, `remark?`, `operator?` | `ProfileView` / 业务错误 | 会员补录/线下开卡真实写入 `crm_member_profile`；重复会员且 `supplementMode=supplementCard` 时可给目标会员补主卡，未传卡号且 `autoGenerateCardNo=true` 时后端生成卡号 |
 | 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产、交易摘要、储值流水、卡状态流水、权益领取记录和风险标签；`couponHoldings/transactionRecords/pointsRecords` 会额外补 `orderNoDisplay`，成长值记录列表会补 `bizNoDisplay` 供前端直接展示别名列；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
@@ -693,23 +693,24 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 会员黑名单 | GET | `/api/admin-config/members/blacklist` | query `keyword?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<BlacklistView>` | `status=active/all` 由 `crm_member_profile.blacklist_flag=true` 派生当前黑名单；`status=removed` 从 `removeBlacklist` 操作日志返回移出历史 |
 | 会员黑名单 | POST | `/api/admin-config/members/blacklist` | `{ memberNo, reason?, remark?, operatorName? }` | `ProfileView` | 复用 profile operation `blacklist` 写入会员档案和操作日志；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员黑名单 | PATCH | `/api/admin-config/members/blacklist/{memberNo}/remove` | `{ reason?, remark?, operatorName? }` | `ProfileView` | 复用 profile operation `removeBlacklist` 写入会员档案和操作日志；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
-| 会员权益 | GET | `/api/admin-config/members/benefits` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<BenefitView>` | 分页查询会员权益、适用等级、关联券模板和发放批次 |
+| 会员权益 | GET | `/api/admin-config/members/benefits` | query `keyword?`, `memberSchemeId?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<BenefitView>` | 分页查询会员权益、适用等级、关联券模板和发放批次；列表和详情补充 `memberSchemeIds/memberSchemeNames` 归属快照，传 `memberSchemeId` 时按会员方案真实过滤 |
 | 会员权益 | GET | `/api/admin-config/members/benefits/{id}` | path `id=benefitNo` | `BenefitView` | 查询会员权益详情 |
 | 会员权益 | POST | `/api/admin-config/members/benefits` | `BenefitUpsertRequest` | `BenefitView` | 新增会员权益 |
 | 会员权益 | PUT | `/api/admin-config/members/benefits/{id}` | `BenefitUpsertRequest` | `BenefitView` | 编辑会员权益 |
 | 会员权益 | POST | `/api/admin-config/members/benefits/{id}/grant` | JSON `BenefitGrantRequest` 或 `multipart/form-data`: `file?`, `fileName?`, `needRegister?`, `allowRegister?`, `memberSchemeId?`, `memberSchemeName?`, `cardLevelCode?`, `cardLevelName?`, `storeId?`, `storeName?`, `shopId?`, `shopName?`, `grantReason?`, `operatorRemark?`, `remark?`, `operator?` | `BenefitView` | multipart 会解析名单并同步追加 `claimRecords/grantBatches`，批次返回 `finished/partialFinished/failed` 和成功失败统计；JSON 无名单时批次返回 failed |
-| 等级积分 | GET | `/api/admin-config/members/levels` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<LevelRuleView>` | 分页查询会员等级、成长值门槛、积分倍率和保级规则 |
+| 等级积分 | GET | `/api/admin-config/members/levels` | query `keyword?`, `memberSchemeId?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<LevelRuleView>` | 分页查询会员等级、成长值门槛、积分倍率和保级规则；列表和详情补充 `memberSchemeIds/memberSchemeNames` 归属快照，传 `memberSchemeId` 时按会员方案真实过滤 |
 | 等级积分 | GET | `/api/admin-config/members/levels/{id}` | path `id=levelCode` | `LevelRuleView` | 查询会员等级详情 |
 | 等级积分 | POST | `/api/admin-config/members/levels` | `LevelRuleUpsertRequest` | `LevelRuleView` | 新增会员等级 |
 | 等级积分 | PUT | `/api/admin-config/members/levels/{id}` | `LevelRuleUpsertRequest` | `LevelRuleView` | 编辑会员等级 |
 | 成长值记录 | GET | `/api/admin-config/members/growth` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<GrowthRecordView>` | 分页查询成长值和积分流水 |
-| 成长值方案 | GET | `/api/admin-config/members/growth-schemes` | query `keyword?`, `schemeStatus?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<GrowthSchemeView>` | 分页查询成长值方案和入账规则 |
+| 成长值方案 | GET | `/api/admin-config/members/growth-schemes` | query `keyword?`, `memberSchemeId?`, `schemeStatus?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<GrowthSchemeView>` | 分页查询成长值方案和入账规则；传 `memberSchemeId` 时同时命中 `member_scheme_id` 直属方案和会员方案 `growthPolicy.linkedGrowthSchemeId` 关联方案 |
 | 成长值方案 | GET | `/api/admin-config/members/growth-schemes/{id}` | path `id=schemeId` | `GrowthSchemeView` | 查询成长值方案详情 |
 | 成长值方案 | POST | `/api/admin-config/members/growth-schemes` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 新增成长值方案 |
 | 成长值方案 | PUT | `/api/admin-config/members/growth-schemes/{id}` | `GrowthSchemeUpsertRequest` | `GrowthSchemeView` | 编辑成长值方案 |
 | 成长值方案 | PATCH | `/api/admin-config/members/growth-schemes/{id}/status` | `{ "schemeStatus": "enabled", "operator": "admin" }` | `GrowthSchemeView` | 启停成长值方案 |
 | 会员方案 | GET | `/api/admin-config/members/schemes` | query `keyword?`, `schemeStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberScheme>` | 分页查询单品牌会员方案 |
 | 会员方案 | GET | `/api/admin-config/members/schemes/{id}` | path `id=schemeId` | `MemberScheme` | 查询会员方案详情 |
+| 会员方案 | GET | `/api/admin-config/members/schemes/{id}/configuration` | path `id=schemeId` | `{ scheme, levels, benefits, growthSchemes, joinStores, allStores }` | 按会员方案聚合返回关联等级、权益、成长值方案和门店字典，供补录、批量权益发放、资产调账等页面联动 |
 | 会员方案 | POST | `/api/admin-config/members/schemes` | `{ schemeName, schemeStatus, effectiveAt, expiredAt?, growthPolicy, pointsPolicy, downgradePolicy, benefitGrantPolicy, operatorName? }` | `MemberScheme` | 新增会员方案；`schemeId` 可省略由后端生成 |
 | 会员方案 | PUT | `/api/admin-config/members/schemes/{id}` | 同 POST | `MemberScheme` | 编辑会员方案 |
 | 会员码 | GET | `/api/admin-config/members/codes` | query `keyword?`, `page/current=1`, `size/pageSize=20` | `PageResult<CodeRecordView>` | 查询会员码展示令牌和近 20 条核销流水 |
