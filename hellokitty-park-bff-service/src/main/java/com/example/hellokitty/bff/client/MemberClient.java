@@ -12,6 +12,8 @@ import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -39,6 +41,12 @@ public interface MemberClient extends ModuleStatusClient {
 
     @PostMapping("/crm/center")
     ApiResponse<CrmMemberCenterView> center(@RequestBody CrmMemberIdentity identity);
+
+    @PostMapping("/crm/growth")
+    ApiResponse<CrmMemberGrowthView> growth(@RequestBody CrmMemberIdentity identity);
+
+    @PostMapping("/crm/growth/records")
+    ApiResponse<List<CrmMemberGrowthRecordView>> growthRecords(@RequestBody CrmMemberIdentity identity);
 
     @PostMapping("/crm/addresses")
     ApiResponse<List<CrmMemberAddressView>> addresses(@RequestBody CrmMemberIdentity identity);

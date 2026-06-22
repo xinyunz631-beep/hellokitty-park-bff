@@ -11,6 +11,11 @@ import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberGrowthLevelView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthMemberView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRuleSectionView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -232,6 +237,26 @@ public class CrmMemberRepository {
         );
         writeList(redisKey, benefits);
         return benefits;
+    }
+
+    public CrmMemberGrowthView growth(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        List<CrmMemberLevelRuleView> levels = findActiveLevels();
+        List<CrmMemberGrowthRecordView> growthRecords = growthRecords(profile.memberNo(), 20);
+        return new CrmMemberGrowthView(
+                "",
+                blankToNull(profile.avatarUrl()),
+                new CrmMemberGrowthMemberView(profile.levelCode(), profile.growthValue()),
+                mapGrowthLevels(levels),
+                buildGrowthRuleIntro(profile, levels),
+                buildGrowthRuleSections(levels),
+                growthRecords
+        );
+    }
+
+    public List<CrmMemberGrowthRecordView> growthRecords(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        return growthRecords(profile.memberNo(), 100);
     }
 
     public List<CrmMemberAddressView> findAddresses(CrmMemberIdentity identity) {
@@ -866,6 +891,77 @@ public class CrmMemberRepository {
                 rs.getString("description"),
                 rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private List<CrmMemberGrowthLevelView> mapGrowthLevels(List<CrmMemberLevelRuleView> levels) {
+        return levels.stream()
+                .map(level -> new CrmMemberGrowthLevelView(
+                        level.levelCode(),
+                        level.levelNo(),
+                        level.levelName(),
+                        level.growthThreshold(),
+                        blankToNull(level.badgeColor())
+                ))
+                .toList();
+    }
+
+    private List<String> buildGrowthRuleIntro(CrmMemberProfileView profile, List<CrmMemberLevelRuleView> levels) {
+        List<String> intro = new ArrayList<>();
+        intro.add("成长值达到对应等级门槛后立即升级，等级门槛以当前会员等级配置为准。");
+        levels.stream()
+                .filter(level -> level.growthThreshold() > profile.growthValue())
+                .findFirst()
+                .ifPresentOrElse(
+                        nextLevel -> intro.add("当前成长值 " + profile.growthValue()
+                                + "，距离" + nextLevel.levelName()
+                                + "还差 " + Math.max(0L, nextLevel.growthThreshold() - profile.growthValue()) + "。"),
+                        () -> intro.add("当前成长值已达到最高等级门槛。")
+                );
+        return intro;
+    }
+
+    private List<CrmMemberGrowthRuleSectionView> buildGrowthRuleSections(List<CrmMemberLevelRuleView> levels) {
+        return levels.stream()
+                .map(level -> new CrmMemberGrowthRuleSectionView(
+                        level.levelCode(),
+                        level.levelName(),
+                        growthRuleContent(level)
+                ))
+                .toList();
+    }
+
+    private String growthRuleContent(CrmMemberLevelRuleView level) {
+        StringBuilder content = new StringBuilder("成长值达到 ")
+                .append(level.growthThreshold())
+                .append(" 可升级为")
+                .append(level.levelName())
+                .append("。");
+        if (StringUtils.hasText(level.description())) {
+            content.append(level.description().trim());
+        }
+        return content.toString();
+    }
+
+    private List<CrmMemberGrowthRecordView> growthRecords(String memberNo, int limit) {
+        return jdbcTemplate.query(
+                """
+                        SELECT record_id, title, biz_type, COALESCE(growth_value, 0) AS growth_value, occurred_at
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND COALESCE(growth_value, 0) <> 0
+                         ORDER BY occurred_at DESC, id DESC
+                         LIMIT ?
+                        """,
+                (rs, rowNum) -> new CrmMemberGrowthRecordView(
+                        rs.getString("record_id"),
+                        firstText(rs.getString("title"), rs.getString("biz_type"), "成长值变动"),
+                        rs.getLong("growth_value"),
+                        rs.getObject("occurred_at", OffsetDateTime.class)
+                ),
+                memberNo,
+                limit
         );
     }
 

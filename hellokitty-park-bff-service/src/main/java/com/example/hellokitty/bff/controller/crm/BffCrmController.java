@@ -5,6 +5,8 @@ import com.example.hellokitty.bff.crm.BffCrmLegacyMemberBindView;
 import com.example.hellokitty.bff.crm.BffCrmMemberAddressView;
 import com.example.hellokitty.bff.crm.BffCrmMemberCenterView;
 import com.example.hellokitty.bff.crm.BffCrmMemberCodeView;
+import com.example.hellokitty.bff.crm.BffCrmGrowthRecordView;
+import com.example.hellokitty.bff.crm.BffCrmGrowthView;
 import com.example.hellokitty.bff.crm.BffCrmMemberProfileView;
 import com.example.hellokitty.bff.crm.BffCrmViews;
 import com.example.hellokitty.bff.mall.BffMallFavoriteService;
@@ -18,6 +20,8 @@ import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
@@ -62,6 +66,22 @@ public class BffCrmController {
     public ApiResponse<BffCrmMemberCenterView> center(@AuthenticationPrincipal AuthenticatedUser user) {
         log.info("bff.crm.center platform={} appId={}", user.platform(), user.appId());
         return mapCenterResponse(memberClient.center(identity(user)), mallFavoriteCount(user));
+    }
+
+    @GetMapping("/growth")
+    @RateLimited(resource = "bff-crm-growth")
+    @Operation(summary = "查询成长值聚合数据", description = "返回小程序成长值首页和明细页共用的会员摘要、等级说明和最近流水。")
+    public ApiResponse<BffCrmGrowthView> growth(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.growth platform={} appId={}", user.platform(), user.appId());
+        return mapGrowthResponse(memberClient.growth(identity(user)));
+    }
+
+    @GetMapping("/growth/records")
+    @RateLimited(resource = "bff-crm-growth-records")
+    @Operation(summary = "查询成长值流水", description = "返回当前会员的真实成长值流水，按发生时间倒序。")
+    public ApiResponse<List<BffCrmGrowthRecordView>> growthRecords(@AuthenticationPrincipal AuthenticatedUser user) {
+        log.info("bff.crm.growth.records platform={} appId={}", user.platform(), user.appId());
+        return mapGrowthRecordsResponse(memberClient.growthRecords(identity(user)));
     }
 
     @GetMapping("/profile")
@@ -220,6 +240,32 @@ public class BffCrmController {
                 response.code(),
                 response.message(),
                 BffCrmViews.address(response.data())
+        );
+    }
+
+    private ApiResponse<BffCrmGrowthView> mapGrowthResponse(ApiResponse<CrmMemberGrowthView> response) {
+        if (response == null) {
+            return ApiResponse.failure("CRM_MEMBER_GROWTH_UNAVAILABLE", "成长值服务暂不可用");
+        }
+        return new ApiResponse<>(
+                response.success(),
+                response.code(),
+                response.message(),
+                BffCrmViews.growth(response.data())
+        );
+    }
+
+    private ApiResponse<List<BffCrmGrowthRecordView>> mapGrowthRecordsResponse(
+            ApiResponse<List<CrmMemberGrowthRecordView>> response
+    ) {
+        if (response == null) {
+            return ApiResponse.failure("CRM_MEMBER_GROWTH_RECORD_UNAVAILABLE", "成长值流水服务暂不可用");
+        }
+        return new ApiResponse<>(
+                response.success(),
+                response.code(),
+                response.message(),
+                BffCrmViews.growthRecords(response.data())
         );
     }
 

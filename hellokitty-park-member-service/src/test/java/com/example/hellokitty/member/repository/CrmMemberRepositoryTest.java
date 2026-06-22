@@ -1,5 +1,7 @@
 package com.example.hellokitty.member.repository;
 
+import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -10,6 +12,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.OffsetDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,6 +53,106 @@ class CrmMemberRepositoryTest {
                 org.mockito.ArgumentMatchers.argThat(sql -> sql.contains("item_type = 'EXCHANGE'") && !sql.contains("COUPON")),
                 any(RowMapper.class),
                 eq("ITEM_EXCHANGE_1")
+        );
+    }
+
+    @Test
+    void buildGrowthRuleIntroShouldDescribeNextLevelGap() throws Exception {
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                mock(StringRedisTemplate.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        Method method = CrmMemberRepository.class.getDeclaredMethod(
+                "buildGrowthRuleIntro",
+                CrmMemberProfileView.class,
+                List.class
+        );
+        method.setAccessible(true);
+
+        @SuppressWarnings("unchecked")
+        List<String> intro = (List<String>) method.invoke(repository, profile(680), List.of(
+                level("L1", "初级会员", 1, 0, "欢迎加入会员体系"),
+                level("L2", "中级会员", 2, 6000, "享受更多权益")
+        ));
+
+        assertThat(intro).containsExactly(
+                "成长值达到对应等级门槛后立即升级，等级门槛以当前会员等级配置为准。",
+                "当前成长值 680，距离中级会员还差 5320。"
+        );
+    }
+
+    @Test
+    void buildGrowthRuleSectionsShouldAppendLevelDescription() throws Exception {
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                mock(StringRedisTemplate.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        Method method = CrmMemberRepository.class.getDeclaredMethod("buildGrowthRuleSections", List.class);
+        method.setAccessible(true);
+
+        @SuppressWarnings("unchecked")
+        List<Object> sections = (List<Object>) method.invoke(repository, List.of(
+                level("L3", "高级会员", 3, 30000, "可参与专属活动")
+        ));
+
+        assertThat(sections).singleElement().satisfies(section -> {
+            assertThat(section).hasFieldOrPropertyWithValue("id", "L3");
+            assertThat(section).hasFieldOrPropertyWithValue("title", "高级会员");
+            assertThat(section).hasFieldOrPropertyWithValue("content", "成长值达到 30000 可升级为高级会员。可参与专属活动");
+        });
+    }
+
+    private CrmMemberProfileView profile(long growthValue) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
+        return new CrmMemberProfileView(
+                "MBR_1",
+                "WECHAT",
+                "wx-app",
+                "external-user",
+                "测试用户",
+                "https://example.com/avatar.png",
+                "13800000000",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "L1",
+                "初级会员",
+                1,
+                "#FFC23D",
+                null,
+                growthValue,
+                "L2",
+                "中级会员",
+                6000L,
+                0,
+                0,
+                0L,
+                "ENABLED",
+                now,
+                now
+        );
+    }
+
+    private CrmMemberLevelRuleView level(String levelCode, String levelName, int levelNo, long growthThreshold, String description) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
+        return new CrmMemberLevelRuleView(
+                levelCode,
+                levelName,
+                levelNo,
+                growthThreshold,
+                "#FFD54F",
+                null,
+                levelNo,
+                "ENABLED",
+                description,
+                now,
+                now
         );
     }
 }

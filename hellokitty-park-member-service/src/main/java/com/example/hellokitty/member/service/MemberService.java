@@ -13,6 +13,8 @@ import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
@@ -59,6 +61,16 @@ public class MemberService {
         List<CrmMemberLevelRuleView> levels = crmMemberRepository.findActiveLevels();
         List<CrmMemberBenefitView> benefits = crmMemberRepository.findActiveBenefits(profile.levelCode());
         return new CrmMemberCenterView(profile, levels, benefits);
+    }
+
+    @RateLimited(resource = "member-service-crm-growth")
+    public CrmMemberGrowthView growth(CrmMemberIdentity identity) {
+        return crmMemberRepository.growth(identity);
+    }
+
+    @RateLimited(resource = "member-service-crm-growth-records")
+    public List<CrmMemberGrowthRecordView> growthRecords(CrmMemberIdentity identity) {
+        return crmMemberRepository.growthRecords(identity);
     }
 
     @RateLimited(resource = "member-service-crm-addresses")
