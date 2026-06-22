@@ -248,8 +248,8 @@ X-Body-Sha256
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |
 | 订单售后 | POST | `/api/bff/orders/{orderNo}/aftersales` | 登录+签名 | `AftersaleSubmitRequest` | `OrderOperationResponse` | 提交商城订单售后申请；BFF 收口申请原因、备注和退款调用 |
-| 订单售后 | GET | `/api/bff/orders/aftersales` | 登录 | 无 | `AftersaleListData` | 返回当前会员商城售后记录列表 |
-| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/progress` | 登录 | path `orderNo`, query `typeText?`, `reasonText?` | `AftersaleProgressData` | 返回商城订单售后进度页所需的结构化数据 |
+| 订单售后 | GET | `/api/bff/orders/aftersales` | 登录 | 无 | `AftersaleListData` | 返回当前会员订单中心退款/售后同口径记录列表；`records[]` 覆盖三业态 `REFUND_REQUESTED/REFUNDING/PART_REFUNDED/REFUNDED/AFTER_SALE/CANCELED/CANCELLED/CLOSED`，不再只返回商城 `REFUNDING/REFUNDED`；`tabs[]` 仍为 `all/processing/refund` |
+| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/progress` | 登录 | path `orderNo`, query `typeText?`, `reasonText?` | `AftersaleProgressData` | 返回售后列表记录的进度页结构化数据；申请/提交售后仍仅支持商城订单，但进度展示支持售后列表返回的票务、商城、酒店退款/取消/关闭终态订单 |
 | 订单物流 | GET | `/api/bff/orders/{orderNo}/logistics` | 登录 | path `orderNo` | `LogisticsData` | 返回商城订单物流详情页所需的结构化数据 |
 | 订单评价 | GET | `/api/bff/orders/reviews/draft` | 登录 | query `orderNo`, `itemId?` | `ReviewDraftData` | 返回商城订单评价草稿，只包含当前 token 用户可评价的真实订单商品 |
 | 订单评价 | POST | `/api/bff/orders/reviews` | 登录+签名 | `CreateOrderReviewRequest` | `CreateOrderReviewResponse` | 提交商城订单评价，写入后台审核表并进入待审核状态 |
