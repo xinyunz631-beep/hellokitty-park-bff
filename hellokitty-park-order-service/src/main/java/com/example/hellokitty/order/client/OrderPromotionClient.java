@@ -24,4 +24,7 @@ public interface OrderPromotionClient {
 
     @PostMapping("/release")
     ApiResponse<Map<String, Object>> release(@RequestBody Map<String, Object> request);
+
+    @PostMapping("/coupons/refund-return")
+    ApiResponse<Map<String, Object>> refundReturnCoupons(@RequestBody Map<String, Object> request);
 }
