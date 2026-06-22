@@ -195,6 +195,40 @@ public interface HotelAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    long countInventoryAuditLogs(
+            @Param("hotelId") String hotelId,
+            @Param("roomTypeId") String roomTypeId,
+            @Param("ratePlanId") String ratePlanId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate
+    );
+
+    List<HotelInventoryAuditLogRow> findInventoryAuditLogRows(
+            @Param("hotelId") String hotelId,
+            @Param("roomTypeId") String roomTypeId,
+            @Param("ratePlanId") String ratePlanId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    int insertInventoryAuditLog(
+            @Param("auditNo") String auditNo,
+            @Param("batchNo") String batchNo,
+            @Param("inventoryNo") String inventoryNo,
+            @Param("hotelId") String hotelId,
+            @Param("roomTypeId") String roomTypeId,
+            @Param("ratePlanId") String ratePlanId,
+            @Param("inventoryDate") LocalDate inventoryDate,
+            @Param("action") String action,
+            @Param("beforeText") String beforeText,
+            @Param("afterText") String afterText,
+            @Param("remark") String remark,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     long countRules(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus
@@ -337,6 +371,27 @@ public interface HotelAdminMapper {
             String restrictionReason,
             String operator,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record HotelInventoryAuditLogRow(
+            String id,
+            String auditNo,
+            String batchNo,
+            String inventoryNo,
+            String hotelId,
+            String hotelName,
+            String roomTypeId,
+            String roomTypeTitle,
+            String ratePlanId,
+            String ratePlanTitle,
+            LocalDate inventoryDate,
+            String action,
+            String beforeText,
+            String afterText,
+            String operator,
+            OffsetDateTime operatedAt,
+            String remark
     ) {
     }
 

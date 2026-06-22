@@ -2,8 +2,13 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.hotel.HotelBookingRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelBookingRuleView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryAuditLogView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryBatchUpdateResult;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventorySaleabilityCheckRequest;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventorySaleabilityCheckView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelProfileUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelProfileView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelRoomUpsertRequest;
@@ -101,6 +106,30 @@ public class HotelAdminService {
     @RateLimited(resource = "admin-config-hotel-inventory-update")
     public HotelInventoryDayView updateInventoryDay(String id, HotelInventoryDayUpdateRequest request) {
         return hotelAdminRepository.updateInventoryDay(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-hotel-inventory-batch")
+    public HotelInventoryBatchUpdateResult updateInventoryBatch(HotelInventoryBatchUpdateRequest request) {
+        return hotelAdminRepository.updateInventoryBatch(request);
+    }
+
+    @RateLimited(resource = "admin-config-hotel-inventory-audit")
+    public PageResult<HotelInventoryAuditLogView> inventoryAuditLogs(
+            String hotelId,
+            String roomTypeId,
+            String ratePlanId,
+            String startDate,
+            String endDate,
+            int page,
+            int size
+    ) {
+        return hotelAdminRepository.findInventoryAuditLogs(hotelId, roomTypeId, ratePlanId, startDate, endDate, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-hotel-inventory-saleability")
+    public HotelInventorySaleabilityCheckView checkInventorySaleability(HotelInventorySaleabilityCheckRequest request) {
+        return hotelAdminRepository.checkInventorySaleability(request);
     }
 
     @RateLimited(resource = "admin-config-hotel-rule-list")

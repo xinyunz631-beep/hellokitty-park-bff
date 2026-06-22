@@ -645,6 +645,9 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 房型套餐 | PATCH | `/api/admin-config/hotel/rooms/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `HotelRoomView` | 变更房型套餐发布状态 |
 | 房态库存 | GET | `/api/admin-config/hotel/inventory` | query `hotelId?`, `roomTypeId?`, `ratePlanId?`, `startDate?`, `endDate?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelInventoryDayView>` | 查询日期价格、库存、满房、停售和入住限制；未持久化日期会按房型价规合成默认日历行 |
 | 房态库存 | PUT | `/api/admin-config/hotel/inventory/{id}` | `HotelInventoryDayUpdateRequest` | `HotelInventoryDayView` | 编辑单日价格、市场价、总库存、安全线、停售、最少/最多入住晚数 |
+| 房态库存 | POST | `/api/admin-config/hotel/inventory/batch` | `HotelInventoryBatchUpdateRequest` | `HotelInventoryBatchUpdateResult` | 按日期范围、星期、房型和价规批量处理价格、库存、停售、关到关离和连住限制 |
+| 房态日志 | GET | `/api/admin-config/hotel/inventory/audit` | query `hotelId?`, `roomTypeId?`, `ratePlanId?`, `startDate?`, `endDate?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelInventoryAuditLogView>` | 查询真实房态调整日志，不再要求前端用当前库存行拼装假日志 |
+| 校验可售 | POST | `/api/admin-config/hotel/inventory/saleability-check` | `HotelInventorySaleabilityCheckRequest` | `HotelInventorySaleabilityCheckView` | 后端按日期库存、停售、关到关离和价规状态返回可售结果、限制标签和试算金额 |
 | 入住规则 | GET | `/api/admin-config/hotel/rules` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<HotelBookingRuleView>` | 分页查询入住人数、联系人、发票、取消规则和核验方式 |
 | 入住规则 | POST | `/api/admin-config/hotel/rules` | `HotelBookingRuleUpsertRequest` | `HotelBookingRuleView` | 新增入住和取消规则 |
 | 入住规则 | PUT | `/api/admin-config/hotel/rules/{id}` | `HotelBookingRuleUpsertRequest` | `HotelBookingRuleView` | 编辑入住和取消规则 |
@@ -655,6 +658,10 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `HotelProfileView` 对齐前端 `HotelProfile`：包含 `hotelId/hotelName/label/heroTitle/heroSubtitle/address/areaText/latitude/longitude/locationName/locationAddress/introText/introRichText/phoneNumber/galleryImages/checkInTimeText/checkOutTimeText/bookingWindowDays/maxNights/maxRooms/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
 - `HotelRoomView` 对齐前端 `HotelRoomType`，并额外返回 `hotelId` 便于房态和后台联动；`ratePlans` 聚合自独立 `admin_hotel_rate_plan` 表。
 - `HotelInventoryDayView.inventoryId` 为房态库存编辑 ID，格式为 `hotelId~roomTypeId~ratePlanId~date`，前端 PUT 时原样放入 path。
+- `HotelInventoryBatchUpdateRequest` 对齐 `hkp-admin` 当前批量房态表单：`priceMode=keep/set/increase/decrease`、`marketPriceMode=keep/set/clear`、`stockMode=keep/set/increase/decrease`；后端会把 `remark` 同步写入限制原因和审计备注。
+- `HotelInventoryBatchUpdateResult` 返回 `affectedDays/affectedItems/batchNo/warnings[]`；没有匹配到房态时不会伪造成功数据。
+- `HotelInventoryAuditLogView` 返回 `auditId/batchNo/inventoryId/date/bizObject/action/beforeText/afterText/operator/operatedAt/remark`，其中 `bizObject` 已拼好 `酒店 / 房型 / 价规 / 日期`，前端日志页可直接展示。
+- `HotelInventorySaleabilityCheckView` 返回 `available/unavailableReason/roomCount/nightCount/totalAmount/minAvailableStock/nights[]`；`nights[]` 每晚含 `date/price/availableStock/totalStock/saleStatus/restrictionTags/missingInventory`。
 - `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
 - `saleStatus`/价规 `status` 支持 `onSale`、`offSale`、`soldOut`、`notStarted`、`restricted`。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_HOTEL_*` 对应 API 权限。
