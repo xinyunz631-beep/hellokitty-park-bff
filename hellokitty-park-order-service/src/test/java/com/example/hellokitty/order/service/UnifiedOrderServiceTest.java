@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -319,7 +320,7 @@ class UnifiedOrderServiceTest {
                 "0",
                 "success",
                 "",
-                Map.of("voucherCode", "ZTB-TK-001", "orderCode", "TKT202606220001", "subOrderCode", "LINE-1")
+                Map.of("orderCode", "TKT202606220001")
         ));
 
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
@@ -332,8 +333,14 @@ class UnifiedOrderServiceTest {
                 Map.of()
         ));
 
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 2
+                        && request.ticketOrders().stream().allMatch(ticket -> ticket.quantity() == 1)
+                        && request.ticketOrders().get(0).orderCode().equals("TKT202606220001-LINE-1-1")
+                        && request.ticketOrders().get(1).orderCode().equals("TKT202606220001-LINE-1-2")
+        ));
         verify(lifecycleMapper).insertTicketInstance(
-                eq("ZTB-TK-001"),
+                eq("TKT202606220001-LINE-1-1"),
                 eq("TKT202606220001"),
                 eq("LINE-1"),
                 eq("PROD-1"),
@@ -351,9 +358,9 @@ class UnifiedOrderServiceTest {
                 any(),
                 any(),
                 eq("unused"),
-                eq("ZTB-TK-001"),
-                eq(2),
-                eq(2),
+                eq("TKT202606220001-LINE-1-1"),
+                eq(1),
+                eq(1),
                 eq(0),
                 eq("none"),
                 eq("wechat"),
@@ -364,7 +371,54 @@ class UnifiedOrderServiceTest {
         );
         verify(lifecycleMapper).insertTicketInstanceOperationLog(
                 any(String.class),
-                eq("ZTB-TK-001"),
+                eq("TKT202606220001-LINE-1-1"),
+                eq("TKT202606220001"),
+                eq("issue"),
+                eq("success"),
+                eq("thirdparty"),
+                eq("zhiyoubao"),
+                eq(""),
+                eq(null),
+                eq("unused"),
+                eq("ZHIYOUBAO_ISSUE"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any()
+        );
+        verify(lifecycleMapper).insertTicketInstance(
+                eq("TKT202606220001-LINE-1-2"),
+                eq("TKT202606220001"),
+                eq("LINE-1"),
+                eq("PROD-1"),
+                eq("PARK-TICKET"),
+                eq("乐园门票"),
+                eq("SKU-1"),
+                eq("成人票"),
+                eq(""),
+                eq("张*"),
+                eq("张*"),
+                eq("138****0000"),
+                eq("3101********5678"),
+                any(String.class),
+                eq(java.time.LocalDate.of(2026, 6, 30)),
+                any(),
+                any(),
+                eq("unused"),
+                eq("TKT202606220001-LINE-1-2"),
+                eq(1),
+                eq(1),
+                eq(0),
+                eq("none"),
+                eq("wechat"),
+                eq(""),
+                any(),
+                any(String.class),
+                eq("order-service")
+        );
+        verify(lifecycleMapper, times(2)).insertTicketInstanceOperationLog(
+                any(String.class),
+                any(String.class),
                 eq("TKT202606220001"),
                 eq("issue"),
                 eq("success"),
