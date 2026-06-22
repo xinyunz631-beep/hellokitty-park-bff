@@ -4,28 +4,35 @@
 
 - UAT 现有酒店套票价规 `rate_family_ticket_bundle`、`rate_suite_ticket_bundle` 已配置门票权益，但订单链路此前只会创建 `HOTEL` 主订单。
 - 结果是酒店支付成功后只有酒店履约和深大上报，不会自动走票务履约，因此也不会生成门票票码或二维码。
-- 当前需求是酒店套票支付完成后同时落两笔订单：
-  - 1 笔 `HOTEL` 主订单
-  - 1 笔系统自动创建的 `TICKET` 子订单
+- 业务最新确认：当前酒店套票只需要推送深大，不需要调用智游宝；门票子单能力要保留，但必须挂运行时开关，默认关闭，等后续业务真正接入时再开启。
 
 ## 变更内容
 
 1. `order-service` 在酒店订单支付成功、执行酒店履约前，会读取酒店房型价规中的 `benefitItems[]`：
    - 仅识别 `benefitType=ticket`
    - 使用 `productCode/skuId` 或 `linkedObjectId` 回退映射成真实票务商品
-2. 若存在门票权益，后端自动创建一笔 `sceneType=TICKET` 子单：
+2. 新增运行时开关：
+   - `hellokitty.order.hotel-package.ticket-order-enabled`
+   - 默认值：`false`
+   - 当前 UAT：关闭
+3. 仅当开关开启且存在门票权益时，后端才自动创建一笔 `sceneType=TICKET` 子单：
    - `context.sourceSceneType=HOTEL`
    - `context.sourceOrderNo=<酒店主订单号>`
    - `payableAmountCent=0`
    - 使用系统内置 bypass 支付完成支付态推进
-3. 子单创建后直接复用既有票务履约链路：
+4. 开关开启时，子单创建后直接复用既有票务履约链路：
    - 生成票码实例
    - 走智游宝出票/退票
    - 产出门票二维码能力
-4. 酒店主订单退款时：
+5. 开关关闭时：
+   - 酒店主订单只继续走 `HOTEL_BOOKING`
+   - 只推送深大 `uploadBill`
+   - 不创建 `TICKET` 子单
+   - 不调用智游宝
+6. 仅当开关开启时，酒店主订单退款才会：
    - 若关联门票子单已使用，整单退款会被阻断
    - 若门票未使用，后端先级联退款门票子单，再继续酒店主单退款
-5. 直接对自动创建的门票子单发起退款会被拒绝：
+7. 直接对自动创建的门票子单发起退款会被拒绝：
    - `ORDER_REFUND_NOT_ALLOWED`
    - `酒店套票门票请在酒店订单发起退款`
 
@@ -50,21 +57,23 @@
   - `skuId=ratePlanId`
   - `attributes.roomTypeId/checkInDate/checkOutDate`
 - 前端不需要新增“门票套票子单”的创建、支付或确认逻辑。
-- 订单中心、详情页如果后续要展示这笔门票子单，可通过后端子单 `context.sourceOrderNo` 关联酒店主单。
+- 当前 UAT 开关关闭，前端下单、支付、订单详情都会只看到酒店主单。
+- 订单中心、详情页如果后续要展示这笔门票子单，可在业务开启开关后通过后端子单 `context.sourceOrderNo` 关联酒店主单。
 
 ## 验证要点
 
-1. 支付酒店套票后，数据库应同时出现：
+1. 当前 UAT 开关关闭时，支付酒店套票后数据库只应出现：
    - 1 笔 `HTL...` 酒店主单
-   - 1 笔 `TKT...` 门票子单，且 `contextPayload.sourceOrderNo=<HTL...>`
-2. 门票子单应存在：
+   - 不新增 `TKT...` 门票子单
+2. 当前 UAT 开关关闭时，酒店主单仍应存在：
+   - `HOTEL_BOOKING` 履约
+   - 深大 `uploadBill` 成功记录
+3. 若后续业务开启开关，再回归验证：
+   - `HTL...` 主单 + `TKT...` 子单
    - `park_order_fulfillment.fulfillment_type=TICKET`
    - `admin_ticket_instance` 或票务实例记录
    - 智游宝出票日志
-3. 酒店主单仍应存在：
-   - `HOTEL_BOOKING` 履约
-   - 深大 `uploadBill` 成功记录
-4. 退款酒店主单时：
+4. 开关开启后的退款链路：
    - 未用票：级联退子票，再退酒店
    - 已用票：阻断整单退款
 
@@ -75,11 +84,12 @@
 
 ## UAT 验证建议
 
-1. 选 `rate_suite_ticket_bundle / 花园套房乐园套票` 重新支付下单。
-2. 回查酒店主单对应是否新增：
-   - `TKT...` 子单
-   - 门票票码实例
-   - 智游宝出票成功日志
-3. 对酒店主单发起退款，确认：
-   - 门票子单自动退款
-   - 酒店主单继续走深大退款
+1. 当前 UAT 先保持 `hellokitty.order.hotel-package.ticket-order-enabled=false`。
+2. 选 `rate_suite_ticket_bundle / 花园套房乐园套票` 重新支付下单，确认：
+   - 只生成酒店主单
+   - 不生成门票子单
+   - 深大上报成功
+3. 若后续业务确认接入智游宝，再打开开关并回归：
+   - 自动拆单
+   - 智游宝出票
+   - 级联退款

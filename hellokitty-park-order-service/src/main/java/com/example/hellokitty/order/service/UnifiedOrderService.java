@@ -112,6 +112,8 @@ public class UnifiedOrderService {
 
     private final String shendaDefaultStorageCode;
 
+    private final boolean hotelPackageTicketOrderEnabled;
+
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
             OrderLifecycleMapper lifecycleMapper,
@@ -120,6 +122,7 @@ public class UnifiedOrderService {
             OrderThirdPartyService thirdPartyService,
             ObjectMapper objectMapper,
             @Value("${hellokitty.order.zhiyoubao.order-status-callback-url:}") String zhiyoubaoOrderStatusCallbackUrl,
+            @Value("${hellokitty.order.hotel-package.ticket-order-enabled:false}") boolean hotelPackageTicketOrderEnabled,
             @Value("${hellokitty.order.shenda.default-location-code:PARK}") String shendaDefaultLocationCode,
             @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode
     ) {
@@ -130,6 +133,7 @@ public class UnifiedOrderService {
         this.thirdPartyService = thirdPartyService;
         this.objectMapper = objectMapper;
         this.zhiyoubaoOrderStatusCallbackUrl = zhiyoubaoOrderStatusCallbackUrl;
+        this.hotelPackageTicketOrderEnabled = hotelPackageTicketOrderEnabled;
         this.shendaDefaultLocationCode = shendaDefaultLocationCode;
         this.shendaDefaultStorageCode = shendaDefaultStorageCode;
     }
@@ -1454,6 +1458,9 @@ public class UnifiedOrderService {
             OrderLifecycleMapper.OrderRow hotelOrder,
             List<OrderLifecycleMapper.OrderItemRow> hotelItems
     ) {
+        if (!hotelPackageTicketOrderEnabled) {
+            return;
+        }
         List<OrderSubmitItem> ticketItems = hotelPackageTicketItems(hotelOrder, hotelItems);
         if (ticketItems.isEmpty()) {
             return;

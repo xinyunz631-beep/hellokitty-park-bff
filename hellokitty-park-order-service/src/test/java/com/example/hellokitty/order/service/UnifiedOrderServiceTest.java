@@ -8,6 +8,7 @@ import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
@@ -480,6 +481,7 @@ class UnifiedOrderServiceTest {
                 thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
+                true,
                 "PARK",
                 "PARK"
         );
@@ -602,6 +604,81 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldSkipHotelPackageTicketChildWhenSwitchDisabled() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService, false);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 18, 55, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "HTL20260622185500TEST01",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "HOTEL",
+                "PAYING",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L4",
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "QUOTE20260622185500A1",
+                "",
+                "[]",
+                "PAY20260622185500A1",
+                "NONE",
+                "NONE",
+                "张信云",
+                "13451896732",
+                "",
+                "{\"hotelName\":\"Hello Kitty Park 主题度假酒店\"}",
+                null,
+                paidAt.minusMinutes(10),
+                paidAt.minusMinutes(1)
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty 花园套房",
+                "room_kitty_suite",
+                "HKP-HOTEL-001",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"room_kitty_suite\",\"ratePlanId\":\"rate_suite_ticket_bundle\",\"benefitItems\":[{\"benefitType\":\"ticket\",\"productCode\":\"10033\",\"skuId\":\"10033_standard\"}]}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("HTL20260622185500TEST01")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("HTL20260622185500TEST01"),
+                eq("PAY20260622185500A1"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("HTL20260622185500TEST01")).thenReturn(List.of(item));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260622185500A1",
+                "HTL20260622185500TEST01",
+                "WECHAT",
+                "WX-HOTEL-TEST-1",
+                100L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper, never()).findLinkedChildOrderForUpdate("HTL20260622185500TEST01", "TICKET");
+        verify(thirdPartyService, never()).sendZhiyoubaoCode(any());
+        verify(thirdPartyService).uploadShendaBill(any());
+    }
+
+    @Test
     void zhiyoubaoCallbackShouldSyncExistingTicketInstanceUsage() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
@@ -706,6 +783,7 @@ class UnifiedOrderServiceTest {
                 mock(OrderThirdPartyService.class),
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
+                true,
                 "PARK",
                 "PARK"
         );
@@ -724,6 +802,27 @@ class UnifiedOrderServiceTest {
                 thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
+                true,
+                "PARK",
+                "PARK"
+        );
+    }
+
+    private UnifiedOrderService service(
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderThirdPartyService thirdPartyService,
+            boolean hotelPackageTicketOrderEnabled
+    ) {
+        return new UnifiedOrderService(
+                mock(OrderCatalogMapper.class),
+                lifecycleMapper,
+                promotionClient,
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                hotelPackageTicketOrderEnabled,
                 "PARK",
                 "PARK"
         );
