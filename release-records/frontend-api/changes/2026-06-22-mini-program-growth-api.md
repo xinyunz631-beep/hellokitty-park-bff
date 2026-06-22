@@ -4,8 +4,8 @@
 
 - 日期：2026-06-22
 - 分支：uat
-- 提交：以本次 uat 提交为准
-- 发布环境：未发布
+- 提交：`12b18f7`
+- 发布环境：UAT
 - 影响端：小程序
 - 变更类型：新增
 
@@ -48,10 +48,18 @@
 
 ## 验证记录
 
-- 环境：本地
+- 环境：本地、UAT
 - 请求：
   - `mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service,hellokitty-park-member-service -am compile`
   - `mvn -q -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-bff-service -am -Dtest=BffCrmViewsTest test`
   - `mvn -q -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-member-service -am -Dtest=CrmMemberRepositoryTest test`
+  - `curl -i --http1.1 -m 20 https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - `curl -i --http1.1 -m 20 https://hellokitty-uat.yoursite.xin/api/bff/crm/growth`
+  - `curl -i --http1.1 -m 20 https://hellokitty-uat.yoursite.xin/api/bff/crm/growth/records`
 - 结果：编译通过；两组定向测试通过。首次未加 `-Dsurefire.failIfNoSpecifiedTests=false` 时，上游 `hellokitty-park-common` 因无匹配测试名触发 surefire 基线失败，重跑后通过。
-- 备注：本次仅完成代码、测试和 push，不做部署
+- 备注：
+  - `2026-06-22` 已通过服务器侧 Jenkins job shell fallback 随 `member,bff,order` 发布到 UAT；发布时 Jenkins 主机工作区运行基线为 `4ac97c5`，其中已包含成长值接口提交 `12b18f7`
+  - 外部 `GET /bff/actuator/health` 返回 `200 UP`，`traceId=4195a3fcf622480cb6ad3a2ea04e1289`
+  - 匿名 `GET /api/bff/crm/growth` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=11841ca093a644e8ab9501c73cd15652`
+  - 匿名 `GET /api/bff/crm/growth/records` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=a2d7763929d7404fac9e4abe4b7a7121`
+  - 本窗口未持有登录态会员样例，真实成长值数据回读待后续补测

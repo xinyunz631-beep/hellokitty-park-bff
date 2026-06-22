@@ -2,6 +2,8 @@
 
 - 日期：2026-06-22
 - 分支：uat
+- 提交：`4ac97c5`、`6b01873`、`ac10234`
+- 发布环境：UAT
 - 影响端：后端管理平台
 - 变更类型：行为变更
 
@@ -48,6 +50,14 @@
 
 ## 本地验证
 
-- 计划执行：
+- 请求：
   - `~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest,OrderLifecycleMapperXmlTest -Dsurefire.failIfNoSpecifiedTests=false test`
   - `~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -DskipTests compile`
+- 结果：
+  - 初次票务实例同步提交为 `4ac97c5`
+  - 后续旧窗口误将 `origin/uat` 推到缺失 `OrderPromotionClient.refundReturnCoupons(...)` 的坏头 `da803b8`
+  - `6b01873` 已补回缺失客户端方法，`ac10234` 追加 `UnifiedOrderServiceTest` 补强；`compile` 与定向 `test` 均通过
+  - `2026-06-22` 已通过服务器侧 Jenkins job shell fallback 单独补发 `order`，把在线运行与 `origin/uat` 重新对齐
+  - 外部 `GET /bff/actuator/health` 返回 `200 UP`，`traceId=4195a3fcf622480cb6ad3a2ea04e1289`
+  - 匿名 `GET /api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `401 AUTH_TOKEN_MISSING` 而非 `500`，`traceId=9365295034a04df4bee7025f05ffdcd4`
+  - 当前缺的仍是真实同单 `orderNo/ticketNo` 业务样本回读，不是后端接口缺失
