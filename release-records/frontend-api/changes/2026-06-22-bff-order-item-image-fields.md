@@ -36,4 +36,15 @@
 - 本地单测覆盖历史订单快照缺图片字段时动态回填 `imageUrl/imageSrc/mainImageUrl`。
 - 本地命令：
   - `~/.local/bin/mvn -q -DskipTests=false -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest test`
-- UAT 发布和登录态订单回读待发布后补充。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `order`，提交 `cd49ad3`。
+- UAT 外部健康检查：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - 返回 `200 UP`，traceId=`2622b5a6fa49417dbd1f39ce1e8a4a08`
+- UAT 外部订单分页鉴权边界：
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&page=1&pageSize=1`
+  - 未登录返回 `401 AUTH_TOKEN_MISSING`，traceId=`b054d7e549474d9188ad30765a810db6`
+- UAT 机内订单服务真实订单回读：
+  - `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=3`
+  - 票务单 `TKT2026062213245143ADB640` 返回 `items[0].attributes.imageUrl/imageSrc/mainImageUrl=https://hellokitty-uat.yoursite.xin/ng/ticket/mock-20260610/ticket_adult.jpg`
+  - 酒店单 `HTL20260622131802A50AD3BD` 返回 `items[0].attributes.imageUrl/imageSrc/mainImageUrl=https://hellokitty-uat.yoursite.xin/ng/hotel/mock-20260610/hotel_room_suite.jpg`
+  - 样例图片 `https://hellokitty-uat.yoursite.xin/ng/ticket/mock-20260610/ticket_adult.jpg` 返回 `200 OK`
