@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -269,6 +270,92 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any()
         );
+    }
+
+    @Test
+    void handlePaymentPaidShouldRefundReturnCouponsWhenTicketIssueFailsAfterPromotionConfirmed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                mock(OrderCatalogMapper.class),
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                "PARK",
+                "PARK"
+        );
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 13, 15, 26, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202606221259444A3BD06F",
+                "ob7513ehZvREFvnwKYzabnc3168k",
+                "TICKET",
+                "PAYING",
+                "WECHAT",
+                "WECHAT",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "QUOTE20260622125944541969a264",
+                "PROMO20260622125944a627dbbf88",
+                "[\"CP2026062212000001\"]",
+                "PAY202606221315081a711578090e",
+                "LOCKED",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
+                paidAt.minusMinutes(1),
+                paidAt.minusMinutes(16),
+                paidAt.minusMinutes(1)
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11150",
+                "TICKET",
+                "六月当日成人票（2026）",
+                "ticket",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"visitDate\":\"2026-06-22\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606221259444A3BD06F")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("TKT202606221259444A3BD06F"),
+                eq("PAY202606221315081a711578090e"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606221259444A3BD06F")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of()));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of("payRefundNo", "PR202606220001")));
+        when(thirdPartyService.sendZhiyoubaoCode(any()))
+                .thenThrow(new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", "智游宝出票失败"));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY202606221315081a711578090e",
+                "TKT202606221259444A3BD06F",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                1L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(promotionClient).confirm(any());
+        verify(promotionClient).refundReturnCoupons(any());
+        verify(promotionClient, never()).release(any());
     }
 
     @Test
