@@ -13,6 +13,8 @@ import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -93,6 +95,20 @@ public class MemberController {
     public ApiResponse<CrmMemberCenterView> center(@Valid @RequestBody CrmMemberIdentity identity) {
         log.info("member.crm.center platform={} appId={}", identity.platform(), identity.appId());
         return ApiResponse.ok(memberService.center(identity));
+    }
+
+    @PostMapping("/crm/growth")
+    @Operation(summary = "查询成长值聚合", description = "返回小程序成长值首页和明细页共用的会员摘要、等级规则、规则说明和最近流水。")
+    public ApiResponse<CrmMemberGrowthView> growth(@Valid @RequestBody CrmMemberIdentity identity) {
+        log.info("member.crm.growth platform={} appId={}", identity.platform(), identity.appId());
+        return ApiResponse.ok(memberService.growth(identity));
+    }
+
+    @PostMapping("/crm/growth/records")
+    @Operation(summary = "查询成长值流水", description = "返回当前会员的真实成长值流水，按发生时间倒序。")
+    public ApiResponse<List<CrmMemberGrowthRecordView>> growthRecords(@Valid @RequestBody CrmMemberIdentity identity) {
+        log.info("member.crm.growth.records platform={} appId={}", identity.platform(), identity.appId());
+        return ApiResponse.ok(memberService.growthRecords(identity));
     }
 
     /**
