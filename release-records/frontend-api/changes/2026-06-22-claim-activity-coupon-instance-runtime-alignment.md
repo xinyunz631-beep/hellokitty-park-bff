@@ -25,8 +25,14 @@
 
 - `~/.local/bin/mvn -q -pl hellokitty-park-bff-service,hellokitty-park-promotion-service -am -DskipTests compile`
 - `~/.local/bin/mvn -q -pl hellokitty-park-promotion-service -am -Dtest=PromotionServiceTest,MybatisPromotionDataRepositoryTest -Dsurefire.failIfNoSpecifiedTests=false test`
-- 待本次 `promotion,bff` 发布后补：
-  - 匿名 `GET /api/admin-config/status`
-  - 匿名 `GET /bff/actuator/health`
-  - 匿名 `POST /api/bff/promotion/coupons/claim` 鉴权边界
-  - 真实登录态 `activityId` 领券后，用同一 `couponNo/activityId` 回查后台券实例列表、统计和详情
+- 运行时代码提交：`4a6ac79 fix(multi): 补齐领券活动同源券实例闭环`
+- UAT 发布：服务器侧 Jenkins job shell fallback，模块 `promotion,bff`
+- UAT 内网健康：
+  - `promotion:8082` 返回 `{"groups":["liveness","readiness"],"status":"UP"}`
+  - `bff:8080` 返回 `{"groups":["liveness","readiness"],"status":"UP"}`
+  - `supervisorctl status` 显示 `hellokitty-promotion`、`hellokitty-bff` 均为 `RUNNING`
+- UAT 外网健康：`GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`traceId=e15a1797122444578022d77228ba2534`
+- UAT 外网状态：`GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`traceId=39ebbccd9ffe499a9c2a2ee7975c091a`
+- UAT 鉴权边界：匿名 `POST https://hellokitty-uat.yoursite.xin/api/bff/promotion/coupons/claim` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=c3d5abacaa644f91b6bd18bc14e445d1`
+- UAT 公开只读路由：匿名 `GET https://hellokitty-uat.yoursite.xin/api/admin-config/mini-program/marketing/claim-activities/SMOKE-NOT-EXISTS` 返回业务 `400 ADMIN_MARKETING_RECORD_NOT_FOUND`，`traceId=fda4df9fdf5347c6af56f87eb27d4987`
+- 真实登录态 `activityId` 领券后，用同一 `couponNo/activityId` 回查后台券实例列表、统计和详情的业务样本，仍待后续补测
