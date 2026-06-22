@@ -54,4 +54,16 @@
   - 已取消酒店订单可以读取售后进度，不再被商城场景校验拦截
 - 本地命令：
   - `~/.local/bin/mvn -q -DskipTests=false -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-bff-service -am -Dtest=BffOrderAftersaleServiceTest,BffOrderControllerTest test`
-- UAT 发布后补充真实登录态回读证据。
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `bff`，提交 `a0e8fe8`。
+- UAT 外部健康检查：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - 返回 `200 UP`，traceId=`06fac35e19744ef68df78de4bddab29d`
+- UAT 外部订单售后鉴权边界：
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/aftersales`
+  - 未登录返回 `401 AUTH_TOKEN_MISSING`，traceId=`6d8efe4af6c3496d8a70ed23e508676a`
+- UAT 真实登录态只读复验：
+  - `GET /api/bff/orders/aftersales`
+  - 返回 `200 success=true`，`tabs[all].count=32`，`records.length=32`，traceId=`a666eefd03f84d70bf4d22bbe5c67594`
+  - 首屏包含票务已退款、酒店已退款、酒店已取消、商城已取消记录，`statusText` 分别按真实状态返回 `已退款/已取消`
+  - `GET /api/bff/orders/HTL202606220236418262F8D0/aftersales/progress`
+  - 返回 `200 success=true`，`statusText=已取消`，进度包含 `订单已终止`，traceId=`f6d67a93f5c74dd1a2c856901261e5b9`
