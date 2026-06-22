@@ -1,9 +1,13 @@
 package com.example.hellokitty.order.service;
 
+import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
@@ -14,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -175,13 +180,204 @@ class UnifiedOrderServiceTest {
                 .isEqualTo(List.of("CP001"));
     }
 
+    @Test
+    void handlePaymentPaidShouldInsertTicketInstanceForZhiyoubaoTicket() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", paidAt.minusMinutes(5));
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                6800L,
+                2,
+                13600L,
+                "{\"visitDate\":\"2026-06-30\",\"productCode\":\"PARK-TICKET\",\"skuId\":\"SKU-1\",\"skuName\":\"成人票\",\"zhiyoubaoGoodsCode\":\"ZTB-GOODS-1\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(eq("TKT202606220001"), eq("PAYNO-1"), eq("WECHAT"), eq(paidAt))).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("voucherCode", "ZTB-TK-001", "orderCode", "TKT202606220001", "subOrderCode", "LINE-1")
+        ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).insertTicketInstance(
+                eq("ZTB-TK-001"),
+                eq("TKT202606220001"),
+                eq("LINE-1"),
+                eq("PROD-1"),
+                eq("PARK-TICKET"),
+                eq("乐园门票"),
+                eq("SKU-1"),
+                eq("成人票"),
+                eq(""),
+                eq("张*"),
+                eq("张*"),
+                eq("138****0000"),
+                eq("3101********5678"),
+                any(String.class),
+                eq(java.time.LocalDate.of(2026, 6, 30)),
+                any(),
+                any(),
+                eq("unused"),
+                eq("ZTB-TK-001"),
+                eq(2),
+                eq(2),
+                eq(0),
+                eq("none"),
+                eq("wechat"),
+                eq(""),
+                any(),
+                any(String.class),
+                eq("order-service")
+        );
+        verify(lifecycleMapper).insertTicketInstanceOperationLog(
+                any(String.class),
+                eq("ZTB-TK-001"),
+                eq("TKT202606220001"),
+                eq("issue"),
+                eq("success"),
+                eq("thirdparty"),
+                eq("zhiyoubao"),
+                eq(""),
+                eq(null),
+                eq("unused"),
+                eq("ZHIYOUBAO_ISSUE"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any()
+        );
+    }
+
+    @Test
+    void zhiyoubaoCallbackShouldSyncExistingTicketInstanceUsage() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 22, 11, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "ZTB-TK-001",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"ticketCode\":\"ZTB-TK-001\"}}",
+                null
+        );
+        OrderLifecycleMapper.TicketInstanceRow existing = new OrderLifecycleMapper.TicketInstanceRow(
+                "ZTB-TK-001",
+                "TKT202606220001",
+                "乐园门票",
+                "unused",
+                2,
+                2,
+                0,
+                "none"
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                6800L,
+                2,
+                13600L,
+                "{\"visitDate\":\"2026-06-30\"}"
+        );
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback(eq("TKT202606220001"), eq("LINE-1"), eq("ZTB-TK-001")))
+                .thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findTicketInstanceByTicketNo("ZTB-TK-001")).thenReturn(existing);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+
+        service.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
+                "TKT202606220001",
+                "LINE-1",
+                "ZTB-TK-001",
+                "ZTB-TK-001",
+                "checking",
+                "checking",
+                "checking",
+                1,
+                2,
+                Map.of("source", "CALLBACK", "verifyPoint", "Gate-A")
+        ));
+
+        verify(lifecycleMapper).updateTicketInstanceState(
+                eq("ZTB-TK-001"),
+                eq("partiallyUsed"),
+                eq(1),
+                eq(1),
+                eq("none"),
+                eq("zhiyoubao"),
+                any(),
+                any(String.class),
+                eq("order-service"),
+                any()
+        );
+        verify(lifecycleMapper).insertTicketInstanceOperationLog(
+                any(String.class),
+                eq("ZTB-TK-001"),
+                eq("TKT202606220001"),
+                eq("verify"),
+                eq("success"),
+                eq("thirdparty"),
+                eq("zhiyoubao"),
+                eq("zhiyoubao"),
+                eq("unused"),
+                eq("partiallyUsed"),
+                eq("ZHIYOUBAO_CALLBACK"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any()
+        );
+    }
+
     private UnifiedOrderService service(OrderLifecycleMapper lifecycleMapper) {
+        return service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderThirdPartyService.class));
+    }
+
+    private UnifiedOrderService service(
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderThirdPartyService thirdPartyService
+    ) {
         return new UnifiedOrderService(
                 mock(OrderCatalogMapper.class),
                 lifecycleMapper,
-                mock(OrderPromotionClient.class),
+                promotionClient,
                 mock(OrderPayClient.class),
-                mock(OrderThirdPartyService.class),
+                thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
                 "PARK",
@@ -217,6 +413,40 @@ class UnifiedOrderServiceTest {
                 "13800000000",
                 "",
                 "{}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow ticketOrderRow(
+            String orderStatus,
+            String fulfillmentStatus,
+            String refundStatus,
+            OffsetDateTime updatedAt
+    ) {
+        return new OrderLifecycleMapper.OrderRow(
+                "TKT202606220001",
+                "external-user-1",
+                "TICKET",
+                orderStatus,
+                "WECHAT",
+                "WECHAT",
+                13600L,
+                0L,
+                0L,
+                0L,
+                13600L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY202606220001",
+                fulfillmentStatus,
+                refundStatus,
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
                 updatedAt.minusMinutes(10),
                 updatedAt.minusHours(1),
                 updatedAt

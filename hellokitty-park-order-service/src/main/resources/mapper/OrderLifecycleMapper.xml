@@ -367,6 +367,14 @@
          ORDER BY id ASC
     </select>
 
+    <select id="findTicketInstanceByTicketNo" resultMap="TicketInstanceRowMap">
+        SELECT ticket_no, order_no, product_name, status, total_use_times, remaining_use_times, used_times, refund_status
+          FROM admin_ticket_instance
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
+
     <select id="findTicketFulfillmentForCallback" resultMap="FulfillmentRowMap">
         SELECT fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
                vendor, vendor_order_no, voucher_code, voucher_payload::text AS voucher_payload, error_message
@@ -423,6 +431,22 @@
                refunded_at = #{now},
                updated_by = #{operator},
                updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateTicketInstanceState">
+        UPDATE admin_ticket_instance
+           SET status = #{status},
+               remaining_use_times = #{remainingUseTimes},
+               used_times = #{usedTimes},
+               refund_status = COALESCE(#{refundStatus}, refund_status),
+               verify_point = COALESCE(#{verifyPoint}, verify_point),
+               last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at),
+               extra_payload = CAST(#{extraPayload} AS jsonb),
+               updated_by = #{operator},
+               updated_at = #{updatedAt},
                version = version + 1
          WHERE ticket_no = #{ticketNo}
            AND deleted = FALSE
