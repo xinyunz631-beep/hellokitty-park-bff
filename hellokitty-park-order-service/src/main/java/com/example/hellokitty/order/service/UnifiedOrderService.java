@@ -2726,7 +2726,14 @@ public class UnifiedOrderService {
             return List.of();
         }
         try {
-            return List.copyOf(objectMapper.readValue(json, STRING_LIST_TYPE));
+            List<String> values = objectMapper.readValue(json, STRING_LIST_TYPE);
+            if (values == null || values.isEmpty()) {
+                return List.of();
+            }
+            return values.stream()
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .toList();
         } catch (JacksonException exception) {
             throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
         }

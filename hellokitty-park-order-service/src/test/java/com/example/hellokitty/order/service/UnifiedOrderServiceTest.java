@@ -131,6 +131,50 @@ class UnifiedOrderServiceTest {
                 .hasMessageContaining("当前订单不是商城订单");
     }
 
+    @Test
+    void listShouldIgnoreNullSelectedCouponNos() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 22, 3, 10, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "HTL202606220001",
+                "external-user-1",
+                "HOTEL",
+                "PENDING_PAYMENT",
+                "WECHAT",
+                "WECHAT",
+                9800L,
+                0L,
+                0L,
+                0L,
+                9800L,
+                "quote-2",
+                "promotion-2",
+                "[null,\"CP001\",\" \"]",
+                "PAY202606220002",
+                "NONE",
+                "NONE",
+                "李四",
+                "13900000000",
+                "",
+                "{}",
+                null,
+                updatedAt.minusMinutes(30),
+                updatedAt
+        );
+
+        when(lifecycleMapper.countUserOrders("external-user-1", "HOTEL")).thenReturn(1L);
+        when(lifecycleMapper.findUserOrderNos("external-user-1", "HOTEL", 20, 0))
+                .thenReturn(List.of("HTL202606220001"));
+        when(lifecycleMapper.findOrder("external-user-1", "HTL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of());
+
+        assertThat(service.list("external-user-1", "HOTEL", 1, 20).list())
+                .singleElement()
+                .extracting(order -> order.selectedCouponNos())
+                .isEqualTo(List.of("CP001"));
+    }
+
     private UnifiedOrderService service(OrderLifecycleMapper lifecycleMapper) {
         return new UnifiedOrderService(
                 mock(OrderCatalogMapper.class),
