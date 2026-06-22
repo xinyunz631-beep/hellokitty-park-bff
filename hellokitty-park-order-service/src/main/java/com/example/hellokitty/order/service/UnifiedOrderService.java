@@ -1967,7 +1967,11 @@ public class UnifiedOrderService {
                 context.get("idNo"),
                 context.get("cardNo"),
                 ticketCertificateNo(items),
-                certificateNoFromTravelerSummary(context.get("travelerSummary"))
+                certificateNoFromTravelerSummary(context.get("travelerSummary")),
+                lifecycleMapper.findMemberCertificateNo(
+                        firstNonBlank(row.externalUserId(), row.userId()),
+                        firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))
+                )
         );
         if (!StringUtils.hasText(certificateNo)) {
             throw new BizException("ORDER_TICKET_CERTIFICATE_NO_MISSING", "票务履约缺少身份证号");

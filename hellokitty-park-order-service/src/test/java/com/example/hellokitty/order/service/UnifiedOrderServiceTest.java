@@ -25,6 +25,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -377,6 +378,92 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any()
         );
+    }
+
+    @Test
+    void handlePaymentPaidShouldFallbackCertificateNoFromMemberProfileForHotelPackageChildTicket() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 18, 12, 19, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260622181219480269A3",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "TICKET",
+                "PAID",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L4",
+                0L,
+                0L,
+                0L,
+                0L,
+                0L,
+                "QUOTE20260622180431A1",
+                "",
+                "[]",
+                "BYPASS_HOTELPKG20260622181219B7DC0888",
+                "NONE",
+                "NONE",
+                "张信云",
+                "13451896732",
+                "",
+                "{\"sourceSceneType\":\"HOTEL\",\"sourceOrderNo\":\"HTL202606221804311C8D486C\"}",
+                paidAt,
+                paidAt.minusMinutes(8),
+                paidAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "10033",
+                "TICKET",
+                "花园套房乐园套票-成人票",
+                "ticket",
+                "brand",
+                0L,
+                1,
+                0L,
+                "{\"visitDate\":\"2026-06-22\",\"productCode\":\"10033\",\"skuId\":\"10033_standard\",\"skuName\":\"标准成人票\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT20260622181219480269A3")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("TKT20260622181219480269A3"),
+                eq("BYPASS_HOTELPKG20260622181219B7DC0888"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT20260622181219480269A3")).thenReturn(List.of(item));
+        when(lifecycleMapper.findMemberCertificateNo("ob7513fb5vN_2SF-bngc9tYyuG7Y", "13451896732"))
+                .thenReturn("310123199001015678");
+        when(thirdPartyService.sendZhiyoubaoCode(argThat(request ->
+                "310123199001015678".equals(request.certificateNo())
+        ))).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("voucherCode", "ZTB-HOTELPKG-001", "orderCode", "TKT20260622181219480269A3", "subOrderCode", "LINE-1")
+        ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "BYPASS_HOTELPKG20260622181219B7DC0888",
+                "TKT20260622181219480269A3",
+                "WECHAT",
+                "CHANNEL-TRADE-HOTELPKG-1",
+                0L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).findMemberCertificateNo("ob7513fb5vN_2SF-bngc9tYyuG7Y", "13451896732");
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                "310123199001015678".equals(request.certificateNo())
+        ));
     }
 
     @Test
