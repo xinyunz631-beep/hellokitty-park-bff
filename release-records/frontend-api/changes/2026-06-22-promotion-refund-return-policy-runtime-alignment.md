@@ -43,4 +43,17 @@
 
 ## 发布/验证
 
-- 已提交并推送后再补 UAT 发布与验证证据。
+- 已提交 `fb6e6ed fix(multi): 退款退券按模板口径进入运行时` 并推送到 `origin/uat`。
+- 已通过服务器侧 Jenkins job shell fallback 发布 `admin-config,promotion`；该 fallback 复用 Jenkins 维护的部署脚本，但不生成普通 Jenkins Web 构建号。
+- UAT 外网验证：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`traceId=dd76feb5e39c438eb07725e627585123`
+  - `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`traceId=bac518063a744990869cf8d43547743e`
+  - `POST https://hellokitty-uat.yoursite.xin/api/bff/promotion/coupons/refund-return` 匿名返回 `401 AUTH_TOKEN_MISSING`，`traceId=692f35d64da04f24aa324f4906dcfec4`
+- UAT 服务内验证：
+  - `http://127.0.0.1:8082/actuator/health`、`http://127.0.0.1:8086/actuator/health` 均返回 `{"status":"UP"}`
+  - `POST http://127.0.0.1:8082/api/promotion/coupons/refund-return` 使用空订单 smoke 请求返回 `200`，并已回出 `returnedCount/pendingReviewCount/notReturnedCount` 三组字段
+- UAT 数据库验证：
+  - 已手工执行 `V9__add_coupon_refund_return_policy.sql`
+  - `promotion_coupon_template.refund_return_policy` 列已存在
+  - `promotion_refund_return_operation.pending_review_count/pending_review_coupon_nos/not_returned_count/not_returned_coupon_nos` 四列已存在
+  - 当前 `promotion_coupon_template` 已有 `6` 条记录带 `refund_return_policy`
