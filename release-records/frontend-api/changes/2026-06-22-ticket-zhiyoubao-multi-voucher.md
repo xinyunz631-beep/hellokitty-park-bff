@@ -4,8 +4,8 @@
 
 - 日期：2026-06-22
 - 分支：uat
-- 提交：待提交
-- 发布环境：本地验证，待发布 UAT
+- 提交：`c58b9a8`
+- 发布环境：UAT
 - 影响端：小程序、hkp-mp
 - 变更类型：行为变更 / 响应数据行为修正 / 无新增路径
 
@@ -42,7 +42,16 @@
 
 ## 验证记录
 
-- 环境：本地单测
-- 请求：无真实 UAT 请求；覆盖 `handlePaymentPaidShouldInsertTicketInstanceForZhiyoubaoTicket`
-- 结果：`UnifiedOrderServiceTest` 断言数量 2 拆为 `TKT202606220001-LINE-1-1`、`TKT202606220001-LINE-1-2` 两个智游宝 `ticketOrder`，并落两条票实例
-- 备注：待提交发布后，用真实 UAT 票务订单验证 `GET /api/bff/orders/{orderNo}` 返回多条 `ticketVouchers[]`
+- 环境：本地单测 + UAT 发布后基线验证
+- 请求：
+  - `~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -DskipTests compile`
+  - `~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest,OrderLifecycleMapperXmlTest -Dsurefire.failIfNoSpecifiedTests=false test`
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - 匿名 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/TKT_SMOKE/detail`
+- 结果：
+  - `UnifiedOrderServiceTest` 断言数量 2 拆为 `TKT202606220001-LINE-1-1`、`TKT202606220001-LINE-1-2` 两个智游宝 `ticketOrder`，并落两条票实例
+  - 代码已提交 `c58b9a8` 并通过服务器侧 Jenkins job shell fallback 发布 `order`
+  - 外部 `/bff/actuator/health` 返回 `200 UP`，`traceId=d1c21ec9d4c6459a810e5d016f2cdd66`
+  - 匿名 `/api/bff/orders/TKT_SMOKE/detail` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=840a7952b2484028b02db47ef01c45b5`
+  - 内部 `http://47.99.149.184:8081/actuator/health` 返回 `200 UP`，`traceId=f7408c41722c4d0eac003775509c1b5f`
+- 备注：真实“数量大于 1”的 UAT 票务订单回读仍需业务样本补测，用于最终确认 `ticketVouchers[]` 返回多条独立票码
