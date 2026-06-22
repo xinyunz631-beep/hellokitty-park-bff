@@ -4,6 +4,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
@@ -202,10 +203,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "TKT202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "TICKET",
                 "WAIT_USE",
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 6800L,
                 0L,
                 0L,
@@ -243,10 +248,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "HTL202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "HOTEL",
                 "PENDING_PAYMENT",
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 9800L,
                 0L,
                 0L,
@@ -391,10 +400,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "TKT202606221259444A3BD06F",
                 "ob7513ehZvREFvnwKYzabnc3168k",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513ehZvREFvnwKYzabnc3168k",
                 "TICKET",
                 "PAYING",
                 "WECHAT",
                 "WECHAT",
+                "L1",
                 1L,
                 0L,
                 0L,
@@ -454,6 +467,51 @@ class UnifiedOrderServiceTest {
         verify(promotionClient).confirm(any());
         verify(promotionClient).refundReturnCoupons(any());
         verify(promotionClient, never()).release(any());
+    }
+
+    @Test
+    void refundShouldRejectHotelPackageChildTicketOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 3, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow childTicketOrder = new OrderLifecycleMapper.OrderRow(
+                "TKT202606220888",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                16800L,
+                0L,
+                16800L,
+                0L,
+                0L,
+                "quote-3",
+                "promotion-3",
+                "[]",
+                "BYPASS_HTL202606220001",
+                "WAIT_USE",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"sourceSceneType\":\"HOTEL\",\"sourceOrderNo\":\"HTL202606220001\"}",
+                now.minusMinutes(10),
+                now.minusHours(1),
+                now
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220888")).thenReturn(childTicketOrder);
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                "TKT202606220888",
+                new OrderRefundRequest(null, null, "测试退款")
+        )).isInstanceOf(BizException.class)
+                .hasMessageContaining("酒店套票门票请在酒店订单发起退款");
     }
 
     @Test
@@ -593,10 +651,14 @@ class UnifiedOrderServiceTest {
         return new OrderLifecycleMapper.OrderRow(
                 "MAL202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "MALL",
                 orderStatus,
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 6800L,
                 0L,
                 0L,
@@ -627,10 +689,14 @@ class UnifiedOrderServiceTest {
         return new OrderLifecycleMapper.OrderRow(
                 "TKT202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "TICKET",
                 orderStatus,
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 13600L,
                 0L,
                 0L,
@@ -661,10 +727,14 @@ class UnifiedOrderServiceTest {
         return new OrderLifecycleMapper.OrderRow(
                 "HTL202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "HOTEL",
                 orderStatus,
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 100L,
                 0L,
                 0L,

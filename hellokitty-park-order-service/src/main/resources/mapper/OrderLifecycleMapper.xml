@@ -8,10 +8,14 @@
         <constructor>
             <arg column="order_no" javaType="java.lang.String"/>
             <arg column="user_id" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
             <arg column="scene_type" javaType="java.lang.String"/>
             <arg column="order_status" javaType="java.lang.String"/>
             <arg column="payment_channel" javaType="java.lang.String"/>
             <arg column="channel" javaType="java.lang.String"/>
+            <arg column="member_level" javaType="java.lang.String"/>
             <arg column="original_amount_cent" javaType="_long"/>
             <arg column="freight_amount_cent" javaType="_long"/>
             <arg column="discount_amount_cent" javaType="_long"/>
@@ -89,10 +93,14 @@
     <sql id="OrderColumns">
         order_no,
         user_id,
+        platform,
+        app_id,
+        external_user_id,
         scene_type,
         order_status,
         payment_channel,
         channel,
+        member_level,
         original_amount_cent,
         freight_amount_cent,
         discount_amount_cent,
@@ -154,6 +162,31 @@
           FROM park_order
          WHERE order_no = #{orderNo}
            AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <select id="findLinkedChildOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE deleted = FALSE
+           AND context_payload -&gt;&gt; 'sourceOrderNo' = #{sourceOrderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+         ORDER BY id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLinkedChildOrderForUpdate" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE deleted = FALSE
+           AND context_payload -&gt;&gt; 'sourceOrderNo' = #{sourceOrderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+         ORDER BY id DESC
+         LIMIT 1
          FOR UPDATE
     </select>
 

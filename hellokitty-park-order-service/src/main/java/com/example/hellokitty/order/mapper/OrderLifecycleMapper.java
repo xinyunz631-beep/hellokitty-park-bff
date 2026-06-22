@@ -56,6 +56,16 @@ public interface OrderLifecycleMapper {
 
     OrderRow findOrderForUpdate(@Param("orderNo") String orderNo);
 
+    OrderRow findLinkedChildOrder(
+            @Param("sourceOrderNo") String sourceOrderNo,
+            @Param("sceneType") String sceneType
+    );
+
+    OrderRow findLinkedChildOrderForUpdate(
+            @Param("sourceOrderNo") String sourceOrderNo,
+            @Param("sceneType") String sceneType
+    );
+
     List<String> findUserOrderNos(
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,
@@ -282,10 +292,14 @@ public interface OrderLifecycleMapper {
     record OrderRow(
             String orderNo,
             String userId,
+            String platform,
+            String appId,
+            String externalUserId,
             String sceneType,
             String orderStatus,
             String paymentChannel,
             String channel,
+            String memberLevel,
             long originalAmountCent,
             long freightAmountCent,
             long discountAmountCent,

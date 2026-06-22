@@ -205,12 +205,20 @@
                 'skuId', rp.rate_plan_id,
                 'ratePlanId', rp.rate_plan_id,
                 'ratePlanTitle', rp.title,
+                'ratePlanType', rp.rate_plan_type,
                 'shendaGoodsCode', COALESCE((
                     SELECT NULLIF(benefit ->> 'shendaGoodsCode', '')
                       FROM jsonb_array_elements(rp.benefit_items) benefit
                      WHERE NULLIF(benefit ->> 'shendaGoodsCode', '') IS NOT NULL
                      LIMIT 1
                 ), ''),
+                'ticketBenefitsJson', COALESCE((
+                    SELECT jsonb_agg(benefit)
+                      FROM jsonb_array_elements(rp.benefit_items) benefit
+                     WHERE benefit ->> 'benefitType' = 'ticket'
+                ), '[]'::jsonb)::text,
+                'includedTicketIdsJson', COALESCE(rp.included_ticket_ids, '[]'::jsonb)::text,
+                'includedTicketRule', COALESCE(rp.included_ticket_rule, ''),
                 'inventoryDate', i.inventory_date::text,
                 'checkInDate', #{checkInDate}::text,
                 'checkOutDate', #{checkOutDate}::text,

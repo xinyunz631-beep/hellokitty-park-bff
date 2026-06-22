@@ -501,6 +501,9 @@ X-Body-Sha256
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
 - 酒店订单上报深大商品码时，后端会优先读取房型价规 `benefitItems[].shendaGoodsCode`；前端下单入参保持 `hotelId/roomTypeId/ratePlanId` 不变，不需要新增字段。
+- 酒店房型价规若在 `benefitItems[]` 配置 `benefitType=ticket`，酒店主订单支付成功后，后端会自动拆出一笔 `sceneType=TICKET` 的系统子单；该子单不需要前端再次支付，金额由酒店套票权益内部核销承担。
+- 酒店套票自动生成的门票子单会沿用既有票务履约链路生成票码/二维码；酒店主订单自身仍继续走酒店履约和深大上报。
+- 酒店主订单退款时，后端会先检查关联门票子单是否已使用；若门票未使用，则级联退掉门票子单后再继续酒店退款。前端仍只需要对酒店主订单发起退款，不要单独对套票子门票发起退款。
 - 票务退款先向智游宝退票，再走支付退款和本地库存/履约/订单状态更新；票务退款 payload 不包含 `shenda`，不调用深大退款。非票务退款继续保留现有深大退款上报/补偿逻辑。
 - 商米 APK 核销小程序 CRM 券不调用智游宝，核销成功时后端按实际抵扣金额上报深大券订单。
 - 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
@@ -615,6 +618,8 @@ X-Body-Sha256
 - 前端不直接调用 `/api/admin-config/hotel/**` 或 `/api/admin-config/mini-program/hotels/**`；这些是管理后台接口和 BFF 内部读取接口。
 - 酒店最终价格、连续日期库存、优惠券可用性和库存锁定以 `POST /api/bff/orders/confirm` 与 `POST /api/bff/orders` 为准，列表和房态接口只负责展示可选项。
 - 酒店下单 `OrderUnifiedRequest.sceneType` 固定传 `HOTEL`；`items[].itemId=hotelId`，`items[].skuId=ratePlanId`，`items[].attributes.roomTypeId/checkInDate/checkOutDate` 必填，`selectedCouponNos` 可传用户选择的优惠券编号。
+- 若酒店价规是含票套票，前端仍按普通酒店订单提交 `hotelId/roomTypeId/ratePlanId/checkInDate/checkOutDate`；后端会在支付成功后自动拆出门票子单，不新增前端入参。
+- 酒店套票生成的门票子单不会出现在前端下单确认流程中单独支付；票码和门票二维码通过后端自动创建的 `TICKET` 子单产出。
 
 小程序广告登录后读取规则：
 
