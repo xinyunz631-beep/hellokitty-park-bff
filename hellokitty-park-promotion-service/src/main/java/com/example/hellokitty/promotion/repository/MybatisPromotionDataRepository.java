@@ -212,6 +212,11 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus) {
+        return memberCouponMapper.markRefundReturnStatus(userId, orderNo, couponNos, refundReturnStatus);
+    }
+
+    @Override
     public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
         return memberCouponMapper.selectRefundReturnOperation(userId, idempotencyKey);
     }
@@ -239,9 +244,23 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             String idempotencyKey,
             int returnedCount,
             String returnedCouponNos,
+            int pendingReviewCount,
+            String pendingReviewCouponNos,
+            int notReturnedCount,
+            String notReturnedCouponNos,
             OffsetDateTime operatedAt
     ) {
-        memberCouponMapper.completeRefundReturnOperation(userId, idempotencyKey, returnedCount, returnedCouponNos, operatedAt);
+        memberCouponMapper.completeRefundReturnOperation(
+                userId,
+                idempotencyKey,
+                returnedCount,
+                returnedCouponNos,
+                pendingReviewCount,
+                pendingReviewCouponNos,
+                notReturnedCount,
+                notReturnedCouponNos,
+                operatedAt
+        );
     }
 
     @Override

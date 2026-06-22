@@ -116,6 +116,11 @@ public interface PromotionDataRepository {
     int refundReturnCoupons(String userId, String orderNo, List<String> couponNos);
 
     /**
+     * 退款后仅更新券返还处理状态，不直接回退已核销券。
+     */
+    int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus);
+
+    /**
      * 查询退款退券幂等记录。
      */
     PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey);
@@ -139,6 +144,10 @@ public interface PromotionDataRepository {
             String idempotencyKey,
             int returnedCount,
             String returnedCouponNos,
+            int pendingReviewCount,
+            String pendingReviewCouponNos,
+            int notReturnedCount,
+            String notReturnedCouponNos,
             OffsetDateTime operatedAt
     );
 

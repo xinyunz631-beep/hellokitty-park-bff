@@ -2764,6 +2764,7 @@ public class MarketingAdminRepository {
                 positiveOptionalInt(firstNonNull(payload.get("validDaysAfterClaim"), payload.get("validDaysAfterIssue"))),
                 targetScope,
                 targetIds,
+                promotionRefundReturnPolicy(payload),
                 trimToNull(firstText(text(payload.get("mutualGroupCode")), text(payload.get("mutexGroup")), text(payload.get("stackingPolicyId")))),
                 booleanValue(payload.get("stackable"), true) ? "STACKABLE" : "EXCLUSIVE",
                 booleanValue(payload.get("holidayAvailable"), true),
@@ -2785,6 +2786,20 @@ public class MarketingAdminRepository {
             return "FIXED";
         }
         return "afterClaim".equalsIgnoreCase(validityType) ? "AFTER_CLAIM" : "FIXED";
+    }
+
+    private String promotionRefundReturnPolicy(Map<String, Object> payload) {
+        String refundReturnPolicy = trimToNull(text(payload.get("refundReturnPolicy")));
+        if (!StringUtils.hasText(refundReturnPolicy)) {
+            return "MANUAL_REVIEW";
+        }
+        return switch (refundReturnPolicy) {
+            case "returnOnFullRefund" -> "RETURN_ON_FULL_REFUND";
+            case "noReturnAfterRedeem" -> "NO_RETURN_AFTER_REDEEM";
+            case "partialReturn" -> "PARTIAL_RETURN";
+            case "manualReview" -> "MANUAL_REVIEW";
+            default -> "MANUAL_REVIEW";
+        };
     }
 
     private String promotionTargetScope(Map<String, Object> payload) {

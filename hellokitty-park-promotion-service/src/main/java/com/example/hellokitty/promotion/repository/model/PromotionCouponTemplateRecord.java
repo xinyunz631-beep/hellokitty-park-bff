@@ -19,6 +19,7 @@ public class PromotionCouponTemplateRecord {
     private String validityType;
     private Integer validDaysAfterClaim;
     private String targetScope;
+    private String refundReturnPolicy;
     private String mutualGroupCode;
     private Boolean stackable;
     private Boolean holidayAvailable;
@@ -117,6 +118,14 @@ public class PromotionCouponTemplateRecord {
 
     public void setTargetScope(String targetScope) {
         this.targetScope = targetScope;
+    }
+
+    public String getRefundReturnPolicy() {
+        return refundReturnPolicy;
+    }
+
+    public void setRefundReturnPolicy(String refundReturnPolicy) {
+        this.refundReturnPolicy = refundReturnPolicy;
     }
 
     public String getMutualGroupCode() {

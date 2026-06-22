@@ -158,6 +158,16 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 退款后仅更新返还处理状态。
+     */
+    int markRefundReturnStatus(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo,
+            @Param("couponNos") java.util.List<String> couponNos,
+            @Param("refundReturnStatus") String refundReturnStatus
+    );
+
+    /**
      * 查询退款退券幂等记录。
      */
     PromotionRefundReturnOperationRecord selectRefundReturnOperation(
@@ -184,6 +194,10 @@ public interface PromotionMemberCouponMapper {
             @Param("idempotencyKey") String idempotencyKey,
             @Param("returnedCount") int returnedCount,
             @Param("returnedCouponNos") String returnedCouponNos,
+            @Param("pendingReviewCount") int pendingReviewCount,
+            @Param("pendingReviewCouponNos") String pendingReviewCouponNos,
+            @Param("notReturnedCount") int notReturnedCount,
+            @Param("notReturnedCouponNos") String notReturnedCouponNos,
             @Param("operatedAt") OffsetDateTime operatedAt
     );
 

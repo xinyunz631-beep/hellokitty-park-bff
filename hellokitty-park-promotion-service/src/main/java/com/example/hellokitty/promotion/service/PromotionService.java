@@ -57,6 +57,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,6 +76,20 @@ public class PromotionService {
     private static final Logger log = LoggerFactory.getLogger(PromotionService.class);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private enum RefundReturnPolicy {
+        RETURN_ON_FULL_REFUND,
+        NO_RETURN_AFTER_REDEEM,
+        MANUAL_REVIEW,
+        PARTIAL_RETURN
+    }
+
+    private record RefundReturnBuckets(
+            List<PromotionCouponAssetRecord> returnedCoupons,
+            List<PromotionCouponAssetRecord> pendingReviewCoupons,
+            List<PromotionCouponAssetRecord> notReturnedCoupons
+    ) {
+    }
 
     private final PromotionRuleEngine ruleEngine;
 
@@ -560,26 +575,55 @@ public class PromotionService {
                     request.refundNo(),
                     0,
                     List.of(),
+                    0,
+                    List.of(),
+                    0,
+                    List.of(),
                     bizTime
             );
             completeRefundReturnIdempotency(request, idempotencyKey, response);
             return response;
         }
 
-        Map<String, Long> templateCounts = usedCoupons.stream()
-                .map(PromotionCouponAssetRecord::getTemplateNo)
-                .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
-        int returned = dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), refundCouponNos);
+        RefundReturnBuckets buckets = resolveRefundReturnBuckets(usedCoupons, isPartialRefund(request.refundType()));
+        List<String> returnedCouponNos = couponNos(buckets.returnedCoupons());
+        List<String> pendingReviewCouponNos = couponNos(buckets.pendingReviewCoupons());
+        List<String> notReturnedCouponNos = couponNos(buckets.notReturnedCoupons());
+
+        int returned = returnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), returnedCouponNos);
+        int pendingReviewCount = pendingReviewCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), pendingReviewCouponNos, "pendingReview");
+        int notReturnedCount = notReturnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), notReturnedCouponNos, "notReturned");
+
         if (returned > 0) {
+            Map<String, Long> templateCounts = buckets.returnedCoupons().stream()
+                    .map(PromotionCouponAssetRecord::getTemplateNo)
+                    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
             templateCounts.forEach(dataRepository::decreaseTemplateUsedStock);
         }
-        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={}",
-                request.userId(), request.orderNo(), request.refundNo(), refundCouponNos, request.idempotencyKey(), returned);
+        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={} pendingReview={} notReturned={}",
+                request.userId(),
+                request.orderNo(),
+                request.refundNo(),
+                refundCouponNos,
+                request.idempotencyKey(),
+                returned,
+                pendingReviewCount,
+                notReturnedCount);
         PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
                 request.orderNo(),
                 request.refundNo(),
                 returned,
-                usedCoupons.stream().map(PromotionCouponAssetRecord::getCouponNo).toList(),
+                returnedCouponNos,
+                pendingReviewCount,
+                pendingReviewCouponNos,
+                notReturnedCount,
+                notReturnedCouponNos,
                 bizTime
         );
         completeRefundReturnIdempotency(request, idempotencyKey, response);
@@ -607,6 +651,10 @@ public class PromotionService {
                 operation.getRefundNo(),
                 operation.getReturnedCount() == null ? 0 : operation.getReturnedCount(),
                 readCouponNos(operation.getReturnedCouponNos()),
+                operation.getPendingReviewCount() == null ? 0 : operation.getPendingReviewCount(),
+                readCouponNos(operation.getPendingReviewCouponNos()),
+                operation.getNotReturnedCount() == null ? 0 : operation.getNotReturnedCount(),
+                readCouponNos(operation.getNotReturnedCouponNos()),
                 operation.getOperatedAt()
         );
     }
@@ -624,8 +672,64 @@ public class PromotionService {
                 idempotencyKey,
                 response.returnedCount(),
                 toJson(response.returnedCouponNos() == null ? List.of() : response.returnedCouponNos()),
+                response.pendingReviewCount(),
+                toJson(response.pendingReviewCouponNos() == null ? List.of() : response.pendingReviewCouponNos()),
+                response.notReturnedCount(),
+                toJson(response.notReturnedCouponNos() == null ? List.of() : response.notReturnedCouponNos()),
                 response.operatedAt()
         );
+    }
+
+    private RefundReturnBuckets resolveRefundReturnBuckets(
+            List<PromotionCouponAssetRecord> usedCoupons,
+            boolean partialRefund
+    ) {
+        List<PromotionCouponAssetRecord> returnedCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> pendingReviewCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> notReturnedCoupons = new ArrayList<>();
+        for (PromotionCouponAssetRecord coupon : usedCoupons) {
+            RefundReturnPolicy policy = normalizeRefundReturnPolicy(coupon.getRefundReturnPolicy());
+            switch (policy) {
+                case RETURN_ON_FULL_REFUND -> {
+                    if (partialRefund) {
+                        notReturnedCoupons.add(coupon);
+                    } else {
+                        returnedCoupons.add(coupon);
+                    }
+                }
+                case PARTIAL_RETURN -> returnedCoupons.add(coupon);
+                case MANUAL_REVIEW -> pendingReviewCoupons.add(coupon);
+                case NO_RETURN_AFTER_REDEEM -> notReturnedCoupons.add(coupon);
+            }
+        }
+        return new RefundReturnBuckets(returnedCoupons, pendingReviewCoupons, notReturnedCoupons);
+    }
+
+    private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {
+        if (!StringUtils.hasText(value)) {
+            return RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "MANUAL_REVIEW", "MANUALREVIEW" -> RefundReturnPolicy.MANUAL_REVIEW;
+            case "NO_RETURN_AFTER_REDEEM", "NORETURNAFTERREDEEM" -> RefundReturnPolicy.NO_RETURN_AFTER_REDEEM;
+            case "PARTIAL_RETURN", "PARTIALRETURN" -> RefundReturnPolicy.PARTIAL_RETURN;
+            default -> RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        };
+    }
+
+    private boolean isPartialRefund(String refundType) {
+        if (!StringUtils.hasText(refundType)) {
+            return false;
+        }
+        String normalized = refundType.trim().toUpperCase(Locale.ROOT);
+        return normalized.contains("PARTIAL");
+    }
+
+    private List<String> couponNos(List<PromotionCouponAssetRecord> coupons) {
+        return coupons.stream()
+                .map(PromotionCouponAssetRecord::getCouponNo)
+                .filter(StringUtils::hasText)
+                .toList();
     }
 
     private void assertSameRefundReturnRequest(

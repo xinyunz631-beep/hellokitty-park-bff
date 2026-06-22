@@ -23,6 +23,14 @@ public class PromotionRefundReturnOperationRecord {
 
     private String returnedCouponNos;
 
+    private Integer pendingReviewCount;
+
+    private String pendingReviewCouponNos;
+
+    private Integer notReturnedCount;
+
+    private String notReturnedCouponNos;
+
     private OffsetDateTime operatedAt;
 
     public String getUserId() {
@@ -87,6 +95,38 @@ public class PromotionRefundReturnOperationRecord {
 
     public void setReturnedCouponNos(String returnedCouponNos) {
         this.returnedCouponNos = returnedCouponNos;
+    }
+
+    public Integer getPendingReviewCount() {
+        return pendingReviewCount;
+    }
+
+    public void setPendingReviewCount(Integer pendingReviewCount) {
+        this.pendingReviewCount = pendingReviewCount;
+    }
+
+    public String getPendingReviewCouponNos() {
+        return pendingReviewCouponNos;
+    }
+
+    public void setPendingReviewCouponNos(String pendingReviewCouponNos) {
+        this.pendingReviewCouponNos = pendingReviewCouponNos;
+    }
+
+    public Integer getNotReturnedCount() {
+        return notReturnedCount;
+    }
+
+    public void setNotReturnedCount(Integer notReturnedCount) {
+        this.notReturnedCount = notReturnedCount;
+    }
+
+    public String getNotReturnedCouponNos() {
+        return notReturnedCouponNos;
+    }
+
+    public void setNotReturnedCouponNos(String notReturnedCouponNos) {
+        this.notReturnedCouponNos = notReturnedCouponNos;
     }
 
     public OffsetDateTime getOperatedAt() {
