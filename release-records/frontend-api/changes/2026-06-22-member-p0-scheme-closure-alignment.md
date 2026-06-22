@@ -4,6 +4,7 @@
 
 - 日期：2026-06-22
 - 分支：uat
+- 提交：`9855b95`
 - 发布环境：UAT
 - 影响端：后端管理平台、hkp-admin、小程序、hkp-mp
 - 变更类型：查询过滤补齐 / 响应字段补齐 / 聚合接口新增 / 会员方案范围收口
@@ -64,4 +65,11 @@
 
 ## 发布记录
 
-- 待随本次 `admin-config,member,bff` 发布到 UAT 后回填外网验证结果和 traceId。
+- 2026-06-22 已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-member-p0-scheme-closure-9855b95` 发布 `admin-config,member,bff`。
+- 服务器侧 Maven 构建 `hellokitty-park-member-service`、`hellokitty-park-admin-config-service`、`hellokitty-park-bff-service` 成功，三个服务重启后健康检查均返回 `UP`。
+- 外部 `GET /bff/actuator/health` 返回 `200 UP`，`traceId=21ee03e04a9943bdaf99d703baa58eb4`。
+- 外部 `GET /api/admin-config/status` 返回 `200 success=true`，`traceId=db0a104db42f418b859d4d257037af7d`。
+- 匿名 `GET /api/bff/crm/profile` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=66e81888612e424a99a0319c5015e2a3`。
+- 匿名 `GET /api/bff/crm/center` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=1f4c4ce2a1094d2bad3610193670870a`。
+- 匿名 `GET /api/admin-config/members/schemes/SMOKE/configuration` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`traceId=626cc12afb1f4f9a87f0f021e7e7efe6`，说明新路由已在线且控制台鉴权链正常。
+- 本窗口未持有后台和小程序登录态，`memberSchemeId` 真实过滤结果与 `profile/center` 新字段非空样例待前端或测试使用有效 token 继续补测。
