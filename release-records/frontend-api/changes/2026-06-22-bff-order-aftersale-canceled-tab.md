@@ -41,6 +41,17 @@
   - 已取消订单计入 `tabCounts.aftersale`。
   - `status=aftersale` 返回 `REFUNDED/CANCELED/CLOSED`。
   - `status=pendingReceive` 不返回取消订单。
-- UAT 发布后需用真实登录态复验：
-  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&status=aftersale&page=1&pageSize=10`
+- 本地命令：
+  - `~/.local/bin/mvn -q -Dcode.quality.skip=true -Dsurefire.failIfNoSpecifiedTests=false -pl hellokitty-park-bff-service -am -Dtest=BffOrderControllerTest test`
+  - `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-bff-service -am compile`
+- UAT 已通过服务器侧 Jenkins job shell fallback 发布 `bff`。
+- UAT 外部健康检查：
+  - `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health`
+  - 返回 `200 UP`，traceId=`f1517f1efae9451da5247083c69a3255`
+- UAT 真实登录态只读复验：
   - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/status-counts?sceneType=ALL`
+  - 返回 `200`，`total=32`，`tabCounts.aftersale=32`，`tabs[key=aftersale].count=32`，traceId=`bd85d1b319b341bab5751336f0990f03`
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&status=aftersale&page=1&pageSize=10`
+  - 返回 `200`，`total=32`，首屏订单状态包含 `REFUNDED/CANCELED`，traceId=`048bdaeb0f2f47e9851c3c08e845052a`
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&status=pendingReceive&page=1&pageSize=50`
+  - 返回 `200`，`total=0`，取消/关闭/退款终态未混入，traceId=`bfee9460c012465198ceba00d9121894`
