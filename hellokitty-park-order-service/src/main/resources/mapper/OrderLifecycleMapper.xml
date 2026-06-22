@@ -19,6 +19,7 @@
             <arg column="payable_amount_cent" javaType="_long"/>
             <arg column="quote_snapshot_no" javaType="java.lang.String"/>
             <arg column="promotion_snapshot_no" javaType="java.lang.String"/>
+            <arg column="selected_coupon_nos" javaType="java.lang.String"/>
             <arg column="pay_no" javaType="java.lang.String"/>
             <arg column="fulfillment_status" javaType="java.lang.String"/>
             <arg column="refund_status" javaType="java.lang.String"/>
@@ -26,6 +27,7 @@
             <arg column="contact_phone" javaType="java.lang.String"/>
             <arg column="remark" javaType="java.lang.String"/>
             <arg column="context_payload" javaType="java.lang.String"/>
+            <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
@@ -75,6 +77,15 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="OrderStatusCountsRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderStatusCountsRow">
+        <constructor>
+            <arg column="pending_pay_count" javaType="_long"/>
+            <arg column="pending_receive_count" javaType="_long"/>
+            <arg column="pending_review_count" javaType="_long"/>
+            <arg column="aftersale_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <sql id="OrderColumns">
         order_no,
         user_id,
@@ -89,6 +100,7 @@
         payable_amount_cent,
         quote_snapshot_no,
         promotion_snapshot_no,
+        selected_coupon_nos::text AS selected_coupon_nos,
         pay_no,
         fulfillment_status,
         refund_status,
@@ -96,6 +108,7 @@
         contact_phone,
         remark,
         context_payload::text AS context_payload,
+        paid_at,
         created_at,
         updated_at
     </sql>
@@ -151,6 +164,25 @@
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
+           AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
+    </select>
+
+    <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
+        SELECT COALESCE(SUM(CASE WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 1 ELSE 0 END), 0) AS pending_pay_count,
+               COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
+               COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
+               COALESCE(SUM(CASE
+                                WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                                    OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                                    THEN 1
+                                ELSE 0
+                            END), 0) AS aftersale_count
+          FROM park_order
+         WHERE user_id = #{userId}
            AND deleted = FALSE
            AND NOT (
                order_status IN ('PENDING_PAYMENT', 'PAYING')
