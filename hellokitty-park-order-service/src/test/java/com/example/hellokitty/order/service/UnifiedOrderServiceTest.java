@@ -98,6 +98,38 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldQueryOrderItemImageWithBlankSkuWhenSnapshotMissingSkuId() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 16, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = hotelOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty Park 主题度假酒店 Hello Kitty 花园套房",
+                "room_kitty_suite",
+                "HKP-HOTEL-001",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"room_kitty_suite\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "HTL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of(item));
+        when(catalogMapper.findOrderItemImage("HOTEL", "HKP-HOTEL-001", "", "room_kitty_suite"))
+                .thenReturn("https://image.hellokittypark.cn/hotel-room.jpg");
+
+        OrderView view = service.detail("external-user-1", "HTL202606220001");
+
+        assertThat(view.items().get(0).attributes().get("imageSrc"))
+                .isEqualTo("https://image.hellokittypark.cn/hotel-room.jpg");
+        verify(catalogMapper).findOrderItemImage("HOTEL", "HKP-HOTEL-001", "", "room_kitty_suite");
+    }
+
+    @Test
     void confirmReceiveShouldCompleteMallOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
@@ -614,6 +646,40 @@ class UnifiedOrderServiceTest {
                 "13800000000",
                 "",
                 "{\"idCard\":\"310123199001015678\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow hotelOrderRow(
+            String orderStatus,
+            String fulfillmentStatus,
+            String refundStatus,
+            OffsetDateTime updatedAt
+    ) {
+        return new OrderLifecycleMapper.OrderRow(
+                "HTL202606220001",
+                "external-user-1",
+                "HOTEL",
+                orderStatus,
+                "WECHAT",
+                "WECHAT",
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY202606220001",
+                fulfillmentStatus,
+                refundStatus,
+                "张三",
+                "13800000000",
+                "",
+                "{\"hotelName\":\"Hello Kitty Park 主题度假酒店\"}",
                 updatedAt.minusMinutes(10),
                 updatedAt.minusHours(1),
                 updatedAt

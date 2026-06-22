@@ -2773,11 +2773,13 @@ public class UnifiedOrderService {
         if (item == null) {
             return attributes;
         }
+        String skuId = attributes == null ? "" : firstNonBlank(attributes.get("skuId"));
+        String categoryId = firstNonBlank(item.categoryId());
         String imageUrl = catalogMapper.findOrderItemImage(
                 firstNonBlank(sceneType).toUpperCase(Locale.ROOT),
                 item.itemId(),
-                attributes == null ? "" : attributes.get("skuId"),
-                item.categoryId()
+                skuId,
+                categoryId
         );
         if (!StringUtils.hasText(imageUrl)) {
             return attributes;
