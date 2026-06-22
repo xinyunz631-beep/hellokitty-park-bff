@@ -47,3 +47,10 @@
 - 同日已通过服务器侧 Jenkins job shell fallback 以 `BUILD_NUMBER=codex-uat-20260622-d873aab-order-fix` 再次发布 `order`。
 - 发布后，UAT 机内针对真实有单用户 `ob7513fb5vN_2SF-bngc9tYyuG7Y` 回读 `GET http://127.0.0.1:8081/api/order/orders?userId=ob7513fb5vN_2SF-bngc9tYyuG7Y&sceneType=ALL&page=1&size=10` 返回 `200 success=true`，traceId=`0c56e42ca804429e830355c4bbaa7f86`，非空列表已同时包含 `TICKET/MALL/HOTEL` 订单。
 - 本窗口复用该用户当前在线的 BFF 登录态，从公网调用 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders?sceneType=ALL&page=1&size=10` 返回 `200 success=true`，traceId=`08758a079abb42c2bd499afe5bceb664`，确认“有订单用户”链路已恢复，不再落到 `/api/order/orders failed`。
+- 2026-06-22 已提交 `c86b166` 并推送 `origin/uat`，修复 `pendingReceive` Tab 混入取消/关闭订单。
+- 同日已通过服务器侧 Jenkins job shell fallback 发布 `bff`；服务器侧 Maven 构建 `hellokitty-park-common`、`hellokitty-park-bff-service` 成功，`hellokitty-bff` 重启后 supervisor 状态为 `RUNNING`。
+- 外部 `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，traceId=`a350f4b0b1b24009beb099f43c6025ba`。
+- 外部匿名 `GET /api/bff/orders/page?sceneType=ALL&status=pendingReceive&page=1&pageSize=10` 返回 `401 AUTH_TOKEN_MISSING`，traceId=`ee54f6eba2da459d92ab2f0e671de722`，证明公网路径进入新 BFF 鉴权链路。
+- 本窗口使用短 TTL 临时 BFF access session 做登录态只读复验，复验后立即删除 session：
+  - `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&status=pendingReceive&page=1&pageSize=50` 返回 `200 success=true`，traceId=`fb466ab0e7b841958823e4e2030a125e`，`total=0`，返回列表无 `CANCELED/CANCELLED/CLOSED`。
+  - 同一用户 `GET https://hellokitty-uat.yoursite.xin/api/bff/orders/page?sceneType=ALL&status=all&page=1&pageSize=50` 返回 `200 success=true`，traceId=`80a36b08679441e9b3fc3bfd6de553bf`，`total=32`，其中取消/关闭状态仍保留在 `all` 中，证明本次只修正 Tab 过滤，不丢原始订单。
