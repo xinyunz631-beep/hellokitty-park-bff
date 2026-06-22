@@ -83,7 +83,16 @@ public class BffOrderController {
 
     private static final Set<String> PENDING_PAY_STATUSES = Set.of("PENDING_PAYMENT", "PAYING");
 
-    private static final Set<String> AFTERSALE_STATUSES = Set.of("REFUNDING", "REFUNDED");
+    private static final Set<String> AFTERSALE_STATUSES = Set.of(
+            "REFUND_REQUESTED",
+            "REFUNDING",
+            "PART_REFUNDED",
+            "REFUNDED",
+            "AFTER_SALE",
+            "CANCELED",
+            "CANCELLED",
+            "CLOSED"
+    );
 
     private static final Set<String> PENDING_RECEIVE_STATUSES = Set.of(
             "PAID",
