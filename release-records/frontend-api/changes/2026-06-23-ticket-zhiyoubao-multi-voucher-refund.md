@@ -19,7 +19,8 @@ UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 
 - `POST /api/bff/orders/{orderNo}/refunds` 对智游宝票务订单按履约子票拆分退票明细。
 - 每张子票的 `returnNum` 按 `totalNum - usedNum` 计算。
-- 多张子票走 order-service 到 thirdparty-service 的批量退票接口。
+- 多张子票优先走 order-service 到 thirdparty-service 的批量退票接口。
+- 智游宝批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
 - 单张票或旧聚合票仍兼容原单笔退票逻辑。
 
 ## 前端影响
@@ -29,7 +30,7 @@ UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 
 ## 验证
 
-- 本地新增 `UnifiedOrderServiceTest.refundShouldBatchReturnEachZhiyoubaoVoucherForMultiTicketOrder`。
+- 本地新增 `UnifiedOrderServiceTest.refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected`。
 - 本地验证：`~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
 - UAT 发布：待提交发布后回填。
 - UAT 问题订单退款回归：待发布后回填。

@@ -2128,17 +2128,7 @@ public class UnifiedOrderService {
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
-        ZhiyoubaoGatewayResponse response;
-        if (returnItems.size() == 1) {
-            ZhiyoubaoReturnTicketItem item = returnItems.get(0);
-            response = thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
-                    item.orderCode(),
-                    item.returnNum(),
-                    refundNo
-            ));
-        } else {
-            response = thirdPartyService.batchReturnZhiyoubaoTickets(returnItems);
-        }
+        ZhiyoubaoGatewayResponse response = returnZhiyoubaoTickets(returnItems, refundNo);
         if (!response.success()) {
             throw new BizException("ORDER_ZHIYOUBAO_RETURN_REJECTED",
                     firstNonBlank(response.description(), "智游宝退票失败"));
@@ -2153,6 +2143,47 @@ public class UnifiedOrderService {
                 "description", response.description(),
                 "fields", response.fields() == null ? Map.of() : response.fields()
         );
+    }
+
+    private ZhiyoubaoGatewayResponse returnZhiyoubaoTickets(
+            List<ZhiyoubaoReturnTicketItem> returnItems,
+            String refundNo
+    ) {
+        if (returnItems.size() == 1) {
+            return returnSingleZhiyoubaoTicket(returnItems.get(0), refundNo);
+        }
+        ZhiyoubaoGatewayResponse batchResponse = thirdPartyService.batchReturnZhiyoubaoTickets(returnItems);
+        if (batchResponse.success() || !shouldFallbackSingleZhiyoubaoReturn(batchResponse)) {
+            return batchResponse;
+        }
+        log.warn("order.zhiyoubao.batch-return.fallback refundNo={} code={} description={}",
+                refundNo, batchResponse.code(), batchResponse.description());
+        ZhiyoubaoGatewayResponse lastResponse = batchResponse;
+        for (ZhiyoubaoReturnTicketItem item : returnItems) {
+            lastResponse = returnSingleZhiyoubaoTicket(item, refundNo);
+            if (!lastResponse.success()) {
+                return lastResponse;
+            }
+        }
+        return lastResponse;
+    }
+
+    private boolean shouldFallbackSingleZhiyoubaoReturn(ZhiyoubaoGatewayResponse response) {
+        if (response == null) {
+            return false;
+        }
+        return "1015".equals(response.code()) || "其他错误".equals(response.description());
+    }
+
+    private ZhiyoubaoGatewayResponse returnSingleZhiyoubaoTicket(
+            ZhiyoubaoReturnTicketItem item,
+            String refundNo
+    ) {
+        return thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
+                item.orderCode(),
+                item.returnNum(),
+                refundNo
+        ));
     }
 
     private List<ZhiyoubaoReturnTicketItem> zhiyoubaoReturnTicketItems(

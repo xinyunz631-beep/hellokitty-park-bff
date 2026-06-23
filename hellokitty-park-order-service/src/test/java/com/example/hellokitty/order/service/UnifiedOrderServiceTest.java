@@ -437,7 +437,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void refundShouldBatchReturnEachZhiyoubaoVoucherForMultiTicketOrder() {
+    void refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
@@ -476,6 +476,13 @@ class UnifiedOrderServiceTest {
                 .thenReturn(List.of(firstTicket, secondTicket));
         when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
                 "returnTicket",
+                "1015",
+                "其他错误",
+                "",
+                Map.of()
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
                 "0",
                 "成功",
                 "",
@@ -500,7 +507,11 @@ class UnifiedOrderServiceTest {
                         && request.get(1).orderCode().equals("TKT202606220001-LINE-1-2")
                         && request.get(1).returnNum() == 1
         ));
-        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(thirdPartyService, times(2)).returnZhiyoubaoTicket(argThat(request ->
+                request.returnNum() == 1
+                        && List.of("TKT202606220001-LINE-1-1", "TKT202606220001-LINE-1-2")
+                        .contains(request.orderCode())
+        ));
         verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
                 any(String.class),
                 eq("REFUNDED"),
