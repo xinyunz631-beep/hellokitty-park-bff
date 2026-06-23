@@ -217,6 +217,7 @@ public interface MarketingAdminMapper {
             @Param("validDaysAfterClaim") Integer validDaysAfterClaim,
             @Param("targetScope") String targetScope,
             @Param("targetIds") String targetIds,
+            @Param("refundReturnPolicy") String refundReturnPolicy,
             @Param("mutualGroupCode") String mutualGroupCode,
             @Param("stackMode") String stackMode,
             @Param("holidayAvailable") boolean holidayAvailable,

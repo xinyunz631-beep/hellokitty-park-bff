@@ -33,6 +33,7 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -42,11 +43,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -58,6 +61,10 @@ public class CrmMemberRepository {
     private static final Logger log = LoggerFactory.getLogger(CrmMemberRepository.class);
 
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
+
+    private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
+
+    private static final String MEMBER_CODE_TOKEN_PREFIX = "MEMBER_CODE_TOKEN:";
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -193,6 +200,21 @@ public class CrmMemberRepository {
     }
 
     public List<CrmMemberLevelRuleView> findActiveLevels() {
+        return findActiveLevels(null, null);
+    }
+
+    public List<CrmMemberLevelRuleView> findActiveLevels(String memberSchemeId, String fallbackLevelCode) {
+        List<CrmMemberLevelRuleView> levels = loadAllActiveLevels();
+        Set<String> schemeLevelCodes = schemeLevelCodes(memberSchemeId, fallbackLevelCode);
+        if (schemeLevelCodes.isEmpty()) {
+            return levels;
+        }
+        return levels.stream()
+                .filter(level -> schemeLevelCodes.contains(level.levelCode()))
+                .toList();
+    }
+
+    private List<CrmMemberLevelRuleView> loadAllActiveLevels() {
         String redisKey = CrmRedisKeys.levelActiveList();
         Optional<List<CrmMemberLevelRuleView>> cached = readList(redisKey, LEVEL_LIST_TYPE);
         if (cached.isPresent()) {
@@ -214,7 +236,15 @@ public class CrmMemberRepository {
     }
 
     public List<CrmMemberBenefitView> findActiveBenefits(String levelCode) {
+        return findActiveBenefits(null, levelCode);
+    }
+
+    public List<CrmMemberBenefitView> findActiveBenefits(String memberSchemeId, String levelCode) {
         String normalizedLevelCode = normalizeCode(levelCode, "levelCode");
+        Set<String> schemeLevelCodes = schemeLevelCodes(memberSchemeId, normalizedLevelCode);
+        if (!schemeLevelCodes.isEmpty() && !schemeLevelCodes.contains(normalizedLevelCode)) {
+            return List.of();
+        }
         String redisKey = CrmRedisKeys.benefitActiveList(normalizedLevelCode);
         Optional<List<CrmMemberBenefitView>> cached = readList(redisKey, BENEFIT_LIST_TYPE);
         if (cached.isPresent()) {
@@ -241,7 +271,7 @@ public class CrmMemberRepository {
 
     public CrmMemberGrowthView growth(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = findOrCreateProfile(identity);
-        List<CrmMemberLevelRuleView> levels = findActiveLevels();
+        List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
         List<CrmMemberGrowthRecordView> growthRecords = growthRecords(profile.memberNo(), 20);
         return new CrmMemberGrowthView(
                 "",
@@ -488,21 +518,27 @@ public class CrmMemberRepository {
 
     public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = findOrCreateProfile(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withNano(0);
+        OffsetDateTime slotStart = resolveMemberCodeSlotStart(now);
+        String expectedQrContent = buildMemberCodeToken(profile.memberNo(), slotStart);
         String redisKey = CrmRedisKeys.memberCode(profile.memberNo());
         Optional<CrmMemberCodeView> cached = readOne(redisKey, CrmMemberCodeView.class);
-        if (cached.isPresent()) {
+        if (cached.isPresent()
+                && expectedQrContent.equals(cached.get().qrContent())
+                && cached.get().updatedAt() != null
+                && !cached.get().updatedAt().isBefore(slotStart)) {
             return cached.get();
         }
 
         Optional<LegacyBindRow> legacyBind = loadLegacyBind(profile.memberNo());
         CrmMemberCodeView view = new CrmMemberCodeView(
                 profile.memberNo(),
-                "HKP_MEMBER:" + profile.memberNo(),
+                expectedQrContent,
                 legacyBind.isPresent(),
                 legacyBind.map(LegacyBindRow::legacyMemberNo).orElse(null),
-                legacyBind.map(LegacyBindRow::updatedAt).orElse(profile.updatedAt())
+                slotStart
         );
-        writeOne(redisKey, view);
+        writeOne(redisKey, view, resolveMemberCodeCacheTtl(now, slotStart));
         return view;
     }
 
@@ -763,7 +799,8 @@ public class CrmMemberRepository {
                     """
                             SELECT p.member_no, p.platform, p.app_id, p.external_user_id, p.nick_name, p.avatar_url,
                                    p.phone, p.id_card_no, p.birthday, p.gender, p.region_code, p.region_name,
-                                   p.car_plate_no, p.online_store_url, p.level_code, p.growth_value, p.status,
+                                   p.car_plate_no, p.online_store_url, p.member_scheme_id, p.member_scheme_name,
+                                   p.level_code, p.growth_value, COALESCE(p.points_balance, 0) AS points_balance, p.status,
                                    p.created_at, p.updated_at,
                                    COALESCE(s.favorite_count, 0) AS favorite_count,
                                    COALESCE(s.coupon_count, 0) AS coupon_count,
@@ -787,7 +824,7 @@ public class CrmMemberRepository {
     }
 
     private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile) {
-        List<CrmMemberLevelRuleView> levels = findActiveLevels();
+        List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
         CrmMemberLevelRuleView current = levels.stream()
                 .filter(level -> profile.growthValue() >= level.growthThreshold())
                 .reduce((first, second) -> second)
@@ -826,6 +863,8 @@ public class CrmMemberRepository {
                 profile.regionName(),
                 profile.carPlateNo(),
                 profile.onlineStoreUrl(),
+                profile.memberSchemeId(),
+                profile.memberSchemeName(),
                 current.levelCode(),
                 current.levelName(),
                 current.levelNo(),
@@ -835,6 +874,7 @@ public class CrmMemberRepository {
                 next.map(CrmMemberLevelRuleView::levelCode).orElse(null),
                 next.map(CrmMemberLevelRuleView::levelName).orElse(null),
                 next.map(CrmMemberLevelRuleView::growthThreshold).orElse(null),
+                profile.pointsBalance(),
                 profile.couponCount(),
                 profile.favoriteCount(),
                 profile.distributionAmountCent(),
@@ -860,6 +900,8 @@ public class CrmMemberRepository {
                 rs.getString("region_name"),
                 rs.getString("car_plate_no"),
                 rs.getString("online_store_url"),
+                rs.getString("member_scheme_id"),
+                rs.getString("member_scheme_name"),
                 rs.getString("level_code"),
                 "",
                 0,
@@ -869,6 +911,7 @@ public class CrmMemberRepository {
                 null,
                 null,
                 null,
+                rs.getLong("points_balance"),
                 rs.getInt("coupon_count"),
                 rs.getInt("favorite_count"),
                 rs.getLong("distribution_amount_cent"),
@@ -876,6 +919,48 @@ public class CrmMemberRepository {
                 rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("updated_at", OffsetDateTime.class)
         );
+    }
+
+    private Set<String> schemeLevelCodes(String memberSchemeId, String fallbackLevelCode) {
+        String normalizedSchemeId = blankToNull(memberSchemeId);
+        if (!StringUtils.hasText(normalizedSchemeId)) {
+            return Set.of();
+        }
+        List<String> rows = jdbcTemplate.queryForList(
+                """
+                        SELECT DISTINCT level_code
+                          FROM (
+                                SELECT jsonb_array_elements_text(COALESCE(gs.level_codes, '[]'::jsonb)) AS level_code
+                                  FROM admin_member_growth_scheme gs
+                                 WHERE gs.deleted = FALSE
+                                   AND gs.member_scheme_id = ?
+                                UNION
+                                SELECT jsonb_array_elements_text(COALESCE(gs.level_codes, '[]'::jsonb)) AS level_code
+                                  FROM admin_member_scheme ms
+                                  JOIN admin_member_growth_scheme gs
+                                    ON gs.scheme_id = NULLIF(ms.growth_policy ->> 'linkedGrowthSchemeId', '')
+                                   AND gs.deleted = FALSE
+                                 WHERE ms.scheme_id = ?
+                                   AND ms.deleted = FALSE
+                               ) scheme_levels
+                         WHERE level_code IS NOT NULL
+                        """,
+                String.class,
+                normalizedSchemeId,
+                normalizedSchemeId
+        );
+        LinkedHashSet<String> levelCodes = new LinkedHashSet<>();
+        for (String row : rows) {
+            String code = blankToNull(row);
+            if (code != null) {
+                levelCodes.add(code);
+            }
+        }
+        String fallbackCode = blankToNull(fallbackLevelCode);
+        if (levelCodes.isEmpty() && fallbackCode != null) {
+            levelCodes.add(fallbackCode);
+        }
+        return levelCodes;
     }
 
     private CrmMemberLevelRuleView mapLevel(ResultSet rs, int rowNum) throws SQLException {
@@ -1437,8 +1522,12 @@ public class CrmMemberRepository {
     }
 
     private void writeOne(String redisKey, Object value) {
+        writeOne(redisKey, value, CACHE_TTL);
+    }
+
+    private void writeOne(String redisKey, Object value, Duration ttl) {
         try {
-            redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(value), CACHE_TTL);
+            redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(value), ttl);
         } catch (Exception ex) {
             log.warn("写入 CRM 缓存失败 redisKey={} message={}", redisKey, ex.getMessage());
         }
@@ -1458,6 +1547,24 @@ public class CrmMemberRepository {
 
     private void evictAddresses(String memberNo) {
         redisTemplate.delete(CrmRedisKeys.memberAddresses(memberNo));
+    }
+
+    private OffsetDateTime resolveMemberCodeSlotStart(OffsetDateTime now) {
+        long slotOffset = Math.floorMod(now.toEpochSecond(), MEMBER_CODE_REFRESH_INTERVAL.getSeconds());
+        return now.minusSeconds(slotOffset).withNano(0);
+    }
+
+    private Duration resolveMemberCodeCacheTtl(OffsetDateTime now, OffsetDateTime slotStart) {
+        Duration ttl = Duration.between(now, slotStart.plus(MEMBER_CODE_REFRESH_INTERVAL));
+        if (ttl.isNegative() || ttl.isZero()) {
+            return Duration.ofSeconds(1);
+        }
+        return ttl.plusSeconds(1);
+    }
+
+    private String buildMemberCodeToken(String memberNo, OffsetDateTime slotStart) {
+        String tokenSeed = memberNo + ":" + slotStart.toEpochSecond();
+        return MEMBER_CODE_TOKEN_PREFIX + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
     }
 
     private void evictFavorites(String memberNo) {

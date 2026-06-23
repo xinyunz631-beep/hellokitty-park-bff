@@ -51,6 +51,27 @@
                     jsonb_build_object(
                         'productCode', p.product_code,
                         'skuId', i.sku_id,
+                        'imageUrl', COALESCE((
+                            SELECT NULLIF(image ->> 'url', '')
+                              FROM jsonb_array_elements(p.cover_images) image
+                             WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                             ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                             LIMIT 1
+                        ), ''),
+                        'imageSrc', COALESCE((
+                            SELECT NULLIF(image ->> 'url', '')
+                              FROM jsonb_array_elements(p.cover_images) image
+                             WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                             ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                             LIMIT 1
+                        ), ''),
+                        'mainImageUrl', COALESCE((
+                            SELECT NULLIF(image ->> 'url', '')
+                              FROM jsonb_array_elements(p.cover_images) image
+                             WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                             ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                             LIMIT 1
+                        ), ''),
                         'zhiyoubaoGoodsCode', COALESCE((
                             SELECT NULLIF(rule ->> 'zhiyoubaoGoodsCode', '')
                               FROM jsonb_array_elements(p.sku_rules) rule
@@ -105,6 +126,9 @@
                 'productCode', p.product_code,
                 'skuId', s.sku_id,
                 'skuText', COALESCE(s.sku_text, ''),
+                'imageUrl', COALESCE(NULLIF(s.image_url, ''), p.main_image_url, ''),
+                'imageSrc', COALESCE(NULLIF(s.image_url, ''), p.main_image_url, ''),
+                'mainImageUrl', COALESCE(NULLIF(s.image_url, ''), p.main_image_url, ''),
                 'warehouseId', COALESCE(ir.warehouse_id, s.warehouse_id),
                 'channel', COALESCE(ir.channel, s.channel),
                 'shippingMode', COALESCE(ir.shipping_mode, (p.shipping_rule ->> 'shippingMode'), 'express'),
@@ -157,15 +181,44 @@
                 'hotelName', p.hotel_name,
                 'roomTypeId', r.room_type_id,
                 'roomTitle', r.title_template,
+                'imageUrl', COALESCE(NULLIF(r.image_url, ''), (
+                    SELECT NULLIF(image ->> 'url', '')
+                      FROM jsonb_array_elements(r.gallery_images) image
+                     WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                     ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                     LIMIT 1
+                ), ''),
+                'imageSrc', COALESCE(NULLIF(r.image_url, ''), (
+                    SELECT NULLIF(image ->> 'url', '')
+                      FROM jsonb_array_elements(r.gallery_images) image
+                     WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                     ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                     LIMIT 1
+                ), ''),
+                'mainImageUrl', COALESCE(NULLIF(r.image_url, ''), (
+                    SELECT NULLIF(image ->> 'url', '')
+                      FROM jsonb_array_elements(r.gallery_images) image
+                     WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                     ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                     LIMIT 1
+                ), ''),
                 'skuId', rp.rate_plan_id,
                 'ratePlanId', rp.rate_plan_id,
                 'ratePlanTitle', rp.title,
+                'ratePlanType', rp.rate_plan_type,
                 'shendaGoodsCode', COALESCE((
                     SELECT NULLIF(benefit ->> 'shendaGoodsCode', '')
                       FROM jsonb_array_elements(rp.benefit_items) benefit
                      WHERE NULLIF(benefit ->> 'shendaGoodsCode', '') IS NOT NULL
                      LIMIT 1
                 ), ''),
+                'ticketBenefitsJson', COALESCE((
+                    SELECT jsonb_agg(benefit)
+                      FROM jsonb_array_elements(rp.benefit_items) benefit
+                     WHERE benefit ->> 'benefitType' = 'ticket'
+                ), '[]'::jsonb)::text,
+                'includedTicketIdsJson', COALESCE(rp.included_ticket_ids, '[]'::jsonb)::text,
+                'includedTicketRule', COALESCE(rp.included_ticket_rule, ''),
                 'inventoryDate', i.inventory_date::text,
                 'checkInDate', #{checkInDate}::text,
                 'checkOutDate', #{checkOutDate}::text,
@@ -197,5 +250,50 @@
           AND i.inventory_date &gt;= #{checkInDate}
           AND i.inventory_date &lt; #{checkOutDate}
         ORDER BY i.inventory_date ASC
+    </select>
+
+    <select id="findOrderItemImage" resultType="java.lang.String">
+        SELECT COALESCE(
+            CASE
+                WHEN #{sceneType} = 'TICKET' THEN (
+                    SELECT NULLIF(image ->> 'url', '')
+                      FROM admin_ticket_product p,
+                           LATERAL jsonb_array_elements(p.cover_images) image
+                     WHERE p.deleted = FALSE
+                       AND p.product_code = #{itemId}
+                       AND NULLIF(image ->> 'url', '') IS NOT NULL
+                     ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                     LIMIT 1
+                )
+                WHEN #{sceneType} = 'MALL' THEN (
+                    SELECT COALESCE(NULLIF(s.image_url, ''), p.main_image_url)
+                      FROM admin_mall_product p
+                      LEFT JOIN admin_mall_sku s
+                        ON s.spu_id = p.spu_id
+                       AND s.deleted = FALSE
+                       AND (#{skuId} = '' OR s.sku_id = #{skuId})
+                     WHERE p.deleted = FALSE
+                       AND (p.spu_id = #{itemId} OR p.product_code = #{itemId})
+                     ORDER BY CASE WHEN s.sku_id = #{skuId} THEN 0 ELSE 1 END, s.id ASC NULLS LAST
+                     LIMIT 1
+                )
+                WHEN #{sceneType} = 'HOTEL' THEN (
+                    SELECT COALESCE(NULLIF(r.image_url, ''), (
+                        SELECT NULLIF(image ->> 'url', '')
+                          FROM jsonb_array_elements(r.gallery_images) image
+                         WHERE NULLIF(image ->> 'url', '') IS NOT NULL
+                         ORDER BY COALESCE(NULLIF(image ->> 'sortOrder', '')::int, 0), image ->> 'id'
+                         LIMIT 1
+                    ))
+                      FROM admin_hotel_room_type r
+                     WHERE r.deleted = FALSE
+                       AND r.hotel_id = #{itemId}
+                       AND (#{categoryId} = '' OR r.room_type_id = #{categoryId})
+                     ORDER BY CASE WHEN r.room_type_id = #{categoryId} THEN 0 ELSE 1 END, r.sort_order ASC, r.id ASC
+                     LIMIT 1
+                )
+            END,
+            ''
+        )
     </select>
 </mapper>

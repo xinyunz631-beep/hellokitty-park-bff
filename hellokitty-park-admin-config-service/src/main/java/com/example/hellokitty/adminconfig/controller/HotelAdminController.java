@@ -2,8 +2,13 @@ package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.hotel.HotelBookingRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelBookingRuleView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryAuditLogView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryBatchUpdateResult;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventorySaleabilityCheckRequest;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventorySaleabilityCheckView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelProfileUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelProfileView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelRoomUpsertRequest;
@@ -196,6 +201,61 @@ public class HotelAdminController {
     ) {
         log.info("编辑酒店房态 id={} saleStatus={}", id, request.saleStatus());
         return ApiResponse.ok(hotelAdminService.updateInventoryDay(id, request));
+    }
+
+    @PostMapping("/inventory/batch")
+    @Operation(summary = "批量处理酒店房态库存", description = "按日期范围、星期、房型和价规批量更新价格、库存、停售和入住限制。")
+    @RateLimited(resource = "admin-config-http-hotel-inventory-batch")
+    public ApiResponse<HotelInventoryBatchUpdateResult> updateInventoryBatch(
+            @Valid @RequestBody HotelInventoryBatchUpdateRequest request
+    ) {
+        log.info("批量处理酒店房态 hotelId={} roomTypeCount={} ratePlanCount={} startDate={} endDate={}",
+                request.hotelId(),
+                request.roomTypeIds() == null ? 0 : request.roomTypeIds().size(),
+                request.ratePlanIds() == null ? 0 : request.ratePlanIds().size(),
+                request.startDate(),
+                request.endDate());
+        return ApiResponse.ok(hotelAdminService.updateInventoryBatch(request));
+    }
+
+    @GetMapping("/inventory/audit")
+    @Operation(summary = "分页查询酒店房态审计日志", description = "按酒店、房型、价规和日期范围查询价量态调整日志。")
+    @RateLimited(resource = "admin-config-http-hotel-inventory-audit")
+    public ApiResponse<PageResult<HotelInventoryAuditLogView>> inventoryAuditLogs(
+            @RequestParam(required = false) String hotelId,
+            @RequestParam(required = false) String roomTypeId,
+            @RequestParam(required = false) String ratePlanId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询酒店房态审计日志 hotelId={} roomTypeId={} ratePlanId={} startDate={} endDate={} page={} size={}",
+                hotelId, roomTypeId, ratePlanId, startDate, endDate, resolvedPage, resolvedSize);
+        return ApiResponse.ok(hotelAdminService.inventoryAuditLogs(
+                hotelId,
+                roomTypeId,
+                ratePlanId,
+                startDate,
+                endDate,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PostMapping("/inventory/saleability-check")
+    @Operation(summary = "校验酒店房态可售性", description = "按入住离店日期、房型和价规返回可售结果、限制标签和试算金额。")
+    @RateLimited(resource = "admin-config-http-hotel-inventory-saleability")
+    public ApiResponse<HotelInventorySaleabilityCheckView> checkInventorySaleability(
+            @Valid @RequestBody HotelInventorySaleabilityCheckRequest request
+    ) {
+        log.info("校验酒店可售 hotelId={} roomTypeId={} ratePlanId={} checkInDate={} checkOutDate={}",
+                request.hotelId(), request.roomTypeId(), request.ratePlanId(), request.checkInDate(), request.checkOutDate());
+        return ApiResponse.ok(hotelAdminService.checkInventorySaleability(request));
     }
 
     @GetMapping("/rules")

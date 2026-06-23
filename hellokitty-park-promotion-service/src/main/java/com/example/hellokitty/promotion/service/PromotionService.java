@@ -3,6 +3,8 @@ package com.example.hellokitty.promotion.service;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
@@ -57,6 +59,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,6 +78,20 @@ public class PromotionService {
     private static final Logger log = LoggerFactory.getLogger(PromotionService.class);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private enum RefundReturnPolicy {
+        RETURN_ON_FULL_REFUND,
+        NO_RETURN_AFTER_REDEEM,
+        MANUAL_REVIEW,
+        PARTIAL_RETURN
+    }
+
+    private record RefundReturnBuckets(
+            List<PromotionCouponAssetRecord> returnedCoupons,
+            List<PromotionCouponAssetRecord> pendingReviewCoupons,
+            List<PromotionCouponAssetRecord> notReturnedCoupons
+    ) {
+    }
 
     private final PromotionRuleEngine ruleEngine;
 
@@ -398,7 +415,15 @@ public class PromotionService {
         }
         String source = StringUtils.hasText(request.activityId()) ? "claimActivity" : "claim";
         String sourceName = firstNonBlank(request.activityName(), "领券");
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, source, sourceName);
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                source,
+                sourceName,
+                request.activityId(),
+                request.activityName()
+        );
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
@@ -418,7 +443,15 @@ public class PromotionService {
         if (template == null) {
             throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不存在、已使用或已过期");
         }
-        PromotionCouponAssetView coupon = issueCoupon(request.userId(), template, bizTime, "exchange", "兑换码兑换");
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                "exchange",
+                "兑换码兑换",
+                null,
+                null
+        );
         dataRepository.markExchangeCodeUsed(request.exchangeCode(), request.userId(), coupon.couponNo());
         log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
                 request.userId(), template.getTemplateNo(), coupon.couponNo());
@@ -560,30 +593,112 @@ public class PromotionService {
                     request.refundNo(),
                     0,
                     List.of(),
+                    0,
+                    List.of(),
+                    0,
+                    List.of(),
                     bizTime
             );
             completeRefundReturnIdempotency(request, idempotencyKey, response);
             return response;
         }
 
-        Map<String, Long> templateCounts = usedCoupons.stream()
-                .map(PromotionCouponAssetRecord::getTemplateNo)
-                .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
-        int returned = dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), refundCouponNos);
+        RefundReturnBuckets buckets = resolveRefundReturnBuckets(usedCoupons, isPartialRefund(request.refundType()));
+        List<String> returnedCouponNos = couponNos(buckets.returnedCoupons());
+        List<String> pendingReviewCouponNos = couponNos(buckets.pendingReviewCoupons());
+        List<String> notReturnedCouponNos = couponNos(buckets.notReturnedCoupons());
+
+        int returned = returnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), returnedCouponNos);
+        int pendingReviewCount = pendingReviewCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), pendingReviewCouponNos, "pendingReview");
+        int notReturnedCount = notReturnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), notReturnedCouponNos, "notReturned");
+
         if (returned > 0) {
+            Map<String, Long> templateCounts = buckets.returnedCoupons().stream()
+                    .map(PromotionCouponAssetRecord::getTemplateNo)
+                    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
             templateCounts.forEach(dataRepository::decreaseTemplateUsedStock);
         }
-        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={}",
-                request.userId(), request.orderNo(), request.refundNo(), refundCouponNos, request.idempotencyKey(), returned);
+        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={} pendingReview={} notReturned={}",
+                request.userId(),
+                request.orderNo(),
+                request.refundNo(),
+                refundCouponNos,
+                request.idempotencyKey(),
+                returned,
+                pendingReviewCount,
+                notReturnedCount);
         PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
                 request.orderNo(),
                 request.refundNo(),
                 returned,
-                usedCoupons.stream().map(PromotionCouponAssetRecord::getCouponNo).toList(),
+                returnedCouponNos,
+                pendingReviewCount,
+                pendingReviewCouponNos,
+                notReturnedCount,
+                notReturnedCouponNos,
                 bizTime
         );
         completeRefundReturnIdempotency(request, idempotencyKey, response);
         return response;
+    }
+
+    public PromotionOrderCouponFactsView orderCouponFacts(String userId, String orderNo, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
+            return emptyOrderCouponFacts();
+        }
+        StoredPromotionSnapshot snapshot = loadOrderCouponSnapshot(userId, promotionSnapshotNo);
+        List<String> selectedCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(snapshot.getRequest().selectedCouponNos());
+        List<String> snapshotCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(couponNos(snapshot));
+        List<String> appliedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.USED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> lockedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.LOCKED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> releasedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.RELEASED
+                ? snapshotCouponNos
+                : List.of();
+        List<PromotionRefundReturnOperationRecord> refundOperations = dataRepository.findRefundReturnOperationsByOrderNo(userId, orderNo.trim());
+        List<String> refundReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getReturnedCouponNos);
+        List<String> pendingReviewCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getPendingReviewCouponNos);
+        List<String> notReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getNotReturnedCouponNos);
+
+        LinkedHashSet<String> currentFacts = new LinkedHashSet<>();
+        currentFacts.addAll(appliedCouponNos);
+        currentFacts.addAll(lockedCouponNos);
+        currentFacts.addAll(releasedCouponNos);
+        currentFacts.addAll(refundReturnedCouponNos);
+
+        String rejectedReason = resolveRejectedReason(snapshot);
+        Map<String, OrderRejectedCouponView> rejectedCoupons = new LinkedHashMap<>();
+        for (String couponNo : selectedCouponNos) {
+            if (!currentFacts.contains(couponNo)) {
+                putRejectedCoupon(rejectedCoupons, couponNo, rejectedReason, "rejected");
+            }
+        }
+        for (String couponNo : pendingReviewCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还待人工审核", "pendingReview");
+        }
+        for (String couponNo : notReturnedCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还未生效", "notReturned");
+        }
+        return new PromotionOrderCouponFactsView(
+                appliedCouponNos,
+                lockedCouponNos,
+                releasedCouponNos,
+                refundReturnedCouponNos,
+                List.copyOf(rejectedCoupons.values())
+        );
     }
 
     private PromotionCouponRefundReturnResponse findRefundReturnIdempotentResponse(
@@ -607,6 +722,10 @@ public class PromotionService {
                 operation.getRefundNo(),
                 operation.getReturnedCount() == null ? 0 : operation.getReturnedCount(),
                 readCouponNos(operation.getReturnedCouponNos()),
+                operation.getPendingReviewCount() == null ? 0 : operation.getPendingReviewCount(),
+                readCouponNos(operation.getPendingReviewCouponNos()),
+                operation.getNotReturnedCount() == null ? 0 : operation.getNotReturnedCount(),
+                readCouponNos(operation.getNotReturnedCouponNos()),
                 operation.getOperatedAt()
         );
     }
@@ -624,8 +743,64 @@ public class PromotionService {
                 idempotencyKey,
                 response.returnedCount(),
                 toJson(response.returnedCouponNos() == null ? List.of() : response.returnedCouponNos()),
+                response.pendingReviewCount(),
+                toJson(response.pendingReviewCouponNos() == null ? List.of() : response.pendingReviewCouponNos()),
+                response.notReturnedCount(),
+                toJson(response.notReturnedCouponNos() == null ? List.of() : response.notReturnedCouponNos()),
                 response.operatedAt()
         );
+    }
+
+    private RefundReturnBuckets resolveRefundReturnBuckets(
+            List<PromotionCouponAssetRecord> usedCoupons,
+            boolean partialRefund
+    ) {
+        List<PromotionCouponAssetRecord> returnedCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> pendingReviewCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> notReturnedCoupons = new ArrayList<>();
+        for (PromotionCouponAssetRecord coupon : usedCoupons) {
+            RefundReturnPolicy policy = normalizeRefundReturnPolicy(coupon.getRefundReturnPolicy());
+            switch (policy) {
+                case RETURN_ON_FULL_REFUND -> {
+                    if (partialRefund) {
+                        notReturnedCoupons.add(coupon);
+                    } else {
+                        returnedCoupons.add(coupon);
+                    }
+                }
+                case PARTIAL_RETURN -> returnedCoupons.add(coupon);
+                case MANUAL_REVIEW -> pendingReviewCoupons.add(coupon);
+                case NO_RETURN_AFTER_REDEEM -> notReturnedCoupons.add(coupon);
+            }
+        }
+        return new RefundReturnBuckets(returnedCoupons, pendingReviewCoupons, notReturnedCoupons);
+    }
+
+    private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {
+        if (!StringUtils.hasText(value)) {
+            return RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "MANUAL_REVIEW", "MANUALREVIEW" -> RefundReturnPolicy.MANUAL_REVIEW;
+            case "NO_RETURN_AFTER_REDEEM", "NORETURNAFTERREDEEM" -> RefundReturnPolicy.NO_RETURN_AFTER_REDEEM;
+            case "PARTIAL_RETURN", "PARTIALRETURN" -> RefundReturnPolicy.PARTIAL_RETURN;
+            default -> RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        };
+    }
+
+    private boolean isPartialRefund(String refundType) {
+        if (!StringUtils.hasText(refundType)) {
+            return false;
+        }
+        String normalized = refundType.trim().toUpperCase(Locale.ROOT);
+        return normalized.contains("PARTIAL");
+    }
+
+    private List<String> couponNos(List<PromotionCouponAssetRecord> coupons) {
+        return coupons.stream()
+                .map(PromotionCouponAssetRecord::getCouponNo)
+                .filter(StringUtils::hasText)
+                .toList();
     }
 
     private void assertSameRefundReturnRequest(
@@ -663,6 +838,59 @@ public class PromotionService {
         } catch (JacksonException exception) {
             throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_PAYLOAD_INVALID", "退款退券幂等记录解析失败");
         }
+    }
+
+    private List<String> collectOperationCouponNos(
+            List<PromotionRefundReturnOperationRecord> operations,
+            Function<PromotionRefundReturnOperationRecord, String> extractor
+    ) {
+        if (CollectionUtils.isEmpty(operations)) {
+            return List.of();
+        }
+        LinkedHashSet<String> couponNos = new LinkedHashSet<>();
+        operations.stream()
+                .map(extractor)
+                .filter(StringUtils::hasText)
+                .map(this::readCouponNos)
+                .forEach(couponNos::addAll);
+        return List.copyOf(couponNos);
+    }
+
+    private void putRejectedCoupon(
+            Map<String, OrderRejectedCouponView> target,
+            String couponNo,
+            String reason,
+            String status
+    ) {
+        if (!StringUtils.hasText(couponNo)) {
+            return;
+        }
+        String normalizedCouponNo = couponNo.trim();
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        target.putIfAbsent(
+                normalizedCouponNo,
+                new OrderRejectedCouponView(
+                        normalizedCouponNo,
+                        normalizedReason,
+                        normalizedReason,
+                        status
+                )
+        );
+    }
+
+    private String resolveRejectedReason(StoredPromotionSnapshot snapshot) {
+        if (snapshot == null || CollectionUtils.isEmpty(snapshot.getResponse().mutualExclusionMessages())) {
+            return "未命中后端优惠规则";
+        }
+        return snapshot.getResponse().mutualExclusionMessages().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .findFirst()
+                .orElse("未命中后端优惠规则");
+    }
+
+    private PromotionOrderCouponFactsView emptyOrderCouponFacts() {
+        return new PromotionOrderCouponFactsView(List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     private List<String> normalizeCouponNos(List<String> couponNos) {
@@ -788,6 +1016,24 @@ public class PromotionService {
         }
     }
 
+    private StoredPromotionSnapshot loadOrderCouponSnapshot(String userId, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(promotionSnapshotNo)) {
+            return null;
+        }
+        String snapshotNo = promotionSnapshotNo.trim();
+        StoredPromotionSnapshot snapshot = snapshots.get(snapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(snapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(snapshotNo, snapshot);
+            }
+        }
+        if (snapshot != null) {
+            assertSnapshotUser(snapshot, userId);
+        }
+        return snapshot;
+    }
+
     private void assertSnapshotUser(StoredPromotionSnapshot snapshot, String userId) {
         if (!snapshot.getRequest().userId().equals(userId)) {
             throw new BizException("PROMOTION_SNAPSHOT_USER_NOT_MATCH", "促销快照不属于当前用户");
@@ -818,11 +1064,13 @@ public class PromotionService {
             PromotionCouponTemplateRecord template,
             OffsetDateTime bizTime,
             String source,
-            String sourceName
+            String sourceName,
+            String activityId,
+            String activityName
     ) {
         requireClaimable(template);
         String couponNo = nextNo("CP");
-        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName);
+        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
         if (asset != null) {
             return toAssetView(asset);

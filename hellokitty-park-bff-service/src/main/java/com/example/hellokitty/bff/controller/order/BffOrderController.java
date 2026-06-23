@@ -24,6 +24,7 @@ import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -83,7 +84,25 @@ public class BffOrderController {
 
     private static final Set<String> PENDING_PAY_STATUSES = Set.of("PENDING_PAYMENT", "PAYING");
 
-    private static final Set<String> AFTERSALE_STATUSES = Set.of("REFUNDING", "REFUNDED");
+    private static final Set<String> AFTERSALE_STATUSES = Set.of(
+            "REFUND_REQUESTED",
+            "REFUNDING",
+            "PART_REFUNDED",
+            "REFUNDED",
+            "AFTER_SALE",
+            "CANCELED",
+            "CANCELLED",
+            "CLOSED"
+    );
+
+    private static final Set<String> PENDING_RECEIVE_STATUSES = Set.of(
+            "PAID",
+            "FULFILLING",
+            "WAIT_USE",
+            "PART_USED",
+            "PARTIALLY_USED",
+            "PARTIALLYUSED"
+    );
 
     private static final Set<String> REVIEW_STATUSES = Set.of("FULFILLED", "USED", "COMPLETED");
 
@@ -301,7 +320,7 @@ public class BffOrderController {
     ) {
         log.info("bff.order.detail orderNo={}", orderNo);
         try {
-            return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()));
+            return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()), user.externalUserId());
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_DETAIL_FAILED", "订单详情查询失败");
         }
@@ -495,16 +514,42 @@ public class BffOrderController {
         return value == null ? null : String.valueOf(value);
     }
 
-    private ApiResponse<BffOrderView> mapOrderResponse(ApiResponse<OrderView> response) {
+    private ApiResponse<BffOrderView> mapOrderResponse(ApiResponse<OrderView> response, String userId) {
         if (response == null) {
             return ApiResponse.failure("ORDER_DETAIL_UNAVAILABLE", "订单服务暂不可用");
         }
+        PromotionOrderCouponFactsView couponFacts = loadOrderCouponFacts(userId, response.data());
         return new ApiResponse<>(
                 response.success(),
                 response.code(),
                 response.message(),
-                BffOrderViews.order(response.data())
+                BffOrderViews.order(response.data(), couponFacts)
         );
+    }
+
+    private PromotionOrderCouponFactsView loadOrderCouponFacts(String userId, OrderView order) {
+        if (order == null || !StringUtils.hasText(userId) || !StringUtils.hasText(order.orderNo())) {
+            return null;
+        }
+        try {
+            ApiResponse<PromotionOrderCouponFactsView> response = promotionClient.orderCouponFacts(
+                    userId,
+                    order.orderNo(),
+                    order.promotionSnapshotNo()
+            );
+            if (response == null || !response.success()) {
+                log.warn("bff.order.detail.coupon-facts-missing orderNo={} code={} message={}",
+                        order.orderNo(),
+                        response == null ? null : response.code(),
+                        response == null ? null : response.message());
+                return null;
+            }
+            return response.data();
+        } catch (FeignException exception) {
+            log.warn("bff.order.detail.coupon-facts-failed orderNo={} message={}",
+                    order.orderNo(), exception.getMessage());
+            return null;
+        }
     }
 
     private List<OrderView> loadOrders(String userId, String sceneType) {
@@ -622,7 +667,10 @@ public class BffOrderController {
         if (REVIEW_STATUSES.contains(normalizedStatus)) {
             return "pendingReview";
         }
-        return "pendingReceive";
+        if (PENDING_RECEIVE_STATUSES.contains(normalizedStatus)) {
+            return "pendingReceive";
+        }
+        return "all";
     }
 
     private int normalizePage(int value) {

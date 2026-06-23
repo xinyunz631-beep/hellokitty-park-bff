@@ -4,6 +4,7 @@ import com.example.hellokitty.promotion.service.PromotionService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
@@ -172,6 +173,22 @@ public class PromotionController {
     ) {
         log.info("promotion.coupons.refund-return orderNo={} refundNo={}", request.orderNo(), request.refundNo());
         return ApiResponse.ok(promotionService.refundReturnCoupons(request));
+    }
+
+    /**
+     * 查询订单级优惠券事实。
+     */
+    @GetMapping("/orders/coupon-facts")
+    @Operation(summary = "查询订单级优惠券事实", description = "按订单号和促销快照回读实际使用、锁定、释放和退款返还券号。")
+    public ApiResponse<PromotionOrderCouponFactsView> orderCouponFacts(
+            @NotBlank(message = "用户 ID 不能为空")
+            @RequestParam String userId,
+            @NotBlank(message = "订单号不能为空")
+            @RequestParam String orderNo,
+            @RequestParam(required = false) String promotionSnapshotNo
+    ) {
+        log.info("promotion.orders.coupon-facts orderNo={} promotionSnapshotNo={}", orderNo, promotionSnapshotNo);
+        return ApiResponse.ok(promotionService.orderCouponFacts(userId, orderNo, promotionSnapshotNo));
     }
 
     /**

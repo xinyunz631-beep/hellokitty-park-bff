@@ -1,47 +1,39 @@
 # 小程序智游宝一单多码退票修复
 
-## 基本信息
-
 - 日期：2026-06-23
-- 分支：uat
-- 提交：待提交
-- 发布环境：本地验证，待发布 UAT
 - 影响端：小程序、hkp-mp
-- 变更类型：行为修复 / 无新增路径 / 无字段变化
+- 类型：行为修复、无新增路径、无字段变化
 
-## 变更摘要
+## 背景
 
-修复智游宝票务订单购买数量大于 1 时，退款仍对第一张子订单传订单总数量，导致智游宝返回“没有足够的退票数量”的问题。
+智游宝票务订单已支持购买数量大于 1 时按单张票生成多个子订单和多条 `ticketVouchers[]`。退款时旧逻辑仍只取第一张智游宝子票，却把订单总数量作为 `returnNum` 传给智游宝。
 
-## 涉及接口
+UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 
-| 方法 | Path | 变更前 | 变更后 | 前端动作 |
-| --- | --- | --- | --- | --- |
-| POST | `/api/bff/orders/{orderNo}/refunds` | 数量 2 的智游宝票务订单会对第一张子订单传 `returnNum=2`，智游宝拒绝退票 | 后端按每张票的 `subOrderCode` 批量退票，每条 `returnNum=1` | 无字段改造；失败 toast 可继续展示后端 message |
+- `TKT20260623024805F5C79B1B-1-1`
+- `TKT20260623024805F5C79B1B-1-2`
 
-## 请求变化
+旧请求对第一张子票传 `returnNum=2`，智游宝返回 `失败: 没有足够的退票数量`。
 
-- 新增字段：无
-- 删除字段：无
-- 必填变化：无
-- Header/鉴权变化：无，仍为登录态加签名写接口
+## 变更
 
-## 响应变化
+- `POST /api/bff/orders/{orderNo}/refunds` 对智游宝票务订单会按本地已落库的每张子票号分别计算可退数量。
+- 每张子票的 `returnNum` 按 `totalNum - usedNum` 计算。
+- 同一订单下多张子票会优先调用智游宝批量退票；智游宝批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
+- 若重试前或重试失败后查询智游宝订单，发现返回的 `<returnNum>` 已覆盖本次应退票数，后端将视为供应商侧已完成退票，继续推进本地退款和微信退款，避免重复退票报错阻断订单清理。
+- 单张票或旧聚合票仍兼容原单笔退票逻辑。
 
-- 新增字段：无
-- 删除字段：无
-- 业务码/错误码：无新增；原 `ORDER_ZHIYOUBAO_RETURN_REJECTED` 仍用于供应商拒绝
-- 数据行为：多票订单退款时，后端不再只退第一张票，而是基于 `park_order_fulfillment` 的智游宝子订单逐张退票
+## 前端影响
 
-## 前端改造
+- 前端不需要新增字段或改请求。
+- 继续按原逻辑调用退款接口并展示结果即可。
 
-- 是否需要改造：不需要
-- 改造点：无
-- 兼容策略：数量 1 仍走单笔退票；数量大于 1 走批量退票，接口路径和字段不变
+## 验证
 
-## 验证记录
-
-- 环境：UAT 数据库日志排查 + 本地单测
-- 请求：`POST /api/bff/orders/{orderNo}/refunds`
-- 结果：UAT 订单 `TKT20260623024805F5C79B1B` 有两条智游宝履约，旧调用对 `TKT20260623024805F5C79B1B-1-1` 传 `returnNum=2`，智游宝返回 `失败: 没有足够的退票数量.`；本地 `UnifiedOrderServiceTest` 新增用例确认数量 2 改为批量退 `...-1-1` 和 `...-1-2`，各 `returnNum=1`
-- 备注：待提交发布后，用同类真实 UAT 订单复测退款成功
+- 本地新增 `UnifiedOrderServiceTest.refundShouldTreatZhiyoubaoAlreadyReturnedAsSuccess`。
+- 本地新增 `UnifiedOrderServiceTest.refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected`。
+- 本地验证：`~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
+- UAT 查询确认 `TKT20260623024805F5C79B1B` 对应两张智游宝子票均已返回 `<returnNum>1</returnNum>`。
+- UAT 发布：已提交并推送 `4ce2026 fix(order): 兼容智游宝已退票回查` 到 `uat`；通过服务器侧 Jenkins job shell fallback 发布 `order`，`BUILD_NUMBER=codex-zhiyoubao-refund-reconcile-4ce2026`；远端工作区 HEAD=`4ce2026`，`hellokitty-order` PID=`1085626`，内外健康检查均 `UP`，外部 traceId=`codex-health-after-zhiyoubao-refund-4ce2026`。
+- UAT 问题订单退款回归：订单 `TKT20260623024805F5C79B1B` 使用 traceId=`codex-refund-zhiyoubao-multivoucher-20260623-reconcile` 调用 order 内部退款接口成功返回 `REFUNDED`，本地退款单 `RF202606231209206617F86D` 状态 `SUCCESS`，支付退款单 `PFR20260623120921f32037e89c38` 渠道状态 `PROCESSING`。
+- UAT 数据库确认：`park_order.order_status/fulfillment_status/refund_status` 均为 `REFUNDED`；两条 `park_order_fulfillment` 均为 `REFUNDED`；`thirdparty_api_call_log` 仅新增 `id=186` 的 `QUERY_ORDER_REQ`，`code=0/成功`，未再次重复发起智游宝退票。

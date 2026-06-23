@@ -30,6 +30,7 @@
         <result column="discount_amount_cent" property="discountAmountCent"/>
         <result column="discount_percent" property="discountPercent"/>
         <result column="max_discount_cent" property="maxDiscountCent"/>
+        <result column="refund_return_policy" property="refundReturnPolicy"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="stackable" property="stackable"/>
         <result column="holiday_available" property="holidayAvailable"/>
@@ -62,6 +63,7 @@
         <result column="validity_type" property="validityType"/>
         <result column="valid_days_after_claim" property="validDaysAfterClaim"/>
         <result column="target_scope" property="targetScope"/>
+        <result column="refund_return_policy" property="refundReturnPolicy"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="stackable" property="stackable"/>
         <result column="holiday_available" property="holidayAvailable"/>
@@ -84,6 +86,10 @@
         <result column="status" property="status"/>
         <result column="returned_count" property="returnedCount"/>
         <result column="returned_coupon_nos" property="returnedCouponNos"/>
+        <result column="pending_review_count" property="pendingReviewCount"/>
+        <result column="pending_review_coupon_nos" property="pendingReviewCouponNos"/>
+        <result column="not_returned_count" property="notReturnedCount"/>
+        <result column="not_returned_coupon_nos" property="notReturnedCouponNos"/>
         <result column="operated_at" property="operatedAt"/>
     </resultMap>
 
@@ -151,6 +157,7 @@
             ct.discount_amount_cent,
             ct.discount_percent,
             ct.max_discount_cent,
+            ct.refund_return_policy,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
@@ -211,6 +218,15 @@
         ORDER BY c.issued_at DESC NULLS LAST, c.id DESC
     </select>
 
+    <select id="selectMemberNoByExternalUserId" resultType="string">
+        SELECT p.member_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND p.external_user_id = #{userId}
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
     <select id="selectMemberCoupons" resultMap="PromotionCouponAssetRecordMap">
         SELECT *
         FROM (
@@ -225,6 +241,7 @@
                 ct.discount_amount_cent,
                 ct.discount_percent,
                 ct.max_discount_cent,
+                ct.refund_return_policy,
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
@@ -300,6 +317,7 @@
                 ct.discount_amount_cent,
                 ct.discount_percent,
                 ct.max_discount_cent,
+                ct.refund_return_policy,
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
@@ -367,6 +385,7 @@
             ct.validity_type,
             ct.valid_days_after_claim,
             ct.target_scope,
+            ct.refund_return_policy,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
@@ -407,6 +426,7 @@
             ct.validity_type,
             ct.valid_days_after_claim,
             ct.target_scope,
+            ct.refund_return_policy,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
@@ -445,6 +465,7 @@
             ct.validity_type,
             ct.valid_days_after_claim,
             ct.target_scope,
+            ct.refund_return_policy,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
@@ -493,6 +514,87 @@
             #{source}, #{sourceName}, 'none'
         )
     </insert>
+
+    <insert id="insertCrmCouponInstance">
+        INSERT INTO crm_member_coupon_instance (
+            coupon_instance_no,
+            idempotency_key,
+            source_task_no,
+            source_recipient_no,
+            member_no,
+            template_no,
+            coupon_code,
+            scene_type,
+            issue_channel,
+            coupon_status,
+            valid_start_at,
+            valid_end_at,
+            issued_at,
+            expired_at,
+            extra_payload,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{idempotencyKey},
+            '',
+            '',
+            #{memberNo},
+            #{templateNo},
+            #{couponNo},
+            COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+            'API',
+            'AVAILABLE',
+            #{validStartAt},
+            #{expiredAt},
+            #{issuedAt},
+            #{expiredAt},
+            jsonb_strip_nulls(
+                jsonb_build_object(
+                    'source', #{source},
+                    'sourceName', #{sourceName},
+                    'sourceId', #{activityId},
+                    'couponTemplateId', #{templateNo},
+                    'couponTemplateName', #{templateName},
+                    'sceneType', COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+                    'activityId', #{activityId},
+                    'activityName', #{activityName},
+                    'claimActivityId', #{activityId},
+                    'claimActivityName', #{activityName},
+                    'operationRecords', jsonb_build_array(
+                        jsonb_strip_nulls(
+                            jsonb_build_object(
+                                'operationType', #{source},
+                                'operationName', #{operationName},
+                                'operatedAt', #{issuedAt}
+                            )
+                        )
+                    )
+                )
+            ),
+            #{issuedAt},
+            #{issuedAt},
+            FALSE,
+            0
+        )
+        ON CONFLICT (coupon_instance_no) DO NOTHING
+    </insert>
+
+    <update id="increaseClaimActivityClaimedCount">
+        UPDATE admin_marketing_claim_activity
+           SET payload = jsonb_set(
+                   payload,
+                   '{claimedCount}',
+                   to_jsonb(COALESCE((payload ->> 'claimedCount')::bigint, 0) + #{claimCount}),
+                   true
+               ),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE record_id = #{activityId}
+           AND deleted = FALSE
+    </update>
 
     <insert id="upsertMemberCouponFromCrm">
         INSERT INTO promotion_member_coupon (
@@ -626,6 +728,7 @@
             ct.discount_amount_cent,
             ct.discount_percent,
             ct.max_discount_cent,
+            ct.refund_return_policy,
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
@@ -702,6 +805,22 @@
         </if>
     </update>
 
+    <update id="markRefundReturnStatus">
+        UPDATE promotion_member_coupon
+        SET refund_return_status = #{refundReturnStatus},
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE user_id = #{userId}
+          AND used_order_no = #{orderNo}
+          AND coupon_status = 'USED'
+        <if test="couponNos != null and couponNos.size() > 0">
+          AND coupon_no IN
+          <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+          </foreach>
+        </if>
+    </update>
+
     <select id="selectRefundReturnOperation" resultMap="PromotionRefundReturnOperationRecordMap">
         SELECT
             user_id,
@@ -712,10 +831,35 @@
             status,
             returned_count,
             returned_coupon_nos,
+            pending_review_count,
+            pending_review_coupon_nos,
+            not_returned_count,
+            not_returned_coupon_nos,
             operated_at
         FROM promotion_refund_return_operation
         WHERE user_id = #{userId}
           AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="selectRefundReturnOperationsByOrderNo" resultMap="PromotionRefundReturnOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            returned_count,
+            returned_coupon_nos,
+            pending_review_count,
+            pending_review_coupon_nos,
+            not_returned_count,
+            not_returned_coupon_nos,
+            operated_at
+        FROM promotion_refund_return_operation
+        WHERE user_id = #{userId}
+          AND order_no = #{orderNo}
+        ORDER BY operated_at ASC NULLS LAST, updated_at ASC, created_at ASC
     </select>
 
     <insert id="insertRefundReturnOperation">
@@ -747,6 +891,10 @@
         SET status = 'completed',
             returned_count = #{returnedCount},
             returned_coupon_nos = #{returnedCouponNos},
+            pending_review_count = #{pendingReviewCount},
+            pending_review_coupon_nos = #{pendingReviewCouponNos},
+            not_returned_count = #{notReturnedCount},
+            not_returned_coupon_nos = #{notReturnedCouponNos},
             operated_at = #{operatedAt},
             updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId}

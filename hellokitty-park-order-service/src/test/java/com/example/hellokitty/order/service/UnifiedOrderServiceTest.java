@@ -7,7 +7,9 @@ import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
@@ -34,6 +36,103 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UnifiedOrderServiceTest {
+
+    @Test
+    void detailShouldBackfillOrderItemImageWhenSnapshotMissingImageAttributes() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 15, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "SPU-001",
+                "SKU",
+                "Hello Kitty 花园套房乐园套票",
+                "ROOM-001",
+                "hotel",
+                100L,
+                1,
+                100L,
+                "{\"skuId\":\"SKU-001\",\"skuName\":\"标准\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(catalogMapper.findOrderItemImage("MALL", "SPU-001", "SKU-001", "ROOM-001"))
+                .thenReturn("https://image.hellokittypark.cn/order-item.jpg");
+
+        OrderView view = service.detail("external-user-1", "MAL202606220001");
+
+        Map<String, String> attributes = view.items().get(0).attributes();
+        assertThat(attributes.get("imageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+        assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+        assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+    }
+
+    @Test
+    void detailShouldFillOrderItemImageAliasesWhenSnapshotHasOneImageField() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 15, 45, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "SPU-001",
+                "SKU",
+                "Hello Kitty 花园套房乐园套票",
+                "ROOM-001",
+                "hotel",
+                100L,
+                1,
+                100L,
+                "{\"skuId\":\"SKU-001\",\"imageUrl\":\"https://image.hellokittypark.cn/snapshot.jpg\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+
+        OrderView view = service.detail("external-user-1", "MAL202606220001");
+
+        Map<String, String> attributes = view.items().get(0).attributes();
+        assertThat(attributes.get("imageUrl")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/snapshot.jpg");
+        verify(catalogMapper, never()).findOrderItemImage(any(), any(), any(), any());
+    }
+
+    @Test
+    void detailShouldQueryOrderItemImageWithBlankSkuWhenSnapshotMissingSkuId() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 16, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = hotelOrderRow("REFUNDED", "FULFILLED", "REFUNDED", now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty Park 主题度假酒店 Hello Kitty 花园套房",
+                "room_kitty_suite",
+                "HKP-HOTEL-001",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"room_kitty_suite\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "HTL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of(item));
+        when(catalogMapper.findOrderItemImage("HOTEL", "HKP-HOTEL-001", "", "room_kitty_suite"))
+                .thenReturn("https://image.hellokittypark.cn/hotel-room.jpg");
+
+        OrderView view = service.detail("external-user-1", "HTL202606220001");
+
+        assertThat(view.items().get(0).attributes().get("imageSrc"))
+                .isEqualTo("https://image.hellokittypark.cn/hotel-room.jpg");
+        verify(catalogMapper).findOrderItemImage("HOTEL", "HKP-HOTEL-001", "", "room_kitty_suite");
+    }
 
     @Test
     void confirmReceiveShouldCompleteMallOrder() {
@@ -108,10 +207,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "TKT202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "TICKET",
                 "WAIT_USE",
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 6800L,
                 0L,
                 0L,
@@ -149,10 +252,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "HTL202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "HOTEL",
                 "PENDING_PAYMENT",
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 9800L,
                 0L,
                 0L,
@@ -330,6 +437,257 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldTreatZhiyoubaoAlreadyReturnedAsSuccess() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                1L,
+                2,
+                2L,
+                "{\"visitDate\":\"2026-06-24\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow firstTicket = zhiyoubaoFulfillment(
+                "FF-1",
+                "TKT202606220001-LINE-1-1",
+                "TKT202606220001",
+                1
+        );
+        OrderLifecycleMapper.FulfillmentRow secondTicket = zhiyoubaoFulfillment(
+                "FF-2",
+                "TKT202606220001-LINE-1-2",
+                "TKT202606220001",
+                2
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                """
+                        <PWBResponse>
+                          <orderResponse>
+                            <scenicOrders>
+                              <scenicOrder><scenicThirdCode>TKT202606220001-LINE-1-1</scenicThirdCode><returnNum>1</returnNum></scenicOrder>
+                              <scenicOrder><scenicThirdCode>TKT202606220001-LINE-1-2</scenicThirdCode><returnNum>1</returnNum></scenicOrder>
+                            </scenicOrders>
+                          </orderResponse>
+                        </PWBResponse>
+                        """,
+                Map.of()
+        ));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-001",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "用户申请")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService).queryZhiyoubaoOrder("TKT202606220001");
+        verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
+                any(String.class),
+                eq("REFUNDED"),
+                any(String.class),
+                any(String.class),
+                eq(null)
+        );
+    }
+
+    @Test
+    void refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                1L,
+                2,
+                2L,
+                "{\"visitDate\":\"2026-06-24\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow firstTicket = zhiyoubaoFulfillment(
+                "FF-1",
+                "TKT202606220001-LINE-1-1",
+                1
+        );
+        OrderLifecycleMapper.FulfillmentRow secondTicket = zhiyoubaoFulfillment(
+                "FF-2",
+                "TKT202606220001-LINE-1-2",
+                2
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "1015",
+                "其他错误",
+                "",
+                Map.of()
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-001")
+        ));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-001",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "用户申请")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService).batchReturnZhiyoubaoTickets(argThat(request ->
+                request.size() == 2
+                        && request.get(0).orderCode().equals("TKT202606220001-LINE-1-1")
+                        && request.get(0).returnNum() == 1
+                        && request.get(1).orderCode().equals("TKT202606220001-LINE-1-2")
+                        && request.get(1).returnNum() == 1
+        ));
+        verify(thirdPartyService, times(2)).returnZhiyoubaoTicket(argThat(request ->
+                request.returnNum() == 1
+                        && List.of("TKT202606220001-LINE-1-1", "TKT202606220001-LINE-1-2")
+                        .contains(request.orderCode())
+        ));
+        verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
+                any(String.class),
+                eq("REFUNDED"),
+                any(String.class),
+                any(String.class),
+                eq(null)
+        );
+    }
+
+    @Test
+    void handlePaymentPaidShouldFallbackCertificateNoFromMemberProfileForHotelPackageChildTicket() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 18, 12, 19, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260622181219480269A3",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "TICKET",
+                "PAID",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L4",
+                0L,
+                0L,
+                0L,
+                0L,
+                0L,
+                "QUOTE20260622180431A1",
+                "",
+                "[]",
+                "BYPASS_HOTELPKG20260622181219B7DC0888",
+                "NONE",
+                "NONE",
+                "张信云",
+                "13451896732",
+                "",
+                "{\"sourceSceneType\":\"HOTEL\",\"sourceOrderNo\":\"HTL202606221804311C8D486C\"}",
+                paidAt,
+                paidAt.minusMinutes(8),
+                paidAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "10033",
+                "TICKET",
+                "花园套房乐园套票-成人票",
+                "ticket",
+                "brand",
+                0L,
+                1,
+                0L,
+                "{\"visitDate\":\"2026-06-22\",\"productCode\":\"10033\",\"skuId\":\"10033_standard\",\"skuName\":\"标准成人票\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT20260622181219480269A3")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("TKT20260622181219480269A3"),
+                eq("BYPASS_HOTELPKG20260622181219B7DC0888"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT20260622181219480269A3")).thenReturn(List.of(item));
+        when(lifecycleMapper.findMemberCertificateNo("ob7513fb5vN_2SF-bngc9tYyuG7Y", "13451896732"))
+                .thenReturn("310123199001015678");
+        when(thirdPartyService.sendZhiyoubaoCode(argThat(request ->
+                "310123199001015678".equals(request.certificateNo())
+        ))).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("voucherCode", "ZTB-HOTELPKG-001", "orderCode", "TKT20260622181219480269A3", "subOrderCode", "LINE-1")
+        ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "BYPASS_HOTELPKG20260622181219B7DC0888",
+                "TKT20260622181219480269A3",
+                "WECHAT",
+                "CHANNEL-TRADE-HOTELPKG-1",
+                0L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).findMemberCertificateNo("ob7513fb5vN_2SF-bngc9tYyuG7Y", "13451896732");
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                "310123199001015678".equals(request.certificateNo())
+        ));
+    }
+
+    @Test
     void handlePaymentPaidShouldRefundReturnCouponsWhenTicketIssueFailsAfterPromotionConfirmed() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -343,6 +701,7 @@ class UnifiedOrderServiceTest {
                 thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
+                true,
                 "PARK",
                 "PARK"
         );
@@ -350,10 +709,14 @@ class UnifiedOrderServiceTest {
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "TKT202606221259444A3BD06F",
                 "ob7513ehZvREFvnwKYzabnc3168k",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513ehZvREFvnwKYzabnc3168k",
                 "TICKET",
                 "PAYING",
                 "WECHAT",
                 "WECHAT",
+                "L1",
                 1L,
                 0L,
                 0L,
@@ -416,76 +779,123 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void refundShouldBatchReturnEachZhiyoubaoVoucherForMultiTicketOrder() {
+    void refundShouldRejectHotelPackageChildTicketOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 3, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow childTicketOrder = new OrderLifecycleMapper.OrderRow(
+                "TKT202606220888",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                16800L,
+                0L,
+                16800L,
+                0L,
+                0L,
+                "quote-3",
+                "promotion-3",
+                "[]",
+                "BYPASS_HTL202606220001",
+                "WAIT_USE",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"sourceSceneType\":\"HOTEL\",\"sourceOrderNo\":\"HTL202606220001\"}",
+                now.minusMinutes(10),
+                now.minusHours(1),
+                now
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220888")).thenReturn(childTicketOrder);
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                "TKT202606220888",
+                new OrderRefundRequest(null, null, "测试退款")
+        )).isInstanceOf(BizException.class)
+                .hasMessageContaining("酒店套票门票请在酒店订单发起退款");
+    }
+
+    @Test
+    void handlePaymentPaidShouldSkipHotelPackageTicketChildWhenSwitchDisabled() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
-        OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
-        UnifiedOrderService service = new UnifiedOrderService(
-                mock(OrderCatalogMapper.class),
-                lifecycleMapper,
-                promotionClient,
-                payClient,
-                thirdPartyService,
-                JsonMapper.builder().findAndAddModules().build(),
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService, false);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 18, 55, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "HTL20260622185500TEST01",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "HOTEL",
+                "PAYING",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L4",
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "QUOTE20260622185500A1",
                 "",
-                "PARK",
-                "PARK"
+                "[]",
+                "PAY20260622185500A1",
+                "NONE",
+                "NONE",
+                "张信云",
+                "13451896732",
+                "",
+                "{\"hotelName\":\"Hello Kitty Park 主题度假酒店\"}",
+                null,
+                paidAt.minusMinutes(10),
+                paidAt.minusMinutes(1)
         );
-        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
-        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
-                "1",
-                "11150",
-                "TICKET",
-                "六月当日成人票（2026）",
-                "ticket",
-                "brand",
-                1L,
-                2,
-                2L,
-                "{\"visitDate\":\"2026-06-24\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+                "LINE-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty 花园套房",
+                "room_kitty_suite",
+                "HKP-HOTEL-001",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"room_kitty_suite\",\"ratePlanId\":\"rate_suite_ticket_bundle\",\"benefitItems\":[{\"benefitType\":\"ticket\",\"productCode\":\"10033\",\"skuId\":\"10033_standard\"}]}"
         );
-        OrderLifecycleMapper.FulfillmentRow firstVoucher = zhiyoubaoFulfillment("FF-1", "TKT202606220001-1-1", 1);
-        OrderLifecycleMapper.FulfillmentRow secondVoucher = zhiyoubaoFulfillment("FF-2", "TKT202606220001-1-2", 2);
 
-        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
-        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
-        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
-                .thenReturn(List.of(firstVoucher, secondVoucher));
-        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
-                .thenReturn(List.of(firstVoucher, secondVoucher));
-        when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
-                "BATCH_RETURN_TICKET_NUM_NEW_RES",
-                "0",
-                "成功",
-                "",
-                Map.of("retreatBatchNo", "RB202606230001")
+        when(lifecycleMapper.findOrderForUpdate("HTL20260622185500TEST01")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("HTL20260622185500TEST01"),
+                eq("PAY20260622185500A1"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("HTL20260622185500TEST01")).thenReturn(List.of(item));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260622185500A1",
+                "HTL20260622185500TEST01",
+                "WECHAT",
+                "WX-HOTEL-TEST-1",
+                100L,
+                paidAt,
+                Map.of()
         ));
-        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of("payRefundNo", "PR202606230001")));
 
-        OrderOperationResponse response = service.refund(
-                "external-user-1",
-                "TKT202606220001",
-                new OrderRefundRequest(null, List.of(), "用户申请退款")
-        );
-
-        assertThat(response.status()).isEqualTo("REFUNDED");
-        verify(thirdPartyService).batchReturnZhiyoubaoTickets(argThat(request ->
-                request.size() == 2
-                        && request.get(0).orderCode().equals("TKT202606220001-1-1")
-                        && request.get(0).returnNum() == 1
-                        && request.get(1).orderCode().equals("TKT202606220001-1-2")
-                        && request.get(1).returnNum() == 1
-        ));
-        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
-        verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
-                any(String.class),
-                eq("REFUNDED"),
-                any(String.class),
-                any(String.class),
-                eq(null)
-        );
+        verify(lifecycleMapper, never()).findLinkedChildOrderForUpdate("HTL20260622185500TEST01", "TICKET");
+        verify(thirdPartyService, never()).sendZhiyoubaoCode(any());
+        verify(thirdPartyService).uploadShendaBill(any());
     }
 
     @Test
@@ -584,10 +994,54 @@ class UnifiedOrderServiceTest {
         return service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderThirdPartyService.class));
     }
 
+    private UnifiedOrderService service(OrderCatalogMapper catalogMapper, OrderLifecycleMapper lifecycleMapper) {
+        return new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                mock(OrderThirdPartyService.class),
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+    }
+
     private UnifiedOrderService service(
             OrderLifecycleMapper lifecycleMapper,
             OrderPromotionClient promotionClient,
             OrderThirdPartyService thirdPartyService
+    ) {
+        return service(lifecycleMapper, promotionClient, mock(OrderPayClient.class), thirdPartyService);
+    }
+
+    private UnifiedOrderService service(
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService
+    ) {
+        return new UnifiedOrderService(
+                mock(OrderCatalogMapper.class),
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+    }
+
+    private UnifiedOrderService service(
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderThirdPartyService thirdPartyService,
+            boolean hotelPackageTicketOrderEnabled
     ) {
         return new UnifiedOrderService(
                 mock(OrderCatalogMapper.class),
@@ -597,6 +1051,7 @@ class UnifiedOrderServiceTest {
                 thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
+                hotelPackageTicketOrderEnabled,
                 "PARK",
                 "PARK"
         );
@@ -611,10 +1066,14 @@ class UnifiedOrderServiceTest {
         return new OrderLifecycleMapper.OrderRow(
                 "MAL202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "MALL",
                 orderStatus,
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 6800L,
                 0L,
                 0L,
@@ -645,10 +1104,14 @@ class UnifiedOrderServiceTest {
         return new OrderLifecycleMapper.OrderRow(
                 "TKT202606220001",
                 "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
                 "TICKET",
                 orderStatus,
                 "WECHAT",
                 "WECHAT",
+                "L3",
                 13600L,
                 0L,
                 0L,
@@ -675,6 +1138,15 @@ class UnifiedOrderServiceTest {
             String subOrderCode,
             int ticketIndex
     ) {
+        return zhiyoubaoFulfillment(fulfillmentNo, subOrderCode, null, ticketIndex);
+    }
+
+    private OrderLifecycleMapper.FulfillmentRow zhiyoubaoFulfillment(
+            String fulfillmentNo,
+            String subOrderCode,
+            String parentOrderCode,
+            int ticketIndex
+    ) {
         return new OrderLifecycleMapper.FulfillmentRow(
                 fulfillmentNo,
                 "TKT202606220001",
@@ -686,9 +1158,48 @@ class UnifiedOrderServiceTest {
                 subOrderCode,
                 subOrderCode,
                 """
-                        {"fields":{"subOrderCode":"%s","ticketCode":"%s","voucherCode":"%s","totalNum":"1","usedNum":"0"},"ticketIndex":%d}
-                        """.formatted(subOrderCode, subOrderCode, subOrderCode, ticketIndex),
+                        {"fields":{"orderCode":"%s","subOrderCode":"%s","ticketCode":"%s","voucherCode":"%s","totalNum":"1","usedNum":"0"},"ticketIndex":%d}
+                        """.formatted(parentOrderCode == null ? "" : parentOrderCode,
+                        subOrderCode, subOrderCode, subOrderCode, ticketIndex),
                 null
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow hotelOrderRow(
+            String orderStatus,
+            String fulfillmentStatus,
+            String refundStatus,
+            OffsetDateTime updatedAt
+    ) {
+        return new OrderLifecycleMapper.OrderRow(
+                "HTL202606220001",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "HOTEL",
+                orderStatus,
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY202606220001",
+                fulfillmentStatus,
+                refundStatus,
+                "张三",
+                "13800000000",
+                "",
+                "{\"hotelName\":\"Hello Kitty Park 主题度假酒店\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
         );
     }
 }

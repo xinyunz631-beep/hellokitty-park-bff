@@ -78,7 +78,15 @@ public interface PromotionDataRepository {
     /**
      * 发放用户券实例。
      */
-    void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName);
+    void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    );
 
     /**
      * 标记兑换码已使用。
@@ -116,9 +124,19 @@ public interface PromotionDataRepository {
     int refundReturnCoupons(String userId, String orderNo, List<String> couponNos);
 
     /**
+     * 退款后仅更新券返还处理状态，不直接回退已核销券。
+     */
+    int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus);
+
+    /**
      * 查询退款退券幂等记录。
      */
     PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey);
+
+    /**
+     * 按订单查询退款退券操作记录。
+     */
+    List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo);
 
     /**
      * 创建退款退券幂等占位。
@@ -139,6 +157,10 @@ public interface PromotionDataRepository {
             String idempotencyKey,
             int returnedCount,
             String returnedCouponNos,
+            int pendingReviewCount,
+            String pendingReviewCouponNos,
+            int notReturnedCount,
+            String notReturnedCouponNos,
             OffsetDateTime operatedAt
     );
 

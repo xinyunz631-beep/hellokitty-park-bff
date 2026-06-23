@@ -115,7 +115,15 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
-    public void issueCoupon(String couponNo, PromotionCouponTemplateRecord template, String userId, String source, String sourceName) {
+    public void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    ) {
         throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券领取需要真实 promotion 数据源");
     }
 
@@ -163,8 +171,22 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus) {
+        return couponNos == null ? 0 : couponNos.size();
+    }
+
+    @Override
     public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
         return refundReturnOperations.get(operationKey(userId, idempotencyKey));
+    }
+
+    @Override
+    public List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo) {
+        return refundReturnOperations.values().stream()
+                .filter(record -> userId.equals(record.getUserId()))
+                .filter(record -> orderNo.equals(record.getOrderNo()))
+                .sorted(Comparator.comparing(PromotionRefundReturnOperationRecord::getOperatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
     }
 
     @Override
@@ -191,6 +213,10 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
             String idempotencyKey,
             int returnedCount,
             String returnedCouponNos,
+            int pendingReviewCount,
+            String pendingReviewCouponNos,
+            int notReturnedCount,
+            String notReturnedCouponNos,
             OffsetDateTime operatedAt
     ) {
         PromotionRefundReturnOperationRecord record = refundReturnOperations.get(operationKey(userId, idempotencyKey));
@@ -200,6 +226,10 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
         record.setStatus("completed");
         record.setReturnedCount(returnedCount);
         record.setReturnedCouponNos(returnedCouponNos);
+        record.setPendingReviewCount(pendingReviewCount);
+        record.setPendingReviewCouponNos(pendingReviewCouponNos);
+        record.setNotReturnedCount(notReturnedCount);
+        record.setNotReturnedCouponNos(notReturnedCouponNos);
         record.setOperatedAt(operatedAt);
     }
 

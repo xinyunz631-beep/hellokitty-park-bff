@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.controller.cms;
 
 import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigDetailView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigView;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdFieldConfigView;
@@ -120,5 +121,165 @@ class BffMiniProgramAdControllerTest {
                     "https://cdn.example.com/icon.jpg"
             );
         });
+    }
+
+    @Test
+    void slotAdsShouldReturnSlotMapResponse() {
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffMiniProgramAdController controller = new BffMiniProgramAdController(
+                adminConfigClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        when(adminConfigClient.miniProgramSlotAds("index_hot_project")).thenReturn(ApiResponse.ok(List.of(
+                new MiniProgramAdView(
+                        "AD002",
+                        "1780600100002",
+                        "1780600100002",
+                        "烟花夜游",
+                        "PAGE_INDEX",
+                        "index",
+                        "首页",
+                        "SLOT_HOT",
+                        "index_hot_project",
+                        "热门项目",
+                        "烟花夜游",
+                        "夜场限定",
+                        "烟花夜游活动摘要",
+                        "推荐",
+                        "<p>详情</p>",
+                        "<p>详情</p>",
+                        "https://cdn.example.com/hot.jpg",
+                        null,
+                        null,
+                        "https://cdn.example.com/hot.jpg",
+                        null,
+                        "AD_DETAIL",
+                        null,
+                        "/pkg-ticket/pages/park-detail/index?adNo=1780600100002",
+                        null,
+                        null,
+                        null,
+                        "{\"theme\":\"night\"}",
+                        "enabled",
+                        1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                )
+        )));
+
+        ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> response = controller.slotAds("index_hot_project");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsOnlyKeys("index_hot_project");
+        assertThat(response.data().get("index_hot_project")).singleElement().satisfies(ad -> {
+            assertThat(ad.slotCode()).isEqualTo("index_hot_project");
+            assertThat(ad.detailAdNo()).isEqualTo("1780600100002");
+            assertThat(ad.jumpUrl()).isEqualTo("/pkg-ticket/pages/park-detail/index");
+            assertThat(ad.jumpParams()).containsEntry("adNo", "1780600100002");
+            assertThat(ad.extraPayload()).containsEntry("theme", "night");
+        });
+    }
+
+    @Test
+    void slotAdsShouldReturnEmptySlotMapWhenSlotInvisible() {
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffMiniProgramAdController controller = new BffMiniProgramAdController(
+                adminConfigClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        when(adminConfigClient.miniProgramSlotAds("index_hot_project")).thenReturn(
+                ApiResponse.failure("MINI_PROGRAM_AD_SLOT_NOT_VISIBLE", "小程序广告资源位不存在或不可见")
+        );
+
+        ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> response = controller.slotAds("index_hot_project");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsEntry("index_hot_project", List.of());
+    }
+
+    @Test
+    void adShouldReturnUnifiedDetailResponse() {
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffMiniProgramAdController controller = new BffMiniProgramAdController(
+                adminConfigClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        when(adminConfigClient.miniProgramAd("1780600100002")).thenReturn(ApiResponse.ok(
+                new MiniProgramAdView(
+                        "AD002",
+                        "1780600100002",
+                        "1780600100002",
+                        "烟花夜游",
+                        "PAGE_INDEX",
+                        "index",
+                        "首页",
+                        "SLOT_HOT",
+                        "index_hot_project",
+                        "热门项目",
+                        "烟花夜游",
+                        "夜场限定",
+                        "烟花夜游活动摘要",
+                        "推荐",
+                        "<p>后端富文本原文</p>",
+                        "<p>后端富文本原文</p>",
+                        "https://cdn.example.com/hot.jpg",
+                        null,
+                        null,
+                        "https://cdn.example.com/hot.jpg",
+                        null,
+                        "AD_DETAIL",
+                        null,
+                        "/pkg-ticket/pages/park-detail/index?adNo=1780600100002",
+                        null,
+                        null,
+                        null,
+                        "{\"theme\":\"night\"}",
+                        "enabled",
+                        1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                )
+        ));
+
+        ApiResponse<BffMiniProgramAdConfigDetailView> response = controller.ad("1780600100002");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).satisfies(ad -> {
+            assertThat(ad.adNo()).isEqualTo("1780600100002");
+            assertThat(ad.slotCode()).isEqualTo("index_hot_project");
+            assertThat(ad.jumpUrl()).isEqualTo("/pkg-ticket/pages/park-detail/index");
+            assertThat(ad.jumpParams()).containsEntry("adNo", "1780600100002");
+            assertThat(ad.richText()).isEqualTo("<p>后端富文本原文</p>");
+            assertThat(ad.richTextHtml()).isEqualTo("<p>后端富文本原文</p>");
+        });
+    }
+
+    @Test
+    void adShouldReturnStableInvisibleCode() {
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffMiniProgramAdController controller = new BffMiniProgramAdController(
+                adminConfigClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        when(adminConfigClient.miniProgramAd("1780600100999")).thenReturn(
+                ApiResponse.failure("MINI_PROGRAM_AD_NOT_VISIBLE", "小程序广告不存在或不可见")
+        );
+
+        ApiResponse<BffMiniProgramAdConfigDetailView> response = controller.ad("1780600100999");
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("BFF_MINI_PROGRAM_AD_NOT_VISIBLE");
     }
 }

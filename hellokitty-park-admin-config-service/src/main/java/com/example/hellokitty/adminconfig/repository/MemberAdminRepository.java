@@ -175,6 +175,7 @@ public class MemberAdminRepository {
             String keyword,
             String levelCode,
             String memberType,
+            String memberSchemeId,
             String sourceChannel,
             Boolean legacyBound,
             String riskFlag,
@@ -194,6 +195,7 @@ public class MemberAdminRepository {
                 phoneKeyword,
                 trimToNull(levelCode),
                 normalizeOptionalMemberType(memberType),
+                trimToNull(memberSchemeId),
                 trimToNull(sourceChannel),
                 legacyBound,
                 normalizeOptionalRiskFlag(riskFlag),
@@ -205,6 +207,7 @@ public class MemberAdminRepository {
                         phoneKeyword,
                         trimToNull(levelCode),
                         normalizeOptionalMemberType(memberType),
+                        trimToNull(memberSchemeId),
                         trimToNull(sourceChannel),
                         legacyBound,
                         normalizeOptionalRiskFlag(riskFlag),
@@ -1141,24 +1144,24 @@ public class MemberAdminRepository {
         );
     }
 
-    public PageResult<LevelRuleView> findLevels(String keyword, String publishStatus, int page, int size) {
-        PageWindow window = pageWindow(page, size);
+    public PageResult<LevelRuleView> findLevels(String keyword, String memberSchemeId, String publishStatus, int page, int size) {
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = memberAdminMapper.countLevels(trimToNull(keyword), normalizedPublishStatus);
-        List<LevelRuleView> list = memberAdminMapper.findLevelRows(
+        MemberSchemeScope scope = memberSchemeScope();
+        List<LevelRuleView> filtered = memberAdminMapper.findLevelRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
-                        window.limit(),
-                        window.offset()
+                        MAX_SYNC_ROWS,
+                        0
                 )
                 .stream()
-                .map(this::toLevelView)
+                .filter(row -> matchesMemberScheme(row.levelCode(), memberSchemeId, scope))
+                .map(row -> toLevelView(row, scope))
                 .toList();
-        return new PageResult<>(total, list);
+        return pageResult(filtered, page, size);
     }
 
     public LevelRuleView findLevel(String levelCode) {
-        return toLevelView(resolveLevel(levelCode));
+        return toLevelView(resolveLevel(levelCode), memberSchemeScope());
     }
 
     public LevelRuleView upsertLevel(LevelRuleUpsertRequest request) {
@@ -1193,24 +1196,24 @@ public class MemberAdminRepository {
         return findLevel(levelCode);
     }
 
-    public PageResult<BenefitView> findBenefits(String keyword, String publishStatus, int page, int size) {
-        PageWindow window = pageWindow(page, size);
+    public PageResult<BenefitView> findBenefits(String keyword, String memberSchemeId, String publishStatus, int page, int size) {
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = memberAdminMapper.countBenefits(trimToNull(keyword), normalizedPublishStatus);
-        List<BenefitView> list = memberAdminMapper.findBenefitRows(
+        MemberSchemeScope scope = memberSchemeScope();
+        List<BenefitView> filtered = memberAdminMapper.findBenefitRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
-                        window.limit(),
-                        window.offset()
+                        MAX_SYNC_ROWS,
+                        0
                 )
                 .stream()
-                .map(this::toBenefitView)
+                .filter(row -> matchesMemberScheme(benefitLevelCodes(row), memberSchemeId, scope))
+                .map(row -> toBenefitView(row, scope))
                 .toList();
-        return new PageResult<>(total, list);
+        return pageResult(filtered, page, size);
     }
 
     public BenefitView findBenefit(String benefitNo) {
-        return toBenefitView(resolveBenefit(benefitNo));
+        return toBenefitView(resolveBenefit(benefitNo), memberSchemeScope());
     }
 
     public BenefitView upsertBenefit(BenefitUpsertRequest request) {
@@ -1312,22 +1315,22 @@ public class MemberAdminRepository {
         return new PageResult<>(total, list);
     }
 
-    public PageResult<GrowthSchemeView> findGrowthSchemes(String keyword, String schemeStatus, String publishStatus, int page, int size) {
-        PageWindow window = pageWindow(page, size);
+    public PageResult<GrowthSchemeView> findGrowthSchemes(String keyword, String memberSchemeId, String schemeStatus, String publishStatus, int page, int size) {
         String normalizedSchemeStatus = normalizeOptionalSchemeStatus(schemeStatus);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = memberAdminMapper.countGrowthSchemes(trimToNull(keyword), normalizedSchemeStatus, normalizedPublishStatus);
-        List<GrowthSchemeView> list = memberAdminMapper.findGrowthSchemeRows(
+        MemberSchemeScope scope = memberSchemeScope();
+        List<GrowthSchemeView> filtered = memberAdminMapper.findGrowthSchemeRows(
                         trimToNull(keyword),
                         normalizedSchemeStatus,
                         normalizedPublishStatus,
-                        window.limit(),
-                        window.offset()
+                        MAX_SYNC_ROWS,
+                        0
                 )
                 .stream()
+                .filter(row -> matchesGrowthScheme(row, memberSchemeId, scope))
                 .map(this::toGrowthSchemeView)
                 .toList();
-        return new PageResult<>(total, list);
+        return pageResult(filtered, page, size);
     }
 
     public GrowthSchemeView findGrowthScheme(String schemeId) {
@@ -1407,6 +1410,35 @@ public class MemberAdminRepository {
             throw new BizException("ADMIN_MEMBER_SCHEME_NOT_FOUND", "会员方案不存在");
         }
         return toMemberScheme(row);
+    }
+
+    public Map<String, Object> schemeConfiguration(String schemeId) {
+        String normalizedSchemeId = requireText(schemeId, "schemeId");
+        MemberSchemeRow scheme = memberAdminMapper.findMemberSchemeByIdentity(normalizedSchemeId);
+        if (scheme == null) {
+            throw new BizException("ADMIN_MEMBER_SCHEME_NOT_FOUND", "会员方案不存在");
+        }
+        MemberSchemeScope scope = memberSchemeScope();
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("scheme", toMemberScheme(scheme));
+        payload.put("levels", memberAdminMapper.findLevelRows(null, null, MAX_SYNC_ROWS, 0)
+                .stream()
+                .filter(row -> matchesMemberScheme(row.levelCode(), normalizedSchemeId, scope))
+                .map(row -> toLevelView(row, scope))
+                .toList());
+        payload.put("benefits", memberAdminMapper.findBenefitRows(null, null, MAX_SYNC_ROWS, 0)
+                .stream()
+                .filter(row -> matchesMemberScheme(benefitLevelCodes(row), normalizedSchemeId, scope))
+                .map(row -> toBenefitView(row, scope))
+                .toList());
+        payload.put("growthSchemes", memberAdminMapper.findGrowthSchemeRows(null, null, null, MAX_SYNC_ROWS, 0)
+                .stream()
+                .filter(row -> matchesGrowthScheme(row, normalizedSchemeId, scope))
+                .map(this::toGrowthSchemeView)
+                .toList());
+        payload.put("joinStores", stores(null, null, "join", "enabled", normalizedSchemeId, 1, 200).list());
+        payload.put("allStores", stores(null, null, "all", "enabled", normalizedSchemeId, 1, 200).list());
+        return payload;
     }
 
     public Map<String, Object> upsertScheme(String pathId, Map<String, Object> request) {
@@ -2033,7 +2065,110 @@ public class MemberAdminRepository {
                 .toList();
     }
 
-    private LevelRuleView toLevelView(MemberLevelRow row) {
+    private MemberSchemeScope memberSchemeScope() {
+        List<MemberSchemeRow> schemeRows = memberAdminMapper.findMemberSchemes(null, null, MAX_SYNC_ROWS, 0);
+        List<MemberGrowthSchemeRow> growthSchemeRows = memberAdminMapper.findGrowthSchemeRows(null, null, null, MAX_SYNC_ROWS, 0);
+        LinkedHashMap<String, String> schemeNameById = new LinkedHashMap<>();
+        LinkedHashMap<String, String> linkedGrowthSchemeIdBySchemeId = new LinkedHashMap<>();
+        LinkedHashMap<String, List<String>> schemeLevelCodesBySchemeId = new LinkedHashMap<>();
+        LinkedHashMap<String, LinkedHashSet<String>> levelOwnerIds = new LinkedHashMap<>();
+        LinkedHashMap<String, LinkedHashSet<String>> levelOwnerNames = new LinkedHashMap<>();
+        for (MemberSchemeRow row : schemeRows) {
+            schemeNameById.put(row.schemeId(), row.schemeName());
+            String linkedGrowthSchemeId = linkedGrowthSchemeId(row);
+            linkedGrowthSchemeIdBySchemeId.put(row.schemeId(), linkedGrowthSchemeId);
+            List<String> levelCodes = resolveSchemeLevelCodes(row.schemeId(), linkedGrowthSchemeId, growthSchemeRows);
+            schemeLevelCodesBySchemeId.put(row.schemeId(), levelCodes);
+            for (String levelCode : levelCodes) {
+                levelOwnerIds.computeIfAbsent(levelCode, ignored -> new LinkedHashSet<>()).add(row.schemeId());
+                levelOwnerNames.computeIfAbsent(levelCode, ignored -> new LinkedHashSet<>()).add(row.schemeName());
+            }
+        }
+        return new MemberSchemeScope(
+                schemeNameById,
+                linkedGrowthSchemeIdBySchemeId,
+                schemeLevelCodesBySchemeId,
+                toImmutableMap(levelOwnerIds),
+                toImmutableMap(levelOwnerNames)
+        );
+    }
+
+    private List<String> resolveSchemeLevelCodes(
+            String memberSchemeId,
+            String linkedGrowthSchemeId,
+            List<MemberGrowthSchemeRow> growthSchemeRows
+    ) {
+        LinkedHashSet<String> levelCodes = new LinkedHashSet<>();
+        for (MemberGrowthSchemeRow row : growthSchemeRows) {
+            if (memberSchemeId.equals(trimToNull(row.memberSchemeId()))
+                    || (linkedGrowthSchemeId != null && linkedGrowthSchemeId.equals(trimToNull(row.schemeId())))) {
+                levelCodes.addAll(readList(row.levelCodes(), STRING_LIST_TYPE, List.of()));
+            }
+        }
+        return List.copyOf(levelCodes);
+    }
+
+    private String linkedGrowthSchemeId(MemberSchemeRow row) {
+        return trimToNull(text(readMap(row.growthPolicy()).get("linkedGrowthSchemeId")));
+    }
+
+    private boolean matchesMemberScheme(String levelCode, String memberSchemeId, MemberSchemeScope scope) {
+        List<String> ownerIds = scope.levelOwnerSchemeIds().get(levelCode);
+        if (!StringUtils.hasText(memberSchemeId)) {
+            return true;
+        }
+        return ownerIds != null && ownerIds.contains(memberSchemeId);
+    }
+
+    private boolean matchesMemberScheme(List<String> levelCodes, String memberSchemeId, MemberSchemeScope scope) {
+        if (!StringUtils.hasText(memberSchemeId)) {
+            return true;
+        }
+        return levelCodes.stream().anyMatch(levelCode -> matchesMemberScheme(levelCode, memberSchemeId, scope));
+    }
+
+    private boolean matchesGrowthScheme(MemberGrowthSchemeRow row, String memberSchemeId, MemberSchemeScope scope) {
+        if (!StringUtils.hasText(memberSchemeId)) {
+            return true;
+        }
+        if (memberSchemeId.equals(trimToNull(row.memberSchemeId()))) {
+            return true;
+        }
+        String linkedGrowthSchemeId = scope.linkedGrowthSchemeIdBySchemeId().get(memberSchemeId);
+        return linkedGrowthSchemeId != null && linkedGrowthSchemeId.equals(trimToNull(row.schemeId()));
+    }
+
+    private List<String> benefitLevelCodes(MemberBenefitRow row) {
+        List<String> targetLevelCodes = readList(row.targetLevelCodes(), STRING_LIST_TYPE, List.of());
+        if (!targetLevelCodes.isEmpty()) {
+            return targetLevelCodes;
+        }
+        String levelCode = trimToNull(row.levelCode());
+        return levelCode == null ? List.of() : List.of(levelCode);
+    }
+
+    private List<String> ownerSchemeIds(List<String> levelCodes, MemberSchemeScope scope) {
+        LinkedHashSet<String> ownerIds = new LinkedHashSet<>();
+        for (String levelCode : levelCodes) {
+            ownerIds.addAll(scope.levelOwnerSchemeIds().getOrDefault(levelCode, List.of()));
+        }
+        return List.copyOf(ownerIds);
+    }
+
+    private <T> PageResult<T> pageResult(List<T> filtered, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), filtered.size());
+        int to = Math.min(from + window.limit(), filtered.size());
+        return new PageResult<>(filtered.size(), filtered.subList(from, to), page, size);
+    }
+
+    private Map<String, List<String>> toImmutableMap(Map<String, LinkedHashSet<String>> source) {
+        LinkedHashMap<String, List<String>> target = new LinkedHashMap<>();
+        source.forEach((key, value) -> target.put(key, List.copyOf(value)));
+        return target;
+    }
+
+    private LevelRuleView toLevelView(MemberLevelRow row, MemberSchemeScope scope) {
         return new LevelRuleView(
                 row.levelCode(),
                 row.levelName(),
@@ -2045,6 +2180,8 @@ public class MemberAdminRepository {
                 row.gracePeriodDays(),
                 row.downgradePolicy(),
                 readList(row.linkedBenefitNos(), STRING_LIST_TYPE, List.of()),
+                scope.levelOwnerSchemeIds().getOrDefault(row.levelCode(), List.of()),
+                scope.levelOwnerSchemeNames().getOrDefault(row.levelCode(), List.of()),
                 row.badgeColor(),
                 row.iconUrl(),
                 row.sortOrder(),
@@ -2057,11 +2194,20 @@ public class MemberAdminRepository {
         );
     }
 
-    private BenefitView toBenefitView(MemberBenefitRow row) {
+    private BenefitView toBenefitView(MemberBenefitRow row, MemberSchemeScope scope) {
+        List<String> targetLevelCodes = benefitLevelCodes(row);
+        List<String> memberSchemeIds = ownerSchemeIds(targetLevelCodes, scope);
+        List<String> memberSchemeNames = memberSchemeIds.stream()
+                .map(scope.schemeNameById()::get)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
         return new BenefitView(
                 row.benefitNo(),
                 row.levelCode(),
-                readList(row.targetLevelCodes(), STRING_LIST_TYPE, List.of(row.levelCode())),
+                targetLevelCodes,
+                memberSchemeIds,
+                memberSchemeNames,
                 toApiBenefitType(row.benefitType()),
                 row.benefitTitle(),
                 row.benefitSummary(),
@@ -3115,6 +3261,7 @@ public class MemberAdminRepository {
                         null,
                         null,
                         null,
+                        null,
                         normalizeOptionalMemberStatus(status),
                         MAX_SYNC_ROWS,
                         0
@@ -3879,6 +4026,15 @@ public class MemberAdminRepository {
     }
 
     private record PageWindow(int limit, int offset) {
+    }
+
+    private record MemberSchemeScope(
+            Map<String, String> schemeNameById,
+            Map<String, String> linkedGrowthSchemeIdBySchemeId,
+            Map<String, List<String>> schemeLevelCodesBySchemeId,
+            Map<String, List<String>> levelOwnerSchemeIds,
+            Map<String, List<String>> levelOwnerSchemeNames
+    ) {
     }
 
     private record TimeWindow(OffsetDateTime startAt, OffsetDateTime endAt) {

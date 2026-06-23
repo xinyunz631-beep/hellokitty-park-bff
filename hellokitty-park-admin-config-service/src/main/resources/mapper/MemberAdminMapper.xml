@@ -528,6 +528,9 @@
         <if test="memberType != null">
            AND p.member_type = #{memberType}
         </if>
+        <if test="memberSchemeId != null">
+           AND p.member_scheme_id = #{memberSchemeId}
+        </if>
         <if test="sourceChannel != null">
            AND p.source_channel = #{sourceChannel}
         </if>

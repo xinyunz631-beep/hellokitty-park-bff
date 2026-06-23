@@ -37,6 +37,11 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 按小程序外部身份查询会员编号。
+     */
+    String selectMemberNoByExternalUserId(@Param("userId") String userId);
+
+    /**
      * 查询用户券资产。
      */
     List<PromotionCouponAssetRecord> selectMemberCoupons(
@@ -107,6 +112,34 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 同步写入 CRM 券实例，承接小程序直领/兑换产生的会员券事实。
+     */
+    int insertCrmCouponInstance(
+            @Param("couponNo") String couponNo,
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("memberNo") String memberNo,
+            @Param("templateNo") String templateNo,
+            @Param("templateName") String templateName,
+            @Param("sceneType") String sceneType,
+            @Param("issuedAt") OffsetDateTime issuedAt,
+            @Param("validStartAt") OffsetDateTime validStartAt,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("source") String source,
+            @Param("sourceName") String sourceName,
+            @Param("activityId") String activityId,
+            @Param("activityName") String activityName,
+            @Param("operationName") String operationName
+    );
+
+    /**
+     * 累加领券活动的领取计数，保证后台活动统计可回读真实领取结果。
+     */
+    int increaseClaimActivityClaimedCount(
+            @Param("activityId") String activityId,
+            @Param("claimCount") int claimCount
+    );
+
+    /**
      * 标记兑换码已使用。
      */
     int markExchangeCodeUsed(
@@ -158,11 +191,29 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 退款后仅更新返还处理状态。
+     */
+    int markRefundReturnStatus(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo,
+            @Param("couponNos") java.util.List<String> couponNos,
+            @Param("refundReturnStatus") String refundReturnStatus
+    );
+
+    /**
      * 查询退款退券幂等记录。
      */
     PromotionRefundReturnOperationRecord selectRefundReturnOperation(
             @Param("userId") String userId,
             @Param("idempotencyKey") String idempotencyKey
+    );
+
+    /**
+     * 按订单号查询退款退券操作记录。
+     */
+    List<PromotionRefundReturnOperationRecord> selectRefundReturnOperationsByOrderNo(
+            @Param("userId") String userId,
+            @Param("orderNo") String orderNo
     );
 
     /**
@@ -184,6 +235,10 @@ public interface PromotionMemberCouponMapper {
             @Param("idempotencyKey") String idempotencyKey,
             @Param("returnedCount") int returnedCount,
             @Param("returnedCouponNos") String returnedCouponNos,
+            @Param("pendingReviewCount") int pendingReviewCount,
+            @Param("pendingReviewCouponNos") String pendingReviewCouponNos,
+            @Param("notReturnedCount") int notReturnedCount,
+            @Param("notReturnedCouponNos") String notReturnedCouponNos,
             @Param("operatedAt") OffsetDateTime operatedAt
     );
 

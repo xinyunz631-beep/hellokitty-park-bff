@@ -1333,7 +1333,7 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1347,6 +1347,7 @@ class MarketingAdminRepositoryTest {
         payload.put("discountUpperAmount", 18000);
         payload.put("applicableBusinessTypes", List.of("mall"));
         payload.put("applicableObjectIds", List.of("mall_spu_001", "mall_spu_001", "ticket_family_day_2026"));
+        payload.put("refundReturnPolicy", "partialReturn");
         payload.put("stackingPolicyId", "mutex_default");
         payload.put("publishStatus", "published");
         payload.put("effectiveAt", "2026-06-19 10:00:00");
@@ -1360,6 +1361,7 @@ class MarketingAdminRepositoryTest {
 
         ArgumentCaptor<String> targetScopeCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> targetIdsCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> refundReturnPolicyCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> mutualGroupCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<BigDecimal> discountPercentCaptor = ArgumentCaptor.forClass(BigDecimal.class);
         ArgumentCaptor<Long> maxDiscountCentCaptor = ArgumentCaptor.forClass(Long.class);
@@ -1379,6 +1381,7 @@ class MarketingAdminRepositoryTest {
                 validDaysAfterClaimCaptor.capture(),
                 targetScopeCaptor.capture(),
                 targetIdsCaptor.capture(),
+                refundReturnPolicyCaptor.capture(),
                 mutualGroupCaptor.capture(),
                 eq("STACKABLE"),
                 eq(true),
@@ -1394,6 +1397,7 @@ class MarketingAdminRepositoryTest {
         );
         assertThat(targetScopeCaptor.getValue()).isEqualTo("ITEM");
         assertThat(targetIdsCaptor.getValue()).isEqualTo("[\"mall_spu_001\",\"ticket_family_day_2026\"]");
+        assertThat(refundReturnPolicyCaptor.getValue()).isEqualTo("PARTIAL_RETURN");
         assertThat(mutualGroupCaptor.getValue()).isEqualTo("mutex_default");
         assertThat(discountPercentCaptor.getValue()).isEqualByComparingTo("85.00");
         assertThat(maxDiscountCentCaptor.getValue()).isEqualTo(18000L);
@@ -1407,7 +1411,7 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1459,7 +1463,7 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> response = repository.update(
@@ -1483,7 +1487,7 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1517,6 +1521,7 @@ class MarketingAdminRepositoryTest {
                 isNull(),
                 eq("ORDER"),
                 isNull(),
+                eq("MANUAL_REVIEW"),
                 any(),
                 eq("STACKABLE"),
                 eq(true),
@@ -1538,7 +1543,7 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1574,6 +1579,7 @@ class MarketingAdminRepositoryTest {
                 eq(7),
                 eq("ORDER"),
                 isNull(),
+                eq("MANUAL_REVIEW"),
                 any(),
                 eq("STACKABLE"),
                 eq(true),

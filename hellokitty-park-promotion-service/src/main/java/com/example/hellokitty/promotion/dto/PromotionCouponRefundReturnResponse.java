@@ -11,6 +11,10 @@ public record PromotionCouponRefundReturnResponse(
         String refundNo,
         int returnedCount,
         List<String> returnedCouponNos,
+        int pendingReviewCount,
+        List<String> pendingReviewCouponNos,
+        int notReturnedCount,
+        List<String> notReturnedCouponNos,
         OffsetDateTime operatedAt
 ) {
 }

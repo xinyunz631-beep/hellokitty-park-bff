@@ -93,9 +93,9 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus` | 登录 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表，2026-06-07 起恢复登录校验；`TICKET` 场景由票务商品映射，返回 `productType/categorySection/publishStatus` 便于旧页面展示快速通和草稿状态 |
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验；票务商品详情返回 `productType/categorySection/publishStatus` |
 | 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index` | `MiniProgramAdPageAdsResponse` | 小程序页面广告聚合，只返回启用且在有效期内的数据 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `List<MiniProgramAdView>` | 按资源位直接查询可见广告，适用于“热玩项目查看更多”等列表页 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index`，兼容 `pageCode=index` | `Map<String, List<BffMiniProgramAdConfigView>>` | 小程序页面广告聚合，`data` 直接返回 `slotCode -> ads[]` 的资源位 map，只返回启用且在有效期内的数据 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `Map<String, List<BffMiniProgramAdConfigView>>` | 按资源位直接查询可见广告；`data` 固定返回 `{slotCode: ads[]}`，适用于“热玩项目查看更多”等列表页 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo/detailAdNo` | `BffMiniProgramAdConfigDetailView` | 单个小程序广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -126,14 +126,14 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值 |
-| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值 |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；`profile` 新增 `memberSchemeId/memberSchemeName/pointsBalance`，`levels/benefits` 会按当前会员方案范围收窄 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；新增 `memberSchemeId/memberSchemeName/pointsBalance` |
 | CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `BffCrmMemberProfileView` | 保存会员资料；当前会员由 token 决定 |
 | CRM | GET | `/api/bff/crm/addresses` | 登录 | 无 | `List<BffCrmMemberAddressView>` | 地址列表；不返回 memberNo |
 | CRM | POST | `/api/bff/crm/addresses` | 登录+签名 | `CrmMemberAddressUpdateRequest` | `BffCrmMemberAddressView` | 新增或编辑地址 |
 | CRM | POST | `/api/bff/crm/addresses/delete` | 登录+签名 | `{ "addressNo": "..." }` | `null` | 逻辑删除地址 |
 | CRM | POST | `/api/bff/crm/addresses/default` | 登录+签名 | `{ "addressNo": "..." }` | `BffCrmMemberAddressView` | 设置默认地址 |
-| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；不返回 memberNo/legacyMemberNo |
+| CRM | GET | `/api/bff/crm/member-code` | 登录 | 无 | `BffCrmMemberCodeView` | 会员码；`qrContent` 为 `MEMBER_CODE_TOKEN:*` 动态展示令牌，按 30 秒时间片轮换；不返回 memberNo/legacyMemberNo |
 | CRM | POST | `/api/bff/crm/legacy-bind` | 登录+签名 | `{ "phone": "..." }` | `BffCrmLegacyMemberBindView` | 绑定老会员；不返回 memberNo/legacyMemberNo |
 | 会员券 | GET | `/api/bff/member/coupons` | 登录 | query `sceneType?`, `status?`, `page?`, `size?` | `PromotionMemberCouponsResponse` | 查询当前 token 用户券资产；响应同时保留 `coupons` 并新增 `list/total/page/size/hasMore`；券项包含 `source/sourceName/packageNo/refundReturnStatus`，折扣券同时返回 `discountPercent/maxDiscountCent`；后台发券、券包赠送和 K 币兑换生成的同一 `couponNo` 会同步到本查询面；历史 CRM 券若缺失在 `promotion_member_coupon`，promotion 会在读前按当前 token 用户懒同步；若后台券模板配置 `validityType=afterClaim`，会员券回显 `validStartAt/validEndAt` 按实际领取时刻和 `validDaysAfterClaim` 计算，不再静默回落到模板固定时间窗；不接收 `memberNo/openId/phone/externalUserId/userId` |
 | 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户已拥有的真实券包实例；`packages[]` 按 `packageNo` 聚合后台券包赠送、CRM 历史券懒同步和 promotion 同源券资产，返回 `packageId/packageStatus/packageItems[].couponNo`；旧领券中心可领取模板包移到 `claimablePackages[]` |
@@ -227,9 +227,9 @@ X-Body-Sha256
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
 | 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId`；酒店场景会按 `[checkInDate, checkOutDate)` 整段入住区间判断节假日黑名单和节假日券可用性，不再只看 `checkInDate`；后台多业态券模板若配置多个 `applicableBusinessTypes/applicableSceneTypes`，保存后会同步成 promotion `sceneType=ALL`，不再静默收窄成首项场景 |
-| 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` 或 `{ "activityId": "..." }` | `PromotionCouponClaimResponse` 或 `{ activityId, activityName, couponNos[], coupons[], successCount, failCount }` | 当前 token 用户领取 promotion 券模板；传 `activityId` 且不传 `templateNo` 时，BFF 会读取后台已发布领券活动，展开普通券 `giftItems[]` 后逐张发券并返回本次 `couponNos[]`；活动券来源写为 `source=claimActivity/sourceName=activityName`；下游业务错误会透传稳定 `code/message` |
+| 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` 或 `{ "activityId": "..." }` | `PromotionCouponClaimResponse` 或 `{ activityId, activityName, couponNos[], coupons[], successCount, failCount }` | 当前 token 用户领取 promotion 券模板；传 `activityId` 且不传 `templateNo` 时，BFF 会读取后台已发布且 `claimMethod=manualClaim` 的领券活动，展开普通券 `giftItems[]` 后逐张发券并返回本次 `couponNos[]`；活动券来源写为 `source=claimActivity/sourceName=activityName`，并同步镜像到后台 `coupon-instances` 同源券实例事实链；若活动 `claimMethod!=manualClaim`，返回稳定业务错误 `PROMOTION_CLAIM_ACTIVITY_METHOD_UNSUPPORTED`；下游业务错误会透传稳定 `code/message` |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误；下游 promotion 业务错误不再统一包装成 BFF `INTERNAL_ERROR` |
-| 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；传 `idempotencyKey` 时同一用户重复提交会复用首次退券响应，不会因券已返还而返回 0 |
+| 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；传 `idempotencyKey` 时同一用户重复提交会复用首次退券响应；响应新增 `pendingReviewCount/pendingReviewCouponNos/notReturnedCount/notReturnedCouponNos`，用于区分已返还、人工审核返还、核销后不返还三类结果 |
 | K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额；响应不返回 `memberNo/memberId/openId/externalUserId/phone` |
 | K 币 | GET | `/api/bff/member/kcoin/ledgers` | 登录 | query `page?`, `pageSize?`, `bizType?` | `PageResult<Map<String,Object>>` | 查询当前 token 用户 K 币流水 |
 | K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons`；下游 member-service 业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR`；2026-06-19 起该接口只锁定 `itemType=EXCHANGE` 的兑换商品，`COUPON` 域入口不再被误当成 K 币兑换商品消费 |
@@ -237,19 +237,19 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，BFF 会保留原始大小写透传给 pay-service，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
-| 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，数量大于 1 的智游宝订单按每张票的子订单逐张批量退票；票务退款不调用深大；优惠券不由前端核销 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，数量大于 1 的智游宝订单会先查询智游宝订单并解析内部退票 `orderCode` 聚合退票，缺内部号时按本地子票拆分兜底；票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/confirm-receive` | 登录 | `OrderConfirmReceiveRequest?` | `OrderConfirmReceiveResponse` | 商城订单会员确认收货；该 `POST` 走登录态免签名白名单，成功后推进到 `COMPLETED/FULFILLED/PENDING_REVIEW` |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
-| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
-| 订单 | GET | `/api/bff/orders/page` | 登录 | query `sceneType?=ALL`, `status?=all/pendingPay/pendingReceive/pendingReview/aftersale/订单状态`, `page/current?`, `size/pageSize?` | `BffOrderPageResponse` | 订单中心全量分页清单；响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`，其中 `tabs[]` 返回 `key/text/count`，便于前端直接渲染全部、待付款、待使用、待评价、退款/售后 |
-| 订单 | GET | `/api/bff/orders/status-counts` | 登录 | query `sceneType?=ALL` | `BffOrderStatusCountsResponse` | 订单中心轻量状态计数；响应包含 `total/statusCounts/tabCounts/sceneCounts/tabs`；计数复用订单列表同一数据源和超时未支付过滤口径 |
+| 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
+| 订单 | GET | `/api/bff/orders/page` | 登录 | query `sceneType?=ALL`, `status?=all/pendingPay/pendingReceive/pendingReview/aftersale/订单状态`, `page/current?`, `size/pageSize?` | `BffOrderPageResponse` | 订单中心全量分页清单；响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`，其中 `tabs[]` 返回 `key/text/count`，便于前端直接渲染全部、待付款、待使用、待评价、退款/售后；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`status=aftersale` 覆盖退款中、部分退款、已退款、售后中、已取消、已关闭订单 |
+| 订单 | GET | `/api/bff/orders/status-counts` | 登录 | query `sceneType?=ALL` | `BffOrderStatusCountsResponse` | 订单中心轻量状态计数；响应包含 `total/statusCounts/tabCounts/sceneCounts/tabs`；计数复用订单列表同一数据源和超时未支付过滤口径，`tabCounts.aftersale` 与 `/page?status=aftersale` 同口径包含已取消/已关闭订单 |
 | 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；智游宝票务订单按购买数量返回 `ticketVouchers[]`，数量 2 会返回 2 条独立票码/二维码；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
 | 订单 | GET | `/api/bff/orders/{orderNo}/status-snapshot` | 登录 | path `orderNo` | `OrderStatusSnapshotView` | 订单详情页轻量轮询快照；返回支付、履约、售后、物流、评价状态和 `version`，前端据此判断是否需要重刷完整详情 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |
 | 订单售后 | POST | `/api/bff/orders/{orderNo}/aftersales` | 登录+签名 | `AftersaleSubmitRequest` | `OrderOperationResponse` | 提交商城订单售后申请；BFF 收口申请原因、备注和退款调用 |
-| 订单售后 | GET | `/api/bff/orders/aftersales` | 登录 | 无 | `AftersaleListData` | 返回当前会员商城售后记录列表 |
-| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/progress` | 登录 | path `orderNo`, query `typeText?`, `reasonText?` | `AftersaleProgressData` | 返回商城订单售后进度页所需的结构化数据 |
+| 订单售后 | GET | `/api/bff/orders/aftersales` | 登录 | 无 | `AftersaleListData` | 返回当前会员订单中心退款/售后同口径记录列表；`records[]` 覆盖三业态 `REFUND_REQUESTED/REFUNDING/PART_REFUNDED/REFUNDED/AFTER_SALE/CANCELED/CANCELLED/CLOSED`，不再只返回商城 `REFUNDING/REFUNDED`；`tabs[]` 仍为 `all/processing/refund` |
+| 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/progress` | 登录 | path `orderNo`, query `typeText?`, `reasonText?` | `AftersaleProgressData` | 返回售后列表记录的进度页结构化数据；申请/提交售后仍仅支持商城订单，但进度展示支持售后列表返回的票务、商城、酒店退款/取消/关闭终态订单 |
 | 订单物流 | GET | `/api/bff/orders/{orderNo}/logistics` | 登录 | path `orderNo` | `LogisticsData` | 返回商城订单物流详情页所需的结构化数据 |
 | 订单评价 | GET | `/api/bff/orders/reviews/draft` | 登录 | query `orderNo`, `itemId?` | `ReviewDraftData` | 返回商城订单评价草稿，只包含当前 token 用户可评价的真实订单商品 |
 | 订单评价 | POST | `/api/bff/orders/reviews` | 登录+签名 | `CreateOrderReviewRequest` | `CreateOrderReviewResponse` | 提交商城订单评价，写入后台审核表并进入待审核状态 |
@@ -498,9 +498,13 @@ X-Body-Sha256
 - `POST /api/bff/orders/{orderNo}/pay` 支持前端显式传 `appId`；BFF 会优先透传请求里的 `appId` 给 pay-service，未传时回退当前登录态里的 `appId`。请求里的 `appId` 会保留原始大小写，不再做 `toUpperCase()` 归一。多小程序运行时必须传当前真实 `appId`，不要再只依赖历史登录态缓存。
 - 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票使用后台票务 SKU 配置的 `zhiyoubaoGoodsCode` 作为智游宝 `<goodsCode>`；未配置时创建订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，不生成失败订单。智游宝业务拒绝时，已支付订单进入失败退款/补偿链路，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；购买数量大于 1 时，后端会按每张票生成一条智游宝子订单和一条 `ticketVouchers[]`，例如数量 2 返回 2 条独立票码/二维码。缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
+- 智游宝票务订单退款时，后端会先用本地外部订单号查询智游宝订单，读取智游宝返回的内部退票 `orderCode` 并聚合同一订单下的可退次数；`returnNum` 使用各票剩余可退次数 `totalNum - usedNum` 之和。缺内部号时按本地子票拆分退票；批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
 - 酒店订单上报深大商品码时，后端会优先读取房型价规 `benefitItems[].shendaGoodsCode`；前端下单入参保持 `hotelId/roomTypeId/ratePlanId` 不变，不需要新增字段。
+- 酒店房型价规若在 `benefitItems[]` 配置 `benefitType=ticket`，是否自动拆出 `sceneType=TICKET` 的系统子单由后端开关 `hellokitty.order.hotel-package.ticket-order-enabled` 控制；默认 `false`，当前 UAT 关闭。
+- 当上述开关开启时，酒店套票自动生成的门票子单会沿用既有票务履约链路生成票码/二维码；当前开关关闭时，酒店主订单只继续走酒店履约和深大上报，不调用智游宝。
+- 酒店主订单退款时，后端会先检查关联门票子单是否已使用；若门票未使用，则级联退掉门票子单后再继续酒店退款。前端仍只需要对酒店主订单发起退款，不要单独对套票子门票发起退款。
 - 票务退款先向智游宝退票，再走支付退款和本地库存/履约/订单状态更新；票务退款 payload 不包含 `shenda`，不调用深大退款。非票务退款继续保留现有深大退款上报/补偿逻辑。
 - 商米 APK 核销小程序 CRM 券不调用智游宝，核销成功时后端按实际抵扣金额上报深大券订单。
 - 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
@@ -532,6 +536,7 @@ X-Body-Sha256
 - `GET /api/bff/promotion/coupons/available`：前端只传业务条件 `sceneType/orderAmountCent/itemIds/skuIds/visitDate/checkInDate/checkOutDate`，当前用户由 BFF 从 token 派生。`itemIds/skuIds` 可重复 query 或逗号分隔；后端按 `promotion_coupon_template.target_scope=ITEM/SKU` 和 `target_ids` 过滤目标商品券，整单券不受影响。管理端券模板若只传 `applicableObjectIds`，后端会在保存时推导并同步真实 `target_scope/target_ids`，不再默认写成 `ORDER`；若模板同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，后端会把同源 `scene_type` 写成 `ALL`，避免多业态券被静默压成首项场景。
 - `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。`member/coupons` 读取前会把当前 token 用户缺失在 `promotion_member_coupon`、但仍存在于 CRM 券实例表的历史券按用户懒同步。
 - `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/coupons/refund-return`：同样先以当前 token 用户做历史 CRM 券懒同步，再继续可用券过滤或退款退券，不要求前端补任何用户标识。
+- `POST /api/bff/promotion/coupons/refund-return`：后台券模板若配置 `refundReturnPolicy=returnOnFullRefund/noReturnAfterRedeem/manualReview/partialReturn`，promotion 会按模板真实口径返回 `returnedCouponNos/pendingReviewCouponNos/notReturnedCouponNos`；`refundType=PARTIAL` 时，`returnOnFullRefund` 的券不会自动返还。
 - `POST /api/bff/promotion/lock|confirm|release|coupons/claim|coupons/exchange|coupons/refund-return`：前端只传业务字段；BFF 会移除顶层 `userId/memberNo/openId/phone/externalUserId` 后注入当前 token 用户，promotion-service 会校验快照或券资产归属。
 - `POST /api/bff/promotion/coupons/exchange` 依赖 promotion-service `promotion_coupon_exchange_code` 真实兑换码表；没有可用兑换码时返回 `PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE`，不 mock 兑换成功。
 - `POST /api/bff/pay/prepay`：前端不传 `userUuid`、`channelOpenId`、`payerId`；BFF 内部根据 token 写入微信 openId 或支付宝 userId。
@@ -567,7 +572,9 @@ X-Body-Sha256
 | --- | --- |
 | `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
-| `MiniProgramAdPageAdsResponse` | `page`、`slots`；`slots[].ads` 为资源位下广告列表 |
+| `Map<String, List<BffMiniProgramAdConfigView>>` | key 为 `slotCode`，value 为资源位下广告数组；首页聚合和单资源位列表都统一返回该结构；资源位启用但暂无广告时返回空数组，整页无可展示资源位时返回 `{}` |
+| `BffMiniProgramAdConfigView` | `id`、`adNo`、`slotCode`、`slotName`、`title`、`subTitle/subtitle`、`content`、`badgeText`、`imageUrl`、`imageUrls`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpMiniProgramAppId/jumpAppId`、`jumpUrl`、`jumpCustomValue`、`jumpParams`、`detailAdNo`、`sortOrder`、`richText/richTextHtml`、`extraPayload` |
+| `BffMiniProgramAdConfigDetailView` | 继承广告基础展示字段，并返回 `richText/richTextHtml` 详情内容；`adNo`、`detailAdNo`、`jumpUrl`、`jumpParams` 和首页聚合保持同口径 |
 | `MiniProgramAdPageView` | `id`、`pageCode`、`pageName`、`status`、`sortOrder`、`operator`、`fieldConfig`、`createdAt`、`updatedAt` |
 | `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
 | `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
@@ -576,14 +583,15 @@ X-Body-Sha256
 | `BffImageUploadResponse` | `imageUrl` |
 | `BffCrmMemberProfileView` | `nickName`、`avatarUrl`、`phone`、`idCardNo`、`birthday`、`gender`、`regionCode`、`regionName`、`carPlateNo`、`onlineStoreUrl`、`levelCode`、`levelName`、`growthValue`、`couponCount`、`favoriteCount`、`status`；不包含 `memberNo/platform/appId/externalUserId` |
 | `BffCrmMemberAddressView` | `addressNo`、`contactName`、`phone`、`provinceName`、`cityName`、`districtName`、`detailAddress`、`defaultAddress`、`status`；不包含 `memberNo` |
-| `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
+| `BffCrmMemberCodeView` | `qrContent`、`legacyBound`、`updatedAt`；其中 `qrContent` 为 30 秒轮换的 `MEMBER_CODE_TOKEN:*`，`updatedAt` 为当前二维码时间片起点；不包含 `memberNo/legacyMemberNo` |
 | `BffCrmLegacyMemberBindView` | `phone`、`bound`、`message`、`updatedAt`；不包含 `memberNo/legacyMemberNo` |
 | `CrmEntryConfigItemView` | `itemNo`、`itemType`、`itemName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`pointsCost`、`stockAvailable`、`badgeText`、`tagText`、`sortOrder`、`status`、`templateNo`、`couponTemplateId`、`exchangeCode`、`couponQuantity` |
 | `BffHotelProfileView` | `hotelId`、`hotelName`、`label`、`heroTitle`、`heroSubtitle`、`address`、`areaText`、`latitude`、`longitude`、`introText/introRichText`、`phoneNumber`、`galleryImages`、`checkInTimeText`、`checkOutTimeText`、`bookingWindowDays`、`maxNights`、`maxRooms`、`channels`、`effectiveAt`、`expiredAt` |
 | `BffHotelRoomView` | `roomTypeId`、`hotelId`、`kind`、`inventoryType`、`titleTemplate`、`subtitleTemplate`、`imageUrl`、`galleryImages`、`floorText`、`areaText`、`bedText`、`breakfastText`、`baseAdultCount`、`baseChildCount`、`maxAdultCount`、`maxChildCount`、`capacityText`、`includeText`、`facilityTags`、`filterKeys`、`sortOrder`、`ratePlans` |
 | `BffHotelInventoryDayView` | `inventoryId`、`hotelId`、`hotelName`、`roomTypeId`、`roomTypeTitle`、`ratePlanId`、`ratePlanTitle`、`date`、`price`、`marketPrice`、`totalStock`、`soldStock`、`lockedStock`、`availableStock`、`safetyStock`、`saleStatus`、`stopSell`、`closedToArrival`、`closedToDeparture`、`minLos`、`maxLos`、`restrictionReason` |
 | `BffHotelDetailResponse` | `profile` 为 `BffHotelProfileView`；`rooms` 为 `List<BffHotelRoomView>` |
-| `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`payNo`、`paymentStatus`、`selectedCouponNos`、`items`、`ticketVouchers`、`paidAt`、`payExpireAt`、`createdAt`；不包含 `userId` |
+| `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`payNo`、`paymentStatus`、`selectedCouponNos`、`appliedCouponNos`、`lockedCouponNos`、`releasedCouponNos`、`refundReturnedCouponNos`、`rejectedCoupons[]`、`items`、`ticketVouchers`、`paidAt`、`payExpireAt`、`createdAt`；不包含 `userId` |
+| `BffOrderView.items[]` | 每项包含 `lineNo/itemId/itemType/itemName/categoryId/brandId/unitPriceCent/quantity/amountCent/attributes`；`attributes.imageUrl`、`attributes.imageSrc`、`attributes.mainImageUrl` 均为订单商品展示图，票务取票种首张封面，商城取 SKU 图优先再取商品主图，酒店取房型图优先再取房型图库首图；历史订单快照缺图时后端会按当前后台配置动态回填 |
 | `ticketVouchers[]` | 仅票务订单有值；智游宝票按单张票返回数组项，购买数量 2 时返回 2 条；字段含 `source=ZHIYOUBAO`、`orderCode`、`subOrderCode`、`ticketCode`、`voucherCode`、`codeImage`、`qrImage`、`qrCodeUrl`、`ticketStatus`、`usedNum`、`totalNum`、`rawFields`。二维码/票码只来自智游宝出票、二维码查询或订单状态回调；智游宝二维码查询字段 `img` 会映射到既有 `codeImage/qrImage`，`rawFields.img` 仅用于排查 |
 | `OrderStatusSnapshotView` | `orderNo`、`sceneType`、`orderStatus`、`paymentStatus`、`fulfillmentStatus`、`refundStatus`、`aftersaleStatus`、`logisticsStatus`、`reviewStatus`、`payNo`、`version`、`updatedAt`、`ticketVoucherVersion`、`ticketVouchersSummary[]` |
 | `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
@@ -613,11 +621,15 @@ X-Body-Sha256
 - 前端不直接调用 `/api/admin-config/hotel/**` 或 `/api/admin-config/mini-program/hotels/**`；这些是管理后台接口和 BFF 内部读取接口。
 - 酒店最终价格、连续日期库存、优惠券可用性和库存锁定以 `POST /api/bff/orders/confirm` 与 `POST /api/bff/orders` 为准，列表和房态接口只负责展示可选项。
 - 酒店下单 `OrderUnifiedRequest.sceneType` 固定传 `HOTEL`；`items[].itemId=hotelId`，`items[].skuId=ratePlanId`，`items[].attributes.roomTypeId/checkInDate/checkOutDate` 必填，`selectedCouponNos` 可传用户选择的优惠券编号。
+- 若酒店价规是含票套票，前端仍按普通酒店订单提交 `hotelId/roomTypeId/ratePlanId/checkInDate/checkOutDate`；是否在支付成功后自动拆出门票子单由后端开关控制，不新增前端入参。
+- 当前 UAT 开关默认关闭，所以酒店套票不会额外产出 `TICKET` 子单，也不会生成智游宝门票二维码；后续若业务开启该开关，再按自动拆单链路产出门票子单。
 
 小程序广告登录后读取规则：
 
-- `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告。
-- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 只返回指定启用资源位下的可见广告；资源位存在但无可见广告时返回空数组，资源位不存在、停用或所属页面停用时返回 `MINI_PROGRAM_AD_SLOT_NOT_VISIBLE`。
+- `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告；`data.page`、`data.slots` 不再返回，默认直接输出 `slotCode -> ads[]` 的 map。
+- `GET /api/bff/content/mini-program/ads?pagecode=index` 在广告页不存在、停用、无启用资源位或当前无可见广告时返回 `200 + {}`，不返回裸 500。
+- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 返回 `{slotCode: ads[]}`；资源位存在但无可见广告时返回 `{slotCode: []}`，资源位不存在、停用或所属页面停用时也返回 `200 + {slotCode: []}`，不再把列表页打成 500。
+- `GET /api/bff/content/mini-program/ads/{id}` 返回统一 `BffMiniProgramAdConfigDetailView`；`id` 兼容 `ad.id/adNo/detailAdNo`，不可见广告统一返回 `BFF_MINI_PROGRAM_AD_NOT_VISIBLE`。
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
 - `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
 - 时间字段返回 `YYYY-MM-DD HH:mm:ss`。

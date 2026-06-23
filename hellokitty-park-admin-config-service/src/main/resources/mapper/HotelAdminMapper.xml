@@ -101,6 +101,28 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="HotelInventoryAuditLogRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelInventoryAuditLogRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="audit_no" javaType="java.lang.String"/>
+            <arg column="batch_no" javaType="java.lang.String"/>
+            <arg column="inventory_no" javaType="java.lang.String"/>
+            <arg column="hotel_id" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="room_type_id" javaType="java.lang.String"/>
+            <arg column="room_type_title" javaType="java.lang.String"/>
+            <arg column="rate_plan_id" javaType="java.lang.String"/>
+            <arg column="rate_plan_title" javaType="java.lang.String"/>
+            <arg column="inventory_date" javaType="java.time.LocalDate"/>
+            <arg column="action" javaType="java.lang.String"/>
+            <arg column="before_text" javaType="java.lang.String"/>
+            <arg column="after_text" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="HotelBookingRuleRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelBookingRuleRow">
         <constructor>
             <arg column="id" javaType="java.lang.String"/>
@@ -814,6 +836,118 @@
             updated_at = EXCLUDED.updated_at,
             deleted = FALSE,
             version = admin_hotel_inventory_day.version + 1
+    </insert>
+
+    <sql id="HotelInventoryAuditColumns">
+        a.id::text AS id,
+        a.audit_no,
+        a.batch_no,
+        a.inventory_no,
+        a.hotel_id,
+        p.hotel_name,
+        a.room_type_id,
+        r.title_template AS room_type_title,
+        a.rate_plan_id,
+        COALESCE(rp.title, a.rate_plan_id) AS rate_plan_title,
+        a.inventory_date,
+        a.action,
+        a.before_text,
+        a.after_text,
+        a.operator_name AS operator,
+        a.operated_at,
+        a.remark
+    </sql>
+
+    <select id="countInventoryAuditLogs" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_hotel_inventory_audit_log a
+         WHERE a.deleted = FALSE
+        <if test="hotelId != null">
+           AND a.hotel_id = #{hotelId}
+        </if>
+        <if test="roomTypeId != null">
+           AND a.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND a.rate_plan_id = #{ratePlanId}
+        </if>
+        <if test="startDate != null">
+           AND a.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND a.inventory_date &lt;= #{endDate}
+        </if>
+    </select>
+
+    <select id="findInventoryAuditLogRows" resultMap="HotelInventoryAuditLogRowMap">
+        SELECT <include refid="HotelInventoryAuditColumns"/>
+          FROM admin_hotel_inventory_audit_log a
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = a.hotel_id AND p.deleted = FALSE
+          LEFT JOIN admin_hotel_room_type r ON r.room_type_id = a.room_type_id AND r.deleted = FALSE
+          LEFT JOIN admin_hotel_rate_plan rp ON rp.room_type_id = a.room_type_id AND rp.rate_plan_id = a.rate_plan_id AND rp.deleted = FALSE
+         WHERE a.deleted = FALSE
+        <if test="hotelId != null">
+           AND a.hotel_id = #{hotelId}
+        </if>
+        <if test="roomTypeId != null">
+           AND a.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND a.rate_plan_id = #{ratePlanId}
+        </if>
+        <if test="startDate != null">
+           AND a.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND a.inventory_date &lt;= #{endDate}
+        </if>
+         ORDER BY a.operated_at DESC, a.id DESC
+         LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <insert id="insertInventoryAuditLog">
+        INSERT INTO admin_hotel_inventory_audit_log (
+            audit_no,
+            batch_no,
+            inventory_no,
+            hotel_id,
+            room_type_id,
+            rate_plan_id,
+            inventory_date,
+            action,
+            before_text,
+            after_text,
+            remark,
+            operator_name,
+            created_by,
+            updated_by,
+            operated_at,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{auditNo},
+            #{batchNo},
+            #{inventoryNo},
+            #{hotelId},
+            #{roomTypeId},
+            #{ratePlanId},
+            #{inventoryDate},
+            #{action},
+            #{beforeText},
+            #{afterText},
+            #{remark},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
     </insert>
 
     <sql id="HotelRuleColumns">

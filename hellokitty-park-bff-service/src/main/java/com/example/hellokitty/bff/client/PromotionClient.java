@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -77,6 +78,16 @@ public interface PromotionClient extends ModuleStatusClient {
      */
     @PostMapping("/coupons/refund-return")
     ApiResponse<Map<String, Object>> refundReturnCoupons(@RequestBody Map<String, Object> request);
+
+    /**
+     * 查询订单级优惠券事实。
+     */
+    @GetMapping("/orders/coupon-facts")
+    ApiResponse<PromotionOrderCouponFactsView> orderCouponFacts(
+            @RequestParam("userId") String userId,
+            @RequestParam("orderNo") String orderNo,
+            @RequestParam(value = "promotionSnapshotNo", required = false) String promotionSnapshotNo
+    );
 
     /**
      * 转发可用券查询请求。

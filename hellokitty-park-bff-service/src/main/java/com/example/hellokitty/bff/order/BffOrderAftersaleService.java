@@ -31,6 +31,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 小程序订单售后服务。
@@ -40,9 +41,22 @@ public class BffOrderAftersaleService {
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private static final List<String> MALL_REFUNDING_STATUSES = List.of("REFUNDING");
+    private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
 
-    private static final List<String> MALL_REFUNDED_STATUSES = List.of("REFUNDED");
+    private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
+
+    private static final Set<String> AFTERSALE_FINISHED_STATUSES = Set.of("PART_REFUNDED", "REFUNDED", "CANCELED", "CANCELLED", "CLOSED");
+
+    private static final Set<String> AFTERSALE_RECORD_STATUSES = Set.of(
+            "REFUND_REQUESTED",
+            "REFUNDING",
+            "PART_REFUNDED",
+            "REFUNDED",
+            "AFTER_SALE",
+            "CANCELED",
+            "CANCELLED",
+            "CLOSED"
+    );
 
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
 
@@ -116,11 +130,11 @@ public class BffOrderAftersaleService {
     }
 
     /**
-     * 读取当前会员的商城售后记录列表。
+     * 读取当前会员的售后记录列表，与订单中心“退款/售后” Tab 使用同一状态口径。
      */
     public AftersaleListData list(AuthenticatedUser user) {
-        List<AftersaleRecordData> records = fetchAllMallOrders(user.externalUserId()).stream()
-                .filter(this::isMallAftersaleRecord)
+        List<AftersaleRecordData> records = fetchAftersaleCandidateOrders(user.externalUserId()).stream()
+                .filter(this::isAftersaleRecord)
                 .sorted((left, right) -> compareTime(right.updatedAt(), right.createdAt(), left.updatedAt(), left.createdAt()))
                 .map(this::toAftersaleRecord)
                 .toList();
@@ -137,22 +151,24 @@ public class BffOrderAftersaleService {
         );
     }
 
-    private List<OrderView> fetchAllMallOrders(String userId) {
+    private List<OrderView> fetchAftersaleCandidateOrders(String userId) {
         List<OrderView> orders = new java.util.ArrayList<>();
-        int page = 1;
-        boolean hasMore;
-        do {
-            OrderPageResult<OrderView> result = requireOk(
-                    orderClient.list(userId, "MALL", page, 100),
-                    "订单服务暂不可用",
-                    "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
-            );
-            if (result != null && result.list() != null) {
-                orders.addAll(result.list());
-            }
-            hasMore = result != null && result.hasMore();
-            page++;
-        } while (hasMore);
+        for (String sceneType : ORDER_SCENES) {
+            int page = 1;
+            boolean hasMore;
+            do {
+                OrderPageResult<OrderView> result = requireOk(
+                        orderClient.list(userId, sceneType, page, 100),
+                        "订单服务暂不可用",
+                        "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
+                );
+                if (result != null && result.list() != null) {
+                    orders.addAll(result.list());
+                }
+                hasMore = result != null && result.hasMore();
+                page++;
+            } while (hasMore);
+        }
         return List.copyOf(orders);
     }
 
@@ -160,7 +176,7 @@ public class BffOrderAftersaleService {
      * 读取售后进度。
      */
     public AftersaleProgressData progress(AuthenticatedUser user, String orderNo, String typeText, String reasonText) {
-        OrderView order = loadMallOrder(user, orderNo);
+        OrderView order = loadOrder(user, orderNo);
         String resolvedReasonText = firstText(reasonText, resolveMallAftersaleReason(order), "用户在小程序提交退款申请");
         String trackingNumber = firstText(text(order.context() == null ? null : order.context().get("trackingNumber")),
                 text(order.context() == null ? null : order.context().get("waybillNo")),
@@ -195,7 +211,7 @@ public class BffOrderAftersaleService {
         String statusText = resolveMallAftersaleStatusText(order);
         return new AftersaleRecordData(
                 order.orderNo(),
-                "退款成功".equals(statusText) ? "refund" : "processing",
+                resolveAftersaleTabKey(order),
                 resolveMallAftersaleServiceNo(order),
                 resolveMallAftersaleTypeText(order),
                 statusText,
@@ -220,12 +236,17 @@ public class BffOrderAftersaleService {
                 StringUtils.hasText(reasonText) ? "申请原因：" + reasonText : "小程序已发起退款申请，等待平台处理。"
         )));
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        if (MALL_REFUNDED_STATUSES.contains(status)) {
+        if (AFTERSALE_FINISHED_STATUSES.contains(status)) {
+            boolean terminated = "CANCELED".equals(status) || "CANCELLED".equals(status) || "CLOSED".equals(status);
+            String title = terminated ? "订单已终止" : "退款处理完成";
+            String detail = terminated
+                    ? "订单已进入取消或关闭终态，售后列表按订单中心退款/售后口径展示。"
+                    : "退款结果已回写订单状态，实际到账时间以后端支付通道为准。";
             steps.add(new AftersaleProgressStepData(
                     "done",
-                    "退款处理完成",
+                    title,
                     appliedAt,
-                    "退款结果已回写订单状态，实际到账时间以后端支付通道为准。"
+                    detail
             ));
         } else {
             steps.add(new AftersaleProgressStepData(
@@ -263,24 +284,29 @@ public class BffOrderAftersaleService {
     }
 
     private OrderView loadMallOrder(AuthenticatedUser user, String orderNo) {
-        if (!StringUtils.hasText(orderNo)) {
-            throw new BizException("BFF_ORDER_AFTERSALE_ORDER_REQUIRED", "订单号不能为空");
-        }
-        OrderView order = MallRuntimeSanitizer.sanitizeMallOrder(
-                requireOk(orderClient.detail(orderNo.trim(), user.externalUserId()), "订单服务暂不可用", "BFF_ORDER_AFTERSALE_ORDER_UNAVAILABLE")
-        );
+        OrderView order = loadOrder(user, orderNo);
         if (!"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
             throw new BizException("BFF_ORDER_AFTERSALE_SCENE_INVALID", "当前订单不是商城订单");
         }
         return order;
     }
 
-    private boolean isMallAftersaleRecord(OrderView order) {
-        if (order == null || !"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
+    private OrderView loadOrder(AuthenticatedUser user, String orderNo) {
+        if (!StringUtils.hasText(orderNo)) {
+            throw new BizException("BFF_ORDER_AFTERSALE_ORDER_REQUIRED", "订单号不能为空");
+        }
+        OrderView order = MallRuntimeSanitizer.sanitizeMallOrder(
+                requireOk(orderClient.detail(orderNo.trim(), user.externalUserId()), "订单服务暂不可用", "BFF_ORDER_AFTERSALE_ORDER_UNAVAILABLE")
+        );
+        return order;
+    }
+
+    private boolean isAftersaleRecord(OrderView order) {
+        if (order == null) {
             return false;
         }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        return MALL_REFUNDING_STATUSES.contains(status) || MALL_REFUNDED_STATUSES.contains(status);
+        return AFTERSALE_RECORD_STATUSES.contains(status);
     }
 
     private boolean canApplyMallRefund(OrderView order) {
@@ -292,11 +318,23 @@ public class BffOrderAftersaleService {
 
     private String resolveMallOrderStatusText(OrderView order) {
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        if (MALL_REFUNDED_STATUSES.contains(status)) {
-            return "退款成功";
+        if ("REFUNDED".equals(status)) {
+            return "已退款";
         }
-        if (MALL_REFUNDING_STATUSES.contains(status)) {
+        if ("PART_REFUNDED".equals(status)) {
+            return "部分退款";
+        }
+        if ("CANCELED".equals(status) || "CANCELLED".equals(status)) {
+            return "已取消";
+        }
+        if ("CLOSED".equals(status)) {
+            return "已关闭";
+        }
+        if ("REFUNDING".equals(status) || "REFUND_REQUESTED".equals(status)) {
             return "退款处理中";
+        }
+        if ("AFTER_SALE".equals(status)) {
+            return "售后处理中";
         }
         if (MALL_REFUNDABLE_STATUSES.contains(status)) {
             return "待平台处理";
@@ -313,16 +351,33 @@ public class BffOrderAftersaleService {
 
     private String resolveMallAftersaleStatusDesc(OrderView order) {
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        if (MALL_REFUNDED_STATUSES.contains(status)) {
+        if ("REFUNDED".equals(status) || "PART_REFUNDED".equals(status)) {
             return "退款结果已回写订单状态，到账时间以后端支付与退款处理结果为准。";
         }
-        if (MALL_REFUNDING_STATUSES.contains(status)) {
+        if ("CANCELED".equals(status) || "CANCELLED".equals(status)) {
+            return "订单已取消，售后列表按订单中心退款/售后口径展示该终态记录。";
+        }
+        if ("CLOSED".equals(status)) {
+            return "订单已关闭，售后列表按订单中心退款/售后口径展示该终态记录。";
+        }
+        if ("REFUNDING".equals(status) || "REFUND_REQUESTED".equals(status) || "AFTER_SALE".equals(status)) {
             return "退款申请已提交，平台会结合订单状态、支付状态和履约状态继续处理。";
         }
         if (MALL_REFUNDABLE_STATUSES.contains(status)) {
             return "当前小程序商城只支持发起退款申请，退货/换货需由商家或客服线下协助处理。";
         }
         return "当前订单暂无可展示的商城售后处理记录。";
+    }
+
+    private String resolveAftersaleTabKey(OrderView order) {
+        String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
+        if (AFTERSALE_FINISHED_STATUSES.contains(status)) {
+            return "refund";
+        }
+        if (AFTERSALE_PROCESSING_STATUSES.contains(status)) {
+            return "processing";
+        }
+        return "processing";
     }
 
     private String resolveMallAftersaleTypeText(OrderView order) {

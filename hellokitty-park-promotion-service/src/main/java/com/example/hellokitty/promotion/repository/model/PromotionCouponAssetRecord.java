@@ -18,6 +18,7 @@ public class PromotionCouponAssetRecord {
     private Long discountAmountCent;
     private BigDecimal discountPercent;
     private Long maxDiscountCent;
+    private String refundReturnPolicy;
     private String mutualGroupCode;
     private Boolean stackable;
     private Boolean holidayAvailable;
@@ -115,6 +116,14 @@ public class PromotionCouponAssetRecord {
 
     public void setMaxDiscountCent(Long maxDiscountCent) {
         this.maxDiscountCent = maxDiscountCent;
+    }
+
+    public String getRefundReturnPolicy() {
+        return refundReturnPolicy;
+    }
+
+    public void setRefundReturnPolicy(String refundReturnPolicy) {
+        this.refundReturnPolicy = refundReturnPolicy;
     }
 
     public String getMutualGroupCode() {
