@@ -4,6 +4,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
@@ -436,6 +437,80 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldBatchReturnEachZhiyoubaoVoucherForMultiTicketOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                1L,
+                2,
+                2L,
+                "{\"visitDate\":\"2026-06-24\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow firstTicket = zhiyoubaoFulfillment(
+                "FF-1",
+                "TKT202606220001-LINE-1-1",
+                1
+        );
+        OrderLifecycleMapper.FulfillmentRow secondTicket = zhiyoubaoFulfillment(
+                "FF-2",
+                "TKT202606220001-LINE-1-2",
+                2
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-001")
+        ));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-001",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "用户申请")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService).batchReturnZhiyoubaoTickets(argThat(request ->
+                request.size() == 2
+                        && request.get(0).orderCode().equals("TKT202606220001-LINE-1-1")
+                        && request.get(0).returnNum() == 1
+                        && request.get(1).orderCode().equals("TKT202606220001-LINE-1-2")
+                        && request.get(1).returnNum() == 1
+        ));
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
+                any(String.class),
+                eq("REFUNDED"),
+                any(String.class),
+                any(String.class),
+                eq(null)
+        );
+    }
+
+    @Test
     void handlePaymentPaidShouldFallbackCertificateNoFromMemberProfileForHotelPackageChildTicket() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -848,11 +923,20 @@ class UnifiedOrderServiceTest {
             OrderPromotionClient promotionClient,
             OrderThirdPartyService thirdPartyService
     ) {
+        return service(lifecycleMapper, promotionClient, mock(OrderPayClient.class), thirdPartyService);
+    }
+
+    private UnifiedOrderService service(
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService
+    ) {
         return new UnifiedOrderService(
                 mock(OrderCatalogMapper.class),
                 lifecycleMapper,
                 promotionClient,
-                mock(OrderPayClient.class),
+                payClient,
                 thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
@@ -955,6 +1039,28 @@ class UnifiedOrderServiceTest {
                 updatedAt.minusMinutes(10),
                 updatedAt.minusHours(1),
                 updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.FulfillmentRow zhiyoubaoFulfillment(
+            String fulfillmentNo,
+            String subOrderCode,
+            int ticketIndex
+    ) {
+        return new OrderLifecycleMapper.FulfillmentRow(
+                fulfillmentNo,
+                "TKT202606220001",
+                subOrderCode,
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                subOrderCode,
+                subOrderCode,
+                """
+                        {"fields":{"subOrderCode":"%s","ticketCode":"%s","voucherCode":"%s","totalNum":"1","usedNum":"0"},"ticketIndex":%d}
+                        """.formatted(subOrderCode, subOrderCode, subOrderCode, ticketIndex),
+                null
         );
     }
 

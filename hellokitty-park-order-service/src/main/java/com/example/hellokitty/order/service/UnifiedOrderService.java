@@ -26,6 +26,7 @@ import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadReques
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoTicketOrder;
@@ -2126,12 +2127,18 @@ public class UnifiedOrderService {
             );
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
-        String returnOrderCode = zhiyoubaoReturnOrderCode(row);
-        ZhiyoubaoGatewayResponse response = thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
-                returnOrderCode,
-                totalQuantity,
-                refundNo
-        ));
+        List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
+        ZhiyoubaoGatewayResponse response;
+        if (returnItems.size() == 1) {
+            ZhiyoubaoReturnTicketItem item = returnItems.get(0);
+            response = thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
+                    item.orderCode(),
+                    item.returnNum(),
+                    refundNo
+            ));
+        } else {
+            response = thirdPartyService.batchReturnZhiyoubaoTickets(returnItems);
+        }
         if (!response.success()) {
             throw new BizException("ORDER_ZHIYOUBAO_RETURN_REJECTED",
                     firstNonBlank(response.description(), "智游宝退票失败"));
@@ -2139,30 +2146,62 @@ public class UnifiedOrderService {
         return jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "success", response.success(),
-                "returnOrderCode", returnOrderCode,
+                "returnTickets", returnItems.stream()
+                        .map(item -> jsonPayload("orderCode", item.orderCode(), "returnNum", item.returnNum()))
+                        .toList(),
                 "code", response.code(),
                 "description", response.description(),
                 "fields", response.fields() == null ? Map.of() : response.fields()
         );
     }
 
-    private String zhiyoubaoReturnOrderCode(OrderLifecycleMapper.OrderRow row) {
+    private List<ZhiyoubaoReturnTicketItem> zhiyoubaoReturnTicketItems(
+            OrderLifecycleMapper.OrderRow row,
+            int totalQuantity
+    ) {
         List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
                 row.orderNo(),
                 "TICKET",
                 "ZHIYOUBAO"
         );
+        List<ZhiyoubaoReturnTicketItem> returnItems = new ArrayList<>();
+        int defaultReturnNum = fulfillments.size() == 1 ? Math.max(totalQuantity, 1) : 1;
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            int returnNum = zhiyoubaoReturnNum(fulfillment, defaultReturnNum);
+            if (returnNum <= 0) {
+                continue;
+            }
             String orderCode = firstNonBlank(
+                    firstField(voucherFields(payloadMapOf(fulfillment.voucherPayload())), "subOrderCode", "subOrderNo"),
                     fulfillment.voucherCode(),
                     fulfillment.lineNo(),
                     fulfillment.vendorOrderNo()
             );
             if (StringUtils.hasText(orderCode)) {
-                return orderCode;
+                returnItems.add(new ZhiyoubaoReturnTicketItem(orderCode, returnNum));
             }
         }
-        return row.orderNo();
+        if (!returnItems.isEmpty()) {
+            return returnItems;
+        }
+        return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
+    }
+
+    private int zhiyoubaoReturnNum(OrderLifecycleMapper.FulfillmentRow fulfillment, int defaultTotalNum) {
+        if (!"ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+            return 0;
+        }
+        String status = firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT);
+        if (List.of("REFUNDED", "CANCELED", "VOIDED", "EXPIRED", "FAILED").contains(status)) {
+            return 0;
+        }
+        Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
+        int totalNum = parseNonNegativeInt(
+                firstField(fields, "totalNum", "quantity", "needCheckNum"),
+                Math.max(defaultTotalNum, 1)
+        );
+        int usedNum = parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0);
+        return Math.max(totalNum - usedNum, 0);
     }
 
     private Map<String, Object> refundShendaAfterPay(
