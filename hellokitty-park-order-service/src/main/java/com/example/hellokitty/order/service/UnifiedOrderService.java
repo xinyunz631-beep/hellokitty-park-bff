@@ -2215,11 +2215,33 @@ public class UnifiedOrderService {
             }
         }
         if (!returnItemMap.isEmpty()) {
+            String vendorOrderCode = zhiyoubaoVendorReturnOrderCode(row.orderNo());
+            if (StringUtils.hasText(vendorOrderCode)) {
+                int totalReturnNum = returnItemMap.values().stream().mapToInt(Integer::intValue).sum();
+                return List.of(new ZhiyoubaoReturnTicketItem(vendorOrderCode, totalReturnNum));
+            }
             return returnItemMap.entrySet().stream()
                     .map(entry -> new ZhiyoubaoReturnTicketItem(entry.getKey(), entry.getValue()))
                     .toList();
         }
         return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
+    }
+
+    private String zhiyoubaoVendorReturnOrderCode(String orderNo) {
+        try {
+            ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoOrder(orderNo);
+            if (response == null || !response.success()) {
+                return "";
+            }
+            return firstNonBlank(
+                    response.field("orderCode").orElse(""),
+                    response.field("orderNo").orElse("")
+            );
+        } catch (RuntimeException exception) {
+            log.warn("order.zhiyoubao.query-return-order.failed orderNo={} error={}",
+                    orderNo, exception.getMessage());
+            return "";
+        }
     }
 
     private int zhiyoubaoReturnNum(OrderLifecycleMapper.FulfillmentRow fulfillment, int defaultTotalNum) {

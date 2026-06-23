@@ -476,6 +476,13 @@ class UnifiedOrderServiceTest {
                 .thenReturn(List.of(firstTicket, secondTicket));
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
                 .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "",
+                Map.of("orderCode", "20260623102009161647")
+        ));
         when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
                 "returnTicket",
                 "0",
@@ -497,7 +504,7 @@ class UnifiedOrderServiceTest {
         assertThat(response.status()).isEqualTo("REFUNDED");
         verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
         verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
-                request.orderCode().equals("TKT202606220001") && request.returnNum() == 2
+                request.orderCode().equals("20260623102009161647") && request.returnNum() == 2
         ));
         verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
                 any(String.class),

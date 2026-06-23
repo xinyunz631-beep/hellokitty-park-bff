@@ -17,10 +17,11 @@ UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 
 ## 变更
 
-- `POST /api/bff/orders/{orderNo}/refunds` 对智游宝票务订单优先按供应商父 `orderCode` 聚合退票。
+- `POST /api/bff/orders/{orderNo}/refunds` 对智游宝票务订单会先用本地外部订单号查询智游宝订单。
+- 后端读取智游宝返回的内部退票 `orderCode`，并按该内部号聚合退票。
 - 每张子票的 `returnNum` 按 `totalNum - usedNum` 计算。
-- 同一智游宝父订单下的多张子票会合并成一条退票，`returnNum` 为各票剩余可退次数之和。
-- 缺父 `orderCode` 时按本地子票拆分；智游宝批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
+- 同一智游宝订单下的多张子票会合并成一条退票，`returnNum` 为各票剩余可退次数之和。
+- 缺内部 `orderCode` 时按本地子票拆分；智游宝批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
 - 单张票或旧聚合票仍兼容原单笔退票逻辑。
 
 ## 前端影响
@@ -33,5 +34,6 @@ UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 - 本地新增 `UnifiedOrderServiceTest.refundShouldAggregateZhiyoubaoParentOrderCodeForMultiTicketOrder`。
 - 本地新增 `UnifiedOrderServiceTest.refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected`。
 - 本地验证：`~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
+- UAT 查询确认 `TKT20260623024805F5C79B1B` 对应智游宝内部退票 `orderCode=20260623102009161647`。
 - UAT 发布：待提交发布后回填。
 - UAT 问题订单退款回归：待发布后回填。
