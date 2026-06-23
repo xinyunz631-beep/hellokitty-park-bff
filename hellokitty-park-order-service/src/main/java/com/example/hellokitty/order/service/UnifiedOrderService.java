@@ -71,6 +71,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 酒店、商城和票务统一订单生命周期。
@@ -2128,7 +2130,31 @@ public class UnifiedOrderService {
         }
         int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
+        int expectedReturnNum = returnItems.stream().mapToInt(ZhiyoubaoReturnTicketItem::returnNum).sum();
+        if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
+            return jsonPayload(
+                    "vendor", "ZHIYOUBAO",
+                    "success", true,
+                    "returnTickets", returnItems.stream()
+                            .map(item -> jsonPayload("orderCode", item.orderCode(), "returnNum", item.returnNum()))
+                            .toList(),
+                    "code", "0",
+                    "description", "供应商已退票",
+                    "fields", Map.of("status", "ALREADY_RETURNED")
+            );
+        }
         ZhiyoubaoGatewayResponse response = returnZhiyoubaoTickets(returnItems, refundNo);
+        if (!response.success()) {
+            if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
+                response = new ZhiyoubaoGatewayResponse(
+                        response.transactionName(),
+                        "0",
+                        "供应商已退票",
+                        response.rawXml(),
+                        Map.of("status", "ALREADY_RETURNED", "originalCode", response.code())
+                );
+            }
+        }
         if (!response.success()) {
             throw new BizException("ORDER_ZHIYOUBAO_RETURN_REJECTED",
                     firstNonBlank(response.description(), "智游宝退票失败"));
@@ -2215,11 +2241,6 @@ public class UnifiedOrderService {
             }
         }
         if (!returnItemMap.isEmpty()) {
-            String vendorOrderCode = zhiyoubaoVendorReturnOrderCode(row.orderNo());
-            if (StringUtils.hasText(vendorOrderCode)) {
-                int totalReturnNum = returnItemMap.values().stream().mapToInt(Integer::intValue).sum();
-                return List.of(new ZhiyoubaoReturnTicketItem(vendorOrderCode, totalReturnNum));
-            }
             return returnItemMap.entrySet().stream()
                     .map(entry -> new ZhiyoubaoReturnTicketItem(entry.getKey(), entry.getValue()))
                     .toList();
@@ -2227,21 +2248,39 @@ public class UnifiedOrderService {
         return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
     }
 
-    private String zhiyoubaoVendorReturnOrderCode(String orderNo) {
+    private boolean zhiyoubaoReturnedEnough(String orderNo, int expectedReturnNum) {
+        if (expectedReturnNum <= 0) {
+            return false;
+        }
         try {
             ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoOrder(orderNo);
             if (response == null || !response.success()) {
-                return "";
+                return false;
             }
-            return firstNonBlank(
-                    response.field("orderCode").orElse(""),
-                    response.field("orderNo").orElse("")
-            );
+            int returnedNum = sumXmlIntValues(response.rawXml(), "returnNum");
+            boolean enough = returnedNum >= expectedReturnNum;
+            if (enough) {
+                log.info("order.zhiyoubao.return.already-completed orderNo={} expectedReturnNum={} returnedNum={}",
+                        orderNo, expectedReturnNum, returnedNum);
+            }
+            return enough;
         } catch (RuntimeException exception) {
-            log.warn("order.zhiyoubao.query-return-order.failed orderNo={} error={}",
+            log.warn("order.zhiyoubao.query-returned-num.failed orderNo={} error={}",
                     orderNo, exception.getMessage());
-            return "";
+            return false;
         }
+    }
+
+    private int sumXmlIntValues(String xml, String tagName) {
+        if (!StringUtils.hasText(xml) || !StringUtils.hasText(tagName)) {
+            return 0;
+        }
+        Matcher matcher = Pattern.compile("<" + tagName + ">(\\d+)</" + tagName + ">").matcher(xml);
+        int sum = 0;
+        while (matcher.find()) {
+            sum += parseNonNegativeInt(matcher.group(1), 0);
+        }
+        return sum;
     }
 
     private int zhiyoubaoReturnNum(OrderLifecycleMapper.FulfillmentRow fulfillment, int defaultTotalNum) {

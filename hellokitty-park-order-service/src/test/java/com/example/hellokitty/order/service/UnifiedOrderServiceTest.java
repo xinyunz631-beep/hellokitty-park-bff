@@ -437,7 +437,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void refundShouldAggregateZhiyoubaoParentOrderCodeForMultiTicketOrder() {
+    void refundShouldTreatZhiyoubaoAlreadyReturnedAsSuccess() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
@@ -480,15 +480,17 @@ class UnifiedOrderServiceTest {
                 "queryOrder",
                 "0",
                 "成功",
-                "",
-                Map.of("orderCode", "20260623102009161647")
-        ));
-        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
-                "returnTicket",
-                "0",
-                "成功",
-                "",
-                Map.of("retreatBatchNo", "RETREAT-001")
+                """
+                        <PWBResponse>
+                          <orderResponse>
+                            <scenicOrders>
+                              <scenicOrder><scenicThirdCode>TKT202606220001-LINE-1-1</scenicThirdCode><returnNum>1</returnNum></scenicOrder>
+                              <scenicOrder><scenicThirdCode>TKT202606220001-LINE-1-2</scenicThirdCode><returnNum>1</returnNum></scenicOrder>
+                            </scenicOrders>
+                          </orderResponse>
+                        </PWBResponse>
+                        """,
+                Map.of()
         ));
         when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
                 "payRefundNo", "PAY-REFUND-001",
@@ -502,10 +504,9 @@ class UnifiedOrderServiceTest {
         );
 
         assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService).queryZhiyoubaoOrder("TKT202606220001");
         verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
-        verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
-                request.orderCode().equals("20260623102009161647") && request.returnNum() == 2
-        ));
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
         verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
                 any(String.class),
                 eq("REFUNDED"),
