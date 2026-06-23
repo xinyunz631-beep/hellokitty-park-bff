@@ -207,6 +207,21 @@ public interface OrderLifecycleMapper {
 
     List<TicketInstanceRow> findTicketInstancesByOrderNo(@Param("orderNo") String orderNo);
 
+    TicketInstanceRow findTicketInstanceByTicketNo(@Param("ticketNo") String ticketNo);
+
+    int updateTicketInstanceState(
+            @Param("ticketNo") String ticketNo,
+            @Param("status") String status,
+            @Param("remainingUseTimes") int remainingUseTimes,
+            @Param("usedTimes") int usedTimes,
+            @Param("refundStatus") String refundStatus,
+            @Param("verifyPoint") String verifyPoint,
+            @Param("lastVerifiedAt") OffsetDateTime lastVerifiedAt,
+            @Param("extraPayload") String extraPayload,
+            @Param("operator") String operator,
+            @Param("updatedAt") OffsetDateTime updatedAt
+    );
+
     int updateTicketInstanceRefunded(
             @Param("ticketNo") String ticketNo,
             @Param("operator") String operator,

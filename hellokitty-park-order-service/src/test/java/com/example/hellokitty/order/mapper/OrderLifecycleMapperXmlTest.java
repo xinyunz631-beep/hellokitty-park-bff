@@ -26,6 +26,10 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("AS pending_receive_count");
             assertThat(xml).contains("AS pending_review_count");
             assertThat(xml).contains("AS aftersale_count");
+            assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
+            assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
+            assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
+            assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
         }
     }
 }
