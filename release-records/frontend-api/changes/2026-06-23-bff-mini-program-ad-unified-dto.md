@@ -72,3 +72,13 @@
 3. `GET /api/bff/content/mini-program/ads/{id}` 的 OpenAPI 改为 `BffMiniProgramAdConfigDetailView`。
 4. 资源位不可见时，`slots/{slotCode}/ads` 返回 `200` 且 `data[slotCode]=[]`。
 5. 匿名访问三条路由均返回 `401 AUTH_TOKEN_MISSING`，说明鉴权边界未被放开。
+
+## 发布验证
+
+- 代码提交：`ca99181 fix(bff): 统一小程序广告读取 DTO`
+- 发布方式：服务器侧 Jenkins job shell fallback 发布 `bff`
+- UAT 健康：`GET /bff/actuator/health` 返回 `200 UP`，`traceId=bf6cb2f7674b4ce494cfde878f0cd611`
+- 匿名首页聚合：`GET /api/bff/content/mini-program/ads?pagecode=index` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=3570da358f454374a05bb9c6bf359322`
+- 匿名资源位列表：`GET /api/bff/content/mini-program/slots/index_hot_project/ads` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=459e1231748642aabb4008f6f2bb0e64`
+- 匿名广告详情：`GET /api/bff/content/mini-program/ads/SMOKE` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=ec14a509d7ca4668bef4cfcbdafeafeb`
+- OpenAPI：UAT 已包含 `ApiResponseMapStringListBffMiniProgramAdConfigView` 和 `ApiResponseBffMiniProgramAdConfigDetailView`
