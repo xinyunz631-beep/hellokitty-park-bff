@@ -50,6 +50,60 @@ public final class BffMiniProgramAdViews {
         return slotMap;
     }
 
+    public static Map<String, List<BffMiniProgramAdConfigView>> toSlotMap(
+            String slotCode,
+            List<MiniProgramAdView> ads,
+            ObjectMapper objectMapper
+    ) {
+        LinkedHashMap<String, List<BffMiniProgramAdConfigView>> slotMap = new LinkedHashMap<>();
+        if (!StringUtils.hasText(slotCode)) {
+            return slotMap;
+        }
+        List<BffMiniProgramAdConfigView> values = (ads == null ? List.<MiniProgramAdView>of() : ads)
+                .stream()
+                .map(ad -> toConfigView(ad, objectMapper))
+                .sorted((left, right) -> Integer.compare(
+                        left.sortOrder() == null ? 0 : left.sortOrder(),
+                        right.sortOrder() == null ? 0 : right.sortOrder()
+                ))
+                .toList();
+        slotMap.put(slotCode, values);
+        return slotMap;
+    }
+
+    public static BffMiniProgramAdConfigDetailView toDetailView(MiniProgramAdView ad, ObjectMapper objectMapper) {
+        BffMiniProgramAdConfigView config = toConfigView(ad, objectMapper);
+        return new BffMiniProgramAdConfigDetailView(
+                config.id(),
+                config.adNo(),
+                config.slotCode(),
+                config.slotName(),
+                config.title(),
+                config.subTitle(),
+                config.subtitle(),
+                config.content(),
+                config.badgeText(),
+                config.imageUrl(),
+                config.imageUrls(),
+                config.backgroundImage(),
+                config.materialImage(),
+                config.iconImage(),
+                config.jumpType(),
+                config.jumpTarget(),
+                config.jumpPath(),
+                config.jumpMiniProgramAppId(),
+                config.jumpAppId(),
+                config.jumpUrl(),
+                config.jumpCustomValue(),
+                config.jumpParams(),
+                config.detailAdNo(),
+                config.sortOrder(),
+                config.richText(),
+                config.richTextHtml(),
+                config.extraPayload()
+        );
+    }
+
     private static BffMiniProgramAdConfigView toConfigView(MiniProgramAdView ad, ObjectMapper objectMapper) {
         String miniProgramPath = normalizeMiniProgramPath(ad == null ? null : ad.jumpPath());
         String resolvedJumpUrl = firstText(

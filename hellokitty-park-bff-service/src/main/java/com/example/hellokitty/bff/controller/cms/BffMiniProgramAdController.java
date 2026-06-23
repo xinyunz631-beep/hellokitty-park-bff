@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.controller.cms;
 
 import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigDetailView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdViews;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -75,19 +76,53 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/slots/{slotCode}/ads")
-    @Operation(summary = "按资源位查询小程序广告", description = "小程序登录后按资源位读取可见广告，适用于查看更多列表页。")
+    @Operation(summary = "按资源位查询小程序广告", description = "小程序登录后按资源位读取可见广告；data 直接返回 {slotCode: ads[]}，资源位不存在或暂无可见广告时返回空数组。")
     @RateLimited(resource = "bff-mini-program-slot-ads")
-    public ApiResponse<List<MiniProgramAdView>> slotAds(@PathVariable String slotCode) {
+    public ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> slotAds(@PathVariable String slotCode) {
         log.info("bff.content.mini-program.slot-ads slotCode={}", slotCode);
-        return adminConfigClient.miniProgramSlotAds(slotCode);
+        try {
+            ApiResponse<List<MiniProgramAdView>> upstream = adminConfigClient.miniProgramSlotAds(slotCode);
+            if (upstream == null) {
+                return ApiResponse.failure("BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE", "小程序广告资源位服务暂不可用");
+            }
+            if (!upstream.success()) {
+                if (isSlotInvisible(upstream.code())) {
+                    return ApiResponse.ok(emptySlotMap(slotCode));
+                }
+                return ApiResponse.failure(
+                        firstText(upstream.code(), "BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE"),
+                        firstText(upstream.message(), "小程序广告资源位服务暂不可用")
+                );
+            }
+            return ApiResponse.ok(BffMiniProgramAdViews.toSlotMap(slotCode, upstream.data(), objectMapper));
+        } catch (FeignException exception) {
+            return upstreamSlotAdsFailure(slotCode, exception);
+        }
     }
 
     @GetMapping("/ads/{id}")
-    @Operation(summary = "查询单个小程序广告", description = "小程序登录后读取，不可见广告返回业务错误。")
+    @Operation(summary = "查询单个小程序广告", description = "小程序登录后读取广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务码。")
     @RateLimited(resource = "bff-mini-program-ad-detail")
-    public ApiResponse<MiniProgramAdView> ad(@PathVariable String id) {
+    public ApiResponse<BffMiniProgramAdConfigDetailView> ad(@PathVariable String id) {
         log.info("bff.content.mini-program.ad-detail adNo={}", id);
-        return adminConfigClient.miniProgramAd(id);
+        try {
+            ApiResponse<MiniProgramAdView> upstream = adminConfigClient.miniProgramAd(id);
+            if (upstream == null) {
+                return ApiResponse.failure("BFF_MINI_PROGRAM_AD_UNAVAILABLE", "小程序广告详情服务暂不可用");
+            }
+            if (!upstream.success()) {
+                if (isAdInvisible(upstream.code())) {
+                    return ApiResponse.failure("BFF_MINI_PROGRAM_AD_NOT_VISIBLE", "小程序广告不存在或不可见");
+                }
+                return ApiResponse.failure(
+                        firstText(upstream.code(), "BFF_MINI_PROGRAM_AD_UNAVAILABLE"),
+                        firstText(upstream.message(), "小程序广告详情服务暂不可用")
+                );
+            }
+            return ApiResponse.ok(BffMiniProgramAdViews.toDetailView(upstream.data(), objectMapper));
+        } catch (FeignException exception) {
+            return upstreamMiniProgramAdFailure(exception);
+        }
     }
 
     private ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> upstreamMiniProgramAdsFailure(FeignException exception) {
@@ -108,12 +143,67 @@ public class BffMiniProgramAdController {
         }
     }
 
+    private ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> upstreamSlotAdsFailure(String slotCode, FeignException exception) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure("BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE", "小程序广告资源位服务暂不可用");
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), "BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE");
+            if (isSlotInvisible(code)) {
+                return ApiResponse.ok(emptySlotMap(slotCode));
+            }
+            String message = firstText(asString(response.get("message")), "小程序广告资源位服务暂不可用");
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure("BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE", "小程序广告资源位服务暂不可用");
+        }
+    }
+
+    private ApiResponse<BffMiniProgramAdConfigDetailView> upstreamMiniProgramAdFailure(FeignException exception) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure("BFF_MINI_PROGRAM_AD_UNAVAILABLE", "小程序广告详情服务暂不可用");
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), "BFF_MINI_PROGRAM_AD_UNAVAILABLE");
+            if (isAdInvisible(code)) {
+                return ApiResponse.failure("BFF_MINI_PROGRAM_AD_NOT_VISIBLE", "小程序广告不存在或不可见");
+            }
+            String message = firstText(asString(response.get("message")), "小程序广告详情服务暂不可用");
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure("BFF_MINI_PROGRAM_AD_UNAVAILABLE", "小程序广告详情服务暂不可用");
+        }
+    }
+
     private Map<String, List<BffMiniProgramAdConfigView>> emptySlotMap() {
         return new LinkedHashMap<>();
     }
 
+    private Map<String, List<BffMiniProgramAdConfigView>> emptySlotMap(String slotCode) {
+        LinkedHashMap<String, List<BffMiniProgramAdConfigView>> result = new LinkedHashMap<>();
+        if (StringUtils.hasText(slotCode)) {
+            result.put(slotCode, List.of());
+        }
+        return result;
+    }
+
     private boolean isPageNotFound(String code) {
         return "ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND".equalsIgnoreCase(code);
+    }
+
+    private boolean isSlotInvisible(String code) {
+        return "MINI_PROGRAM_AD_SLOT_NOT_VISIBLE".equalsIgnoreCase(code)
+                || "ADMIN_MINI_PROGRAM_SLOT_NOT_FOUND".equalsIgnoreCase(code)
+                || "ADMIN_MINI_PROGRAM_PAGE_NOT_FOUND".equalsIgnoreCase(code);
+    }
+
+    private boolean isAdInvisible(String code) {
+        return "MINI_PROGRAM_AD_NOT_VISIBLE".equalsIgnoreCase(code)
+                || "ADMIN_MINI_PROGRAM_AD_NOT_FOUND".equalsIgnoreCase(code);
     }
 
     private String asString(Object value) {

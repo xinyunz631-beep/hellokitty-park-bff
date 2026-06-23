@@ -94,8 +94,8 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验；票务商品详情返回 `productType/categorySection/publishStatus` |
 | 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index`，兼容 `pageCode=index` | `Map<String, List<BffMiniProgramAdConfigView>>` | 小程序页面广告聚合，`data` 直接返回 `slotCode -> ads[]` 的资源位 map，只返回启用且在有效期内的数据 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `List<MiniProgramAdView>` | 按资源位直接查询可见广告，适用于“热玩项目查看更多”等列表页 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo` | `MiniProgramAdView` | 单个小程序广告详情，不可见广告返回业务错误 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `Map<String, List<BffMiniProgramAdConfigView>>` | 按资源位直接查询可见广告；`data` 固定返回 `{slotCode: ads[]}`，适用于“热玩项目查看更多”等列表页 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo/detailAdNo` | `BffMiniProgramAdConfigDetailView` | 单个小程序广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务错误 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -572,8 +572,9 @@ X-Body-Sha256
 | --- | --- |
 | `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
-| `Map<String, List<BffMiniProgramAdConfigView>>` | key 为 `slotCode`，value 为资源位下广告数组；资源位启用但暂无广告时返回空数组，整页无可展示资源位时返回 `{}` |
+| `Map<String, List<BffMiniProgramAdConfigView>>` | key 为 `slotCode`，value 为资源位下广告数组；首页聚合和单资源位列表都统一返回该结构；资源位启用但暂无广告时返回空数组，整页无可展示资源位时返回 `{}` |
 | `BffMiniProgramAdConfigView` | `id`、`adNo`、`slotCode`、`slotName`、`title`、`subTitle/subtitle`、`content`、`badgeText`、`imageUrl`、`imageUrls`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpMiniProgramAppId/jumpAppId`、`jumpUrl`、`jumpCustomValue`、`jumpParams`、`detailAdNo`、`sortOrder`、`richText/richTextHtml`、`extraPayload` |
+| `BffMiniProgramAdConfigDetailView` | 继承广告基础展示字段，并返回 `richText/richTextHtml` 详情内容；`adNo`、`detailAdNo`、`jumpUrl`、`jumpParams` 和首页聚合保持同口径 |
 | `MiniProgramAdPageView` | `id`、`pageCode`、`pageName`、`status`、`sortOrder`、`operator`、`fieldConfig`、`createdAt`、`updatedAt` |
 | `MiniProgramPageSlotAdsView` | `id`、`slotNo`、`slotCode`、`slotName`、`pageId`、`pageCode`、`pageName`、`status`、`sortOrder`、`fieldConfig`、`operator`、`description`、`ads` |
 | `MiniProgramAdView` | `id`、`adNo`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`title`、`subtitle`、`content`、`badgeText`、`richText/richTextHtml`、`imageUrl/mobileImageUrl`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`status`、`sortOrder`、`effectiveAt`、`expiredAt`、`operator`、`description` |
@@ -627,7 +628,8 @@ X-Body-Sha256
 
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告；`data.page`、`data.slots` 不再返回，默认直接输出 `slotCode -> ads[]` 的 map。
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 在广告页不存在、停用、无启用资源位或当前无可见广告时返回 `200 + {}`，不返回裸 500。
-- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 只返回指定启用资源位下的可见广告；资源位存在但无可见广告时返回空数组，资源位不存在、停用或所属页面停用时返回 `MINI_PROGRAM_AD_SLOT_NOT_VISIBLE`。
+- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 返回 `{slotCode: ads[]}`；资源位存在但无可见广告时返回 `{slotCode: []}`，资源位不存在、停用或所属页面停用时也返回 `200 + {slotCode: []}`，不再把列表页打成 500。
+- `GET /api/bff/content/mini-program/ads/{id}` 返回统一 `BffMiniProgramAdConfigDetailView`；`id` 兼容 `ad.id/adNo/detailAdNo`，不可见广告统一返回 `BFF_MINI_PROGRAM_AD_NOT_VISIBLE`。
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
 - `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
 - 时间字段返回 `YYYY-MM-DD HH:mm:ss`。
