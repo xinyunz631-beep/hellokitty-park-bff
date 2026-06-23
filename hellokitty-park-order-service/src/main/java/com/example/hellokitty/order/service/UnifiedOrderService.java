@@ -2195,25 +2195,29 @@ public class UnifiedOrderService {
                 "TICKET",
                 "ZHIYOUBAO"
         );
-        List<ZhiyoubaoReturnTicketItem> returnItems = new ArrayList<>();
+        Map<String, Integer> returnItemMap = new LinkedHashMap<>();
         int defaultReturnNum = fulfillments.size() == 1 ? Math.max(totalQuantity, 1) : 1;
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             int returnNum = zhiyoubaoReturnNum(fulfillment, defaultReturnNum);
             if (returnNum <= 0) {
                 continue;
             }
+            Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
             String orderCode = firstNonBlank(
-                    firstField(voucherFields(payloadMapOf(fulfillment.voucherPayload())), "subOrderCode", "subOrderNo"),
+                    firstField(fields, "orderCode", "orderNo"),
+                    firstField(fields, "subOrderCode", "subOrderNo"),
                     fulfillment.voucherCode(),
                     fulfillment.lineNo(),
                     fulfillment.vendorOrderNo()
             );
             if (StringUtils.hasText(orderCode)) {
-                returnItems.add(new ZhiyoubaoReturnTicketItem(orderCode, returnNum));
+                returnItemMap.merge(orderCode, returnNum, Integer::sum);
             }
         }
-        if (!returnItems.isEmpty()) {
-            return returnItems;
+        if (!returnItemMap.isEmpty()) {
+            return returnItemMap.entrySet().stream()
+                    .map(entry -> new ZhiyoubaoReturnTicketItem(entry.getKey(), entry.getValue()))
+                    .toList();
         }
         return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
     }

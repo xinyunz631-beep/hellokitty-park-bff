@@ -237,7 +237,7 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，BFF 会保留原始大小写透传给 pay-service，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
-| 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，数量大于 1 的智游宝订单按每张票的子订单拆分退票，批量交易异常时降级逐张单笔退票；票务退款不调用深大；优惠券不由前端核销 |
+| 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，数量大于 1 的智游宝订单优先按智游宝父订单号聚合退票，缺父单号时按本地子票拆分退票；票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/confirm-receive` | 登录 | `OrderConfirmReceiveRequest?` | `OrderConfirmReceiveResponse` | 商城订单会员确认收货；该 `POST` 走登录态免签名白名单，成功后推进到 `COMPLETED/FULFILLED/PENDING_REVIEW` |
 | 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
@@ -498,7 +498,7 @@ X-Body-Sha256
 - `POST /api/bff/orders/{orderNo}/pay` 支持前端显式传 `appId`；BFF 会优先透传请求里的 `appId` 给 pay-service，未传时回退当前登录态里的 `appId`。请求里的 `appId` 会保留原始大小写，不再做 `toUpperCase()` 归一。多小程序运行时必须传当前真实 `appId`，不要再只依赖历史登录态缓存。
 - 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票使用后台票务 SKU 配置的 `zhiyoubaoGoodsCode` 作为智游宝 `<goodsCode>`；未配置时创建订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，不生成失败订单。智游宝业务拒绝时，已支付订单进入失败退款/补偿链路，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；购买数量大于 1 时，后端会按每张票生成一条智游宝子订单和一条 `ticketVouchers[]`，例如数量 2 返回 2 条独立票码/二维码。缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
-- 智游宝票务订单退款时，后端会按本地履约里的智游宝子订单拆分退票，`returnNum` 使用每张票的剩余可退次数 `totalNum - usedNum`；数量 2 的订单不会再把 `returnNum=2` 传给第一张子票。批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
+- 智游宝票务订单退款时，后端会优先读取履约 payload 里的智游宝父 `orderCode` 并聚合同一父单号下的可退次数；`returnNum` 使用各票剩余可退次数 `totalNum - usedNum` 之和。缺父单号时按本地子票拆分退票；批量退票交易返回 `1015/其他错误` 时，后端自动降级为逐张单笔退票。
 - 智游宝订单状态回调是票务使用状态来源：`usedNum=0` 映射 `WAIT_USE`，`0<usedNum<totalNum` 映射 `PART_USED`，`usedNum>=totalNum` 映射订单 `USED`/履约 `FULFILLED`，退票/取消回调映射 `REFUNDED/CANCELED`。
 - 商城、酒店及其他涉及支付的订单支付成功后仍按现有逻辑上报深大订单；深大失败不触发用户退款，后端记录补偿。深大三个项目内原始文档仅作为商城、酒店、CRM 券后续定稿参考：`docs/thirdparty/vendor-specs/shenda-basic-data-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-retail-bill-upload-api-v1.0.doc`、`docs/thirdparty/vendor-specs/shenda-system-api-v1.6.docx`。
 - 酒店订单上报深大商品码时，后端会优先读取房型价规 `benefitItems[].shendaGoodsCode`；前端下单入参保持 `hotelId/roomTypeId/ratePlanId` 不变，不需要新增字段。

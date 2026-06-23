@@ -437,6 +437,78 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldAggregateZhiyoubaoParentOrderCodeForMultiTicketOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                1L,
+                2,
+                2L,
+                "{\"visitDate\":\"2026-06-24\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow firstTicket = zhiyoubaoFulfillment(
+                "FF-1",
+                "TKT202606220001-LINE-1-1",
+                "TKT202606220001",
+                1
+        );
+        OrderLifecycleMapper.FulfillmentRow secondTicket = zhiyoubaoFulfillment(
+                "FF-2",
+                "TKT202606220001-LINE-1-2",
+                "TKT202606220001",
+                2
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-001")
+        ));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-001",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "用户申请")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+        verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
+                request.orderCode().equals("TKT202606220001") && request.returnNum() == 2
+        ));
+        verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
+                any(String.class),
+                eq("REFUNDED"),
+                any(String.class),
+                any(String.class),
+                eq(null)
+        );
+    }
+
+    @Test
     void refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -1058,6 +1130,15 @@ class UnifiedOrderServiceTest {
             String subOrderCode,
             int ticketIndex
     ) {
+        return zhiyoubaoFulfillment(fulfillmentNo, subOrderCode, null, ticketIndex);
+    }
+
+    private OrderLifecycleMapper.FulfillmentRow zhiyoubaoFulfillment(
+            String fulfillmentNo,
+            String subOrderCode,
+            String parentOrderCode,
+            int ticketIndex
+    ) {
         return new OrderLifecycleMapper.FulfillmentRow(
                 fulfillmentNo,
                 "TKT202606220001",
@@ -1069,8 +1150,9 @@ class UnifiedOrderServiceTest {
                 subOrderCode,
                 subOrderCode,
                 """
-                        {"fields":{"subOrderCode":"%s","ticketCode":"%s","voucherCode":"%s","totalNum":"1","usedNum":"0"},"ticketIndex":%d}
-                        """.formatted(subOrderCode, subOrderCode, subOrderCode, ticketIndex),
+                        {"fields":{"orderCode":"%s","subOrderCode":"%s","ticketCode":"%s","voucherCode":"%s","totalNum":"1","usedNum":"0"},"ticketIndex":%d}
+                        """.formatted(parentOrderCode == null ? "" : parentOrderCode,
+                        subOrderCode, subOrderCode, subOrderCode, ticketIndex),
                 null
         );
     }
