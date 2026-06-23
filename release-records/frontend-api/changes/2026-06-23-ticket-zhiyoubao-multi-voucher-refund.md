@@ -34,5 +34,6 @@ UAT 问题订单 `TKT20260623024805F5C79B1B` 有两张票：
 - 本地新增 `UnifiedOrderServiceTest.refundShouldFallbackSingleReturnEachZhiyoubaoVoucherWhenBatchRejected`。
 - 本地验证：`~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
 - UAT 查询确认 `TKT20260623024805F5C79B1B` 对应两张智游宝子票均已返回 `<returnNum>1</returnNum>`。
-- UAT 发布：待提交发布后回填。
-- UAT 问题订单退款回归：待发布后回填。
+- UAT 发布：已提交并推送 `4ce2026 fix(order): 兼容智游宝已退票回查` 到 `uat`；通过服务器侧 Jenkins job shell fallback 发布 `order`，`BUILD_NUMBER=codex-zhiyoubao-refund-reconcile-4ce2026`；远端工作区 HEAD=`4ce2026`，`hellokitty-order` PID=`1085626`，内外健康检查均 `UP`，外部 traceId=`codex-health-after-zhiyoubao-refund-4ce2026`。
+- UAT 问题订单退款回归：订单 `TKT20260623024805F5C79B1B` 使用 traceId=`codex-refund-zhiyoubao-multivoucher-20260623-reconcile` 调用 order 内部退款接口成功返回 `REFUNDED`，本地退款单 `RF202606231209206617F86D` 状态 `SUCCESS`，支付退款单 `PFR20260623120921f32037e89c38` 渠道状态 `PROCESSING`。
+- UAT 数据库确认：`park_order.order_status/fulfillment_status/refund_status` 均为 `REFUNDED`；两条 `park_order_fulfillment` 均为 `REFUNDED`；`thirdparty_api_call_log` 仅新增 `id=186` 的 `QUERY_ORDER_REQ`，`code=0/成功`，未再次重复发起智游宝退票。
