@@ -30,7 +30,7 @@
 
 ## 发布与验证
 
-- 本次无需发布服务二进制；执行的是 UAT 数据导入。
+- 本次无需发布服务二进制；执行的是 UAT、生产数据导入。
 - 导入结果：
   - `park_order` 导入或回写 `145904` 单历史消费单
   - `park_order_item` 导入 `130933` 条正金额明细
@@ -54,3 +54,14 @@
   - `35161` -> `2026-06-16 16:21:07+08`
 - 管理后台订单中心对应时间窗验证：
   - `created_at in [2026-06-15 00:00:00+08, 2026-06-17 00:00:00+08)` 且 `order_no like 'KT1574%'` 的历史订单共 `55` 单
+- 生产执行与回滚文件：
+  - 生产备份目录：`/opt/hellokitty-park/backups/legacy-order-import-20260624155910`
+  - 同目录已保留：
+    - `backup_crm_member_profile_before.csv`
+    - `backup_park_order_before.csv`
+    - `backup_park_order_item_before.csv`
+    - `backup_park_order_status_event_before.csv`
+    - `legacy_consumption_orders.csv`
+    - `load_import.sql`
+    - `backup_before_import.sql`
+    - `rollback_from_backup.sql`
