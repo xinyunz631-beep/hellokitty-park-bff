@@ -27,7 +27,7 @@ public class OrderUnpaidTimeoutCloseJobHandler {
      *
      * <p>XXL-JOB Admin 推荐配置：
      * JobHandler = orderUnpaidTimeoutCloseJobHandler
-     * Cron = 0 0/5 * * * ?
+     * Cron = 0 0 1 * * ?
      * JobParam = 30
      * 路由策略 = 第一个
      * 阻塞处理 = 单机串行</p>
