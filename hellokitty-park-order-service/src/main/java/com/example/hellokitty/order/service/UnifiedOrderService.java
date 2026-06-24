@@ -2230,11 +2230,12 @@ public class UnifiedOrderService {
             }
             Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
             String orderCode = firstNonBlank(
-                    firstField(fields, "orderCode", "orderNo"),
-                    firstField(fields, "subOrderCode", "subOrderNo"),
+                    firstField(fields, "scenicThirdCode", "subOrderCode", "subOrderNo"),
+                    firstField(fields, "ticketCode", "voucherCode", "couponCode"),
                     fulfillment.voucherCode(),
                     fulfillment.lineNo(),
-                    fulfillment.vendorOrderNo()
+                    fulfillment.vendorOrderNo(),
+                    firstField(fields, "orderCode", "orderNo")
             );
             if (StringUtils.hasText(orderCode)) {
                 returnItemMap.merge(orderCode, returnNum, Integer::sum);
