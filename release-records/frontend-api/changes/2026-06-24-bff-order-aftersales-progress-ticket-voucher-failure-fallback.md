@@ -53,3 +53,16 @@
   - `context.aftersaleFailureReason = 下单失败：非法的身份证号:430281200103037882`
   - `ticketVouchers[0].rawFields.description = 下单失败：下单失败：非法的身份证号:430281200103037882`
 
+## UAT 发布验证
+
+- 代码提交：`412b2a3 fix(bff): 补读售后进度票务失败原因`
+- 发布方式：服务器侧 Jenkins job shell fallback，模块 `bff`
+- 健康检查：
+  - `GET /bff/actuator/health` -> `200 UP`
+  - `traceId=1f13a22a61aa49759ced1f341466940e`
+- 真实接口回放：
+  - 请求：`GET /api/bff/orders/TKT2026062419294733697586/aftersales/progress?typeText=退款&reasonText=用户在小程序提交退款申请`
+  - 方式：UAT 机内临时只读登录态重放
+  - 结果：`200 success=true`
+  - `reasonText=下单失败：非法的身份证号:430281200103037882`
+  - 首步进度文案：`失败原因：下单失败：非法的身份证号:430281200103037882`
