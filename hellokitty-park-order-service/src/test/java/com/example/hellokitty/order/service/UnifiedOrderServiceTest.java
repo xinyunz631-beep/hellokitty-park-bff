@@ -331,6 +331,96 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void markPaymentStartedShouldBeIdempotentWhenPayNoAlreadyMatches() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 22, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAYING", "PENDING", "NONE", now);
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of());
+
+        OrderView view = service.markPaymentStarted(
+                "external-user-1",
+                "TKT202606220001",
+                new com.example.hellokitty.common.order.OrderPaymentStartedRequest(
+                        "PAY202606220001",
+                        "WECHAT",
+                        13600L
+                )
+        );
+
+        assertThat(view.orderStatus()).isEqualTo("PAYING");
+        assertThat(view.payNo()).isEqualTo("PAY202606220001");
+        verify(lifecycleMapper, never()).updatePaymentStarted(any(), any(), any(), any(), eq(13600L));
+        verify(lifecycleMapper, never()).insertStatusEvent(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void handlePaymentPaidShouldIgnoreRefundingOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 22, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("REFUNDING", "PENDING", "PROCESSING", paidAt.plusHours(1));
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper, never()).updatePaid(any(), any(), any(), any());
+        verify(lifecycleMapper, never()).updateInventoryLocks(any(), any(), any(), any());
+    }
+
+    @Test
+    void handlePaymentPaidShouldRecoverClosedOrderWhenPaidBeforeClose() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime closedAt = OffsetDateTime.of(2026, 6, 22, 10, 30, 0, 0, ZoneOffset.ofHours(8));
+        OffsetDateTime paidAt = closedAt.minusMinutes(20);
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("CLOSED", "PENDING", "NONE", closedAt);
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.updatePaid("TKT202606220001", "PAYNO-1", "WECHAT", paidAt)).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of());
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).updatePaid("TKT202606220001", "PAYNO-1", "WECHAT", paidAt);
+        verify(lifecycleMapper).updateInventoryLocks(
+                eq("TKT202606220001"),
+                eq(List.of("LOCKED")),
+                eq("CONFIRMED"),
+                eq("PAYMENT_PAID")
+        );
+        verify(lifecycleMapper).insertStatusEvent(
+                eq("TKT202606220001"),
+                eq("PAYMENT_PAID"),
+                eq("CLOSED"),
+                eq("PAID"),
+                eq("SYSTEM"),
+                eq("pay-service"),
+                any(String.class)
+        );
+    }
+
+    @Test
     void handlePaymentPaidShouldInsertTicketInstanceForZhiyoubaoTicket() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

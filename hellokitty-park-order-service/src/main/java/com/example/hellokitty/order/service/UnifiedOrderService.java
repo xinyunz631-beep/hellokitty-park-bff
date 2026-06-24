@@ -302,6 +302,21 @@ public class UnifiedOrderService {
 
     @Transactional
     public OrderView markPaymentStarted(String userId, String orderNo, OrderPaymentStartedRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (request.amountCent() != row.payableAmountCent()) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
+        if ("PAYING".equals(row.orderStatus())) {
+            if (Objects.equals(row.payNo(), required(request.payNo(), "payNo"))) {
+                log.info("order.payment.started.idempotent orderNo={} payNo={}", row.orderNo(), row.payNo());
+                return loadOrder(userId, orderNo, false);
+            }
+            throw new BizException("ORDER_PAYMENT_ALREADY_STARTED", "订单已有支付流水，请刷新后继续支付");
+        }
+        if (!"PENDING_PAYMENT".equals(row.orderStatus())) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
         int updated = lifecycleMapper.updatePaymentStarted(
                 required(orderNo, "orderNo"),
                 required(userId, "userId"),
@@ -337,8 +352,32 @@ public class UnifiedOrderService {
             log.info("order.payment.paid.idempotent orderNo={} status={}", row.orderNo(), row.orderStatus());
             return;
         }
+        if (isRefundingOrRefunded(row)) {
+            log.info(
+                    "order.payment.paid.ignored.refund orderNo={} payNo={} status={} refundStatus={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    row.refundStatus()
+            );
+            return;
+        }
         if (message.amountCent() != row.payableAmountCent()) {
             throw new BizException("ORDER_PAYMENT_AMOUNT_NOT_MATCH", "支付金额与订单应付金额不一致");
+        }
+        boolean latePaidBeforeClose = isLatePaidBeforeClose(row, message);
+        if (!List.of("PENDING_PAYMENT", "PAYING", "PAID").contains(row.orderStatus()) && !latePaidBeforeClose) {
+            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
+        }
+        if (latePaidBeforeClose) {
+            log.warn(
+                    "order.payment.paid.recover.closed orderNo={} payNo={} currentStatus={} paidAt={} closedAt={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    message.paidAt(),
+                    row.updatedAt()
+            );
         }
         int paid = lifecycleMapper.updatePaid(
                 row.orderNo(),
@@ -350,7 +389,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
         }
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "CONFIRMED", "PAYMENT_PAID");
-        confirmPromotion(row, message);
+        confirmPromotion(row, message, latePaidBeforeClose);
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
                 "PAYMENT_PAID",
@@ -1090,16 +1129,34 @@ public class UnifiedOrderService {
         )), "PROMOTION_LOCK_FAILED");
     }
 
-    private void confirmPromotion(OrderLifecycleMapper.OrderRow row, OrderPaymentPaidMessage message) {
+    private void confirmPromotion(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message,
+            boolean tolerateFailure
+    ) {
         if (!StringUtils.hasText(row.promotionSnapshotNo())) {
             return;
         }
-        requireOk(promotionClient.confirm(Map.of(
-                "userId", row.userId(),
-                "promotionSnapshotNo", row.promotionSnapshotNo(),
-                "orderNo", row.orderNo(),
-                "payNo", message.payNo()
-        )), "PROMOTION_CONFIRM_FAILED");
+        try {
+            requireOk(promotionClient.confirm(Map.of(
+                    "userId", row.userId(),
+                    "promotionSnapshotNo", row.promotionSnapshotNo(),
+                    "orderNo", row.orderNo(),
+                    "payNo", message.payNo()
+            )), "PROMOTION_CONFIRM_FAILED");
+        } catch (RuntimeException exception) {
+            if (!tolerateFailure) {
+                throw exception;
+            }
+            log.error(
+                    "order.promotion.confirm.latePaid.failed orderNo={} snapshotNo={} payNo={} error={}",
+                    row.orderNo(),
+                    row.promotionSnapshotNo(),
+                    message.payNo(),
+                    exception.getMessage(),
+                    exception
+            );
+        }
     }
 
     private void releasePromotionQuietly(String userId, String promotionSnapshotNo, String orderNo, String reason) {
@@ -3889,6 +3946,30 @@ public class UnifiedOrderService {
         }
         String lower = normalized.toLowerCase(Locale.ROOT);
         return "fastpass".equals(lower) || "fast_pass".equals(lower) || "fast-pass".equals(lower);
+    }
+
+    private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
+        String orderStatus = normalizeBlank(row.orderStatus());
+        String refundStatus = normalizeBlank(row.refundStatus());
+        return (orderStatus != null
+                && List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "REFUNDED", "AFTER_SALE")
+                .contains(orderStatus))
+                || (refundStatus != null
+                && List.of("REQUESTED", "PROCESSING", "PART_REFUNDED", "REFUNDED")
+                .contains(refundStatus));
+    }
+
+    private boolean isLatePaidBeforeClose(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message
+    ) {
+        if (!List.of("CLOSED", "CANCELED").contains(row.orderStatus())) {
+            return false;
+        }
+        if (message.paidAt() == null || row.updatedAt() == null) {
+            return false;
+        }
+        return !message.paidAt().isAfter(row.updatedAt());
     }
 
     private void ensureOwned(OrderLifecycleMapper.OrderRow row, String userId) {

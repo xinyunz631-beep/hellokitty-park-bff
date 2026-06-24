@@ -297,20 +297,20 @@
          WHERE order_no = #{orderNo}
            AND user_id = #{userId}
            AND payable_amount_cent = #{amountCent}
-           AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+           AND order_status = 'PENDING_PAYMENT'
            AND deleted = FALSE
     </update>
 
     <update id="updatePaid">
         UPDATE park_order
            SET order_status = 'PAID',
-               pay_no = COALESCE(pay_no, #{payNo}),
+               pay_no = #{payNo},
                payment_channel = #{paymentChannel},
                paid_at = #{paidAt},
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
          WHERE order_no = #{orderNo}
-           AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+           AND order_status IN ('PENDING_PAYMENT', 'PAYING', 'CLOSED', 'CANCELED')
            AND deleted = FALSE
     </update>
 
