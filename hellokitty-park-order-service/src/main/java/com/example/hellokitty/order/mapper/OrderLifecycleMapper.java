@@ -206,6 +206,10 @@ public interface OrderLifecycleMapper {
             @Param("vendor") String vendor
     );
 
+    RefundRow findLatestRefund(@Param("orderNo") String orderNo);
+
+    StatusEventRow findLatestRelevantStatusEvent(@Param("orderNo") String orderNo);
+
     FulfillmentRow findTicketFulfillmentForCallback(
             @Param("orderCode") String orderCode,
             @Param("subOrderCode") String subOrderCode,
@@ -352,6 +356,22 @@ public interface OrderLifecycleMapper {
             String voucherCode,
             String voucherPayload,
             String errorMessage
+    ) {
+    }
+
+    record RefundRow(
+            String refundNo,
+            String refundStatus,
+            String reason,
+            String errorMessage,
+            String thirdpartyPayload
+    ) {
+    }
+
+    record StatusEventRow(
+            String eventType,
+            String eventPayload,
+            OffsetDateTime createdAt
     ) {
     }
 

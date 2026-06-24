@@ -70,6 +70,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -3415,6 +3416,10 @@ public class UnifiedOrderService {
                         enrichOrderItemImage(row.sceneType(), item, attributesOf(item.attributes()))
                 ))
                 .toList();
+        Map<String, String> context = enrichAftersaleFailureContext(
+                row,
+                new LinkedHashMap<>(attributesOf(row.contextPayload()))
+        );
         return new OrderView(
                 row.orderNo(),
                 row.userId(),
@@ -3435,7 +3440,7 @@ public class UnifiedOrderService {
                 row.contactName(),
                 row.contactPhone(),
                 row.remark(),
-                attributesOf(row.contextPayload()),
+                context,
                 items,
                 ticketVouchers(row, requireTicketVoucherImage),
                 row.paidAt(),
@@ -3443,6 +3448,125 @@ public class UnifiedOrderService {
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private Map<String, String> enrichAftersaleFailureContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context
+    ) {
+        Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
+        putIfText(enriched, "aftersaleFailureReason", resolveLatestAftersaleFailureReason(row));
+        return enriched;
+    }
+
+    private String resolveLatestAftersaleFailureReason(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return "";
+        }
+        return firstNonBlank(
+                resolveFulfillmentFailureReason(row.orderNo()),
+                resolveStatusEventFailureReason(row.orderNo()),
+                resolveRefundFailureReason(row.orderNo())
+        );
+    }
+
+    private String resolveFulfillmentFailureReason(String orderNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(orderNo, null, null);
+        for (int index = fulfillments.size() - 1; index >= 0; index--) {
+            OrderLifecycleMapper.FulfillmentRow fulfillment = fulfillments.get(index);
+            Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(payload);
+            String failureReason = readableFailureText(
+                    fulfillment.errorMessage(),
+                    textValue(payload.get("description")),
+                    textValue(payload.get("message")),
+                    textValue(payload.get("error")),
+                    textValue(payload.get("detail")),
+                    firstField(fields, "description", "message", "error", "detail", "reason", "msg")
+            );
+            if (StringUtils.hasText(failureReason)) {
+                return failureReason;
+            }
+        }
+        return "";
+    }
+
+    private String resolveStatusEventFailureReason(String orderNo) {
+        OrderLifecycleMapper.StatusEventRow event = lifecycleMapper.findLatestRelevantStatusEvent(orderNo);
+        if (event == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(event.eventPayload());
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        return readableFailureText(
+                textValue(payload.get("error")),
+                textValue(payload.get("issueError")),
+                textValue(payload.get("detail")),
+                textValue(payload.get("message")),
+                textValue(payload.get("remark")),
+                textValue(payload.get("description")),
+                textValue(payload.get("reason")),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(thirdparty, "error", "message", "detail", "reason")
+        );
+    }
+
+    private String resolveRefundFailureReason(String orderNo) {
+        OrderLifecycleMapper.RefundRow refund = lifecycleMapper.findLatestRefund(orderNo);
+        if (refund == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> pay = toTextMap(payload.get("pay"));
+        return readableFailureText(
+                refund.errorMessage(),
+                textValue(payload.get("error")),
+                textValue(payload.get("message")),
+                textValue(payload.get("detail")),
+                firstField(thirdparty, "error", "message", "detail", "reason"),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(pay, "errorMessage", "message", "detail"),
+                refund.reason()
+        );
+    }
+
+    private String readableFailureText(String... candidates) {
+        for (String candidate : candidates) {
+            String normalized = normalizeFailureReason(candidate);
+            if (isReadableFailureReason(normalized)) {
+                return normalized;
+            }
+        }
+        return "";
+    }
+
+    private boolean isReadableFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim();
+        return normalized.length() >= 2 && !normalized.matches("^[A-Z0-9_\\-]+$");
+    }
+
+    private String normalizeFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String normalized = value.trim();
+        for (String prefix : Set.of("下单失败：", "退款失败：")) {
+            String repeated = prefix + prefix;
+            while (normalized.startsWith(repeated)) {
+                normalized = normalized.substring(prefix.length());
+            }
+        }
+        return normalized;
+    }
+
+    private String textValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     private String paymentStatus(OrderLifecycleMapper.OrderRow row) {

@@ -135,6 +135,44 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldExposeReadableAftersaleFailureReasonFromThirdPartyState() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 24, 16, 27, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "FAILED", "REFUNDED", now);
+
+        when(lifecycleMapper.findOrder("external-user-1", "MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments("MAL202606220001", null, null)).thenReturn(List.of(
+                new OrderLifecycleMapper.FulfillmentRow(
+                        "FF20260624162725B0534475",
+                        "MAL202606220001",
+                        "LINE-1",
+                        "TICKET",
+                        "ISSUE",
+                        "FAILED",
+                        "ZHIYOUBAO",
+                        "MAL202606220001",
+                        null,
+                        "{\"description\":\"下单失败：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票\"}",
+                        "下单失败：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票"
+                )
+        ));
+        when(lifecycleMapper.findLatestRelevantStatusEvent("MAL202606220001")).thenReturn(
+                new OrderLifecycleMapper.StatusEventRow(
+                        "ZHIYOUBAO_TICKET_ISSUE_FAILED",
+                        "{\"error\":\"下单失败：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票\"}",
+                        now
+                )
+        );
+
+        OrderView view = service.detail("external-user-1", "MAL202606220001");
+
+        assertThat(view.context().get("aftersaleFailureReason"))
+                .isEqualTo("下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
+    }
+
+    @Test
     void confirmReceiveShouldCompleteMallOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);

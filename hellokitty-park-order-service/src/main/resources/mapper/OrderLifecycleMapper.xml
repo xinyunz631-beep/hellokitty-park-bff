@@ -68,6 +68,24 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="RefundRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$RefundRow">
+        <constructor>
+            <arg column="refund_no" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="thirdparty_payload" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StatusEventRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$StatusEventRow">
+        <constructor>
+            <arg column="event_type" javaType="java.lang.String"/>
+            <arg column="event_payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="TicketInstanceRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$TicketInstanceRow">
         <constructor>
             <arg column="ticket_no" javaType="java.lang.String"/>
@@ -411,6 +429,41 @@
              AND vendor = #{vendor}
            </if>
          ORDER BY id ASC
+    </select>
+
+    <select id="findLatestRefund" resultMap="RefundRowMap">
+        SELECT refund_no,
+               refund_status,
+               reason,
+               error_message,
+               thirdparty_payload::text AS thirdparty_payload
+          FROM park_order_refund
+         WHERE order_no = #{orderNo}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestRelevantStatusEvent" resultMap="StatusEventRowMap">
+        SELECT event_type,
+               event_payload::text AS event_payload,
+               created_at
+          FROM park_order_status_event
+         WHERE order_no = #{orderNo}
+           AND (
+               COALESCE(
+                   NULLIF(event_payload-&gt;&gt;'error', ''),
+                   NULLIF(event_payload-&gt;&gt;'issueError', ''),
+                   NULLIF(event_payload-&gt;&gt;'detail', ''),
+                   NULLIF(event_payload-&gt;&gt;'message', ''),
+                   NULLIF(event_payload-&gt;&gt;'remark', ''),
+                   NULLIF(event_payload-&gt;&gt;'description', ''),
+                   NULLIF(event_payload-&gt;&gt;'reason', '')
+               ) IS NOT NULL
+               OR event_type LIKE '%FAILED%'
+               OR event_type LIKE '%COMPENSATION%'
+           )
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
     </select>
 
     <select id="findTicketInstancesByOrderNo" resultMap="TicketInstanceRowMap">
