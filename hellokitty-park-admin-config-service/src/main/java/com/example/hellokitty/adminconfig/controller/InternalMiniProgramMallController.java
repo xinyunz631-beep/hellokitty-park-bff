@@ -64,8 +64,15 @@ public class InternalMiniProgramMallController {
                 keyword,
                 PUBLISHED,
                 ON_SALE,
+                null,
+                null,
+                null,
+                null,
                 categoryId,
                 merchantId,
+                "miniProgram",
+                null,
+                null,
                 1,
                 SOURCE_SIZE
         )).stream()
@@ -132,7 +139,7 @@ public class InternalMiniProgramMallController {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("内部查询小程序商城推荐 keyword={} placement={} page={} size={}", keyword, placement, resolvedPage, resolvedSize);
-        List<MallAdminRecords.RecommendationView> visible = rows(mallAdminService.recommendations(keyword, PUBLISHED, 1, SOURCE_SIZE)).stream()
+        List<MallAdminRecords.RecommendationView> visible = rows(mallAdminService.recommendations(keyword, PUBLISHED, placement, 1, SOURCE_SIZE)).stream()
                 .filter(this::visibleRecommendation)
                 .filter(view -> !hasText(placement) || normalize(placement).equals(normalize(view.placement())))
                 .toList();
@@ -153,7 +160,7 @@ public class InternalMiniProgramMallController {
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("内部查询小程序商城赠品 keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
         OffsetDateTime now = OffsetDateTime.now();
-        List<MallAdminRecords.GiftRuleView> visible = rows(mallAdminService.giftRules(keyword, PUBLISHED, 1, SOURCE_SIZE)).stream()
+        List<MallAdminRecords.GiftRuleView> visible = rows(mallAdminService.giftRules(keyword, PUBLISHED, null, null, null, 1, SOURCE_SIZE)).stream()
                 .filter(this::visibleGift)
                 .filter(view -> withinWindow(view.startAt(), view.endAt(), now))
                 .toList();

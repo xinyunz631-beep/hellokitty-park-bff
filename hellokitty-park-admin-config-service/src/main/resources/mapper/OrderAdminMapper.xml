@@ -198,6 +198,38 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="CouponSnapshotRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$CouponSnapshotRow">
+        <constructor>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="template_no" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="threshold_amount_cent" javaType="java.lang.Long"/>
+            <arg column="discount_amount_cent" javaType="java.lang.Long"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="source_name" javaType="java.lang.String"/>
+            <arg column="refund_return_status" javaType="java.lang.String"/>
+            <arg column="issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="locked_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="used_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PaymentEventRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$PaymentEventRow">
+        <constructor>
+            <arg column="event_id" javaType="java.lang.String"/>
+            <arg column="event_type" javaType="java.lang.String"/>
+            <arg column="event_status" javaType="java.lang.String"/>
+            <arg column="biz_no" javaType="java.lang.String"/>
+            <arg column="amount_cent" javaType="java.lang.Long"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="OrderRiskRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$OrderRiskRow">
         <constructor>
             <arg column="risk_id" javaType="java.lang.String"/>
@@ -1261,6 +1293,20 @@
                 FROM admin_order_review r
                WHERE r.deleted = FALSE
                  AND r.order_no = #{orderNo}
+             UNION ALL
+              SELECT CONCAT('remark_', m.id::text) AS event_id,
+                     'remark' AS event_type,
+                     '订单备注' AS event_name,
+                     m.visibility AS event_status,
+                     m.created_at AS occurred_at,
+                     'operator' AS operator_type,
+                     m.operator_name AS operator_name,
+                     m.remark_id AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     m.remark AS remark
+                FROM admin_order_remark m
+               WHERE m.deleted = FALSE
+                 AND m.order_no = #{orderNo}
               UNION ALL
               SELECT CONCAT('fulfillment_', f.id::text) AS event_id,
                      'fulfillment' AS event_type,
@@ -1286,6 +1332,126 @@
          WHERE order_no = #{orderNo}
            AND deleted = FALSE
     </update>
+
+    <insert id="insertOrderRemark">
+        INSERT INTO admin_order_remark (
+            remark_id, order_no, visibility, tags, remark, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{remarkId}, #{orderNo}, #{visibility}, CAST(#{tags} AS jsonb), #{remark}, #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="updateOrderCancelled">
+        UPDATE park_order
+           SET order_status = 'CANCELED',
+               canceled_at = #{now},
+               remark = COALESCE(#{remark}, remark),
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           <if test="fromStatuses != null and fromStatuses.size() > 0">
+             AND order_status IN
+             <foreach collection="fromStatuses" item="status" open="(" separator="," close=")">
+                 #{status}
+             </foreach>
+           </if>
+    </update>
+
+    <insert id="insertOrderStatusEvent">
+        INSERT INTO park_order_status_event (
+            order_no, event_type, from_status, to_status, operator_type, operator_id, event_payload, created_at
+        ) VALUES (
+            #{orderNo}, #{eventType}, #{fromStatus}, #{toStatus}, #{operatorType}, #{operatorId},
+            CAST(#{eventPayload} AS jsonb), CURRENT_TIMESTAMP
+        )
+    </insert>
+
+    <insert id="insertAftersale">
+        INSERT INTO admin_order_aftersale (
+            record_id, order_no, business_type, aftersale_type, aftersale_status, payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{recordId}, #{orderNo}, #{businessType}, #{aftersaleType}, #{aftersaleStatus}, CAST(#{payload} AS jsonb),
+            #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <select id="findOrderCouponSnapshots" resultMap="CouponSnapshotRowMap">
+        SELECT coupon.coupon_no,
+               mc.template_no,
+               COALESCE(ct.template_name, coupon.coupon_no) AS coupon_name,
+               mc.coupon_status,
+               mc.scene_type,
+               ct.threshold_amount_cent,
+               ct.discount_amount_cent,
+               mc.source,
+               mc.source_name,
+               mc.refund_return_status,
+               mc.issued_at,
+               mc.locked_at,
+               mc.used_at,
+               mc.expired_at
+          FROM park_order o
+          JOIN LATERAL jsonb_array_elements_text(COALESCE(o.selected_coupon_nos, '[]'::jsonb)) coupon(coupon_no) ON TRUE
+     LEFT JOIN promotion_member_coupon mc ON mc.coupon_no = coupon.coupon_no
+     LEFT JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+         WHERE o.order_no = #{orderNo}
+           AND o.deleted = FALSE
+         ORDER BY coupon.coupon_no ASC
+    </select>
+
+    <select id="findOrderPaymentEvents" resultMap="PaymentEventRowMap">
+        SELECT *
+          FROM (
+              SELECT CONCAT('payment_', o.id::text) AS event_id,
+                     'payment' AS event_type,
+                     CASE
+                         WHEN o.paid_at IS NOT NULL THEN 'success'
+                         WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pending'
+                         ELSE LOWER(o.order_status)
+                     END AS event_status,
+                     o.pay_no AS biz_no,
+                     o.payable_amount_cent AS amount_cent,
+                     o.payment_channel AS channel,
+                     CASE
+                         WHEN o.paid_at IS NOT NULL THEN '支付回调确认'
+                         WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN '等待支付'
+                         ELSE '订单未完成支付'
+                     END AS remark,
+                     COALESCE(o.paid_at, o.updated_at, o.created_at) AS occurred_at
+                FROM park_order o
+               WHERE o.order_no = #{orderNo}
+                 AND o.deleted = FALSE
+             UNION ALL
+              SELECT CONCAT('refund_', r.id::text) AS event_id,
+                     'refund' AS event_type,
+                     r.refund_status AS event_status,
+                     COALESCE(r.pay_refund_no, r.refund_no) AS biz_no,
+                     r.refund_amount_cent AS amount_cent,
+                     o.payment_channel AS channel,
+                     COALESCE(NULLIF(r.error_message, ''), NULLIF(r.reason, ''), '退款状态更新') AS remark,
+                     COALESCE(r.completed_at, r.updated_at, r.created_at) AS occurred_at
+                FROM park_order_refund r
+                JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
+               WHERE r.order_no = #{orderNo}
+             UNION ALL
+              SELECT CONCAT('status_', e.id::text) AS event_id,
+                     'status' AS event_type,
+                     e.to_status AS event_status,
+                     e.order_no AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     CAST(NULL AS VARCHAR) AS channel,
+                     COALESCE(NULLIF(e.event_payload -&gt;&gt; 'remark', ''), NULLIF(e.event_payload -&gt;&gt; 'reason', ''), e.event_type) AS remark,
+                     e.created_at AS occurred_at
+                FROM park_order_status_event e
+               WHERE e.order_no = #{orderNo}
+                 AND e.event_type IN ('PAYMENT', 'PAY', 'REFUND', 'CANCEL', 'ADMIN_CANCEL')
+          ) events
+         ORDER BY occurred_at DESC, event_id DESC
+    </select>
 
     <sql id="OrderRiskColumns">
         r.risk_id,

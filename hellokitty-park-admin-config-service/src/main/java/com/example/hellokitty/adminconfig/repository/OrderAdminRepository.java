@@ -10,7 +10,9 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardTrend
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PaymentEventRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
@@ -89,6 +91,9 @@ public class OrderAdminRepository {
     private static final Set<String> EXPORT_TASK_STATUSES = Set.of("queued", "processing", "finished", "failed");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
 
     private final OrderAdminMapper orderAdminMapper;
@@ -566,15 +571,124 @@ public class OrderAdminRepository {
         if (remark.length() > 512) {
             throw new BizException("ADMIN_ORDER_REMARK_TOO_LONG", "订单备注不能超过 512 个字符");
         }
-        validateUnsupportedTags(payload.get("tags"));
-        normalizeOptional(text(payload.get("visibility")), REMARK_VISIBILITIES,
-                "ADMIN_ORDER_REMARK_VISIBILITY_INVALID", "备注可见范围不合法");
+        List<String> tags = stringList(payload.get("tags"));
+        String visibility = firstText(normalizeOptional(text(payload.get("visibility")), REMARK_VISIBILITIES,
+                "ADMIN_ORDER_REMARK_VISIBILITY_INVALID", "备注可见范围不合法"), "internal");
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         int affected = orderAdminMapper.updateOrderRemark(order.orderNo(), remark, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_NOT_FOUND", "订单不存在");
         }
-        return operationLog("order_remark_" + now.toInstant().toEpochMilli(), "添加订单备注", operator(payload), now, remark);
+        String remarkId = "ORDER_REMARK_" + now.toInstant().toEpochMilli() + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+        String operator = operator(payload);
+        orderAdminMapper.insertOrderRemark(remarkId, order.orderNo(), visibility, writeJson(tags), remark, operator, now);
+        Map<String, Object> log = operationLog(remarkId, "添加订单备注", operator, now, remark);
+        log.put("visibility", visibility);
+        log.put("tags", tags);
+        return log;
+    }
+
+    public Map<String, Object> cancelOrder(String identity, Map<String, Object> request) {
+        OrderRow order = resolveOrder(identity);
+        if (!Set.of("pendingPayment", "closed", "cancelled").contains(order.frontendOrderStatus())) {
+            throw new BizException("ADMIN_ORDER_CANCEL_STATUS_INVALID", "已支付或履约中的订单不能直接取消，请走售后退款流程");
+        }
+        if ("cancelled".equals(order.frontendOrderStatus())) {
+            return toOrder(order);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        String reason = requireText(firstText(text(payload.get("reason")), text(payload.get("remark"))),
+                "ADMIN_ORDER_CANCEL_REASON_REQUIRED", "取消原因不能为空");
+        String operator = operator(payload);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = orderAdminMapper.updateOrderCancelled(
+                order.orderNo(),
+                List.of("PENDING_PAYMENT", "PAYING", "CLOSED", "CANCELED"),
+                reason,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_CANCEL_STATUS_INVALID", "当前订单状态不允许取消");
+        }
+        payload.put("reason", reason);
+        payload.put("releaseInventory", boolValue(payload.get("releaseInventory")));
+        payload.put("remark", firstText(text(payload.get("remark")), reason));
+        orderAdminMapper.insertOrderStatusEvent(
+                order.orderNo(),
+                "ADMIN_CANCEL",
+                order.orderStatus(),
+                "CANCELED",
+                "operator",
+                operator,
+                writeJson(payload)
+        );
+        return order(order.orderNo());
+    }
+
+    public Map<String, Object> manualRefund(String identity, Map<String, Object> request) {
+        OrderRow order = resolveOrder(identity);
+        if (!"paid".equals(order.paymentStatus()) && !"refunding".equals(order.paymentStatus()) && !"refunded".equals(order.paymentStatus())) {
+            throw new BizException("ADMIN_ORDER_MANUAL_REFUND_STATUS_INVALID", "未支付订单不能发起人工退款");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        Long requestedAmountCent = optionalNonNegativeLong(payload.get("amountCent"), "ADMIN_ORDER_AMOUNT_INVALID", "退款金额不合法");
+        long amountCent = requestedAmountCent == null ? 0 : requestedAmountCent;
+        if (amountCent <= 0) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "退款金额必须大于 0");
+        }
+        long refundableAmount = Math.max(order.payableAmountCent() - order.refundAmountCent(), 0);
+        if (amountCent > refundableAmount) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "退款金额不能大于可退金额");
+        }
+        String reason = requireText(payload.get("reason"), "ADMIN_ORDER_REFUND_REASON_REQUIRED", "退款原因不能为空");
+        String operator = operator(payload);
+        String recordId = "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        payload.put("recordId", recordId);
+        payload.put("orderNo", order.orderNo());
+        payload.put("businessType", order.businessType());
+        payload.put("aftersaleType", "refund");
+        payload.put("aftersaleStatus", "pendingReview");
+        payload.put("requestedAmount", amountCent);
+        payload.put("approvedAmount", 0);
+        payload.put("refundMethod", firstText(text(payload.get("refundMethod")), "manual"));
+        payload.put("operator", operator);
+        payload.put("createdAt", formatTime(now));
+        payload.put("updatedAt", formatTime(now));
+        orderAdminMapper.insertAftersale(recordId, order.orderNo(), order.businessType(), "refund", "pendingReview", writeJson(payload), operator, now);
+        return toAftersale(resolveAftersale(recordId));
+    }
+
+    public Map<String, Object> orderCoupons(String identity) {
+        OrderRow order = resolveOrder(identity);
+        List<Map<String, Object>> snapshots = orderAdminMapper.findOrderCouponSnapshots(order.orderNo())
+                .stream()
+                .map(this::toCouponSnapshot)
+                .toList();
+        if (snapshots.isEmpty()) {
+            snapshots = selectedCouponNos(order).stream()
+                    .<Map<String, Object>>map(couponNo -> {
+                        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+                        view.put("couponNo", couponNo);
+                        view.put("couponStatus", null);
+                        view.put("couponName", couponNo);
+                        return view;
+                    })
+                    .toList();
+        }
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("orderNo", order.orderNo());
+        view.put("couponSnapshots", snapshots);
+        return view;
+    }
+
+    public Map<String, Object> paymentEvents(String identity) {
+        OrderRow order = resolveOrder(identity);
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("orderNo", order.orderNo());
+        view.put("paymentEvents", orderAdminMapper.findOrderPaymentEvents(order.orderNo()).stream().map(this::toPaymentEvent).toList());
+        return view;
     }
 
     public Map<String, Object> updateRisk(String identity, Map<String, Object> request) {
@@ -928,6 +1042,39 @@ public class OrderAdminRepository {
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
         view.put("remark", firstText(remark, ""));
+        return view;
+    }
+
+    private Map<String, Object> toCouponSnapshot(CouponSnapshotRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("couponNo", row.couponNo());
+        view.put("templateNo", row.templateNo());
+        view.put("couponTemplateId", row.templateNo());
+        view.put("couponName", row.couponName());
+        view.put("couponStatus", row.couponStatus());
+        view.put("sceneType", row.sceneType());
+        view.put("thresholdAmountCent", row.thresholdAmountCent());
+        view.put("discountAmountCent", row.discountAmountCent());
+        view.put("source", row.source());
+        view.put("sourceName", row.sourceName());
+        view.put("refundReturnStatus", row.refundReturnStatus());
+        view.put("issuedAt", formatTime(row.issuedAt()));
+        view.put("lockedAt", formatTime(row.lockedAt()));
+        view.put("usedAt", formatTime(row.usedAt()));
+        view.put("expiredAt", formatTime(row.expiredAt()));
+        return view;
+    }
+
+    private Map<String, Object> toPaymentEvent(PaymentEventRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("eventId", row.eventId());
+        view.put("eventType", row.eventType());
+        view.put("eventStatus", row.eventStatus());
+        view.put("bizNo", row.bizNo());
+        view.put("amountCent", row.amountCent());
+        view.put("channel", paymentChannelName(row.channel()));
+        view.put("remark", firstText(row.remark(), ""));
+        view.put("occurredAt", formatTime(row.occurredAt()));
         return view;
     }
 
@@ -1545,6 +1692,19 @@ public class OrderAdminRepository {
         } catch (Exception exception) {
             log.warn("解析订单中心 JSON 失败 message={}", exception.getMessage());
             return new LinkedHashMap<>();
+        }
+    }
+
+    private List<String> selectedCouponNos(OrderRow order) {
+        if (order == null || !StringUtils.hasText(order.selectedCouponNos())) {
+            return List.of();
+        }
+        try {
+            List<String> values = objectMapper.readValue(order.selectedCouponNos(), STRING_LIST_TYPE);
+            return values == null ? List.of() : values.stream().filter(StringUtils::hasText).toList();
+        } catch (Exception exception) {
+            log.warn("解析订单优惠券编号失败 orderNo={} message={}", order.orderNo(), exception.getMessage());
+            return List.of();
         }
     }
 

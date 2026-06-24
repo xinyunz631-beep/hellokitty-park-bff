@@ -216,6 +216,48 @@ public interface OrderAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int insertOrderRemark(
+            @Param("remarkId") String remarkId,
+            @Param("orderNo") String orderNo,
+            @Param("visibility") String visibility,
+            @Param("tags") String tags,
+            @Param("remark") String remark,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateOrderCancelled(
+            @Param("orderNo") String orderNo,
+            @Param("fromStatuses") List<String> fromStatuses,
+            @Param("remark") String remark,
+            @Param("now") OffsetDateTime now
+    );
+
+    int insertOrderStatusEvent(
+            @Param("orderNo") String orderNo,
+            @Param("eventType") String eventType,
+            @Param("fromStatus") String fromStatus,
+            @Param("toStatus") String toStatus,
+            @Param("operatorType") String operatorType,
+            @Param("operatorId") String operatorId,
+            @Param("eventPayload") String eventPayload
+    );
+
+    int insertAftersale(
+            @Param("recordId") String recordId,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType,
+            @Param("aftersaleType") String aftersaleType,
+            @Param("aftersaleStatus") String aftersaleStatus,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    List<CouponSnapshotRow> findOrderCouponSnapshots(@Param("orderNo") String orderNo);
+
+    List<PaymentEventRow> findOrderPaymentEvents(@Param("orderNo") String orderNo);
+
     long countOrderRisks(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
@@ -513,6 +555,36 @@ public interface OrderAdminMapper {
             String bizNo,
             Long amountCent,
             String remark
+    ) {
+    }
+
+    record CouponSnapshotRow(
+            String couponNo,
+            String templateNo,
+            String couponName,
+            String couponStatus,
+            String sceneType,
+            Long thresholdAmountCent,
+            Long discountAmountCent,
+            String source,
+            String sourceName,
+            String refundReturnStatus,
+            OffsetDateTime issuedAt,
+            OffsetDateTime lockedAt,
+            OffsetDateTime usedAt,
+            OffsetDateTime expiredAt
+    ) {
+    }
+
+    record PaymentEventRow(
+            String eventId,
+            String eventType,
+            String eventStatus,
+            String bizNo,
+            Long amountCent,
+            String channel,
+            String remark,
+            OffsetDateTime occurredAt
     ) {
     }
 

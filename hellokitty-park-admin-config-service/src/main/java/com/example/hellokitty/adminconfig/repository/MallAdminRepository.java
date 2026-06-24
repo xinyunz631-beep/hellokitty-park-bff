@@ -45,9 +45,23 @@ public class MallAdminRepository {
 
     private static final Set<String> PRODUCT_TYPES = Set.of("normal", "exchange", "gift", "virtual");
 
+    private static final Set<String> BUSINESS_SCOPES = Set.of("mall", "ticket", "hotel", "member", "marketing");
+
     private static final Set<String> SALE_STATUSES = Set.of("onSale", "offSale", "soldOut", "preSale");
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
+
+    private static final Set<String> SHELF_STATUSES = Set.of("configured", "partial", "missing");
+
+    private static final Set<String> HEALTH_FLAGS = Set.of(
+            "missingImage", "missingSku", "missingStock", "missingShelf", "missingDelivery", "missingDeliveryConfig", "ready"
+    );
+
+    private static final Set<String> FULFILLMENT_METHODS = Set.of("express", "selfPickup", "parkPickup", "hotelDelivery", "none");
+
+    private static final Set<String> PRODUCT_OPERATIONS = Set.of("submitReview", "publish", "offline", "archive", "deleteDraft");
+
+    private static final Set<String> CATEGORY_OPERATIONS = Set.of("enable", "disable", "archive", "deleteDraft");
 
     private static final Set<String> SHIPPING_MODES = Set.of("express", "pickup", "none");
 
@@ -90,27 +104,57 @@ public class MallAdminRepository {
             String keyword,
             String publishStatus,
             String saleStatus,
+            String productType,
+            String businessScope,
+            String shelfStatus,
+            String healthFlag,
             String categoryId,
             String merchantId,
+            String channel,
+            String updatedStartAt,
+            String updatedEndAt,
             int page,
             int size
     ) {
         PageWindow window = pageWindow(page, size);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
         String normalizedSaleStatus = normalizeOptionalSaleStatus(saleStatus);
+        String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedBusinessScope = normalizeOptionalBusinessScope(businessScope);
+        String normalizedShelfStatus = normalizeOptionalShelfStatus(shelfStatus);
+        String normalizedHealthFlag = normalizeOptionalHealthFlag(healthFlag);
+        OffsetDateTime updatedStart = parseApiTime(updatedStartAt);
+        OffsetDateTime updatedEndExclusive = parseApiTime(updatedEndAt);
+        if (updatedEndExclusive != null) {
+            updatedEndExclusive = updatedEndExclusive.plusMinutes(1);
+        }
         long total = mallAdminMapper.countProducts(
                 trimToNull(keyword),
                 normalizedPublishStatus,
                 normalizedSaleStatus,
+                normalizedProductType,
+                normalizedBusinessScope,
+                normalizedShelfStatus,
+                normalizedHealthFlag,
                 trimToNull(categoryId),
-                trimToNull(merchantId)
+                trimToNull(merchantId),
+                trimToNull(channel),
+                updatedStart,
+                updatedEndExclusive
         );
         List<MallAdminRecords.ProductView> list = mallAdminMapper.findProductRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
                         normalizedSaleStatus,
+                        normalizedProductType,
+                        normalizedBusinessScope,
+                        normalizedShelfStatus,
+                        normalizedHealthFlag,
                         trimToNull(categoryId),
                         trimToNull(merchantId),
+                        trimToNull(channel),
+                        updatedStart,
+                        updatedEndExclusive,
                         window.limit(),
                         window.offset()
                 )
@@ -136,6 +180,14 @@ public class MallAdminRepository {
         List<MallAdminRecords.Sku> skus = normalizeSkus(spuId, request.skus());
         List<String> ticketProductCodes = normalizeTicketProductCodes(request.ticketProductCodes(), request.ticketBundleRules());
         validateTicketProducts(ticketProductCodes);
+        String productType = normalizeProductType(request.productType());
+        String businessScope = normalizeBusinessScope(defaultText(request.businessScope(), inferBusinessScope(productType)));
+        String publishStatus = normalizePublishStatus(request.publishStatus());
+        String saleStatus = normalizeSaleStatus(defaultText(request.saleStatus(), "offSale"));
+        MallAdminRecords.ShippingRule shippingRule = normalizeShippingRule(request.shippingRule(), productType);
+        List<String> fulfillmentMethods = normalizeFulfillmentMethods(request.fulfillmentMethods(), shippingRule);
+        String shelfStatus = normalizeShelfStatus(request.shelfStatus(), publishStatus, saleStatus);
+        List<String> healthFlags = normalizeHealthFlags(request.healthFlags(), request.mainImageUrl(), request.galleryImages(), skus, shelfStatus, shippingRule, productType);
         List<MallAdminRecords.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
                 : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
@@ -156,17 +208,26 @@ public class MallAdminRepository {
                 trimToNull(request.characterName()),
                 requireText(request.merchantId(), "merchantId"),
                 requireText(request.merchantName(), "merchantName"),
-                normalizeProductType(request.productType()),
+                productType,
+                businessScope,
+                trimToNull(request.linkedBizId()),
+                trimToNull(request.linkedBizTitle()),
+                trimToNull(request.linkedBizRuleText()),
+                writeJson(defaultList(request.memberLevelCodes(), List.of()), List.of()),
+                request.pointsPrice(),
+                shelfStatus,
+                writeJson(healthFlags, List.of()),
+                writeJson(fulfillmentMethods, List.of()),
                 writeJson(defaultList(request.tags(), List.of()), List.of()),
                 trimToNull(request.salesText()),
                 value(request.minPrice()),
                 Math.max(value(request.maxPrice()), value(request.minPrice())),
                 request.marketMinPrice(),
                 request.marketMaxPrice(),
-                normalizeSaleStatus(defaultText(request.saleStatus(), "offSale")),
+                saleStatus,
                 parseApiTime(request.saleStartAt()),
                 parseApiTime(request.saleEndAt()),
-                requireText(request.mainImageUrl(), "mainImageUrl"),
+                defaultText(request.mainImageUrl(), ""),
                 writeJson(defaultList(request.galleryImages(), List.of()), List.of()),
                 writeJson(defaultList(request.detailImages(), List.of()), List.of()),
                 defaultText(request.detailHtml(), ""),
@@ -184,11 +245,11 @@ public class MallAdminRepository {
                 writeJson(defaultList(request.recommendProductIds(), List.of()), List.of()),
                 writeJson(defaultList(request.specGroups(), List.of()), List.of()),
                 writeJson(skus, List.of()),
-                writeJson(normalizeShippingRule(request.shippingRule()), null),
+                writeJson(shippingRule, null),
                 writeJson(audits, List.of()),
                 writeJson(ticketProductCodes, List.of()),
                 writeJson(defaultList(request.ticketBundleRules(), List.of()), List.of()),
-                normalizePublishStatus(request.publishStatus()),
+                publishStatus,
                 writeJson(defaultList(request.channels(), List.of("miniProgram")), List.of("miniProgram")),
                 parseApiTime(request.effectiveAt()),
                 parseApiTime(request.expiredAt()),
@@ -228,6 +289,61 @@ public class MallAdminRepository {
         return findProduct(row.spuId());
     }
 
+    public MallAdminRecords.ProductView operateProduct(String identity, MallAdminRecords.OperationRequest request) {
+        ProductRow row = resolveProduct(identity);
+        String operation = normalizeOperation(request == null ? null : firstText(request.operationType(), request.operation(), request.action()), PRODUCT_OPERATIONS,
+                "ADMIN_MALL_PRODUCT_OPERATION_INVALID", "商品操作类型不合法");
+        String operator = normalizeOperator(request == null ? null : request.operator());
+        String reasonText = request == null ? null : firstText(request.reasonText(), request.reason(), request.remark());
+        String publishStatus = row.publishStatus();
+        String saleStatus = row.saleStatus();
+        switch (operation) {
+            case "submitReview" -> publishStatus = "pendingReview";
+            case "publish" -> {
+                MallAdminRecords.PublishCheckResult checkResult = checkProductPublish(row.spuId());
+                if (!checkResult.passed()) {
+                    String firstReason = checkResult.items().stream()
+                            .filter(item -> !item.passed())
+                            .map(MallAdminRecords.PublishCheckItem::reason)
+                            .filter(StringUtils::hasText)
+                            .findFirst()
+                            .orElse("商品发布检查未通过");
+                    throw new BizException("ADMIN_MALL_PRODUCT_PUBLISH_CHECK_FAILED", firstReason);
+                }
+                publishStatus = "published";
+                saleStatus = "onSale";
+            }
+            case "offline" -> {
+                publishStatus = "offline";
+                saleStatus = "offSale";
+            }
+            case "archive", "deleteDraft" -> {
+                publishStatus = "archived";
+                saleStatus = "offSale";
+            }
+            default -> throw new BizException("ADMIN_MALL_PRODUCT_OPERATION_INVALID", "商品操作类型不合法");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        List<MallAdminRecords.AuditRecord> audits = new ArrayList<>(readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of()));
+        audits.add(new MallAdminRecords.AuditRecord(
+                "MALL_AUDIT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                productOperationAction(operation),
+                operator,
+                formatTime(now),
+                firstText(reasonText, productOperationAction(operation))
+        ));
+        int affected = "deleteDraft".equals(operation)
+                ? mallAdminMapper.updateProductDeleted(row.spuId(), publishStatus, saleStatus, writeJson(audits, List.of()), operator, now)
+                : mallAdminMapper.updateProductStatus(row.spuId(), publishStatus, saleStatus, writeJson(audits, List.of()), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MALL_PRODUCT_NOT_FOUND", "商城商品不存在");
+        }
+        if ("deleteDraft".equals(operation)) {
+            return MallRuntimeSanitizer.sanitizeProductView(toProductView(row));
+        }
+        return findProduct(row.spuId());
+    }
+
     public MallAdminRecords.PublishCheckResult checkProductPublish(String identity) {
         MallAdminRecords.ProductView product = toProductView(resolveProduct(identity));
         List<MallAdminRecords.PublishCheckItem> items = new ArrayList<>();
@@ -237,7 +353,9 @@ public class MallAdminRepository {
                 "基础信息",
                 StringUtils.hasText(product.title()) && StringUtils.hasText(product.productCode()),
                 "商品名称和编码不能为空",
-                "basic"
+                "basic",
+                "error",
+                "补齐商品名称和编码后再提交发布"
         );
         addPublishCheck(
                 items,
@@ -245,7 +363,9 @@ public class MallAdminRepository {
                 "商城分类",
                 product.categoryIds() != null && !product.categoryIds().isEmpty(),
                 "至少需要绑定一个商城分类",
-                "category"
+                "category",
+                "error",
+                "在基础信息中选择至少一个已启用分类"
         );
         addPublishCheck(
                 items,
@@ -253,7 +373,9 @@ public class MallAdminRepository {
                 "商品图片",
                 StringUtils.hasText(product.mainImageUrl()),
                 "主图不能为空",
-                "media"
+                "media",
+                "error",
+                "上传商品主图并保存"
         );
         addPublishCheck(
                 items,
@@ -261,7 +383,9 @@ public class MallAdminRepository {
                 "SKU 配置",
                 product.skus() != null && !product.skus().isEmpty(),
                 "至少需要配置一个 SKU",
-                "sku"
+                "sku",
+                "error",
+                "补齐规格和 SKU 后再发布"
         );
         addPublishCheck(
                 items,
@@ -269,7 +393,9 @@ public class MallAdminRepository {
                 "可售库存",
                 hasAvailableStock(product),
                 "SKU 可售库存不足",
-                "inventory"
+                "inventory",
+                "error",
+                "补齐可售库存或调整 SKU 售卖状态"
         );
         addPublishCheck(
                 items,
@@ -277,7 +403,9 @@ public class MallAdminRepository {
                 "配送配置",
                 hasDeliveryConfig(product),
                 "第三方配送模板配置不完整或当前商品不支持配送方式",
-                "delivery"
+                "delivery",
+                "error",
+                "绑定可用第三方配送模板或将虚拟商品设为无需物流"
         );
         addPublishCheck(
                 items,
@@ -285,7 +413,9 @@ public class MallAdminRepository {
                 "票务关联",
                 hasValidTicketLink(product),
                 "票务联动商品必须绑定票务商品",
-                "ticket"
+                "ticket",
+                "error",
+                "绑定票务商品编码或调整商品类型"
         );
         boolean passed = items.stream().allMatch(MallAdminRecords.PublishCheckItem::passed);
         return new MallAdminRecords.PublishCheckResult(passed, items);
@@ -310,8 +440,26 @@ public class MallAdminRepository {
     public MallAdminRecords.DeliveryOptions deliveryOptions() {
         return new MallAdminRecords.DeliveryOptions(
                 List.of(
-                        new MallAdminRecords.DeliveryOption("thirdPartyStandardExpress", "第三方标准快递模板", false),
-                        new MallAdminRecords.DeliveryOption("thirdPartyFreeShipping", "第三方包邮模板", false)
+                        new MallAdminRecords.DeliveryOption(
+                                "thirdPartyStandardExpress",
+                                "第三方标准快递模板",
+                                false,
+                                "thirdPartyExpress",
+                                "第三方配送",
+                                "首重/续重按供应商模板计费",
+                                "大陆地区可配送，港澳台及偏远地区按模板限制",
+                                true
+                        ),
+                        new MallAdminRecords.DeliveryOption(
+                                "thirdPartyFreeShipping",
+                                "第三方包邮模板",
+                                false,
+                                "thirdPartyExpress",
+                                "第三方配送",
+                                "满足包邮门槛后免运费",
+                                "大陆地区可配送，港澳台及偏远地区按模板限制",
+                                true
+                        )
                 ),
                 List.of()
         );
@@ -332,7 +480,7 @@ public class MallAdminRepository {
     private PageResult<MallAdminRecords.RuleConflictRecord> legacyRuleConflicts(String keyword, int page, int size) {
         String normalizedKeyword = trimToNull(keyword);
         List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
-        List<RecommendationRow> recommendations = mallAdminMapper.findRecommendationRows(null, null, 500, 0);
+        List<RecommendationRow> recommendations = mallAdminMapper.findRecommendationRows(null, null, null, 500, 0);
         for (int i = 0; i < recommendations.size(); i++) {
             RecommendationRow left = recommendations.get(i);
             for (int j = i + 1; j < recommendations.size(); j++) {
@@ -352,7 +500,7 @@ public class MallAdminRepository {
                 }
             }
         }
-        List<GiftRuleRow> gifts = mallAdminMapper.findGiftRuleRows(null, null, 500, 0);
+        List<GiftRuleRow> gifts = mallAdminMapper.findGiftRuleRows(null, null, null, null, null, 500, 0);
         for (int i = 0; i < gifts.size(); i++) {
             GiftRuleRow left = gifts.get(i);
             for (int j = i + 1; j < gifts.size(); j++) {
@@ -396,7 +544,7 @@ public class MallAdminRepository {
         String keyword = trimToNull(query.keyword());
         Set<String> linkedProductIds = normalizeConflictIds(query.linkedProductIds());
         List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
-        for (RecommendationRow row : mallAdminMapper.findRecommendationRows(null, null, 500, 0)) {
+        for (RecommendationRow row : mallAdminMapper.findRecommendationRows(null, null, null, 500, 0)) {
             if (!isActiveRule(row.publishStatus())
                     || !sameText(placement, row.placement())
                     || isSameBusinessIdentity(excludeId, row.poolId())
@@ -429,7 +577,7 @@ public class MallAdminRepository {
         Set<String> applicableProductIds = normalizeConflictIds(query.applicableProductIds());
         Set<String> giftProductIds = normalizeConflictIds(query.giftProductIds());
         List<MallAdminRecords.RuleConflictRecord> conflicts = new ArrayList<>();
-        for (GiftRuleRow row : mallAdminMapper.findGiftRuleRows(null, null, 500, 0)) {
+        for (GiftRuleRow row : mallAdminMapper.findGiftRuleRows(null, null, null, null, null, 500, 0)) {
             Set<String> existingApplicableProductIds = normalizeConflictIds(readList(row.applicableProductIds(), STRING_LIST_TYPE, List.of()));
             if (!isActiveRule(row.publishStatus())
                     || !sameText(conditionType, row.conditionType())
@@ -470,13 +618,36 @@ public class MallAdminRepository {
         return toCategoryView(resolveCategory(categoryId));
     }
 
-    public PageResult<MallAdminRecords.RecommendationView> findRecommendations(String keyword, String publishStatus, int page, int size) {
+    public MallAdminRecords.CategoryView operateCategory(String identity, MallAdminRecords.OperationRequest request) {
+        CategoryRow row = resolveCategory(identity);
+        String operation = normalizeOperation(request == null ? null : firstText(request.operationType(), request.operation(), request.action()), CATEGORY_OPERATIONS,
+                "ADMIN_MALL_CATEGORY_OPERATION_INVALID", "分类操作类型不合法");
+        String publishStatus = switch (operation) {
+            case "enable" -> "published";
+            case "disable" -> "offline";
+            case "archive", "deleteDraft" -> "archived";
+            default -> throw new BizException("ADMIN_MALL_CATEGORY_OPERATION_INVALID", "分类操作类型不合法");
+        };
+        int affected = mallAdminMapper.updateCategoryStatus(
+                row.categoryId(),
+                publishStatus,
+                normalizeOperator(request == null ? null : request.operator()),
+                OffsetDateTime.now()
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MALL_CATEGORY_NOT_FOUND", "商城分类不存在");
+        }
+        return toCategoryView(resolveCategory(row.categoryId()));
+    }
+
+    public PageResult<MallAdminRecords.RecommendationView> findRecommendations(String keyword, String publishStatus, String placement, int page, int size) {
         PageWindow window = pageWindow(page, size);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = mallAdminMapper.countRecommendations(trimToNull(keyword), normalizedPublishStatus);
+        long total = mallAdminMapper.countRecommendations(trimToNull(keyword), normalizedPublishStatus, trimToNull(placement));
         List<MallAdminRecords.RecommendationView> list = mallAdminMapper.findRecommendationRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
+                        trimToNull(placement),
                         window.limit(),
                         window.offset()
                 )
@@ -494,6 +665,10 @@ public class MallAdminRepository {
                 requireText(request.placement(), "placement"),
                 trimToNull(request.keyword()),
                 requireText(request.sourceType(), "sourceType"),
+                firstText(request.sourceRefType(), request.sourceType()),
+                firstText(request.sourceRefId(), request.keyword()),
+                writeJson(defaultList(request.sourceRefIds(), sourceRefIds(request.sourceRefId(), request.keyword())), List.of()),
+                firstText(request.sourceRefLabel(), request.keyword()),
                 writeJson(defaultList(request.linkedProductIds(), List.of()), List.of()),
                 value(request.sortOrder()),
                 parseApiTime(request.startAt()),
@@ -511,13 +686,29 @@ public class MallAdminRepository {
         return toRecommendationView(resolveRecommendation(poolId));
     }
 
-    public PageResult<MallAdminRecords.GiftRuleView> findGiftRules(String keyword, String publishStatus, int page, int size) {
+    public PageResult<MallAdminRecords.GiftRuleView> findGiftRules(
+            String keyword,
+            String publishStatus,
+            String conditionType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = mallAdminMapper.countGiftRules(trimToNull(keyword), normalizedPublishStatus);
+        OffsetDateTime start = parseApiTime(startAt);
+        OffsetDateTime endExclusive = parseApiTime(endAt);
+        if (endExclusive != null) {
+            endExclusive = endExclusive.plusMinutes(1);
+        }
+        long total = mallAdminMapper.countGiftRules(trimToNull(keyword), normalizedPublishStatus, trimToNull(conditionType), start, endExclusive);
         List<MallAdminRecords.GiftRuleView> list = mallAdminMapper.findGiftRuleRows(
                         trimToNull(keyword),
                         normalizedPublishStatus,
+                        trimToNull(conditionType),
+                        start,
+                        endExclusive,
                         window.limit(),
                         window.offset()
                 )
@@ -537,6 +728,7 @@ public class MallAdminRepository {
                 request.thresholdQuantity(),
                 writeJson(defaultList(request.applicableProductIds(), List.of()), List.of()),
                 writeJson(defaultList(request.giftProductIds(), List.of()), List.of()),
+                writeJson(defaultList(request.couponTemplateIds(), List.of()), List.of()),
                 Math.max(value(request.giftQuantity()), 1),
                 Math.max(value(request.stockLimit()), 0),
                 parseApiTime(request.startAt()),
@@ -662,14 +854,18 @@ public class MallAdminRepository {
             String name,
             boolean passed,
             String reason,
-            String targetPath
+            String targetPath,
+            String severity,
+            String actionHint
     ) {
         items.add(new MallAdminRecords.PublishCheckItem(
                 key,
                 name,
                 passed,
                 passed ? null : reason,
-                targetPath
+                targetPath,
+                passed ? "info" : severity,
+                passed ? null : actionHint
         ));
     }
 
@@ -972,6 +1168,15 @@ public class MallAdminRepository {
                 row.merchantId(),
                 row.merchantName(),
                 row.productType(),
+                row.businessScope(),
+                row.linkedBizId(),
+                row.linkedBizTitle(),
+                row.linkedBizRuleText(),
+                readList(row.memberLevelCodes(), STRING_LIST_TYPE, List.of()),
+                row.pointsPrice(),
+                row.shelfStatus(),
+                readList(row.healthFlags(), STRING_LIST_TYPE, List.of()),
+                readList(row.fulfillmentMethods(), STRING_LIST_TYPE, List.of()),
                 readList(row.tags(), STRING_LIST_TYPE, List.of()),
                 row.salesText(),
                 row.minPrice(),
@@ -1037,6 +1242,10 @@ public class MallAdminRepository {
                 row.placement(),
                 row.keyword(),
                 row.sourceType(),
+                row.sourceRefType(),
+                row.sourceRefId(),
+                readList(row.sourceRefIds(), STRING_LIST_TYPE, List.of()),
+                row.sourceRefLabel(),
                 readList(row.linkedProductIds(), STRING_LIST_TYPE, List.of()),
                 row.sortOrder(),
                 formatTime(row.startAt()),
@@ -1059,8 +1268,13 @@ public class MallAdminRepository {
                 row.thresholdQuantity(),
                 readList(row.applicableProductIds(), STRING_LIST_TYPE, List.of()),
                 readList(row.giftProductIds(), STRING_LIST_TYPE, List.of()),
+                readList(row.couponTemplateIds(), STRING_LIST_TYPE, List.of()),
                 row.giftQuantity(),
                 row.stockLimit(),
+                row.issuedCount(),
+                row.lockedCount(),
+                remainingGiftCount(row),
+                giftUnavailableReason(row),
                 formatTime(row.startAt()),
                 formatTime(row.endAt()),
                 row.publishStatus(),
@@ -1193,10 +1407,10 @@ public class MallAdminRepository {
         return normalized;
     }
 
-    private MallAdminRecords.ShippingRule normalizeShippingRule(MallAdminRecords.ShippingRule shippingRule) {
+    private MallAdminRecords.ShippingRule normalizeShippingRule(MallAdminRecords.ShippingRule shippingRule, String productType) {
         MallAdminRecords.ShippingRule fallback = defaultShippingRule();
         if (shippingRule == null) {
-            return fallback;
+            return "virtual".equals(productType) ? noShippingRule() : fallback;
         }
         String shippingMode = normalizeShippingMode(defaultText(shippingRule.shippingMode(), fallback.shippingMode()));
         return new MallAdminRecords.ShippingRule(
@@ -1214,6 +1428,39 @@ public class MallAdminRepository {
 
     private MallAdminRecords.ShippingRule defaultShippingRule() {
         return new MallAdminRecords.ShippingRule("express", 0, null, null, List.of(), List.of(), null, List.of(), null);
+    }
+
+    private MallAdminRecords.ShippingRule noShippingRule() {
+        return new MallAdminRecords.ShippingRule("none", 0, null, null, List.of(), List.of(), null, List.of(), null);
+    }
+
+    private List<String> sourceRefIds(String sourceRefId, String keyword) {
+        String value = firstText(sourceRefId, keyword);
+        return value == null ? List.of() : List.of(value);
+    }
+
+    private int remainingGiftCount(GiftRuleRow row) {
+        if (row.stockLimit() <= 0) {
+            return 0;
+        }
+        return Math.max(row.stockLimit() - row.issuedCount() - row.lockedCount(), 0);
+    }
+
+    private String giftUnavailableReason(GiftRuleRow row) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        if (!"published".equals(row.publishStatus())) {
+            return "赠品规则未启用";
+        }
+        if (row.effectiveAt() != null && row.effectiveAt().isAfter(now)) {
+            return "赠品规则尚未生效";
+        }
+        if (row.expiredAt() != null && row.expiredAt().isBefore(now)) {
+            return "赠品规则已过期";
+        }
+        if (row.stockLimit() > 0 && remainingGiftCount(row) <= 0) {
+            return "赠品库存已用尽";
+        }
+        return null;
     }
 
     private List<String> normalizeTicketProductCodes(List<String> productCodes, List<MallAdminRecords.TicketBundleRule> rules) {
@@ -1282,11 +1529,138 @@ public class MallAdminRepository {
     }
 
     private String normalizeProductType(String value) {
-        String normalized = defaultText(value, "normal");
+        String normalized = switch (defaultText(value, "normal")) {
+            case "physical" -> "normal";
+            case "pointsExchange" -> "exchange";
+            case "ticketLinked", "hotelLinked", "memberBenefit" -> "virtual";
+            default -> defaultText(value, "normal");
+        };
         if (!PRODUCT_TYPES.contains(normalized)) {
             throw new BizException("ADMIN_MALL_PRODUCT_TYPE_INVALID", "productType 不合法");
         }
         return normalized;
+    }
+
+    private String normalizeOptionalProductType(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeProductType(value);
+    }
+
+    private String normalizeBusinessScope(String value) {
+        String normalized = defaultText(value, "mall");
+        if (!BUSINESS_SCOPES.contains(normalized)) {
+            throw new BizException("ADMIN_MALL_BUSINESS_SCOPE_INVALID", "businessScope 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalBusinessScope(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeBusinessScope(value);
+    }
+
+    private String inferBusinessScope(String productType) {
+        return "gift".equals(productType) ? "marketing" : "mall";
+    }
+
+    private String normalizeShelfStatus(String value, String publishStatus, String saleStatus) {
+        String normalized = StringUtils.hasText(value)
+                ? value.trim()
+                : inferShelfStatus(publishStatus, saleStatus);
+        if (!SHELF_STATUSES.contains(normalized)) {
+            throw new BizException("ADMIN_MALL_SHELF_STATUS_INVALID", "shelfStatus 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalShelfStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        if (!SHELF_STATUSES.contains(value.trim())) {
+            throw new BizException("ADMIN_MALL_SHELF_STATUS_INVALID", "shelfStatus 不合法");
+        }
+        return value.trim();
+    }
+
+    private String inferShelfStatus(String publishStatus, String saleStatus) {
+        if ("published".equals(publishStatus) && "onSale".equals(saleStatus)) {
+            return "configured";
+        }
+        if ("pendingReview".equals(publishStatus) || "published".equals(publishStatus)) {
+            return "partial";
+        }
+        return "missing";
+    }
+
+    private String normalizeOptionalHealthFlag(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!HEALTH_FLAGS.contains(normalized)) {
+            throw new BizException("ADMIN_MALL_HEALTH_FLAG_INVALID", "healthFlag 不合法");
+        }
+        return normalized;
+    }
+
+    private List<String> normalizeHealthFlags(
+            List<String> requested,
+            String mainImageUrl,
+            List<MallAdminRecords.ImageAsset> galleryImages,
+            List<MallAdminRecords.Sku> skus,
+            String shelfStatus,
+            MallAdminRecords.ShippingRule shippingRule,
+            String productType
+    ) {
+        LinkedHashSet<String> flags = new LinkedHashSet<>();
+        if (requested != null) {
+            for (String flag : requested) {
+                if (StringUtils.hasText(flag) && HEALTH_FLAGS.contains(flag.trim())) {
+                    flags.add(flag.trim());
+                }
+            }
+        }
+        if (!StringUtils.hasText(mainImageUrl) && (galleryImages == null || galleryImages.isEmpty())) {
+            flags.add("missingImage");
+        }
+        if (skus == null || skus.isEmpty()) {
+            flags.add("missingSku");
+        } else if (!"virtual".equals(productType) && skus.stream().allMatch(sku -> Math.max(sku.stock() - sku.lockedStock(), 0) <= 0)) {
+            flags.add("missingStock");
+        }
+        if ("missing".equals(shelfStatus)) {
+            flags.add("missingShelf");
+        }
+        if ("normal".equals(productType) && (shippingRule == null || "none".equals(shippingRule.shippingMode())
+                || !StringUtils.hasText(shippingRule.deliveryTemplateId()))) {
+            flags.add("missingDeliveryConfig");
+        }
+        if (flags.isEmpty()) {
+            flags.add("ready");
+        } else {
+            flags.remove("ready");
+        }
+        return List.copyOf(flags);
+    }
+
+    private List<String> normalizeFulfillmentMethods(List<String> values, MallAdminRecords.ShippingRule shippingRule) {
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        if (values != null) {
+            for (String value : values) {
+                if (StringUtils.hasText(value) && FULFILLMENT_METHODS.contains(value.trim())) {
+                    normalized.add(value.trim());
+                }
+            }
+        }
+        if (normalized.isEmpty()) {
+            normalized.add("none".equals(shippingRule.shippingMode()) ? "none" : "express");
+        }
+        return List.copyOf(normalized);
     }
 
     private String normalizePublishStatus(String value) {
@@ -1325,6 +1699,28 @@ public class MallAdminRepository {
             throw new BizException("ADMIN_MALL_SHIPPING_MODE_INVALID", "shippingMode 不合法");
         }
         return normalized;
+    }
+
+    private String normalizeOperation(String value, Set<String> allowed, String code, String message) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException(code, message);
+        }
+        String normalized = value.trim();
+        if (!allowed.contains(normalized)) {
+            throw new BizException(code, message + "：" + value);
+        }
+        return normalized;
+    }
+
+    private String productOperationAction(String operation) {
+        return switch (operation) {
+            case "submitReview" -> "提交审核";
+            case "publish" -> "发布商品";
+            case "offline" -> "下架商品";
+            case "archive" -> "归档商品";
+            case "deleteDraft" -> "删除草稿";
+            default -> "商品操作";
+        };
     }
 
     private String normalizeWarehouseId(String value) {

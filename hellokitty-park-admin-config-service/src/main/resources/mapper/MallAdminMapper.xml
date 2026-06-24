@@ -17,6 +17,15 @@
             <arg column="merchant_id" javaType="java.lang.String"/>
             <arg column="merchant_name" javaType="java.lang.String"/>
             <arg column="product_type" javaType="java.lang.String"/>
+            <arg column="business_scope" javaType="java.lang.String"/>
+            <arg column="linked_biz_id" javaType="java.lang.String"/>
+            <arg column="linked_biz_title" javaType="java.lang.String"/>
+            <arg column="linked_biz_rule_text" javaType="java.lang.String"/>
+            <arg column="member_level_codes" javaType="java.lang.String"/>
+            <arg column="points_price" javaType="java.lang.Long"/>
+            <arg column="shelf_status" javaType="java.lang.String"/>
+            <arg column="health_flags" javaType="java.lang.String"/>
+            <arg column="fulfillment_methods" javaType="java.lang.String"/>
             <arg column="tags" javaType="java.lang.String"/>
             <arg column="sales_text" javaType="java.lang.String"/>
             <arg column="min_price" javaType="_long"/>
@@ -147,6 +156,10 @@
             <arg column="placement" javaType="java.lang.String"/>
             <arg column="keyword" javaType="java.lang.String"/>
             <arg column="source_type" javaType="java.lang.String"/>
+            <arg column="source_ref_type" javaType="java.lang.String"/>
+            <arg column="source_ref_id" javaType="java.lang.String"/>
+            <arg column="source_ref_ids" javaType="java.lang.String"/>
+            <arg column="source_ref_label" javaType="java.lang.String"/>
             <arg column="linked_product_ids" javaType="java.lang.String"/>
             <arg column="sort_order" javaType="_int"/>
             <arg column="start_at" javaType="java.time.OffsetDateTime"/>
@@ -170,8 +183,11 @@
             <arg column="threshold_quantity" javaType="java.lang.Integer"/>
             <arg column="applicable_product_ids" javaType="java.lang.String"/>
             <arg column="gift_product_ids" javaType="java.lang.String"/>
+            <arg column="coupon_template_ids" javaType="java.lang.String"/>
             <arg column="gift_quantity" javaType="_int"/>
             <arg column="stock_limit" javaType="_int"/>
+            <arg column="issued_count" javaType="_int"/>
+            <arg column="locked_count" javaType="_int"/>
             <arg column="start_at" javaType="java.time.OffsetDateTime"/>
             <arg column="end_at" javaType="java.time.OffsetDateTime"/>
             <arg column="publish_status" javaType="java.lang.String"/>
@@ -208,6 +224,15 @@
         p.merchant_id,
         p.merchant_name,
         p.product_type,
+        COALESCE(p.business_scope, 'mall') AS business_scope,
+        p.linked_biz_id,
+        p.linked_biz_title,
+        p.linked_biz_rule_text,
+        COALESCE(p.member_level_codes, '[]'::jsonb)::text AS member_level_codes,
+        p.points_price,
+        COALESCE(p.shelf_status, 'missing') AS shelf_status,
+        COALESCE(p.health_flags, '[]'::jsonb)::text AS health_flags,
+        COALESCE(p.fulfillment_methods, '[]'::jsonb)::text AS fulfillment_methods,
         p.tags::text AS tags,
         p.sales_text,
         p.min_price,
@@ -262,11 +287,38 @@
         <if test="saleStatus != null">
            AND p.sale_status = #{saleStatus}
         </if>
+        <if test="productType != null">
+           AND p.product_type = #{productType}
+        </if>
+        <if test="businessScope != null">
+           AND COALESCE(p.business_scope, 'mall') = #{businessScope}
+        </if>
+        <if test="shelfStatus != null">
+           AND COALESCE(p.shelf_status, 'missing') = #{shelfStatus}
+        </if>
+        <if test="healthFlag != null">
+           AND (
+                jsonb_exists(COALESCE(p.health_flags, '[]'::jsonb), #{healthFlag})
+                OR (#{healthFlag} = 'missingImage' AND COALESCE(NULLIF(p.main_image_url, ''), '') = '' AND jsonb_array_length(COALESCE(p.gallery_images, '[]'::jsonb)) = 0)
+                OR (#{healthFlag} = 'missingSku' AND jsonb_array_length(COALESCE(p.skus, '[]'::jsonb)) = 0)
+                OR (#{healthFlag} = 'missingShelf' AND COALESCE(p.shelf_status, 'missing') = 'missing')
+                OR (#{healthFlag} = 'missingDeliveryConfig' AND p.product_type = 'normal' AND COALESCE(p.shipping_rule ->> 'shippingMode', 'express') = 'none')
+           )
+        </if>
         <if test="categoryId != null">
            AND jsonb_exists(p.category_ids, #{categoryId})
         </if>
         <if test="merchantId != null">
            AND p.merchant_id = #{merchantId}
+        </if>
+        <if test="channel != null">
+           AND jsonb_exists(COALESCE(p.channels, '[]'::jsonb), #{channel})
+        </if>
+        <if test="updatedStartAt != null">
+           AND p.updated_at &gt;= #{updatedStartAt}
+        </if>
+        <if test="updatedEndExclusive != null">
+           AND p.updated_at &lt; #{updatedEndExclusive}
         </if>
     </sql>
 
@@ -294,7 +346,9 @@
     <insert id="upsertProduct">
         INSERT INTO admin_mall_product (
             spu_id, product_code, title, subtitle, category_ids, brand_name, character_name,
-            merchant_id, merchant_name, product_type, tags, sales_text, min_price, max_price,
+            merchant_id, merchant_name, product_type, business_scope, linked_biz_id, linked_biz_title,
+            linked_biz_rule_text, member_level_codes, points_price, shelf_status, health_flags,
+            fulfillment_methods, tags, sales_text, min_price, max_price,
             market_min_price, market_max_price, sale_status, sale_start_at, sale_end_at,
             main_image_url, gallery_images, detail_images, detail_html, share_title, share_image_url,
             service_phone, param_groups, limit_per_order, limit_per_member, can_refund, can_after_sale,
@@ -304,7 +358,9 @@
             updated_at, deleted, version
         ) VALUES (
             #{spuId}, #{productCode}, #{title}, #{subtitle}, CAST(#{categoryIds} AS jsonb), #{brandName}, #{characterName},
-            #{merchantId}, #{merchantName}, #{productType}, CAST(#{tags} AS jsonb), #{salesText}, #{minPrice}, #{maxPrice},
+            #{merchantId}, #{merchantName}, #{productType}, #{businessScope}, #{linkedBizId}, #{linkedBizTitle},
+            #{linkedBizRuleText}, CAST(#{memberLevelCodes} AS jsonb), #{pointsPrice}, #{shelfStatus},
+            CAST(#{healthFlags} AS jsonb), CAST(#{fulfillmentMethods} AS jsonb), CAST(#{tags} AS jsonb), #{salesText}, #{minPrice}, #{maxPrice},
             #{marketMinPrice}, #{marketMaxPrice}, #{saleStatus}, #{saleStartAt}, #{saleEndAt},
             #{mainImageUrl}, CAST(#{galleryImages} AS jsonb), CAST(#{detailImages} AS jsonb), #{detailHtml}, #{shareTitle}, #{shareImageUrl},
             #{servicePhone}, CAST(#{paramGroups} AS jsonb), #{limitPerOrder}, #{limitPerMember}, #{canRefund}, #{canAfterSale},
@@ -324,6 +380,15 @@
             merchant_id = EXCLUDED.merchant_id,
             merchant_name = EXCLUDED.merchant_name,
             product_type = EXCLUDED.product_type,
+            business_scope = EXCLUDED.business_scope,
+            linked_biz_id = EXCLUDED.linked_biz_id,
+            linked_biz_title = EXCLUDED.linked_biz_title,
+            linked_biz_rule_text = EXCLUDED.linked_biz_rule_text,
+            member_level_codes = EXCLUDED.member_level_codes,
+            points_price = EXCLUDED.points_price,
+            shelf_status = EXCLUDED.shelf_status,
+            health_flags = EXCLUDED.health_flags,
+            fulfillment_methods = EXCLUDED.fulfillment_methods,
             tags = EXCLUDED.tags,
             sales_text = EXCLUDED.sales_text,
             min_price = EXCLUDED.min_price,
@@ -370,10 +435,30 @@
         UPDATE admin_mall_product
            SET publish_status = #{publishStatus},
                sale_status = #{saleStatus},
+               shelf_status = CASE
+                   WHEN #{publishStatus} = 'published' AND #{saleStatus} = 'onSale' THEN 'configured'
+                   WHEN #{publishStatus} IN ('pendingReview', 'published') THEN 'partial'
+                   ELSE 'missing'
+               END,
                audit_records = CAST(#{auditRecords} AS jsonb),
                operator_name = #{operator},
                updated_by = #{operator},
                updated_at = #{now},
+               version = version + 1
+         WHERE spu_id = #{spuId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProductDeleted">
+        UPDATE admin_mall_product
+           SET publish_status = #{publishStatus},
+               sale_status = #{saleStatus},
+               shelf_status = 'missing',
+               audit_records = CAST(#{auditRecords} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = TRUE,
                version = version + 1
          WHERE spu_id = #{spuId}
            AND deleted = FALSE
@@ -670,6 +755,17 @@
             version = admin_mall_category.version + 1
     </insert>
 
+    <update id="updateCategoryStatus">
+        UPDATE admin_mall_category
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE category_id = #{categoryId}
+           AND deleted = FALSE
+    </update>
+
     <sql id="RecommendationColumns">
         r.id::text AS id,
         r.pool_id,
@@ -677,6 +773,10 @@
         r.placement,
         r.keyword,
         r.source_type,
+        r.source_ref_type,
+        r.source_ref_id,
+        COALESCE(r.source_ref_ids, '[]'::jsonb)::text AS source_ref_ids,
+        r.source_ref_label,
         r.linked_product_ids::text AS linked_product_ids,
         r.sort_order,
         r.start_at,
@@ -694,10 +794,15 @@
         <if test="keyword != null">
            AND (r.pool_id ILIKE CONCAT('%', #{keyword}, '%')
                 OR r.title ILIKE CONCAT('%', #{keyword}, '%')
-                OR r.keyword ILIKE CONCAT('%', #{keyword}, '%'))
+                OR r.keyword ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.source_ref_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.source_ref_label ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
         <if test="publishStatus != null">
            AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="placement != null">
+           AND r.placement = #{placement}
         </if>
     </sql>
 
@@ -724,11 +829,13 @@
 
     <insert id="upsertRecommendation">
         INSERT INTO admin_mall_recommendation (
-            pool_id, title, placement, keyword, source_type, linked_product_ids, sort_order,
+            pool_id, title, placement, keyword, source_type, source_ref_type, source_ref_id,
+            source_ref_ids, source_ref_label, linked_product_ids, sort_order,
             start_at, end_at, publish_status, channels, effective_at, expired_at, operator_name,
             created_by, updated_by, created_at, updated_at, deleted, version
         ) VALUES (
-            #{poolId}, #{title}, #{placement}, #{keyword}, #{sourceType}, CAST(#{linkedProductIds} AS jsonb), #{sortOrder},
+            #{poolId}, #{title}, #{placement}, #{keyword}, #{sourceType}, #{sourceRefType}, #{sourceRefId},
+            CAST(#{sourceRefIds} AS jsonb), #{sourceRefLabel}, CAST(#{linkedProductIds} AS jsonb), #{sortOrder},
             #{startAt}, #{endAt}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator},
             #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
         )
@@ -737,6 +844,10 @@
             placement = EXCLUDED.placement,
             keyword = EXCLUDED.keyword,
             source_type = EXCLUDED.source_type,
+            source_ref_type = EXCLUDED.source_ref_type,
+            source_ref_id = EXCLUDED.source_ref_id,
+            source_ref_ids = EXCLUDED.source_ref_ids,
+            source_ref_label = EXCLUDED.source_ref_label,
             linked_product_ids = EXCLUDED.linked_product_ids,
             sort_order = EXCLUDED.sort_order,
             start_at = EXCLUDED.start_at,
@@ -761,8 +872,11 @@
         g.threshold_quantity,
         g.applicable_product_ids::text AS applicable_product_ids,
         g.gift_product_ids::text AS gift_product_ids,
+        COALESCE(g.coupon_template_ids, '[]'::jsonb)::text AS coupon_template_ids,
         g.gift_quantity,
         g.stock_limit,
+        COALESCE(g.issued_count, 0) AS issued_count,
+        COALESCE(g.locked_count, 0) AS locked_count,
         g.start_at,
         g.end_at,
         g.publish_status,
@@ -780,6 +894,15 @@
         </if>
         <if test="publishStatus != null">
            AND g.publish_status = #{publishStatus}
+        </if>
+        <if test="conditionType != null">
+           AND g.condition_type = #{conditionType}
+        </if>
+        <if test="startAt != null">
+           AND COALESCE(g.end_at, g.expired_at, '2999-12-31 00:00:00+08'::timestamptz) &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+           AND COALESCE(g.start_at, g.effective_at, g.created_at) &lt; #{endExclusive}
         </if>
     </sql>
 
@@ -807,12 +930,12 @@
     <insert id="upsertGiftRule">
         INSERT INTO admin_mall_gift_rule (
             gift_rule_id, title, condition_type, threshold_amount, threshold_quantity,
-            applicable_product_ids, gift_product_ids, gift_quantity, stock_limit, start_at, end_at,
+            applicable_product_ids, gift_product_ids, coupon_template_ids, gift_quantity, stock_limit, start_at, end_at,
             publish_status, channels, effective_at, expired_at, operator_name, created_by,
             updated_by, created_at, updated_at, deleted, version
         ) VALUES (
             #{giftRuleId}, #{title}, #{conditionType}, #{thresholdAmount}, #{thresholdQuantity},
-            CAST(#{applicableProductIds} AS jsonb), CAST(#{giftProductIds} AS jsonb), #{giftQuantity}, #{stockLimit},
+            CAST(#{applicableProductIds} AS jsonb), CAST(#{giftProductIds} AS jsonb), CAST(#{couponTemplateIds} AS jsonb), #{giftQuantity}, #{stockLimit},
             #{startAt}, #{endAt}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator},
             #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
         )
@@ -823,6 +946,7 @@
             threshold_quantity = EXCLUDED.threshold_quantity,
             applicable_product_ids = EXCLUDED.applicable_product_ids,
             gift_product_ids = EXCLUDED.gift_product_ids,
+            coupon_template_ids = EXCLUDED.coupon_template_ids,
             gift_quantity = EXCLUDED.gift_quantity,
             stock_limit = EXCLUDED.stock_limit,
             start_at = EXCLUDED.start_at,

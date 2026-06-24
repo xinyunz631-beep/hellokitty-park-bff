@@ -144,6 +144,28 @@ public class OrderAdminService {
     }
 
     @Transactional
+    @RateLimited(resource = "admin-config-order-cancel")
+    public Map<String, Object> cancelOrder(String id, Map<String, Object> request) {
+        return orderAdminRepository.cancelOrder(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-manual-refund")
+    public Map<String, Object> manualRefund(String id, Map<String, Object> request) {
+        return orderAdminRepository.manualRefund(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-order-coupons")
+    public Map<String, Object> orderCoupons(String id) {
+        return orderAdminRepository.orderCoupons(id);
+    }
+
+    @RateLimited(resource = "admin-config-order-payment-events")
+    public Map<String, Object> paymentEvents(String id) {
+        return orderAdminRepository.paymentEvents(id);
+    }
+
+    @Transactional
     @RateLimited(resource = "admin-config-order-risk")
     public Map<String, Object> updateRisk(String id, Map<String, Object> request) {
         return orderAdminRepository.updateRisk(id, request);

@@ -202,7 +202,7 @@ public class OrderAdminController {
     }
 
     @PostMapping("/orders/{id}/remark")
-    @Operation(summary = "新增订单运营备注", description = "基于 park_order.remark 写入最新运营备注；标签历史需后续订单备注表支持。")
+    @Operation(summary = "新增订单运营备注", description = "写入 park_order.remark 最新备注，并持久化备注历史、可见范围和标签。")
     @RateLimited(resource = "admin-config-http-order-remark")
     public ApiResponse<Map<String, Object>> addRemark(
             @PathVariable String id,
@@ -210,6 +210,44 @@ public class OrderAdminController {
     ) {
         log.info("新增订单备注 id={}", id);
         return ApiResponse.ok(orderAdminService.addRemark(id, request));
+    }
+
+    @PostMapping("/orders/{id}/cancel")
+    @Operation(summary = "后台取消或关闭订单", description = "仅允许未支付或待支付订单直接关闭，已支付订单需走售后退款。")
+    @RateLimited(resource = "admin-config-http-order-cancel")
+    public ApiResponse<Map<String, Object>> cancelOrder(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("后台取消订单 id={}", id);
+        return ApiResponse.ok(orderAdminService.cancelOrder(id, request));
+    }
+
+    @PostMapping("/orders/{id}/manual-refund")
+    @Operation(summary = "后台发起人工退款申请", description = "登记 admin_order_aftersale 待审核退款记录，不伪造支付网关退款成功。")
+    @RateLimited(resource = "admin-config-http-order-manual-refund")
+    public ApiResponse<Map<String, Object>> manualRefund(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("后台人工退款申请 id={}", id);
+        return ApiResponse.ok(orderAdminService.manualRefund(id, request));
+    }
+
+    @GetMapping("/orders/{id}/coupons")
+    @Operation(summary = "查询订单优惠券追溯", description = "按订单 selectedCouponNos 追溯 promotion_member_coupon 和券模板。")
+    @RateLimited(resource = "admin-config-http-order-coupons")
+    public ApiResponse<Map<String, Object>> orderCoupons(@PathVariable String id) {
+        log.info("查询订单优惠券追溯 id={}", id);
+        return ApiResponse.ok(orderAdminService.orderCoupons(id));
+    }
+
+    @GetMapping("/orders/{id}/payment-events")
+    @Operation(summary = "查询订单支付和退款流水", description = "聚合支付状态、退款记录和支付/退款相关订单状态事件。")
+    @RateLimited(resource = "admin-config-http-order-payment-events")
+    public ApiResponse<Map<String, Object>> paymentEvents(@PathVariable String id) {
+        log.info("查询订单支付事件 id={}", id);
+        return ApiResponse.ok(orderAdminService.paymentEvents(id));
     }
 
     @PatchMapping("/orders/{id}/risk")

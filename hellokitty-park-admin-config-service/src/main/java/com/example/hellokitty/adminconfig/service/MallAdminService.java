@@ -26,12 +26,34 @@ public class MallAdminService {
             String keyword,
             String publishStatus,
             String saleStatus,
+            String productType,
+            String businessScope,
+            String shelfStatus,
+            String healthFlag,
             String categoryId,
             String merchantId,
+            String channel,
+            String updatedStartAt,
+            String updatedEndAt,
             int page,
             int size
     ) {
-        return mallAdminRepository.findProducts(keyword, publishStatus, saleStatus, categoryId, merchantId, page, size);
+        return mallAdminRepository.findProducts(
+                keyword,
+                publishStatus,
+                saleStatus,
+                productType,
+                businessScope,
+                shelfStatus,
+                healthFlag,
+                categoryId,
+                merchantId,
+                channel,
+                updatedStartAt,
+                updatedEndAt,
+                page,
+                size
+        );
     }
 
     @RateLimited(resource = "admin-config-mall-product-detail")
@@ -57,6 +79,12 @@ public class MallAdminService {
         return mallAdminRepository.updateProductStatus(id, request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-product-operation")
+    public MallAdminRecords.ProductView operateProduct(String id, MallAdminRecords.OperationRequest request) {
+        return mallAdminRepository.operateProduct(id, request);
+    }
+
     @RateLimited(resource = "admin-config-mall-product-publish-check")
     public MallAdminRecords.PublishCheckResult checkProductPublish(String id) {
         return mallAdminRepository.checkProductPublish(id);
@@ -78,9 +106,15 @@ public class MallAdminService {
         return mallAdminRepository.upsertCategory(request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-mall-category-operation")
+    public MallAdminRecords.CategoryView operateCategory(String id, MallAdminRecords.OperationRequest request) {
+        return mallAdminRepository.operateCategory(id, request);
+    }
+
     @RateLimited(resource = "admin-config-mall-recommendation-list")
-    public PageResult<MallAdminRecords.RecommendationView> recommendations(String keyword, String publishStatus, int page, int size) {
-        return mallAdminRepository.findRecommendations(keyword, publishStatus, page, size);
+    public PageResult<MallAdminRecords.RecommendationView> recommendations(String keyword, String publishStatus, String placement, int page, int size) {
+        return mallAdminRepository.findRecommendations(keyword, publishStatus, placement, page, size);
     }
 
     @Transactional
@@ -90,8 +124,16 @@ public class MallAdminService {
     }
 
     @RateLimited(resource = "admin-config-mall-gift-list")
-    public PageResult<MallAdminRecords.GiftRuleView> giftRules(String keyword, String publishStatus, int page, int size) {
-        return mallAdminRepository.findGiftRules(keyword, publishStatus, page, size);
+    public PageResult<MallAdminRecords.GiftRuleView> giftRules(
+            String keyword,
+            String publishStatus,
+            String conditionType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return mallAdminRepository.findGiftRules(keyword, publishStatus, conditionType, startAt, endAt, page, size);
     }
 
     @Transactional
