@@ -499,7 +499,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 券包 | PUT | `/api/admin-config/marketing/coupon-packages/{id}` | `MarketingCouponPackagePayload` | `MarketingRecord` | 编辑券包；请求里的 `packageId/packageCode` 会被后端忽略，服务端事实编号保持不变；模板状态、库存水位、统计和关联关系继续由专用状态流/建批接口维护，通用更新不会接受这些服务端事实字段 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/grant` | `MarketingCouponPackageGrantPayload` | `MarketingRecord` | 赠送券包给单个会员；请求只使用手机号和发放参数，不接收或返回会员内部标识，也不再接受 `items/packageItems/couponItems` 覆盖包内券规则；包内券只从券包模板事实源读取，响应返回发放汇总 `taskId/memberNo/memberName/memberPhone/packageNos/couponNos/successCount/failCount/skippedCount/taskStatus/syncStatus` |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/copy` | `{ packageName?, remark?, operator? }` | `MarketingRecord` | 复制券包模板；复制包内券配置并重置 `linkedBatchIds/memberRecords/riskTags/instanceCount/issuedPackageCount` 等运行态字段 |
-| 券包 | PATCH | `/api/admin-config/marketing/coupon-packages/{id}/operation` | `{ operationType=stop/void/restore/archive, remark?, voidReason?, operator? }` | `MarketingRecord` | 操作券包模板状态；`void` 会把模板 `availableStock` 置 0 并补 `人工作废` 风险标签 |
+| 券包 | PATCH | `/api/admin-config/marketing/coupon-packages/{id}/operation` | `{ operationType=stop/void/restore/archive, remark?, voidReason?, operator? }` | `MarketingRecord` | 操作券包模板状态；`void` 会把模板 `availableStock` 置 0 并补 `人工作废` 风险标签；兼容旧前端：当 `id` 实际为会员券包实例号 `packageNo`，或动作是 `expire/unlock/extend/freeze/unfreeze/refundReturn` 这类实例动作时，后端会转入券包实例状态流 |
 | 券包 | POST | `/api/admin-config/marketing/coupon-packages/{id}/batches` | `MarketingCouponPackageBatchPayload` | `MarketingRecord` | 基于券包模板创建券包批次；请求只接收券包批次字段，后端会忽略普通发券批次遗留字段 `templateId/templateTitle/couponTemplateId/batchType/externalBatchNo` 和服务端事实字段 `availableStock/lockedStock/approvalStatus/batchStatus/riskLevel/linkedActivityIds/linkedTaskIds/auditRecords`；模板 `batchCount/linkedBatchIds` 会回写，并把 `draft/editable` 模板切到 `active/batchRelated` |
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances` | query `keyword?`, `memberNo?`, `packageNo?`, `packageId/couponPackageId?`, `source?`, `packageStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 从 CRM 会员券实例按 `packageNo` 聚合，返回 `packageNo/packageId/packageName/memberNo/memberPhone/source/sourceId/sourceName/couponNos/packageStatus/claimAt/expiredAt/operationRecords` |
 | 券包实例 | GET | `/api/admin-config/marketing/coupon-package-instances/{packageNo}` | path `packageNo` | `MarketingRecord` | 按券包实例号回查包内券实例；不存在返回 `ADMIN_MARKETING_COUPON_PACKAGE_INSTANCE_NOT_FOUND` |
@@ -1110,11 +1110,11 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | `POST` | `/api/admin-config/members/asset-adjustments/{taskId}/submit` | 同步执行资产调整并回填成功/失败统计 |
 | `GET` | `/api/admin-config/members/asset-adjustments/{taskId}/errors` | 查询资产调整任务错误行 |
 
-## 营销券包实例操作接口
+## 营销券包实例操作兼容入口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `PATCH` | `/api/admin-config/marketing/coupon-packages/{id}/operation` | 按券包 `packageNo` 聚合包内真实会员券实例，支持 `void`、`expire`、`unlock` |
+| `PATCH` | `/api/admin-config/marketing/coupon-packages/{packageNo}/operation` | 兼容旧 hkp-admin 调用；当路径参数不是券包模板 ID 或动作属于实例状态流时，后端按 `packageNo` 聚合包内真实会员券实例执行 `void`、`expire`、`unlock` 等操作。新前端优先使用 `/api/admin-config/marketing/coupon-package-instances/{packageNo}/operation`。 |
 
 ## 前台展示相关读取接口
 

@@ -546,6 +546,70 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void legacyCouponPackageOperationPathRoutesPackageNoToPackageInstanceOperation() throws Exception {
+        installRecordStore(Map.of());
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-24T10:00:00+08:00");
+        MarketingAdminMapper.CouponInstanceRow row = new MarketingAdminMapper.CouponInstanceRow(
+                "CPN001",
+                "MBR-001",
+                "顾悠悠",
+                "13800138000",
+                "coupon_tpl_1",
+                "batch_1",
+                "task_1",
+                "AVAILABLE",
+                now.minusDays(1),
+                null,
+                null,
+                now.plusDays(6),
+                "PACKAGE_GRANT",
+                "mall",
+                null,
+                null,
+                "{\"packageNo\":\"PKG001\",\"packageId\":\"package_1\",\"packageName\":\"生日券包\"}",
+                now.minusDays(1),
+                now
+        );
+        when(mapper.findCouponInstancesByPackageNos(List.of("PKG001"))).thenReturn(List.of(row));
+        when(mapper.findCouponInstanceByCouponNo("CPN001")).thenReturn(row);
+        when(mapper.updateCouponInstanceOperation(
+                eq("CPN001"),
+                eq("VOIDED"),
+                eq("void"),
+                eq(List.of("AVAILABLE", "LOCKED", "FROZEN")),
+                isNull(),
+                anyString(),
+                any()
+        )).thenReturn(1);
+        when(mapper.updatePromotionMemberCouponOperation(
+                eq("CPN001"),
+                eq("VOIDED"),
+                eq("void"),
+                isNull(),
+                any()
+        )).thenReturn(1);
+
+        Map<String, Object> response = repository.operateCouponPackageWithInstanceCompatibility(
+                "PKG001",
+                Map.of("operationType", "void", "remark", "前端旧路径作废")
+        );
+
+        verify(mapper).findRecordByIdentity("admin_marketing_coupon_package", "PKG001");
+        verify(mapper).updateCouponInstanceOperation(
+                eq("CPN001"),
+                eq("VOIDED"),
+                eq("void"),
+                eq(List.of("AVAILABLE", "LOCKED", "FROZEN")),
+                isNull(),
+                anyString(),
+                any()
+        );
+        assertThat(response.get("packageNo")).isEqualTo("PKG001");
+        assertThat(response.get("packageId")).isEqualTo("package_1");
+        assertThat(response.get("couponNos")).asList().containsExactly("CPN001");
+    }
+
+    @Test
     void createCouponPackageBatchLinksPackageAndLocksTemplate() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_package", "package_1"),
