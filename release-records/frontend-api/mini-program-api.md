@@ -103,11 +103,11 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 票务 | GET | `/api/bff/tickets/products` | 登录 | query `keyword?`, `productType?`, `page/current=1`, `size/pageSize=20` | `PageResult<BffTicketProductView>` | 查询小程序可见票务商品，返回后台 `draft/pendingReview/published` 且 `channels` 包含 `miniProgram` 的商品；`productType=fastPass` 表示快速通 |
-| 票务 | GET | `/api/bff/tickets/products/{productCode}` | 登录 | path `productCode` | `BffTicketProductView` | 查询票务商品详情，返回票种、实名、核验、入园和退改字段 |
+| 票务 | GET | `/api/bff/tickets/products` | 登录 | query `keyword?`, `productType?`, `page/current=1`, `size/pageSize=20` | `PageResult<BffTicketProductView>` | 查询小程序可见票务商品，返回后台 `draft/pendingReview/published` 且 `channels` 包含 `miniProgram` 的商品；`productType=fastPass` 表示快速通；响应包含 `dailySaleStartTime/dailySaleEndTime/entryTimeText` |
+| 票务 | GET | `/api/bff/tickets/products/{productCode}` | 登录 | path `productCode` | `BffTicketProductView` | 查询票务商品详情，返回票种、实名、核验、每日售卖时间、入园时间和退改字段 |
 | 票务 | GET | `/api/bff/tickets/products/{productCode}/calendar` | 登录 | query `skuId?`, `startDate?`, `endDate?`, `page/current=1`, `size/pageSize=30` | `PageResult<BffTicketInventoryDayView>` | 查询指定商品库存日历；`draft/pendingReview` 商品返回空分页，`published` 商品只返回 `onSale` 日历行 |
 | 票务 | POST | `/api/bff/tickets/products/calendar-batch` | 登录 | `{ "channel": "MINI_PROGRAM", "productCodes": ["TICKET_001", "TICKET_002"], "startDate": "2026-06-21", "endDate": "2026-06-22", "visitDate": "2026-06-21" }` | `BffTicketCalendarBatchResponse` | 门票预定页批量库存日历摘要；一次返回多个商品的日期级 `minPriceCent/availableStock/saleStatus/restrictionReason`，消灭跨商品 `products + N * calendar`；该 POST 为登录态只读接口，不要求 `X-Timestamp/X-Nonce/X-Body-Sha256/X-Signature` |
-| 票务 | POST | `/api/bff/tickets/quote` | 登录+签名 | `{ "visitDate": "2026-06-20", "items": [{ "productCode": "...", "skuId": "...", "variantCode": "...", "visitDate": "...", "quantity": 1 }] }` | `BffTicketQuoteResponse` | 基于后台商品 SKU 和库存实时计算票务小计；优惠、订单锁库存和票码实例不在本接口内 mock |
+| 票务 | POST | `/api/bff/tickets/quote` | 登录+签名 | `{ "visitDate": "2026-06-20", "items": [{ "productCode": "...", "skuId": "...", "variantCode": "...", "visitDate": "...", "quantity": 1 }] }` | `BffTicketQuoteResponse` | 基于后台商品 SKU 和库存实时计算票务小计；当前时间不在后台配置的 `dailySaleStartTime-dailySaleEndTime` 内时返回 `BFF_TICKET_DAILY_SALE_TIME_CLOSED`；优惠、订单锁库存和票码实例不在本接口内 mock |
 
 ### 文件上传
 
@@ -495,6 +495,7 @@ X-Body-Sha256
 - 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
 - 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；门票支付使用门票场景微信商户配置。已支付、已出票或已完成等非待支付状态再次调用 `/pay` 时返回 `ORDER_PAYMENT_NOT_ALLOWED`。
+- 票务确认单和创建单会按后台票务商品 `dailySaleStartTime/dailySaleEndTime` 校验当前时间；不在每日售卖时间内返回 `ORDER_TICKET_DAILY_SALE_TIME_CLOSED`，配置格式或起止顺序异常返回 `ORDER_TICKET_DAILY_SALE_TIME_INVALID`。
 - `POST /api/bff/orders/{orderNo}/pay` 支持前端显式传 `appId`；BFF 会优先透传请求里的 `appId` 给 pay-service，未传时回退当前登录态里的 `appId`。请求里的 `appId` 会保留原始大小写，不再做 `toUpperCase()` 归一。多小程序运行时必须传当前真实 `appId`，不要再只依赖历史登录态缓存。
 - 票务订单支付成功后只调用智游宝出票/发码，不调用深大订单上报。智游宝出票使用后台票务 SKU 配置的 `zhiyoubaoGoodsCode` 作为智游宝 `<goodsCode>`；未配置时创建订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`，不生成失败订单。智游宝业务拒绝时，已支付订单进入失败退款/补偿链路，不返回可用票码。
 - 小程序门票二维码和票码来源只取智游宝：订单详情 `ticketVouchers` 优先返回智游宝出票字段 `codeImage/qrImage/qrCodeUrl/ticketCode/voucherCode`；购买数量大于 1 时，后端会按每张票生成一条智游宝子订单和一条 `ticketVouchers[]`，例如数量 2 返回 2 条独立票码/二维码。缺图片时后端调用智游宝二维码查询并回填本地履约 payload。智游宝二维码查询实际返回 `img` 时，后端会映射到既有 `codeImage/qrImage`，前端不需要新增字段；智游宝仍无二维码时返回 `ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE`，后端不本地自造二维码。
@@ -571,6 +572,7 @@ X-Body-Sha256
 | 对象 | 关键字段 |
 | --- | --- |
 | `PurchaseMenuItemView` | `menuNo`、`sceneType`、`menuName`、`subtitle`、`imageUrl`、`linkType`、`linkTarget`、`priceCent`、`originalPriceCent`、`badgeText`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
+| `BffTicketProductView` | `id`、`productCode`、`title`、`subtitle`、`productType`、`categorySection`、`admissionMode`、`capacityMode`、`coverImages`、`tags`、`badgeText`、`minPrice`、`maxPrice`、`stockMode`、`saleStartAt`、`saleEndAt`、`dailySaleStartTime`、`dailySaleEndTime`、`visitStartAt`、`visitEndAt`、`blackoutDates`、`entryTimeText`、`entryAddress`、`servicePhone`、`notice`、`refundRule`、`skuRules`、`publishStatus`、`channels`、`effectiveAt`、`expiredAt` |
 | `CmsResourceSlotView` | `slotNo`、`sceneType`、`pageCode`、`slotCode`、`slotName`、`imageUrl`、`mobileImageUrl`、`linkType`、`linkTarget`、`sortOrder`、`status`、`holidayAvailable`、`startAt`、`endAt`、`description` |
 | `Map<String, List<BffMiniProgramAdConfigView>>` | key 为 `slotCode`，value 为资源位下广告数组；首页聚合和单资源位列表都统一返回该结构；资源位启用但暂无广告时返回空数组，整页无可展示资源位时返回 `{}` |
 | `BffMiniProgramAdConfigView` | `id`、`adNo`、`slotCode`、`slotName`、`title`、`subTitle/subtitle`、`content`、`badgeText`、`imageUrl`、`imageUrls`、`backgroundImage/materialImage/iconImage`、`jumpType`、`jumpTarget`、`jumpPath`、`jumpMiniProgramAppId/jumpAppId`、`jumpUrl`、`jumpCustomValue`、`jumpParams`、`detailAdNo`、`sortOrder`、`richText/richTextHtml`、`extraPayload` |

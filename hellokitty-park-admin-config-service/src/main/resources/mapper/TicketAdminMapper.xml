@@ -22,9 +22,12 @@
             <arg column="stock_mode" javaType="java.lang.String"/>
             <arg column="sale_start_at" javaType="java.time.OffsetDateTime"/>
             <arg column="sale_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="daily_sale_start_time" javaType="java.lang.String"/>
+            <arg column="daily_sale_end_time" javaType="java.lang.String"/>
             <arg column="visit_start_at" javaType="java.time.LocalDate"/>
             <arg column="visit_end_at" javaType="java.time.LocalDate"/>
             <arg column="blackout_dates" javaType="java.lang.String"/>
+            <arg column="entry_time_text" javaType="java.lang.String"/>
             <arg column="entry_address" javaType="java.lang.String"/>
             <arg column="service_phone" javaType="java.lang.String"/>
             <arg column="notice" javaType="java.lang.String"/>
@@ -159,9 +162,12 @@
         p.stock_mode,
         p.sale_start_at,
         p.sale_end_at,
+        p.daily_sale_start_time,
+        p.daily_sale_end_time,
         p.visit_start_at,
         p.visit_end_at,
         p.blackout_dates::text AS blackout_dates,
+        p.entry_time_text,
         p.entry_address,
         p.service_phone,
         p.notice,
@@ -271,9 +277,12 @@
             stock_mode,
             sale_start_at,
             sale_end_at,
+            daily_sale_start_time,
+            daily_sale_end_time,
             visit_start_at,
             visit_end_at,
             blackout_dates,
+            entry_time_text,
             entry_address,
             service_phone,
             notice,
@@ -316,9 +325,12 @@
             #{stockMode},
             #{saleStartAt},
             #{saleEndAt},
+            #{dailySaleStartTime},
+            #{dailySaleEndTime},
             #{visitStartAt},
             #{visitEndAt},
             CAST(#{blackoutDates} AS jsonb),
+            #{entryTimeText},
             #{entryAddress},
             #{servicePhone},
             #{notice},
@@ -361,9 +373,12 @@
             stock_mode = EXCLUDED.stock_mode,
             sale_start_at = EXCLUDED.sale_start_at,
             sale_end_at = EXCLUDED.sale_end_at,
+            daily_sale_start_time = EXCLUDED.daily_sale_start_time,
+            daily_sale_end_time = EXCLUDED.daily_sale_end_time,
             visit_start_at = EXCLUDED.visit_start_at,
             visit_end_at = EXCLUDED.visit_end_at,
             blackout_dates = EXCLUDED.blackout_dates,
+            entry_time_text = EXCLUDED.entry_time_text,
             entry_address = EXCLUDED.entry_address,
             service_phone = EXCLUDED.service_phone,
             notice = EXCLUDED.notice,

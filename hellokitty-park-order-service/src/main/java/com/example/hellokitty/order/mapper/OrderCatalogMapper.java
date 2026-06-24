@@ -49,6 +49,8 @@ public interface OrderCatalogMapper {
             String brandId,
             long unitPriceCent,
             int availableStock,
+            String dailySaleStartTime,
+            String dailySaleEndTime,
             String attributes
     ) {
     }

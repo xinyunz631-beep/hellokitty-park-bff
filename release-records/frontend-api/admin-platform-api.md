@@ -404,7 +404,7 @@
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `categorySection?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、年卡、套票、渠道票、快速通；`categorySection=fastPass` 可直接筛快速通分区 |
-| 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、加购和审计记录 |
+| 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、每日售卖时间、入园时间、加购和审计记录 |
 | 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
 | 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
 | 票务商品 | PATCH | `/api/admin-config/ticket/products/{id}/status` | `{ "publishStatus": "pendingReview", "operator": "admin" }` | `TicketProductView` | 提交审核、审核通过、下线或归档 |
@@ -418,7 +418,8 @@
 
 字段和枚举：
 
-- `TicketProductView` 对齐前端 `TicketProduct`：包含 `productCode/title/productType/categorySection/admissionMode/capacityMode/coverImages/tags/minPrice/maxPrice/stockMode/saleStartAt/saleEndAt/visitStartAt/visitEndAt/blackoutDates/notice/refundRule/offlineSaleEnabled/offlineIssueMode/posTerminalScope/gateDeviceScope/verificationChannels/idCardVerificationRequired/memberCodeVerificationRequired/manualFallbackEnabled/addons/auditRecords/skuRules/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `TicketProductView` 对齐前端 `TicketProduct`：包含 `productCode/title/productType/categorySection/admissionMode/capacityMode/coverImages/tags/minPrice/maxPrice/stockMode/saleStartAt/saleEndAt/dailySaleStartTime/dailySaleEndTime/visitStartAt/visitEndAt/blackoutDates/entryTimeText/entryAddress/notice/refundRule/offlineSaleEnabled/offlineIssueMode/posTerminalScope/gateDeviceScope/verificationChannels/idCardVerificationRequired/memberCodeVerificationRequired/manualFallbackEnabled/addons/auditRecords/skuRules/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `dailySaleStartTime` 和 `dailySaleEndTime` 为每日售卖时间，格式 `HH:mm`，新增/编辑时为空默认 `00:00` 和 `16:00`，后端校验开始时间必须早于截止时间；`entryTimeText` 为空默认 `10:00-16:00`。
 - 新增/编辑商品时 `productCode` 可不传；后端生成形如 `TICKET_yyyyMMddHHmmss_xxxxxxxx` 的唯一编码。`skuRules[].variantCode` 可不传，后端按 SKU 生成并保证本商品内唯一；显式重复会返回业务错误。
 - 已发布票务商品不允许通过 `PUT /ticket/products/{id}` 修改商品正文，返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；价格库存仍通过 `/ticket/inventory/**` 维护。
 - `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/zhiyoubaoGoodsCode/offlineIdentityRequired/refundRule`。`zhiyoubaoGoodsCode` 是智游宝真实商品编码，票务订单出票会作为智游宝 `<goodsCode>` 使用；未配置时小程序创建票务订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`。

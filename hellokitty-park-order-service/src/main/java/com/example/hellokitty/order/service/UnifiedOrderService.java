@@ -60,6 +60,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -94,9 +95,15 @@ public class UnifiedOrderService {
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
 
     private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
     private final OrderCatalogMapper catalogMapper;
 
@@ -926,6 +933,7 @@ public class UnifiedOrderService {
             if (row == null) {
                 throw new BizException("ORDER_TICKET_NOT_AVAILABLE", "票项不可售或库存不存在");
             }
+            ensureTicketDailySaleWindow(row);
             ensureStock(row, quantity);
             Map<String, String> attributes = attributesOf(row.attributes());
             attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
@@ -1741,6 +1749,7 @@ public class UnifiedOrderService {
             if (ticketRow == null) {
                 throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_NOT_AVAILABLE", "酒店套票门票不可售或库存不存在：" + firstNonBlank(benefitFields.get("title"), linkedObjectId));
             }
+            ensureTicketDailySaleWindow(ticketRow);
             ensureStock(ticketRow, quantity);
             Map<String, String> itemAttributes = attributesOf(ticketRow.attributes());
             itemAttributes.put("visitDate", visitDate.toString());
@@ -3894,6 +3903,31 @@ public class UnifiedOrderService {
     private void ensureStock(OrderCatalogMapper.CatalogItemRow row, int quantity) {
         if (row.availableStock() < quantity) {
             throw new BizException("ORDER_STOCK_NOT_ENOUGH", "库存不足：" + row.itemName());
+        }
+    }
+
+    private void ensureTicketDailySaleWindow(OrderCatalogMapper.CatalogItemRow row) {
+        String startText = firstNonBlank(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String endText = firstNonBlank(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime endTime = parseDailySaleTime(endText, DEFAULT_DAILY_SALE_END_TIME);
+        if (!startTime.isBefore(endTime)) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
+        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        if (now.isBefore(startTime) || !now.isBefore(endTime)) {
+            throw new BizException(
+                    "ORDER_TICKET_DAILY_SALE_TIME_CLOSED",
+                    "当前不在每日售卖时间段内：" + startText + "-" + endText
+            );
+        }
+    }
+
+    private LocalTime parseDailySaleTime(String value, String defaultValue) {
+        try {
+            return LocalTime.parse(firstNonBlank(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
         }
     }
 

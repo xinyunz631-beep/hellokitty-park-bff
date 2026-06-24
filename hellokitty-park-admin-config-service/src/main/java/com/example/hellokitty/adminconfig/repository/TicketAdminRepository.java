@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * 管理后台票务商品和库存配置仓库。
@@ -54,6 +55,14 @@ public class TicketAdminRepository {
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final Pattern CLOCK_TIME_PATTERN = Pattern.compile("^(?:[01]\\d|2[0-3]):[0-5]\\d$");
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
+
+    private static final String DEFAULT_ENTRY_TIME_TEXT = "10:00-16:00";
 
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
@@ -230,6 +239,9 @@ public class TicketAdminRepository {
         if (existing != null && "published".equals(existing.publishStatus())) {
             throw new BizException("TICKET_PRODUCT_PUBLISHED_LOCKED", "已发布票务商品不允许编辑商品正文，请先下线后再调整；价格库存请走库存接口维护");
         }
+        String dailySaleStartTime = normalizeDailySaleTime(request.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String dailySaleEndTime = normalizeDailySaleTime(request.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        validateDailySaleWindow(dailySaleStartTime, dailySaleEndTime);
         List<TicketProductView.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
                 : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
@@ -256,9 +268,12 @@ public class TicketAdminRepository {
                 defaultText(request.stockMode(), "daily"),
                 parseApiTime(request.saleStartAt()),
                 parseApiTime(request.saleEndAt()),
+                dailySaleStartTime,
+                dailySaleEndTime,
                 parseDate(request.visitStartAt()),
                 parseDate(request.visitEndAt()),
                 writeJson(request.blackoutDates(), List.of()),
+                defaultText(request.entryTimeText(), DEFAULT_ENTRY_TIME_TEXT),
                 defaultText(request.entryAddress(), "乐园主入口"),
                 defaultText(request.servicePhone(), "400-668-2026"),
                 defaultText(request.notice(), "<p>按购票规则购买和入园。</p>"),
@@ -800,9 +815,12 @@ public class TicketAdminRepository {
                 row.stockMode(),
                 formatTime(row.saleStartAt()),
                 formatTime(row.saleEndAt()),
+                defaultText(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME),
+                defaultText(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME),
                 formatDate(row.visitStartAt()),
                 formatDate(row.visitEndAt()),
                 readList(row.blackoutDates(), STRING_LIST_TYPE, List.of()),
+                defaultText(row.entryTimeText(), DEFAULT_ENTRY_TIME_TEXT),
                 row.entryAddress(),
                 row.servicePhone(),
                 row.notice(),
@@ -1449,6 +1467,20 @@ public class TicketAdminRepository {
     private LocalDate parseDateOrDefault(String value, LocalDate defaultValue) {
         LocalDate parsed = parseDate(value);
         return parsed == null ? defaultValue : parsed;
+    }
+
+    private String normalizeDailySaleTime(String value, String defaultValue) {
+        String normalized = defaultText(value, defaultValue);
+        if (!CLOCK_TIME_PATTERN.matcher(normalized).matches()) {
+            throw new BizException("ADMIN_TICKET_DAILY_SALE_TIME_INVALID", "每日售卖时间格式必须为 HH:mm");
+        }
+        return normalized;
+    }
+
+    private void validateDailySaleWindow(String startTime, String endTime) {
+        if (startTime.compareTo(endTime) >= 0) {
+            throw new BizException("ADMIN_TICKET_DAILY_SALE_TIME_INVALID", "每日售卖开始时间必须早于截止时间");
+        }
     }
 
     private LocalDate resolveCalendarBatchStartDate(TicketCalendarBatchRequest request) {
