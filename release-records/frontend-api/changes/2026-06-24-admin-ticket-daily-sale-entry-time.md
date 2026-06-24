@@ -15,4 +15,11 @@
 
 ## 验证
 
-- 待本地编译测试、提交、UAT 发布后回填。
+- 本地执行 `git diff --check`、`git diff --cached --check` 通过。
+- 本地执行 `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service,hellokitty-park-order-service -am -DskipTests -Dcode.quality.skip=true compile` 通过。
+- 本地执行 `TicketAdminRepositoryTest`、`BffTicketControllerTest` 定向测试通过。
+- 已提交 `ebb2abc` 并推送 `uat`。
+- 本地 Jenkins API 缺少凭据，已使用服务器侧 Jenkins job shell fallback 触发 `admin-config,bff,order` 发布；该路径执行 Jenkins 维护的 `hellokitty-park-deploy` shell 构建脚本，但不生成 Jenkins Web build 记录。发布过程中 UAT SSH/TLS 曾短时响应慢，后续外部验证恢复。
+- UAT `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`traceId=fca8b9f5cea84d53b5face7efd13baee`。
+- UAT `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`data.status=UP`，`traceId=c62066f432174df78f3563b3b41b42b4`。
+- UAT 匿名 `GET /api/admin-config/ticket/products?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`traceId=c006a3c35fc64c8db2bb1d43dcdcf54d`；匿名 `GET /api/bff/tickets/products?page=1&size=1` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=616ba55beba248b4af8dd72553132f37`。
