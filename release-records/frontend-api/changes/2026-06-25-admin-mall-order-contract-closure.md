@@ -21,4 +21,12 @@
 
 ## 验证
 
-- 待提交发布后补充本地编译、UAT 发布和接口验证结果。
+- 本地执行 `git diff --check`、`git diff --cached --check` 通过。
+- 本地执行 `~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-admin-config-service -am compile` 通过。
+- touched Java SQL 泄漏扫描通过；新增 SQL 均在 MyBatis XML 或 Flyway 迁移脚本内。
+- 已提交并推送 `2f5bfa3` 到 `uat`。
+- Jenkins API 因本地缺少 `JENKINS_USER/JENKINS_PASSWORD` 或 credentials file 未触发。
+- 已尝试服务器侧 Jenkins job shell fallback 发布 `admin-config`，但 SSH 会话返回 `Connection closed by 47.99.149.184 port 22`，未生成 Jenkins Web build 记录，发布结果不能确认。
+- 发布尝试后，直连 `http://47.99.149.184:8086/api/admin-config/status` 返回 `200 success=true`、`data.status=UP`，traceId=`d4c78b11cac64fceb37fe5b6d26ffed1`。
+- 直连受保护新路径可返回鉴权保护：`GET :8086/api/admin-config/mall/products?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`ecc6c15f34c04ed6bb0b649bcf6e69c2`；`GET :8086/api/admin-config/orders/SMOKE/payment-events` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，traceId=`727840cc2f004193a4556d1ceffb43ed`。
+- 当前仍未完成 UAT 全量发布验收：SSH 无 banner 或超时，`pg_isready -h 47.99.149.184 -p 5432` 无响应，`/actuator/health`、HTTPS 域名和 DB 依赖公开读接口超时。需待 UAT SSH/DB 恢复后确认 Jenkins/fallback 是否已完成，并补做运行时字段回读。
