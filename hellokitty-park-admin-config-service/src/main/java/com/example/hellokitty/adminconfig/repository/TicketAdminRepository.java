@@ -8,6 +8,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateR
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -63,6 +65,8 @@ public class TicketAdminRepository {
     private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
     private static final String DEFAULT_ENTRY_TIME_TEXT = "10:00-16:00";
+
+    private static final String AUDIT_ID_SUFFIX = "_AUDIT";
 
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
@@ -307,16 +311,69 @@ public class TicketAdminRepository {
         String publishStatus = normalizePublishStatus(request.publishStatus());
         validateProductReadyForPublish(product, publishStatus);
         String operator = normalizeOperator(request.operator());
+        OffsetDateTime now = OffsetDateTime.now();
+        String auditRecords = appendAuditRecord(product, statusAuditAction(publishStatus), operator, request.remark(), now);
         int affected = ticketAdminMapper.updateProductStatus(
                 product.productCode(),
                 publishStatus,
+                auditRecords,
                 operator,
-                OffsetDateTime.now()
+                now
         );
         if (affected <= 0) {
             throw new BizException("ADMIN_TICKET_PRODUCT_NOT_FOUND", "票务商品不存在");
         }
         return findProduct(product.productCode());
+    }
+
+    public TicketProductView submitProductReview(String identity, TicketProductAuditActionRequest request) {
+        return updateProductStatus(
+                identity,
+                new TicketProductStatusUpdateRequest("pendingReview", requestOperator(request), requestRemark(request, "提交票务商品发布审核"))
+        );
+    }
+
+    public PageResult<TicketProductAuditView> audits(String keyword, String auditStatus, int page, int size) {
+        List<TicketProductAuditView> filtered = ticketAdminMapper.findProductRows(
+                        trimToNull(keyword),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        1000,
+                        0
+                )
+                .stream()
+                .map(this::toAuditView)
+                .filter(view -> matchesAuditStatus(view.auditStatus(), auditStatus))
+                .toList();
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), filtered.size());
+        int to = Math.min(from + window.limit(), filtered.size());
+        return new PageResult<>(filtered.size(), filtered.subList(from, to));
+    }
+
+    public TicketProductAuditView audit(String auditId) {
+        return toAuditView(resolveAuditProduct(auditId));
+    }
+
+    public TicketProductView approveAudit(String auditId, TicketProductAuditActionRequest request) {
+        TicketProductRow product = resolveAuditProduct(auditId);
+        ensurePendingAudit(product);
+        return updateProductStatus(
+                product.productCode(),
+                new TicketProductStatusUpdateRequest("published", requestOperator(request), requestRemark(request, "票务商品审核通过"))
+        );
+    }
+
+    public TicketProductView rejectAudit(String auditId, TicketProductAuditActionRequest request) {
+        TicketProductRow product = resolveAuditProduct(auditId);
+        ensurePendingAudit(product);
+        return updateProductStatus(
+                product.productCode(),
+                new TicketProductStatusUpdateRequest("draft", requestOperator(request), requestRemark(request, "票务商品审核驳回"))
+        );
     }
 
     public PageResult<TicketInventoryDayView> findInventoryDays(
@@ -845,6 +902,94 @@ public class TicketAdminRepository {
         );
     }
 
+    private TicketProductAuditView toAuditView(TicketProductRow row) {
+        TicketProductView product = toProductView(row);
+        TicketProductView.AuditRecord submitted = latestAudit(product.auditRecords(), "提交审核");
+        TicketProductView.AuditRecord reviewed = latestReviewAudit(product.auditRecords());
+        TicketProductView.AuditRecord rejected = latestAudit(product.auditRecords(), "退回修改");
+        String auditStatus = auditStatus(row.publishStatus(), rejected);
+        return new TicketProductAuditView(
+                auditId(row.productCode()),
+                row.id(),
+                row.productCode(),
+                row.title(),
+                row.productType(),
+                row.categorySection(),
+                auditStatus,
+                row.publishStatus(),
+                submitted == null ? row.operator() : submitted.operator(),
+                submitted == null ? null : submitted.operatedAt(),
+                reviewed == null ? null : reviewed.operator(),
+                reviewed == null ? null : reviewed.operatedAt(),
+                rejected == null ? null : rejected.remark(),
+                auditChecks(row, product),
+                product.channels(),
+                product.updatedAt(),
+                product
+        );
+    }
+
+    private List<TicketProductAuditView.CheckItem> auditChecks(TicketProductRow row, TicketProductView product) {
+        List<TicketProductAuditView.CheckItem> checks = new ArrayList<>();
+        checks.add(check(
+                "basic",
+                "商品基础信息",
+                StringUtils.hasText(product.title()) && product.coverImages() != null && !product.coverImages().isEmpty(),
+                "商品标题和图片已配置",
+                "商品标题或图片未配置"
+        ));
+        checks.add(check(
+                "sku",
+                "票种规则",
+                product.skuRules() != null && !product.skuRules().isEmpty(),
+                "票种规则已配置",
+                "缺少票种规则"
+        ));
+        checks.add(check(
+                "channel",
+                "售卖渠道",
+                product.channels() != null && !product.channels().isEmpty(),
+                "售卖渠道已配置",
+                "缺少售卖渠道"
+        ));
+        List<TicketProductView.SkuRule> skuRules = product.skuRules() == null ? List.of() : product.skuRules();
+        boolean realNameReady = skuRules.stream().allMatch(rule ->
+                "noRealName".equals(rule.travelerSlotMode())
+                        || (rule.requiredFields() != null && !rule.requiredFields().isEmpty())
+                        || rule.mobileRequired()
+                        || rule.certificateRequired()
+        );
+        checks.add(check("traveler", "实名核验", realNameReady, "实名或免实名规则已配置", "缺少实名或免实名规则"));
+        boolean zhiyoubaoReady = skuRules.stream().allMatch(rule -> StringUtils.hasText(rule.zhiyoubaoGoodsCode()));
+        checks.add(check("zhiyoubao", "智游宝商品编码", zhiyoubaoReady, "智游宝商品编码已配置", "存在票种缺少智游宝商品编码"));
+        List<TicketInventoryRow> inventoryRows = ticketAdminMapper.findInventoryRows(
+                row.productCode(),
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+        checks.add(check("inventory", "价格库存", !inventoryRows.isEmpty(), "已配置库存日历", "未找到持久化库存日历"));
+        return checks;
+    }
+
+    private TicketProductAuditView.CheckItem check(
+            String code,
+            String name,
+            boolean passed,
+            String successMessage,
+            String failureMessage
+    ) {
+        return new TicketProductAuditView.CheckItem(
+                code,
+                name,
+                passed ? "passed" : "failed",
+                passed ? "info" : "error",
+                passed ? successMessage : failureMessage
+        );
+    }
+
     private TicketInventoryDayView toInventoryView(TicketInventoryRow row) {
         int availableStock = Math.max(row.totalStock() - row.soldStock() - row.lockedStock() - row.safetyStock(), 0);
         return new TicketInventoryDayView(
@@ -1242,6 +1387,100 @@ public class TicketAdminRepository {
                     "票务商品发布前必须配置智游宝商品编码：" + String.join("、", missingSkuNames)
             );
         }
+    }
+
+    private TicketProductRow resolveAuditProduct(String auditId) {
+        String normalizedAuditId = requireText(auditId, "auditId");
+        String identity = normalizedAuditId.endsWith(AUDIT_ID_SUFFIX)
+                ? normalizedAuditId.substring(0, normalizedAuditId.length() - AUDIT_ID_SUFFIX.length())
+                : normalizedAuditId;
+        TicketProductRow direct = ticketAdminMapper.findProductRowByIdentity(identity);
+        if (direct != null) {
+            return direct;
+        }
+        List<TicketProductRow> rows = ticketAdminMapper.findProductRows(null, null, null, null, null, null, 1000, 0);
+        for (TicketProductRow row : rows) {
+            List<TicketProductView.AuditRecord> audits = readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of());
+            if (audits.stream().anyMatch(audit -> normalizedAuditId.equals(audit.id()))) {
+                return row;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_AUDIT_NOT_FOUND", "票务审核记录不存在");
+    }
+
+    private void ensurePendingAudit(TicketProductRow product) {
+        if (!"pendingReview".equals(product.publishStatus())) {
+            throw new BizException("ADMIN_TICKET_AUDIT_STATUS_INVALID", "只有待审核票务商品可以执行审核动作");
+        }
+    }
+
+    private String appendAuditRecord(TicketProductRow product, String action, String operator, String remark, OffsetDateTime now) {
+        List<TicketProductView.AuditRecord> audits = new ArrayList<>(readList(product.auditRecords(), AUDIT_LIST_TYPE, List.of()));
+        audits.add(new TicketProductView.AuditRecord(
+                "TICKET_AUDIT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                action,
+                operator,
+                formatTime(now),
+                defaultText(remark, action)
+        ));
+        return writeJson(audits, List.of());
+    }
+
+    private String statusAuditAction(String publishStatus) {
+        return switch (publishStatus) {
+            case "pendingReview" -> "提交审核";
+            case "published" -> "审核通过";
+            case "draft" -> "退回修改";
+            case "offline" -> "下线商品";
+            case "archived" -> "归档商品";
+            default -> "变更状态";
+        };
+    }
+
+    private String auditStatus(String publishStatus, TicketProductView.AuditRecord rejected) {
+        return switch (publishStatus) {
+            case "pendingReview" -> "pending";
+            case "published" -> "approved";
+            case "offline" -> "offline";
+            case "archived" -> "archived";
+            case "draft" -> rejected == null ? "draft" : "rejected";
+            default -> publishStatus;
+        };
+    }
+
+    private boolean matchesAuditStatus(String current, String expected) {
+        String normalizedExpected = trimToNull(expected);
+        return !StringUtils.hasText(normalizedExpected) || normalizedExpected.equals(current);
+    }
+
+    private TicketProductView.AuditRecord latestReviewAudit(List<TicketProductView.AuditRecord> audits) {
+        TicketProductView.AuditRecord approved = latestAudit(audits, "审核通过");
+        return approved == null ? latestAudit(audits, "退回修改") : approved;
+    }
+
+    private TicketProductView.AuditRecord latestAudit(List<TicketProductView.AuditRecord> audits, String action) {
+        if (audits == null || audits.isEmpty()) {
+            return null;
+        }
+        for (int index = audits.size() - 1; index >= 0; index--) {
+            TicketProductView.AuditRecord audit = audits.get(index);
+            if (audit != null && action.equals(audit.action())) {
+                return audit;
+            }
+        }
+        return null;
+    }
+
+    private String auditId(String productCode) {
+        return productCode + AUDIT_ID_SUFFIX;
+    }
+
+    private String requestOperator(TicketProductAuditActionRequest request) {
+        return normalizeOperator(request == null ? null : request.operator());
+    }
+
+    private String requestRemark(TicketProductAuditActionRequest request, String defaultRemark) {
+        return defaultText(request == null ? null : request.remark(), defaultRemark);
     }
 
     private String generateProductCode() {

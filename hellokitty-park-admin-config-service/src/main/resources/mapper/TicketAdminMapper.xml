@@ -408,6 +408,7 @@
     <update id="updateProductStatus">
         UPDATE admin_ticket_product
            SET publish_status = #{publishStatus},
+               audit_records = CAST(#{auditRecords} AS jsonb),
                operator_name = #{operator},
                updated_by = #{operator},
                updated_at = #{now},

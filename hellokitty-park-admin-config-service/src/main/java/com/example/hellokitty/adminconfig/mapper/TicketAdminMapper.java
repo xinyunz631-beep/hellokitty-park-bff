@@ -87,6 +87,7 @@ public interface TicketAdminMapper {
     int updateProductStatus(
             @Param("productCode") String productCode,
             @Param("publishStatus") String publishStatus,
+            @Param("auditRecords") String auditRecords,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
     );

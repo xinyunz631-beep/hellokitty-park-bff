@@ -414,6 +414,11 @@
 | 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
 | 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
 | 票务商品 | PATCH | `/api/admin-config/ticket/products/{id}/status` | `{ "publishStatus": "pendingReview", "operator": "admin" }` | `TicketProductView` | 提交审核、审核通过、下线或归档 |
+| 票务审核 | POST | `/api/admin-config/ticket/products/{id}/submit-review` | `{ "operator": "admin", "remark": "提交审核" }` | `TicketProductView` | 独立提交发布审核路径，推进 `pendingReview` 并追加 `auditRecords` |
+| 票务审核 | GET | `/api/admin-config/ticket/audits` | query `keyword?`, `auditStatus=pending/approved/rejected/offline/archived/draft?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductAuditView>` | 查询票务发布审核队列，返回商品、检查项、提交人、审核人和驳回原因 |
+| 票务审核 | GET | `/api/admin-config/ticket/audits/{auditId}` | path `auditId`，兼容 `productCode` | `TicketProductAuditView` | 查询审核详情和商品完整检查项 |
+| 票务审核 | POST | `/api/admin-config/ticket/audits/{auditId}/approve` | `{ "operator": "admin", "remark": "审核通过" }` | `TicketProductView` | 仅待审核商品可通过，通过后进入 `published` 并追加审核流水 |
+| 票务审核 | POST | `/api/admin-config/ticket/audits/{auditId}/reject` | `{ "operator": "admin", "remark": "驳回原因" }` | `TicketProductView` | 仅待审核商品可驳回，驳回后回到 `draft` 并记录驳回原因 |
 | 库存日历 | GET | `/api/admin-config/ticket/inventory` | query `productId?`, `skuId?`, `startDate?`, `endDate?`, `publishStatus?`, `saleStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInventoryDayView>` | 查询库存和价格日历；未持久化日期会按商品票种合成默认日历行 |
 | 库存日历 | PUT | `/api/admin-config/ticket/inventory/{id}` | `TicketInventoryDayUpdateRequest` | `TicketInventoryDayView` | 编辑单日票价、总库存、安全线、发布状态和售卖状态 |
 | 库存日历 | POST | `/api/admin-config/ticket/inventory/batch` | `TicketInventoryBatchUpdateRequest` | `{ updatedCount, skippedCount, failedItems[] }` | 批量更新已存在库存日历记录；不存在或无更新字段的项计入 skipped，不做假成功 |
@@ -436,7 +441,8 @@
 - 票码实例接口读取 `admin_ticket_instance`；`status` 支持 `unused/used/partiallyUsed/refunded/voided/expired`，列表和详情默认只返回脱敏会员、持有人手机号和证件展示字段。
 - 票码作废必须提交 `reason`，后端写入操作流水，`operationType=void`；补发写入 `operationType=resend`，只记录补发动作，不伪造三方短信、模板消息或文件触达成功。
 - 票码作废仅允许 `unused/partiallyUsed`，其他状态返回 `ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID`；票码不存在返回 `ADMIN_TICKET_INSTANCE_NOT_FOUND`。
-- 本轮 P1 不做：票务审核流 `submit-review/audits/approve/reject`、原生票务核销流水 `/ticket/verifications`、票务商品结构化字段深度落库。
+- `TicketProductAuditView.auditId` 形如 `{productCode}_AUDIT`；`checks[]` 包含 `basic/sku/channel/traveler/zhiyoubao/inventory`，状态为 `passed/failed`，用于发布审核页直接展示阻断项。
+- 原生票务核销流水 `/ticket/verifications` 已可读，票务商品结构化字段深度落库继续按后续业务批次推进。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
 
 ### 商城中心
