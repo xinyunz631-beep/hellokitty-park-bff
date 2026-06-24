@@ -407,8 +407,57 @@ public class BffOrderAftersaleService {
         Map<String, String> context = order == null ? null : order.context();
         return firstText(
                 text(context == null ? null : context.get("aftersaleFailureReason")),
-                text(context == null ? null : context.get("thirdPartyFailureReason"))
+                text(context == null ? null : context.get("thirdPartyFailureReason")),
+                resolveTicketVoucherFailureReason(order)
         );
+    }
+
+    private String resolveTicketVoucherFailureReason(OrderView order) {
+        if (order == null || order.ticketVouchers() == null || order.ticketVouchers().isEmpty()) {
+            return "";
+        }
+        for (Map<String, Object> voucher : order.ticketVouchers()) {
+            if (voucher == null || voucher.isEmpty()) {
+                continue;
+            }
+            String failureReason = normalizeFailureReasonText(firstText(
+                    text(voucher.get("description")),
+                    text(voucher.get("message")),
+                    text(voucher.get("error")),
+                    text(voucher.get("detail")),
+                    text(voucher.get("reason")),
+                    resolveTicketVoucherRawFieldText(voucher, "description"),
+                    resolveTicketVoucherRawFieldText(voucher, "message"),
+                    resolveTicketVoucherRawFieldText(voucher, "error"),
+                    resolveTicketVoucherRawFieldText(voucher, "detail"),
+                    resolveTicketVoucherRawFieldText(voucher, "reason"),
+                    resolveTicketVoucherRawFieldText(voucher, "msg")
+            ));
+            if (StringUtils.hasText(failureReason)) {
+                return failureReason;
+            }
+        }
+        return "";
+    }
+
+    private String resolveTicketVoucherRawFieldText(Map<String, Object> voucher, String key) {
+        Object rawFields = voucher == null ? null : voucher.get("rawFields");
+        if (!(rawFields instanceof Map<?, ?> fields)) {
+            return "";
+        }
+        Object value = fields.get(key);
+        return text(value);
+    }
+
+    private String normalizeFailureReasonText(String value) {
+        String normalized = firstText(value);
+        if (!StringUtils.hasText(normalized)) {
+            return "";
+        }
+        return normalized
+                .replace("下单失败：下单失败：", "下单失败：")
+                .replace("出票失败：出票失败：", "出票失败：")
+                .trim();
     }
 
     private String resolveMallAftersaleServiceNo(OrderView order) {

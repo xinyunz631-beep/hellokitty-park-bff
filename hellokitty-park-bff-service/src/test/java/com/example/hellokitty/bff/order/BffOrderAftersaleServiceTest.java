@@ -179,6 +179,76 @@ class BffOrderAftersaleServiceTest {
         verify(orderClient).detail("TKT20260624162713B9581520", "external-user-1");
     }
 
+    @Test
+    void progressShouldFallbackToTicketVoucherRawFailureReasonWhenContextMissing() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = new BffOrderAftersaleService(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView failedTicketRefund = new OrderView(
+                "TKT2026062419294733697586",
+                "external-user-1",
+                "TICKET",
+                "REFUNDED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "refunded",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "refundNo", "RF20260624192959B8ABFC75"
+                ),
+                List.of(new OrderItemView(
+                        "1",
+                        "11150",
+                        "TICKET",
+                        "六月当日成人票（2026）",
+                        "category-1",
+                        "brand-1",
+                        1L,
+                        1,
+                        1L,
+                        Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
+                )),
+                List.of(Map.of(
+                        "source", "ZHIYOUBAO",
+                        "ticketStatus", "FAILED",
+                        "rawFields", Map.of(
+                                "description", "下单失败：下单失败：非法的身份证号:430281200103037882",
+                                "transactionName", "SEND_CODE_RES"
+                        )
+                )),
+                OffsetDateTime.parse("2026-06-24T19:29:58+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:59:47+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:29:47+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:29:59+08:00")
+        );
+        when(orderClient.detail("TKT2026062419294733697586", "external-user-1"))
+                .thenReturn(ApiResponse.ok(failedTicketRefund));
+
+        AftersaleProgressData data = service.progress(
+                user,
+                "TKT2026062419294733697586",
+                null,
+                "用户在小程序提交退款申请"
+        );
+
+        assertThat(data.reasonText()).isEqualTo("下单失败：非法的身份证号:430281200103037882");
+        assertThat(data.progress().getFirst().detailText())
+                .isEqualTo("失败原因：下单失败：非法的身份证号:430281200103037882");
+        verify(orderClient).detail("TKT2026062419294733697586", "external-user-1");
+    }
+
     private AuthenticatedUser authenticatedUser() {
         return new AuthenticatedUser(
                 "subject-1",
