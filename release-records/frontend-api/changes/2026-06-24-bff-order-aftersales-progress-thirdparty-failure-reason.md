@@ -51,3 +51,25 @@
   - `park_order_fulfillment.error_message = 下单失败：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票`
   - `park_order_status_event.event_type in (FULFILLMENT_FAILED, AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED, ZHIYOUBAO_TICKET_ISSUE_FAILED)`
   - `park_order_refund.thirdparty_payload.thirdparty.error = 下单失败：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票`
+
+## 发布与验证
+
+- 代码提交：`e07a73f fix(multi): 修复售后进度优先显示三方失败原因`
+- 发布模块：`order,bff`
+- 发布方式：服务器侧 Jenkins job shell fallback
+- 健康检查：
+  - `GET /bff/actuator/health` -> `200 UP`
+  - `traceId=053f5df0f799448aab7013831e191521`
+- 真实登录态样本：
+  1. 智游宝出票失败自动退款单
+     - `GET /api/bff/orders/TKT20260624162713B9581520/aftersales/progress?reasonText=用户在小程序提交退款申请`
+     - 返回 `200 success=true`
+     - `reasonText=下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票`
+     - 首步进度文案：`失败原因：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票`
+     - `traceId=4bb2247f05fd476398830eac6c22ab70`
+  2. 深大补偿跳过退款单
+     - `GET /api/bff/orders/HTL20260622012328B1012791/aftersales/progress?reasonText=用户在小程序提交退款申请`
+     - 返回 `200 success=true`
+     - `reasonText=深大未找到酒店测试商品编码，原单未入账，退款深大补偿跳过`
+     - 首步进度文案：`失败原因：深大未找到酒店测试商品编码，原单未入账，退款深大补偿跳过`
+     - `traceId=ad684d0c7e9f4535a9b9e10930de5c30`
