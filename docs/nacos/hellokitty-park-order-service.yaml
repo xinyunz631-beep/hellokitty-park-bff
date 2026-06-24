@@ -1,0 +1,10 @@
+# Copy this block into Nacos Data ID: hellokitty-park-order-service.yaml
+# Keep environment-specific values in Nacos or environment variables.
+
+hellokitty:
+  order:
+    shenda:
+      # 默认深大场所编码。订单上下文存在 shendaLocationCode/locationCode/storeCode/merchantId 时优先使用上下文。
+      default-location-code: ${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}
+      # 默认深大仓库编码。订单上下文或商品属性存在 shendaStorageCode/storageCode/warehouseId 时优先使用上下文。
+      default-storage-code: ${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}

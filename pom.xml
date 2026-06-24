@@ -20,7 +20,7 @@
 
     <modules>
         <module>hellokitty-park-common</module>
-        <module>hellokitty-park-thirdparty-api</module>
+        <module>hellokitty-park-thirdparty-service</module>
         <module>hellokitty-park-order-service</module>
         <module>hellokitty-park-promotion-service</module>
         <module>hellokitty-park-member-service</module>

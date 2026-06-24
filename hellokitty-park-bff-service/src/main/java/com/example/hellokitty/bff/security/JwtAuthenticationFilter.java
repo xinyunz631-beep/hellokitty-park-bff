@@ -69,10 +69,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            AuthenticatedUser user = jwtTokenService.parse(authorization.substring(BEARER_PREFIX.length()));
-            if (tokenStore.isBlacklisted(user.tokenId())) {
+            ParsedAccessToken accessToken = jwtTokenService.parse(authorization.substring(BEARER_PREFIX.length()));
+            if (tokenStore.isBlacklisted(accessToken.tokenId())) {
                 throw new BizException("AUTH_TOKEN_LOGGED_OUT", "登录令牌已登出");
             }
+            RefreshTokenSession session = tokenStore.findAccessTokenSession(accessToken.tokenId())
+                    .orElseThrow(() -> new BizException("AUTH_TOKEN_SESSION_EXPIRED", "登录令牌会话已过期"));
+            AuthenticatedUser user = new AuthenticatedUser(
+                    session.subject(),
+                    session.platform(),
+                    session.externalUserId(),
+                    session.appId(),
+                    accessToken.tokenId(),
+                    accessToken.expiresAt()
+            );
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                     user,
                     null,

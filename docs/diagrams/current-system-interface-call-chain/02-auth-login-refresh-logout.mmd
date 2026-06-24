@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序
+    participant BFF as bff-service AuthController
+    participant Auth as MiniProgramAuthService
+    participant WxAli as 微信/支付宝登录接口
+    participant JWT as JwtTokenService
+    participant Redis as AuthTokenStore(Redis)
+
+    MP->>BFF: POST /api/bff/auth/mini-program/login(code, platform, appId)
+    BFF->>Auth: login()
+    Auth->>WxAli: exchangeCode()
+    WxAli-->>Auth: openId/unionId/userId
+    Auth->>JWT: 签发 accessToken
+    Auth->>Redis: 保存 refreshToken + signSecret
+    Auth-->>BFF: AuthTokenResponse
+    BFF-->>MP: accessToken/refreshToken/signSecret
+
+    MP->>BFF: POST /api/bff/auth/refresh(refreshToken)
+    BFF->>Redis: 校验并删除旧 refreshToken
+    BFF->>JWT: 签发新 accessToken
+    BFF->>Redis: 保存新 refreshToken + signSecret
+    BFF-->>MP: 新令牌
+
+    MP->>BFF: POST /api/bff/auth/logout
+    BFF->>Redis: 删除 refreshToken/signSecret，拉黑 accessToken jti
+    BFF-->>MP: OK

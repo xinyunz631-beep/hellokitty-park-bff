@@ -2,6 +2,12 @@ package com.example.hellokitty.pay.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
 /**
  * 支付服务配置。
  */
@@ -14,6 +20,8 @@ public class PayProperties {
     private boolean mockEnabled = true;
 
     private Wechat wechat = new Wechat();
+
+    private Map<String, Wechat> scenes = new LinkedHashMap<>();
 
     private Alipay alipay = new Alipay();
 
@@ -35,6 +43,14 @@ public class PayProperties {
         this.wechat = wechat;
     }
 
+    public Map<String, Wechat> getScenes() {
+        return scenes;
+    }
+
+    public void setScenes(Map<String, Wechat> scenes) {
+        this.scenes = scenes;
+    }
+
     public Alipay getAlipay() {
         return alipay;
     }
@@ -49,6 +65,27 @@ public class PayProperties {
 
     public void setOrderMq(OrderMq orderMq) {
         this.orderMq = orderMq;
+    }
+
+    public Wechat resolveWechat(String sceneType) {
+        String normalized = normalizeSceneType(sceneType);
+        if (!normalized.isEmpty() && scenes != null && scenes.containsKey(normalized)) {
+            return wechat.merge(scenes.get(normalized));
+        }
+        return wechat;
+    }
+
+    public List<Wechat> wechatCandidates() {
+        List<Wechat> candidates = new ArrayList<>();
+        candidates.add(wechat);
+        if (scenes != null) {
+            scenes.values().forEach(sceneWechat -> candidates.add(wechat.merge(sceneWechat)));
+        }
+        return candidates;
+    }
+
+    private String normalizeSceneType(String sceneType) {
+        return sceneType == null ? "" : sceneType.trim().toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -68,7 +105,7 @@ public class PayProperties {
 
         private String apiV3Key = "";
 
-        private String notifyUrl = "http://localhost:8084/api/pay/callback/wechat";
+        private String notifyUrl = "";
 
         public String getAppId() {
             return appId;
@@ -124,6 +161,25 @@ public class PayProperties {
 
         public void setNotifyUrl(String notifyUrl) {
             this.notifyUrl = notifyUrl;
+        }
+
+        private Wechat merge(Wechat override) {
+            if (override == null) {
+                return this;
+            }
+            Wechat merged = new Wechat();
+            merged.setAppId(firstText(override.getAppId(), appId));
+            merged.setMchId(firstText(override.getMchId(), mchId));
+            merged.setMerchantSerialNumber(firstText(override.getMerchantSerialNumber(), merchantSerialNumber));
+            merged.setPrivateKey(firstText(override.getPrivateKey(), privateKey));
+            merged.setPrivateKeyPath(firstText(override.getPrivateKeyPath(), privateKeyPath));
+            merged.setApiV3Key(firstText(override.getApiV3Key(), apiV3Key));
+            merged.setNotifyUrl(firstText(override.getNotifyUrl(), notifyUrl));
+            return merged;
+        }
+
+        private String firstText(String candidate, String fallback) {
+            return candidate == null || candidate.isBlank() ? fallback : candidate;
         }
     }
 

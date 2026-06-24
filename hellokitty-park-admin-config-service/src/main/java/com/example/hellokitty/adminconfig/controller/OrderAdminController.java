@@ -1,0 +1,405 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.service.OrderAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+/**
+ * 管理平台订单中心和数据分析接口。
+ */
+@Tag(name = "后台订单中心和数据分析")
+@RestController
+@RequestMapping("/api/admin-config")
+public class OrderAdminController {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderAdminController.class);
+
+    private final OrderAdminService orderAdminService;
+
+    public OrderAdminController(OrderAdminService orderAdminService) {
+        this.orderAdminService = orderAdminService;
+    }
+
+    @GetMapping("/orders")
+    @Operation(summary = "分页查询跨业态订单", description = "返回前端 OrderRecord 字段形状，订单主数据来自 park_order。")
+    @RateLimited(resource = "admin-config-http-order-list")
+    public ApiResponse<PageResult<Map<String, Object>>> orders(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String orderStatus,
+            @RequestParam(required = false) String channel,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询后台订单 keyword={} businessType={} orderStatus={} channel={} startAt={} endAt={} page={} size={}",
+                keyword, businessType, orderStatus, channel, startAt, endAt, resolvedPage, resolvedSize);
+        return ApiResponse.ok(orderAdminService.orders(
+                keyword,
+                businessType,
+                orderStatus,
+                channel,
+                startAt,
+                endAt,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @GetMapping("/orders/aftersales")
+    @Operation(summary = "分页查询售后记录", description = "返回前端 AftersaleRecord 字段形状。")
+    @RateLimited(resource = "admin-config-http-order-aftersale-list")
+    public ApiResponse<PageResult<Map<String, Object>>> aftersales(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String aftersaleType,
+            @RequestParam(required = false) String aftersaleStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询后台售后 keyword={} businessType={} type={} status={}", keyword, businessType, aftersaleType, aftersaleStatus);
+        return ApiResponse.ok(orderAdminService.aftersales(
+                keyword,
+                businessType,
+                aftersaleType,
+                aftersaleStatus,
+                startAt,
+                endAt,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PatchMapping("/orders/aftersales/{id}/audit")
+    @Operation(summary = "审核售后记录", description = "更新售后状态、核准金额、退款方式和处理进度。")
+    @RateLimited(resource = "admin-config-http-order-aftersale-audit")
+    public ApiResponse<Map<String, Object>> auditAftersale(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("审核后台售后 id={}", id);
+        return ApiResponse.ok(orderAdminService.auditAftersale(id, request));
+    }
+
+    @GetMapping("/orders/logistics")
+    @Operation(summary = "分页查询物流处理记录", description = "返回前端 OrderLogisticsRecord 字段形状。")
+    @RateLimited(resource = "admin-config-http-order-logistics-list")
+    public ApiResponse<PageResult<Map<String, Object>>> logistics(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String statusText,
+            @RequestParam(required = false) String logisticsStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询后台物流 keyword={} businessType={} statusText={} logisticsStatus={}",
+                keyword, businessType, statusText, logisticsStatus);
+        return ApiResponse.ok(orderAdminService.logistics(
+                keyword,
+                businessType,
+                statusText,
+                logisticsStatus,
+                startAt,
+                endAt,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PatchMapping("/orders/logistics/{id}")
+    @Operation(summary = "处理物流记录", description = "更新承运商、运单、物流状态、签收时间和异常备注。")
+    @RateLimited(resource = "admin-config-http-order-logistics-update")
+    public ApiResponse<Map<String, Object>> updateLogistics(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("处理后台物流 id={}", id);
+        return ApiResponse.ok(orderAdminService.updateLogistics(id, request));
+    }
+
+    @GetMapping("/orders/reviews")
+    @Operation(summary = "分页查询评价审核记录", description = "返回前端 OrderReviewRecord 字段形状。")
+    @RateLimited(resource = "admin-config-http-order-review-list")
+    public ApiResponse<PageResult<Map<String, Object>>> reviews(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String reviewStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询后台评价 keyword={} businessType={} reviewStatus={}", keyword, businessType, reviewStatus);
+        return ApiResponse.ok(orderAdminService.reviews(keyword, businessType, reviewStatus, startAt, endAt, resolvedPage, resolvedSize));
+    }
+
+    @PatchMapping("/orders/reviews/{id}/status")
+    @Operation(summary = "更新评价展示状态", description = "支持展示、屏蔽和待审核状态。")
+    @RateLimited(resource = "admin-config-http-order-review-status")
+    public ApiResponse<Map<String, Object>> updateReview(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("更新后台评价状态 id={}", id);
+        return ApiResponse.ok(orderAdminService.updateReview(id, request));
+    }
+
+    @GetMapping("/orders/workbench")
+    @Operation(summary = "查询订单处理工作台", description = "按时间窗口聚合待支付、售后、履约、评价和风险待办。")
+    @RateLimited(resource = "admin-config-http-order-workbench")
+    public ApiResponse<Map<String, Object>> workbench(
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String channel
+    ) {
+        log.info("查询订单工作台 startAt={} endAt={} businessType={} channel={}", startAt, endAt, businessType, channel);
+        return ApiResponse.ok(orderAdminService.workbench(startAt, endAt, businessType, channel));
+    }
+
+    @GetMapping("/orders/{id}/timeline")
+    @Operation(summary = "查询订单统一时间线", description = "聚合订单状态、支付、退款、售后、物流、评价和履约事件。")
+    @RateLimited(resource = "admin-config-http-order-timeline")
+    public ApiResponse<Map<String, Object>> timeline(@PathVariable String id) {
+        log.info("查询订单时间线 id={}", id);
+        return ApiResponse.ok(orderAdminService.timeline(id));
+    }
+
+    @PostMapping("/orders/{id}/remark")
+    @Operation(summary = "新增订单运营备注", description = "基于 park_order.remark 写入最新运营备注；标签历史需后续订单备注表支持。")
+    @RateLimited(resource = "admin-config-http-order-remark")
+    public ApiResponse<Map<String, Object>> addRemark(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("新增订单备注 id={}", id);
+        return ApiResponse.ok(orderAdminService.addRemark(id, request));
+    }
+
+    @PatchMapping("/orders/{id}/risk")
+    @Operation(summary = "处理订单风险", description = "当前无订单风险落库表，接口返回明确业务错误避免伪造处理成功。")
+    @RateLimited(resource = "admin-config-http-order-risk")
+    public ApiResponse<Map<String, Object>> updateRisk(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("处理订单风险 id={}", id);
+        return ApiResponse.ok(orderAdminService.updateRisk(id, request));
+    }
+
+    @GetMapping("/orders/risks")
+    @Operation(summary = "分页查询订单风险记录", description = "读取 admin_order_risk，支持风险等级、处理状态和时间范围筛选。")
+    @RateLimited(resource = "admin-config-http-order-risk-list")
+    public ApiResponse<PageResult<Map<String, Object>>> risks(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String riskLevel,
+            @RequestParam(required = false) String riskStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询订单风险 keyword={} businessType={} riskLevel={} riskStatus={}",
+                keyword, businessType, riskLevel, riskStatus);
+        return ApiResponse.ok(orderAdminService.risks(
+                keyword,
+                businessType,
+                riskLevel,
+                riskStatus,
+                startAt,
+                endAt,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PatchMapping("/orders/risks/{riskId}")
+    @Operation(summary = "处理订单风险记录", description = "更新 admin_order_risk 的处理状态、处理人和处理说明，并返回更新后记录。")
+    @RateLimited(resource = "admin-config-http-order-risk-update")
+    public ApiResponse<Map<String, Object>> updateRiskRecord(
+            @PathVariable String riskId,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("处理订单风险记录 riskId={}", riskId);
+        return ApiResponse.ok(orderAdminService.updateRiskRecord(riskId, request));
+    }
+
+    @GetMapping("/orders/reconciliation")
+    @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-list")
+    public ApiResponse<PageResult<Map<String, Object>>> reconciliation(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String channel,
+            @RequestParam(required = false) String paymentStatus,
+            @RequestParam(required = false) String refundStatus,
+            @RequestParam(required = false) String reconciliationStatus,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询订单对账 keyword={} businessType={} channel={} startAt={} endAt={}",
+                keyword, businessType, channel, startAt, endAt);
+        return ApiResponse.ok(orderAdminService.reconciliation(
+                keyword,
+                businessType,
+                channel,
+                paymentStatus,
+                refundStatus,
+                reconciliationStatus,
+                startAt,
+                endAt,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PostMapping("/orders/reconciliation/export")
+    @Operation(summary = "创建订单对账导出任务", description = "接收 filters、columns 和 exportFormat，创建 queued 导出任务记录。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export")
+    public ApiResponse<Map<String, Object>> createReconciliationExport(
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("创建订单对账导出任务");
+        return ApiResponse.ok(orderAdminService.createReconciliationExport(request));
+    }
+
+    @GetMapping("/orders/reconciliation/export-tasks")
+    @Operation(summary = "分页查询订单对账导出任务", description = "读取 admin_order_export_task，支持任务状态和创建时间范围筛选。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-list")
+    public ApiResponse<PageResult<Map<String, Object>>> reconciliationExportTasks(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询订单对账导出任务 keyword={} status={}", keyword, status);
+        return ApiResponse.ok(orderAdminService.reconciliationExportTasks(keyword, status, startAt, endAt, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/orders/reconciliation/export-tasks/{taskId}/download")
+    @Operation(summary = "下载订单对账导出任务", description = "查询导出任务下载地址；任务未生成下载地址时返回可读业务错误。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-download")
+    public ApiResponse<Map<String, Object>> downloadReconciliationExportTask(@PathVariable String taskId) {
+        log.info("下载订单对账导出任务 taskId={}", taskId);
+        return ApiResponse.ok(orderAdminService.downloadReconciliationExportTask(taskId));
+    }
+
+    @GetMapping("/orders/fulfillment/ticket-verifications")
+    @Operation(summary = "分页查询票务履约核销记录", description = "基于 park_order_fulfillment 返回票务履约状态和券码。")
+    @RateLimited(resource = "admin-config-http-order-ticket-verification-list")
+    public ApiResponse<PageResult<Map<String, Object>>> ticketVerifications(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票务履约核销 keyword={} status={} startAt={} endAt={}", keyword, status, startAt, endAt);
+        return ApiResponse.ok(orderAdminService.ticketVerifications(keyword, status, startAt, endAt, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/orders/fulfillment/hotel-stays")
+    @Operation(summary = "分页查询酒店入住履约", description = "基于酒店订单明细属性返回住离店履约记录。")
+    @RateLimited(resource = "admin-config-http-order-hotel-stay-list")
+    public ApiResponse<PageResult<Map<String, Object>>> hotelStays(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String stayStatus,
+            @RequestParam(required = false) String checkInDate,
+            @RequestParam(required = false) String checkOutDate,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询酒店入住履约 keyword={} stayStatus={} checkInDate={} checkOutDate={}",
+                keyword, stayStatus, checkInDate, checkOutDate);
+        return ApiResponse.ok(orderAdminService.hotelStays(
+                keyword,
+                stayStatus,
+                checkInDate,
+                checkOutDate,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @GetMapping("/orders/{id}")
+    @Operation(summary = "查询订单详情", description = "id 支持 orderNo 或数据库 id。")
+    @RateLimited(resource = "admin-config-http-order-detail")
+    public ApiResponse<Map<String, Object>> order(@PathVariable String id) {
+        log.info("查询后台订单详情 id={}", id);
+        return ApiResponse.ok(orderAdminService.order(id));
+    }
+
+    @GetMapping("/analytics/insights")
+    @Operation(summary = "查询数据分析洞察", description = "返回实时分析、转化漏斗和会员洞察字段形状。")
+    @RateLimited(resource = "admin-config-http-analytics-insight-list")
+    public ApiResponse<PageResult<Map<String, Object>>> analyticsInsights(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String status
+    ) {
+        log.info("查询数据分析洞察 keyword={} category={} status={}", keyword, category, status);
+        return ApiResponse.ok(orderAdminService.analyticsInsights(keyword, category, status));
+    }
+}

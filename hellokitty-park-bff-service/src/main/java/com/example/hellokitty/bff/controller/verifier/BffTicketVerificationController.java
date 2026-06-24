@@ -1,0 +1,114 @@
+package com.example.hellokitty.bff.controller.verifier;
+
+import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import feign.FeignException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 商米快速通票码核销 BFF 入口。
+ */
+@Tag(name = "BFF 商米票码核销接口", description = "商米设备以设备号作为交易员调用后端本地快速通票码核销链路")
+@RestController
+@RequestMapping("/api/bff/verifier/ticket-verifications")
+public class BffTicketVerificationController {
+
+    private static final Logger log = LoggerFactory.getLogger(BffTicketVerificationController.class);
+
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final AdminConfigClient adminConfigClient;
+
+    private final ObjectMapper objectMapper;
+
+    public BffTicketVerificationController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
+        this.adminConfigClient = adminConfigClient;
+        this.objectMapper = objectMapper;
+    }
+
+    @PostMapping("/verify")
+    @Operation(summary = "商米设备核销票码", description = "APK 传入快速通票码和设备号，由后端核销本地票码并同步本地订单履约状态。")
+    @RateLimited(resource = "bff-verifier-ticket-verify")
+    public ApiResponse<BffCouponVerificationResponse> verify(
+            @Valid @RequestBody BffVerifyCouponRequest request
+    ) {
+        log.info("bff.verifier.ticket.verify ticketNo={} deviceNo={}",
+                maskTicketCode(request.couponCode()), request.deviceNo());
+        try {
+            return adminConfigClient.verifyTicket(request);
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "BFF_VERIFIER_TICKET_VERIFY_FAILED", "票码核销服务暂不可用");
+        }
+    }
+
+    @GetMapping
+    @Operation(summary = "查询设备票码核销记录", description = "按商米设备号查询后端保存的快速通票码核销记录。")
+    public ApiResponse<List<BffCouponVerificationResponse>> records(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "100") int pageSize,
+            @RequestParam String deviceNo
+    ) {
+        log.info("bff.verifier.ticket.records deviceNo={} page={} pageSize={}", deviceNo, page, pageSize);
+        try {
+            return adminConfigClient.ticketVerificationRecords(page, pageSize, deviceNo);
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "BFF_VERIFIER_TICKET_RECORDS_FAILED", "票码核销记录服务暂不可用");
+        }
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), fallbackCode);
+            String message = firstText(asString(response.get("message")), fallbackMessage);
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private String maskTicketCode(String ticketCode) {
+        if (ticketCode == null || ticketCode.length() <= 6) {
+            return "***";
+        }
+        return ticketCode.substring(0, 3) + "***" + ticketCode.substring(ticketCode.length() - 3);
+    }
+}

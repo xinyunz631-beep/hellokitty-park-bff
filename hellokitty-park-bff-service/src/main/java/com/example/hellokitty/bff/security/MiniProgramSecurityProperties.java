@@ -18,6 +18,10 @@ public class MiniProgramSecurityProperties {
     private List<String> publicPaths = new ArrayList<>(List.of(
             "/api/bff/auth/mini-program/login",
             "/api/bff/auth/refresh",
+            "/api/bff/verifier/coupon-verifications",
+            "/api/bff/verifier/coupon-verifications/**",
+            "/api/bff/verifier/ticket-verifications",
+            "/api/bff/verifier/ticket-verifications/**",
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
@@ -132,6 +136,16 @@ public class MiniProgramSecurityProperties {
 
         private List<String> protectedPaths = new ArrayList<>(List.of("/api/bff/**"));
 
+        private List<String> excludedPaths = new ArrayList<>(List.of(
+                "/api/bff/files/images",
+                "/api/bff/orders/confirm",
+                "/api/bff/orders",
+                "/api/bff/orders/*/pay",
+                "/api/bff/orders/*/confirm-receive",
+                "/api/bff/pay/prepay",
+                "/api/bff/tickets/products/calendar-batch"
+        ));
+
         public boolean isEnabled() {
             return enabled;
         }
@@ -163,6 +177,14 @@ public class MiniProgramSecurityProperties {
         public void setProtectedPaths(List<String> protectedPaths) {
             this.protectedPaths = protectedPaths;
         }
+
+        public List<String> getExcludedPaths() {
+            return excludedPaths;
+        }
+
+        public void setExcludedPaths(List<String> excludedPaths) {
+            this.excludedPaths = excludedPaths;
+        }
     }
 
     /**
@@ -170,7 +192,7 @@ public class MiniProgramSecurityProperties {
      */
     public static class MiniProgram {
 
-        private boolean mockEnabled = true;
+        private boolean mockEnabled = false;
 
         private Wechat wechat = new Wechat();
 
@@ -212,6 +234,10 @@ public class MiniProgramSecurityProperties {
 
         private String code2SessionUrl = "https://api.weixin.qq.com/sns/jscode2session";
 
+        private String stableAccessTokenUrl = "https://api.weixin.qq.com/cgi-bin/stable_token";
+
+        private String phoneNumberUrl = "https://api.weixin.qq.com/wxa/business/getuserphonenumber";
+
         public String getAppId() {
             return appId;
         }
@@ -235,6 +261,22 @@ public class MiniProgramSecurityProperties {
         public void setCode2SessionUrl(String code2SessionUrl) {
             this.code2SessionUrl = code2SessionUrl;
         }
+
+        public String getStableAccessTokenUrl() {
+            return stableAccessTokenUrl;
+        }
+
+        public void setStableAccessTokenUrl(String stableAccessTokenUrl) {
+            this.stableAccessTokenUrl = stableAccessTokenUrl;
+        }
+
+        public String getPhoneNumberUrl() {
+            return phoneNumberUrl;
+        }
+
+        public void setPhoneNumberUrl(String phoneNumberUrl) {
+            this.phoneNumberUrl = phoneNumberUrl;
+        }
     }
 
     /**
@@ -245,6 +287,12 @@ public class MiniProgramSecurityProperties {
         private String appId = "";
 
         private String privateKey = "";
+
+        private String encryptKey = "";
+
+        private String alipayPublicKey = "";
+
+        private String signType = "RSA2";
 
         private String gatewayUrl = "https://openapi.alipay.com/gateway.do";
 
@@ -262,6 +310,30 @@ public class MiniProgramSecurityProperties {
 
         public void setPrivateKey(String privateKey) {
             this.privateKey = privateKey;
+        }
+
+        public String getEncryptKey() {
+            return encryptKey;
+        }
+
+        public void setEncryptKey(String encryptKey) {
+            this.encryptKey = encryptKey;
+        }
+
+        public String getAlipayPublicKey() {
+            return alipayPublicKey;
+        }
+
+        public void setAlipayPublicKey(String alipayPublicKey) {
+            this.alipayPublicKey = alipayPublicKey;
+        }
+
+        public String getSignType() {
+            return signType;
+        }
+
+        public void setSignType(String signType) {
+            this.signType = signType;
         }
 
         public String getGatewayUrl() {

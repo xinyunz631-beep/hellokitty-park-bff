@@ -13,3 +13,6 @@ outputs/
 # Local-only production access notes. These files may contain plaintext credentials.
 docs/ops/*.local.md
 docs/ops/*.local.conf
+__pycache__/
+*.pyc
+ops/alerting/*.env

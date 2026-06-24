@@ -1,0 +1,238 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
+import com.example.hellokitty.adminconfig.service.TicketAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+/**
+ * 管理平台票务中心接口。
+ */
+@Tag(name = "后台票务中心")
+@RestController
+@RequestMapping("/api/admin-config/ticket")
+public class TicketAdminController {
+
+    private static final Logger log = LoggerFactory.getLogger(TicketAdminController.class);
+
+    private final TicketAdminService ticketAdminService;
+
+    public TicketAdminController(TicketAdminService ticketAdminService) {
+        this.ticketAdminService = ticketAdminService;
+    }
+
+    @GetMapping("/products")
+    @Operation(summary = "分页查询票务商品", description = "返回门票、年卡、套票、渠道票完整配置。")
+    @RateLimited(resource = "admin-config-http-ticket-product-list")
+    public ApiResponse<PageResult<TicketProductView>> products(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String categorySection,
+            @RequestParam(required = false) String channel,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票务商品 keyword={} publishStatus={} productType={} categorySection={} channel={} page={} size={}",
+                keyword, publishStatus, productType, categorySection, channel, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.products(
+                keyword,
+                publishStatus,
+                productType,
+                categorySection,
+                channel,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @GetMapping("/products/{id}")
+    @Operation(summary = "查询票务商品详情", description = "id 支持 productCode 或数据库 id。")
+    @RateLimited(resource = "admin-config-http-ticket-product-detail")
+    public ApiResponse<TicketProductView> product(@PathVariable String id) {
+        log.info("查询票务商品详情 id={}", id);
+        return ApiResponse.ok(ticketAdminService.product(id));
+    }
+
+    @PostMapping("/products")
+    @Operation(summary = "新增票务商品", description = "保存商品基础、票种实名、渠道、核验和发布字段。")
+    @RateLimited(resource = "admin-config-http-ticket-product-create")
+    public ApiResponse<TicketProductView> createProduct(@Valid @RequestBody TicketProductUpsertRequest request) {
+        log.info("新增票务商品 productCode={} title={}", request.productCode(), request.title());
+        return ApiResponse.ok(ticketAdminService.createProduct(request));
+    }
+
+    @PutMapping("/products/{id}")
+    @Operation(summary = "编辑票务商品", description = "id 支持 productCode；请求体 productCode 作为最终保存编码。")
+    @RateLimited(resource = "admin-config-http-ticket-product-update")
+    public ApiResponse<TicketProductView> updateProduct(
+            @PathVariable String id,
+            @Valid @RequestBody TicketProductUpsertRequest request
+    ) {
+        log.info("编辑票务商品 pathId={} requestProductCode={}", id, request.productCode());
+        return ApiResponse.ok(ticketAdminService.updateProduct(id, request));
+    }
+
+    @PatchMapping("/products/{id}/status")
+    @Operation(summary = "变更票务商品发布状态", description = "支持 draft/pendingReview/published/offline/archived。")
+    @RateLimited(resource = "admin-config-http-ticket-product-status")
+    public ApiResponse<TicketProductView> updateProductStatus(
+            @PathVariable String id,
+            @Valid @RequestBody TicketProductStatusUpdateRequest request
+    ) {
+        log.info("变更票务商品状态 id={} publishStatus={}", id, request.publishStatus());
+        return ApiResponse.ok(ticketAdminService.updateProductStatus(id, request));
+    }
+
+    @GetMapping("/inventory")
+    @Operation(summary = "分页查询票务库存和价格日历", description = "按商品、票种、日期、发布状态和售卖状态查询。")
+    @RateLimited(resource = "admin-config-http-ticket-inventory-list")
+    public ApiResponse<PageResult<TicketInventoryDayView>> inventoryDays(
+            @RequestParam(required = false) String productId,
+            @RequestParam(required = false) String skuId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String saleStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票务库存日历 productId={} skuId={} startDate={} endDate={} page={} size={}",
+                productId, skuId, startDate, endDate, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.inventoryDays(
+                productId,
+                skuId,
+                startDate,
+                endDate,
+                publishStatus,
+                saleStatus,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @PutMapping("/inventory/{id}")
+    @Operation(summary = "编辑单日票务库存和价格", description = "id 使用库存日历返回的 id。")
+    @RateLimited(resource = "admin-config-http-ticket-inventory-update")
+    public ApiResponse<TicketInventoryDayView> updateInventoryDay(
+            @PathVariable String id,
+            @Valid @RequestBody TicketInventoryDayUpdateRequest request
+    ) {
+        log.info("编辑票务库存日历 id={} publishStatus={} saleStatus={}", id, request.publishStatus(), request.saleStatus());
+        return ApiResponse.ok(ticketAdminService.updateInventoryDay(id, request));
+    }
+
+    @PostMapping("/inventory/batch")
+    @Operation(summary = "批量更新票务库存和价格", description = "仅更新已存在库存日历记录，返回成功、跳过和失败明细。")
+    @RateLimited(resource = "admin-config-http-ticket-inventory-batch-update")
+    public ApiResponse<TicketInventoryBatchUpdateResponse> updateInventoryBatch(
+            @Valid @RequestBody TicketInventoryBatchUpdateRequest request
+    ) {
+        log.info("批量更新票务库存 itemCount={}", request == null ? 0 : request.safeItems().size());
+        return ApiResponse.ok(ticketAdminService.updateInventoryBatch(request));
+    }
+
+    @GetMapping("/instances")
+    @Operation(summary = "分页查询票码实例", description = "读取 admin_ticket_instance，支持票码、订单、商品和状态筛选。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-list")
+    public ApiResponse<PageResult<Map<String, Object>>> instances(
+            @RequestParam(required = false) String ticketNo,
+            @RequestParam(required = false) String orderNo,
+            @RequestParam(required = false) String productId,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票码实例 ticketNo={} orderNo={} productId={} status={}", ticketNo, orderNo, productId, status);
+        return ApiResponse.ok(ticketAdminService.instances(ticketNo, orderNo, productId, status, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/instances/{ticketNo}")
+    @Operation(summary = "查询票码实例详情", description = "读取票码实例详情和操作流水。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-detail")
+    public ApiResponse<Map<String, Object>> instance(@PathVariable String ticketNo) {
+        log.info("查询票码实例详情 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.instance(ticketNo));
+    }
+
+    @PostMapping("/instances/{ticketNo}/void")
+    @Operation(summary = "作废票码实例", description = "更新票码为 voided，清零剩余次数，并写入票码操作流水。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-void")
+    public ApiResponse<Map<String, Object>> voidInstance(
+            @PathVariable String ticketNo,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("作废票码实例 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.voidInstance(ticketNo, request));
+    }
+
+    @PostMapping("/instances/{ticketNo}/resend")
+    @Operation(summary = "补发票码实例", description = "记录补发时间和次数，并写入票码操作流水；不伪造三方文件或核销结果。")
+    @RateLimited(resource = "admin-config-http-ticket-instance-resend")
+    public ApiResponse<Map<String, Object>> resendInstance(@PathVariable String ticketNo) {
+        log.info("补发票码实例 ticketNo={}", ticketNo);
+        return ApiResponse.ok(ticketAdminService.resendInstance(ticketNo));
+    }
+
+    @GetMapping("/verifications")
+    @Operation(summary = "分页查询票码核销流水", description = "读取票码 verify 操作流水，支持票码、订单、商品和状态筛选。")
+    @RateLimited(resource = "admin-config-http-ticket-verification-list")
+    public ApiResponse<PageResult<Map<String, Object>>> verifications(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票码核销流水 keyword={} status={} page={} size={}", keyword, status, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.verifications(keyword, status, resolvedPage, resolvedSize));
+    }
+
+    @PostMapping("/verifications/manual")
+    @Operation(summary = "后台人工核销票码", description = "扣减票码剩余次数，更新票码状态，并写入 verify 操作流水。")
+    @RateLimited(resource = "admin-config-http-ticket-verification-manual")
+    public ApiResponse<Map<String, Object>> manualVerify(@RequestBody Map<String, Object> request) {
+        log.info("后台人工核销票码 ticketNo={} couponCode={}",
+                request == null ? null : request.get("ticketNo"),
+                request == null ? null : request.get("couponCode"));
+        return ApiResponse.ok(ticketAdminService.manualVerify(request));
+    }
+}

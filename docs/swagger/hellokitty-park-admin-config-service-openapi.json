@@ -7,8 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8086",
-      "description": "本地 Admin Config 服务"
+      "url": "http://47.99.149.184:8086",
+      "description": "UAT Admin Config 服务"
     }
   ],
   "paths": {

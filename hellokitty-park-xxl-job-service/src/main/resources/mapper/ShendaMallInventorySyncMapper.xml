@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper">
+
+    <update id="updateInventoryRecord">
+        UPDATE admin_mall_inventory_record
+           SET stock = #{stock},
+               total_stock = GREATEST(total_stock, #{stock}),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE deleted = FALSE
+           AND stock &lt;&gt; #{stock}
+           AND (
+               (#{inventoryId} &lt;&gt; '' AND inventory_id = #{inventoryId})
+               OR (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND spu_id = #{spuId} AND sku_id = #{skuId})
+           )
+    </update>
+
+    <update id="updateSkuStock">
+        UPDATE admin_mall_sku
+           SET stock = #{stock},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE deleted = FALSE
+           AND stock &lt;&gt; #{stock}
+           AND (
+               (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND spu_id = #{spuId} AND sku_id = #{skuId})
+               OR (#{productCode} &lt;&gt; '' AND spu_id IN (
+                   SELECT spu_id FROM admin_mall_product
+                    WHERE deleted = FALSE AND product_code = #{productCode}
+               ))
+               OR (#{barcode} &lt;&gt; '' AND barcode = #{barcode})
+           )
+    </update>
+
+    <select id="countMatchingLocalItem" resultType="_int">
+        SELECT COUNT(1)
+          FROM admin_mall_sku s
+          LEFT JOIN admin_mall_product p ON p.spu_id = s.spu_id AND p.deleted = FALSE
+         WHERE s.deleted = FALSE
+           AND (
+               (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND s.spu_id = #{spuId} AND s.sku_id = #{skuId})
+               OR (#{productCode} &lt;&gt; '' AND p.product_code = #{productCode})
+               OR (#{barcode} &lt;&gt; '' AND s.barcode = #{barcode})
+           )
+    </select>
+</mapper>

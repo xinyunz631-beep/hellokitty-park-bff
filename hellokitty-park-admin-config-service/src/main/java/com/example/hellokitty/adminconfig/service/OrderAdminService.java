@@ -1,0 +1,237 @@
+package com.example.hellokitty.adminconfig.service;
+
+import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+
+/**
+ * 管理后台订单中心业务入口。
+ */
+@Service
+public class OrderAdminService {
+
+    private final OrderAdminRepository orderAdminRepository;
+
+    public OrderAdminService(OrderAdminRepository orderAdminRepository) {
+        this.orderAdminRepository = orderAdminRepository;
+    }
+
+    @RateLimited(resource = "admin-config-order-list")
+    public PageResult<Map<String, Object>> orders(
+            String keyword,
+            String businessType,
+            String orderStatus,
+            String channel,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-order-detail")
+    public Map<String, Object> order(String id) {
+        return orderAdminRepository.order(id);
+    }
+
+    @RateLimited(resource = "admin-config-order-aftersale-list")
+    public PageResult<Map<String, Object>> aftersales(
+            String keyword,
+            String businessType,
+            String aftersaleType,
+            String aftersaleStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.aftersales(keyword, businessType, aftersaleType, aftersaleStatus, startAt, endAt, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-aftersale-audit")
+    public Map<String, Object> auditAftersale(String id, Map<String, Object> request) {
+        return orderAdminRepository.auditAftersale(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-order-logistics-list")
+    public PageResult<Map<String, Object>> logistics(
+            String keyword,
+            String businessType,
+            String statusText,
+            String logisticsStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.logistics(keyword, businessType, statusText, logisticsStatus, startAt, endAt, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-logistics-update")
+    public Map<String, Object> updateLogistics(String id, Map<String, Object> request) {
+        return orderAdminRepository.updateLogistics(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-order-review-list")
+    public PageResult<Map<String, Object>> reviews(
+            String keyword,
+            String businessType,
+            String reviewStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.reviews(keyword, businessType, reviewStatus, startAt, endAt, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-review-status")
+    public Map<String, Object> updateReview(String id, Map<String, Object> request) {
+        return orderAdminRepository.updateReview(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-mini-program-order-review-list")
+    public PageResult<Map<String, Object>> miniProgramReviews(
+            String memberNo,
+            String orderNo,
+            String itemId,
+            String businessType,
+            String reviewStatus,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.miniProgramReviews(memberNo, orderNo, itemId, businessType, reviewStatus, page, size);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-mini-program-order-review-create")
+    public Map<String, Object> createMiniProgramReview(Map<String, Object> request) {
+        return orderAdminRepository.createMiniProgramReview(request);
+    }
+
+    @RateLimited(resource = "admin-config-analytics-insight-list")
+    public PageResult<Map<String, Object>> analyticsInsights(String keyword, String category, String status) {
+        return orderAdminRepository.analyticsInsights(keyword, category, status);
+    }
+
+    @RateLimited(resource = "admin-config-dashboard-overview")
+    public Map<String, Object> dashboardOverview() {
+        return orderAdminRepository.dashboardOverview();
+    }
+
+    @RateLimited(resource = "admin-config-order-workbench")
+    public Map<String, Object> workbench(String startAt, String endAt, String businessType, String channel) {
+        return orderAdminRepository.workbench(startAt, endAt, businessType, channel);
+    }
+
+    @RateLimited(resource = "admin-config-order-timeline")
+    public Map<String, Object> timeline(String id) {
+        return orderAdminRepository.timeline(id);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-remark")
+    public Map<String, Object> addRemark(String id, Map<String, Object> request) {
+        return orderAdminRepository.addRemark(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-risk")
+    public Map<String, Object> updateRisk(String id, Map<String, Object> request) {
+        return orderAdminRepository.updateRisk(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-risk-update")
+    public Map<String, Object> updateRiskRecord(String riskId, Map<String, Object> request) {
+        return orderAdminRepository.updateRiskRecord(riskId, request);
+    }
+
+    @RateLimited(resource = "admin-config-order-risk-list")
+    public PageResult<Map<String, Object>> risks(
+            String keyword,
+            String businessType,
+            String riskLevel,
+            String riskStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.risks(keyword, businessType, riskLevel, riskStatus, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-list")
+    public PageResult<Map<String, Object>> reconciliation(
+            String keyword,
+            String businessType,
+            String channel,
+            String paymentStatus,
+            String refundStatus,
+            String reconciliationStatus,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.reconciliation(
+                keyword,
+                businessType,
+                channel,
+                paymentStatus,
+                refundStatus,
+                reconciliationStatus,
+                startAt,
+                endAt,
+                page,
+                size
+        );
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export")
+    public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
+        return orderAdminRepository.createReconciliationExport(request);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")
+    public PageResult<Map<String, Object>> reconciliationExportTasks(
+            String keyword,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.reconciliationExportTasks(keyword, status, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export-task-download")
+    public Map<String, Object> downloadReconciliationExportTask(String taskId) {
+        return orderAdminRepository.downloadReconciliationExportTask(taskId);
+    }
+
+    @RateLimited(resource = "admin-config-order-ticket-verification-list")
+    public PageResult<Map<String, Object>> ticketVerifications(String keyword, String status, String startAt, String endAt, int page, int size) {
+        return orderAdminRepository.ticketVerifications(keyword, status, startAt, endAt, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-order-hotel-stay-list")
+    public PageResult<Map<String, Object>> hotelStays(
+            String keyword,
+            String stayStatus,
+            String checkInDate,
+            String checkOutDate,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.hotelStays(keyword, stayStatus, checkInDate, checkOutDate, page, size);
+    }
+}

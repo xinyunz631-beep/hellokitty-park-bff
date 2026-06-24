@@ -4,6 +4,10 @@ import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
+import com.example.hellokitty.promotion.domain.CouponStatus;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -28,8 +32,66 @@ public interface PromotionDataRepository {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     );
+
+    /**
+     * 把当前用户缺失在 promotion_member_coupon 的历史 CRM 券实例回填到 promotion 侧。
+     */
+    int backfillMemberCoupons(String userId, PromotionSceneType sceneType);
+
+    /**
+     * 查询用户券资产。
+     */
+    List<PromotionCouponAssetRecord> findMemberCoupons(
+            String userId,
+            PromotionSceneType sceneType,
+            CouponStatus status,
+            OffsetDateTime bizTime
+    );
+
+    /**
+     * 查询单张用户券资产。
+     */
+    PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime);
+
+    /**
+     * 查询当前可领取券模板。
+     */
+    List<PromotionCouponTemplateRecord> findClaimableTemplates(
+            String userId,
+            PromotionSceneType sceneType,
+            OffsetDateTime bizTime
+    );
+
+    /**
+     * 锁定可领取券模板。
+     */
+    PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime);
+
+    /**
+     * 锁定兑换码对应券模板。
+     */
+    PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime);
+
+    /**
+     * 发放用户券实例。
+     */
+    void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    );
+
+    /**
+     * 标记兑换码已使用。
+     */
+    void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo);
 
     /**
      * 查询某个业务日期的节假日促销配置。
@@ -50,4 +112,60 @@ public interface PromotionDataRepository {
      * 订单取消或支付超时后释放优惠券。
      */
     void releaseCoupon(String couponNo);
+
+    /**
+     * 查询订单下当前用户已核销券。
+     */
+    List<PromotionCouponAssetRecord> findUsedCouponsForRefund(String userId, String orderNo, OffsetDateTime bizTime);
+
+    /**
+     * 退款成功后退回已核销券。
+     */
+    int refundReturnCoupons(String userId, String orderNo, List<String> couponNos);
+
+    /**
+     * 退款后仅更新券返还处理状态，不直接回退已核销券。
+     */
+    int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus);
+
+    /**
+     * 查询退款退券幂等记录。
+     */
+    PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey);
+
+    /**
+     * 按订单查询退款退券操作记录。
+     */
+    List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo);
+
+    /**
+     * 创建退款退券幂等占位。
+     */
+    boolean createRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            String orderNo,
+            String refundNo,
+            String requestCouponNos
+    );
+
+    /**
+     * 完成退款退券幂等记录。
+     */
+    void completeRefundReturnOperation(
+            String userId,
+            String idempotencyKey,
+            int returnedCount,
+            String returnedCouponNos,
+            int pendingReviewCount,
+            String pendingReviewCouponNos,
+            int notReturnedCount,
+            String notReturnedCouponNos,
+            OffsetDateTime operatedAt
+    );
+
+    /**
+     * 回退模板核销数量。
+     */
+    void decreaseTemplateUsedStock(String templateNo, long count);
 }

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminGovernanceMapper">
+
+    <resultMap id="LoginLogViewMap" type="com.example.hellokitty.adminconfig.dto.governance.AdminGovernanceLoginLogView">
+        <constructor>
+            <arg column="login_id" javaType="java.lang.String"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="account_no" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="success" javaType="_boolean"/>
+            <arg column="error_code" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="client_ip" javaType="java.lang.String"/>
+            <arg column="user_agent" javaType="java.lang.String"/>
+            <arg column="login_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AuditLogViewMap" type="com.example.hellokitty.adminconfig.dto.governance.AdminGovernanceAuditLogView">
+        <constructor>
+            <arg column="audit_id" javaType="java.lang.String"/>
+            <arg column="operator_account_no" javaType="java.lang.String"/>
+            <arg column="operator_username" javaType="java.lang.String"/>
+            <arg column="operator_display_name" javaType="java.lang.String"/>
+            <arg column="action" javaType="java.lang.String"/>
+            <arg column="object_type" javaType="java.lang.String"/>
+            <arg column="object_id" javaType="java.lang.String"/>
+            <arg column="request_method" javaType="java.lang.String"/>
+            <arg column="request_path" javaType="java.lang.String"/>
+            <arg column="request_query" javaType="java.lang.String"/>
+            <arg column="http_status" javaType="java.lang.Integer"/>
+            <arg column="success" javaType="_boolean"/>
+            <arg column="error_code" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="client_ip" javaType="java.lang.String"/>
+            <arg column="user_agent" javaType="java.lang.String"/>
+            <arg column="trace_id" javaType="java.lang.String"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="duration_ms" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="LoginLogColumns">
+        login_id,
+        username,
+        account_no,
+        display_name,
+        success,
+        error_code,
+        error_message,
+        client_ip,
+        user_agent,
+        login_at
+    </sql>
+
+    <sql id="LoginLogWhere">
+        WHERE 1 = 1
+        <if test="keywordLike != null">
+            AND (
+                LOWER(username) LIKE #{keywordLike}
+                OR LOWER(display_name) LIKE #{keywordLike}
+                OR LOWER(account_no) LIKE #{keywordLike}
+                OR client_ip LIKE #{keywordLike}
+            )
+        </if>
+        <if test="success != null">
+            AND success = #{success}
+        </if>
+        <if test="accountNo != null">
+            AND account_no = #{accountNo}
+        </if>
+        <if test="visibleAccountNo != null">
+            AND account_no = #{visibleAccountNo}
+        </if>
+        <if test="startAt != null">
+            AND login_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+            AND login_at &lt;= #{endAt}
+        </if>
+    </sql>
+
+    <insert id="insertLoginLog">
+        INSERT INTO admin_access_login_log (
+            login_id, username, account_no, display_name, success, error_code, error_message,
+            client_ip, user_agent, login_at
+        )
+        VALUES (
+            #{loginId}, #{username}, #{accountNo}, #{displayName}, #{success}, #{errorCode}, #{errorMessage},
+            #{clientIp}, #{userAgent}, #{loginAt}
+        )
+    </insert>
+
+    <select id="countLoginLogs" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_login_log
+        <include refid="LoginLogWhere"/>
+    </select>
+
+    <select id="findLoginLogs" resultMap="LoginLogViewMap">
+        SELECT <include refid="LoginLogColumns"/>
+          FROM admin_access_login_log
+        <include refid="LoginLogWhere"/>
+         ORDER BY login_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findLoginLog" resultMap="LoginLogViewMap">
+        SELECT <include refid="LoginLogColumns"/>
+          FROM admin_access_login_log
+         WHERE login_id = #{loginId}
+        <if test="visibleAccountNo != null">
+           AND account_no = #{visibleAccountNo}
+        </if>
+    </select>
+
+    <sql id="AuditLogColumns">
+        audit_id,
+        operator_account_no,
+        operator_username,
+        operator_display_name,
+        action,
+        object_type,
+        object_id,
+        request_method,
+        request_path,
+        request_query,
+        http_status,
+        success,
+        error_code,
+        error_message,
+        client_ip,
+        user_agent,
+        trace_id,
+        occurred_at,
+        duration_ms
+    </sql>
+
+    <sql id="AuditLogWhere">
+        WHERE 1 = 1
+        <if test="operatorAccountNo != null">
+            AND operator_account_no = #{operatorAccountNo}
+        </if>
+        <if test="keywordLike != null">
+            AND (
+                LOWER(operator_account_no) LIKE #{keywordLike}
+                OR LOWER(operator_username) LIKE #{keywordLike}
+                OR LOWER(COALESCE(operator_display_name, '')) LIKE #{keywordLike}
+                OR LOWER(action) LIKE #{keywordLike}
+                OR LOWER(object_type) LIKE #{keywordLike}
+                OR LOWER(COALESCE(object_id, '')) LIKE #{keywordLike}
+                OR LOWER(COALESCE(request_path, '')) LIKE #{keywordLike}
+                OR LOWER(COALESCE(trace_id, '')) LIKE #{keywordLike}
+            )
+        </if>
+        <if test="objectType != null">
+            AND object_type = #{objectType}
+        </if>
+        <if test="objectId != null">
+            AND object_id = #{objectId}
+        </if>
+        <if test="action != null">
+            AND action = #{action}
+        </if>
+        <if test="success != null">
+            AND success = #{success}
+        </if>
+        <if test="visibleAccountNo != null">
+            AND operator_account_no = #{visibleAccountNo}
+        </if>
+        <if test="startAt != null">
+            AND occurred_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+            AND occurred_at &lt;= #{endAt}
+        </if>
+    </sql>
+
+    <insert id="insertAuditLog">
+        INSERT INTO admin_access_operation_audit_log (
+            audit_id, operator_account_no, operator_username, operator_display_name, action,
+            object_type, object_id, request_method, request_path, request_query, http_status,
+            success, error_code, error_message, client_ip, user_agent, trace_id, occurred_at, duration_ms
+        )
+        VALUES (
+            #{auditId}, #{operatorAccountNo}, #{operatorUsername}, #{operatorDisplayName}, #{action},
+            #{objectType}, #{objectId}, #{requestMethod}, #{requestPath}, #{requestQuery}, #{httpStatus},
+            #{success}, #{errorCode}, #{errorMessage}, #{clientIp}, #{userAgent}, #{traceId}, #{occurredAt}, #{durationMs}
+        )
+    </insert>
+
+    <select id="countAuditLogs" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_access_operation_audit_log
+        <include refid="AuditLogWhere"/>
+    </select>
+
+    <select id="findAuditLogs" resultMap="AuditLogViewMap">
+        SELECT <include refid="AuditLogColumns"/>
+          FROM admin_access_operation_audit_log
+        <include refid="AuditLogWhere"/>
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAuditLog" resultMap="AuditLogViewMap">
+        SELECT <include refid="AuditLogColumns"/>
+          FROM admin_access_operation_audit_log
+         WHERE audit_id = #{auditId}
+        <if test="visibleAccountNo != null">
+           AND operator_account_no = #{visibleAccountNo}
+        </if>
+    </select>
+</mapper>

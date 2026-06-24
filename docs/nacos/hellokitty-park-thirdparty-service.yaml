@@ -1,0 +1,44 @@
+# Copy this block into Nacos Data ID: hellokitty-park-thirdparty-service.yaml
+# Keep real values in Nacos or environment variables; do not commit secrets.
+
+hellokitty:
+  thirdparty:
+    shenda:
+      enabled: true
+      # 深大不再用于票务订单；仅保留商城、酒店、CRM 券等非票务定稿/上报能力。
+      # 深大零售单据上报接口地址，甲方当前说明走 8051。
+      base-url: ${SHENDA_BASE_URL:}
+      # 基础数据 METHODNAME/INPARAMS 拉取接口地址，甲方当前说明走 10081。
+      basic-data-base-url: ${SHENDA_BASIC_DATA_BASE_URL:}
+      # 深大接口签名 key。测试环境甲方说明为 123456，生产环境由甲方另行提供。
+      sign-key: ${SHENDA_SIGN_KEY:}
+      # 基础数据接口返回格式，深大文档支持 XML/JSON。
+      method-data-type: ${SHENDA_METHOD_DATA_TYPE:JSON}
+      connect-timeout: ${SHENDA_CONNECT_TIMEOUT:3s}
+      read-timeout: ${SHENDA_READ_TIMEOUT:10s}
+      endpoints:
+        # Basic data METHODNAME/INPARAMS gateway from Shenda, POST JSON body:
+        # {"METHOD":"methodName","PARAMS":{...},"DATATYPE":"JSON"}.
+        method: ${SHENDA_METHOD_PATH:/}
+        # Retail bill upload endpoint from Shenda: POST JSON to /sendinfo/jxcBill.
+        bill-upload: ${SHENDA_BILL_UPLOAD_PATH:/sendinfo/jxcBill}
+    zhiyoubao:
+      enabled: true
+      # 智游宝负责门店/票务订单发码、二维码、核销状态和退票。
+      gateway-url: ${ZHIYOUBAO_GATEWAY_URL:}
+      corp-code: ${ZHIYOUBAO_CORP_CODE:}
+      username: ${ZHIYOUBAO_USERNAME:}
+      private-key: ${ZHIYOUBAO_PRIVATE_KEY:}
+      application: ${ZHIYOUBAO_APPLICATION:SendCode}
+      # 智游宝票务订单状态回调地址；真实 UAT/生产域名只配置在 Nacos 或环境变量。
+      orderStatusCallbackUrl: ${ZHIYOUBAO_ORDER_STATUS_CALLBACK_URL:}
+      connect-timeout: ${ZHIYOUBAO_CONNECT_TIMEOUT:3s}
+      read-timeout: ${ZHIYOUBAO_READ_TIMEOUT:10s}
+      verification:
+        # 按《智游宝平台发码验码接口开发指南》默认使用检票状态查询验码。
+        # 如供应商另行提供主动核销交易，可在 Nacos 覆盖为对应交易名。
+        transaction-name: ${ZHIYOUBAO_VERIFY_TRANSACTION_NAME:CHECK_STATUS_QUERY_REQ}
+        # 默认用扫码券码作为 orderCode 查询；如主动核销交易需要设备字段，可在模板中加入
+        # ${deviceNo}/${deviceCode}/${terminalNo} 占位符。
+        # 未配置时服务内置模板：<orderRequest><order><orderCode>${couponCode}</orderCode></order></orderRequest>
+        payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}
