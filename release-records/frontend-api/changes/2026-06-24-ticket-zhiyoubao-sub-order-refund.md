@@ -43,4 +43,7 @@ UAT 订单 `TKT20260624162913331B2A2F` 支付出票成功后，用户从订单�
 - 本地新增 `UnifiedOrderServiceTest.refundShouldPreferZhiyoubaoSubOrderCodeWhenPayloadOrderCodeIsParent`。
 - 本地验证：`git diff --check` 通过。
 - 本地验证：`~/.local/bin/mvn -q -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过。
-- UAT 发布和问题订单退款回归：待发布后回填。
+- 已提交并发布 UAT：`de9b8db fix(order): 修复智游宝退票子票号取值`，order 服务 health 返回 `UP`，公网 BFF health 返回 `200 UP`，`traceId=codex-health-after-zhiyoubao-suborder-refund-de9b8db`。
+- UAT 问题订单 `TKT20260624162913331B2A2F` 修复后退款成功，订单/履约/退款状态均为 `REFUNDED`。
+- 退款单：`RF202606241650203E05DE8F`，支付退款单：`PFR2026062416502172d675017bcc`，微信渠道退款号：`50303507512026062458088575919`，渠道状态：`PROCESSING`。
+- 智游宝三方日志：`id=200 QUERY_ORDER_REQ code=0 成功`，`id=201 RETURN_TICKET_NUM_NEW_REQ business_order_no=TKT20260624162913331B2A2F-1 code=0 成功`，`traceId=codex-refund-zhiyoubao-suborder-20260624`。
