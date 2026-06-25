@@ -30,10 +30,15 @@
     <sql id="TaskUnion">
         SELECT t.task_id,
                t.task_name,
-               'MEMBER' AS biz_domain,
+               'member' AS biz_domain,
                'member-center' AS source_module,
                CASE
-                   WHEN t.export_type IN ('profile', 'profiles') THEN 'member_profile'
+                   WHEN t.export_type IN ('profile', 'profiles') THEN 'memberProfile'
+                   WHEN t.export_type = 'address' THEN 'memberAddress'
+                   WHEN t.export_type = 'code' THEN 'memberCode'
+                   WHEN t.export_type = 'change' THEN 'memberChange'
+                   WHEN t.export_type = 'blacklist' THEN 'memberBlacklist'
+                   WHEN t.export_type = 'asset' THEN 'memberAsset'
                    ELSE CONCAT('member_', t.export_type)
                END AS export_object,
                t.export_format,
@@ -57,9 +62,13 @@
         UNION ALL
         SELECT t.task_id,
                t.task_name,
-               'MARKETING' AS biz_domain,
+               'coupon' AS biz_domain,
                'marketing-coupon' AS source_module,
-               'coupon_instance' AS export_object,
+               CASE t.export_type
+                   WHEN 'coupon_instance' THEN 'couponInstance'
+                   WHEN 'issue_failure' THEN 'issueFailure'
+                   ELSE t.export_type
+               END AS export_object,
                t.export_format,
                t.status,
                t.total_count,
@@ -82,11 +91,11 @@
                    WHEN 'codes' THEN '三方券码清单导出'
                    ELSE '三方券导出'
                END AS task_name,
-               'MARKETING' AS biz_domain,
+               'thirdPartyCoupon' AS biz_domain,
                'third-party-coupon' AS source_module,
                CASE t.export_type
-                   WHEN 'failures' THEN 'third_party_coupon_failures'
-                   WHEN 'codes' THEN 'third_party_coupon_codes'
+                   WHEN 'failures' THEN 'thirdPartyUploadFailure'
+                   WHEN 'codes' THEN 'thirdPartyCouponCode'
                    ELSE CONCAT('third_party_coupon_', t.export_type)
                END AS export_object,
                t.export_format,
@@ -115,13 +124,29 @@
                    OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
             </if>
             <if test="bizDomain != null">
-              AND biz_domain = #{bizDomain}
+              <choose>
+                  <when test="bizDomain == 'marketing'">
+                    AND biz_domain IN ('coupon', 'thirdPartyCoupon')
+                  </when>
+                  <otherwise>
+                    AND biz_domain = #{bizDomain}
+                  </otherwise>
+              </choose>
             </if>
             <if test="exportObject != null">
               AND export_object = #{exportObject}
             </if>
             <if test="status != null">
-              AND status = #{status}
+              <choose>
+                  <when test="status == 'expired'">
+                    AND status = 'finished'
+                    AND expires_at IS NOT NULL
+                    AND expires_at &lt; CURRENT_TIMESTAMP
+                  </when>
+                  <otherwise>
+                    AND status = #{status}
+                  </otherwise>
+              </choose>
             </if>
             <if test="createdStartAt != null">
               AND created_at &gt;= #{createdStartAt}

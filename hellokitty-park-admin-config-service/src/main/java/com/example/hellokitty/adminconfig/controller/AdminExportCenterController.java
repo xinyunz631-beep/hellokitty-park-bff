@@ -39,8 +39,10 @@ public class AdminExportCenterController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String createdStartAt,
             @RequestParam(required = false) String createdEndAt,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") Integer size,
+            @RequestParam(required = false) Integer pageSize
     ) {
         return ApiResponse.ok(adminExportCenterRepository.tasks(
                 keyword,
@@ -49,8 +51,8 @@ public class AdminExportCenterController {
                 status,
                 createdStartAt,
                 createdEndAt,
-                page,
-                size
+                current == null ? page : current,
+                pageSize == null ? size : pageSize
         ));
     }
 

@@ -315,6 +315,17 @@ public interface MarketingAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int insertIssueFailureExportTask(
+            @Param("taskId") String taskId,
+            @Param("taskName") String taskName,
+            @Param("totalCount") long totalCount,
+            @Param("filters") String filters,
+            @Param("operator") String operator,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("now") OffsetDateTime now
+    );
+
     CouponInstanceExportTaskRow findCouponInstanceExportTaskById(@Param("taskId") String taskId);
 
     long countNewUserGiftRecords(
