@@ -627,13 +627,43 @@ public class UnifiedOrderService {
                     "amountCent", refundAmount
             );
         }
-        return requireOk(payClient.refund(Map.of(
+        Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
                 "refundNo", refundNo,
                 "orderNo", row.orderNo(),
                 "payNo", payNo,
                 "amountCent", refundAmount,
                 "reason", reason
         )), "PAY_REFUND_FAILED");
+        return confirmPayRefundIfProcessing(refundNo, payRefund);
+    }
+
+    private Map<String, Object> confirmPayRefundIfProcessing(String refundNo, Map<String, Object> payRefund) {
+        String refundStatus = payRefundStatus(payRefund);
+        if (payRefundSucceeded(refundStatus) || payRefundFailed(refundStatus)) {
+            return payRefund;
+        }
+        Map<String, Object> latest = payRefund;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                Thread.sleep(1000L);
+                Map<String, Object> queried = requireOk(payClient.queryRefund(refundNo), "PAY_REFUND_QUERY_FAILED");
+                if (queried != null) {
+                    latest = queried;
+                }
+                String latestStatus = payRefundStatus(latest);
+                if (payRefundSucceeded(latestStatus) || payRefundFailed(latestStatus)) {
+                    return latest;
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return latest;
+            } catch (RuntimeException exception) {
+                log.warn("order.pay.refund.query.failed refundNo={} attempt={} error={}",
+                        refundNo, attempt + 1, exception.getMessage());
+                return latest;
+            }
+        }
+        return latest;
     }
 
     private String payRefundStatus(Map<String, Object> payRefund) {
