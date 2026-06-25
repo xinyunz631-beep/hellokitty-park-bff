@@ -1,5 +1,15 @@
 server:
   port: 8086
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,application/javascript
+    min-response-size: 1KB
+
+logging:
+  level:
+    com.example.hellokitty.adminconfig.mapper: DEBUG
+    org.springframework.jdbc.core.JdbcTemplate: DEBUG
+    org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate: DEBUG
 
 spring:
   application:
@@ -32,6 +42,10 @@ spring:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DB:0}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 springdoc:
   api-docs:
@@ -40,10 +54,68 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: method
 
+hellokitty:
+  admin:
+    verifier:
+      thirdparty:
+        base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+        connect-timeout: ${THIRDPARTY_SERVICE_CONNECT_TIMEOUT:3s}
+        read-timeout: ${THIRDPARTY_SERVICE_READ_TIMEOUT:15s}
+    file-storage:
+      root-directory: ${ADMIN_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
+      public-base-url: ${ADMIN_FILE_PUBLIC_BASE_URL:https://hellokitty-uat.yoursite.xin/ng}
+      max-file-size: ${ADMIN_FILE_MAX_SIZE:10485760}
+    security:
+      public-paths:
+        - /api/admin-config/auth/captcha
+        - /api/admin-config/auth/login
+        - /api/admin-config/auth/refresh
+        - /api/admin-config/verifier/auth/login
+        - /api/admin-config/coupon-verifications
+        - /api/admin-config/coupon-verifications/**
+        - /api/admin-config/ticket-verifications
+        - /api/admin-config/ticket-verifications/**
+        - /api/admin-config/status
+        - /api/admin-config/defaults
+        - /api/admin-config/cms/resources/active
+        - /api/admin-config/cms/resources/**
+        - /swagger-ui.html
+        - /swagger-ui/**
+        - /v3/api-docs/**
+        - /actuator/health
+        - /actuator/health/**
+        - /api/admin-config/content/mini-program/ads
+        - /api/admin-config/content/mini-program/ads/**
+        - /api/admin-config/content/mini-program/slots/**
+        - /api/admin-config/mini-program/hotels
+        - /api/admin-config/mini-program/hotels/**
+        - /api/admin-config/mini-program/mall/products
+        - /api/admin-config/mini-program/mall/products/**
+        - /api/admin-config/mini-program/mall/categories
+        - /api/admin-config/mini-program/mall/categories/**
+        - /api/admin-config/mini-program/mall/recommendations
+        - /api/admin-config/mini-program/mall/recommendations/**
+        - /api/admin-config/mini-program/mall/gifts
+        - /api/admin-config/mini-program/mall/gifts/**
+        - /api/admin-config/mini-program/orders/reviews
+        - /api/admin-config/mini-program/orders/reviews/**
+        - /api/admin-config/mini-program/tickets/products
+        - /api/admin-config/mini-program/tickets/products/**
+        - /api/admin-config/mini-program/marketing/claim-activities/**
+        - /api/admin-config/mini-program/marketing/new-user-gift
+        - /api/admin-config/mini-program/marketing/new-user-gift/**
+        - /error
+      jwt:
+        issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
+        secret: ${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}
+        access-token-ttl: ${ADMIN_CONSOLE_ACCESS_TOKEN_TTL:30m}
+        refresh-token-ttl: ${ADMIN_CONSOLE_REFRESH_TOKEN_TTL:12h}
+
 mybatis-plus:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 management:
   endpoints:

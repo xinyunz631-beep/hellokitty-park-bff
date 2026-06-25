@@ -256,6 +256,13 @@ public class PromotionMockData {
                 .toList();
     }
 
+    public List<MemberCoupon> findAllCoupons(String userId) {
+        return coupons.values().stream()
+                .filter(coupon -> coupon.getUserId().equals(userId))
+                .sorted(Comparator.comparing(MemberCoupon::getValidEndAt))
+                .toList();
+    }
+
     public List<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
         return holidays.stream()
                 .filter(holiday -> holiday.holidayDate().equals(holidayDate))
@@ -292,6 +299,17 @@ public class PromotionMockData {
         if (coupon.getStatus() == CouponStatus.LOCKED) {
             coupon.setStatus(CouponStatus.AVAILABLE);
         }
+    }
+
+    public int refundReturnCoupons(String userId) {
+        int count = 0;
+        for (MemberCoupon coupon : coupons.values()) {
+            if (coupon.getUserId().equals(userId) && coupon.getStatus() == CouponStatus.USED) {
+                coupon.setStatus(CouponStatus.AVAILABLE);
+                count++;
+            }
+        }
+        return count;
     }
 
     private void putCoupon(MemberCoupon coupon) {

@@ -10,7 +10,7 @@
 - Spring Cloud Alibaba: 2025.1.0.0
 - 服务注册/配置中心: Nacos
 - 内部 RPC 调用: Spring Cloud OpenFeign + Nacos + LoadBalancer
-- 外部 HTTP 调用: Spring Cloud OpenFeign
+- 外部 HTTP 调用: Spring RestClient
 - 缓存/分布式能力: Redis + Redisson
 - 消息队列: RabbitMQ
 - 数据库: PostgreSQL
@@ -34,8 +34,8 @@
 | `hellokitty-park-menu-service` | 菜单/导航/权限菜单独立服务，连接数据库、Redis、RabbitMQ |
 | `hellokitty-park-admin-config-service` | 后台配置独立服务，连接数据库和 Redis |
 | `hellokitty-park-xxl-job-service` | XXL-JOB 独立服务，连接数据库、Redis、RabbitMQ |
-| `hellokitty-park-thirdparty-api` | 三方外部系统 API 调用模块，统一放 Feign Client 和外部 DTO |
-| `hellokitty-park-common` | 公共响应、异常、限流、规则引擎基础配置 |
+| `hellokitty-park-thirdparty-service` | 三方外部系统对接服务，放供应商 HTTP Client、Controller 和配置 |
+| `hellokitty-park-common` | 公共响应、异常、限流、规则引擎基础配置，以及跨服务共享 DTO/接口契约 |
 
 ## 本地基础设施
 
@@ -54,14 +54,15 @@
 - Menu: `8085`
 - Admin Config: `8086`
 - XXL-JOB Service: `8087`
+- Thirdparty: `8089`
 - Nacos API: `8848`, 控制台 `18848`
 - PostgreSQL: `5432`
 - Redis: `6379`
 - RabbitMQ: `5672`, 管理台 `15672`
-- XXL-JOB Admin: `8088`
+- XXL-JOB Admin: UAT 通过 `/xxl-job-admin/` 访问，内部监听 `18088`
 
-Nacos 控制台地址：`http://localhost:18848`。控制台账号密码为 `nacos` / `nacos`；`./scripts/start-local-infra.sh` 会在首次启动时自动初始化这个本地管理员账号。
-XXL-JOB 后台地址：`http://localhost:8088/xxl-job-admin`，账号密码为 `admin` / `123456`。本地初始化时已创建执行器 `HelloKitty Park Job Executor` 和节假日任务 `holidaySyncJobHandler`。
+UAT Nacos 控制台地址：`http://47.99.149.184:18848`。控制台账号密码为 `nacos` / `nacos`。
+UAT XXL-JOB 执行器服务地址：`http://47.99.149.184:8087`。UAT XXL-JOB Admin 地址：`https://hellokitty-uat.yoursite.xin/xxl-job-admin/`，账号密码为 `admin` / `123456`。
 
 RabbitMQ 本地镜像会启用 `rabbitmq_delayed_message_exchange` 延时消息插件，支持 `x-delayed-message` 交换机。完整本地组件说明见：[infra/README.md](infra/README.md)。
 
@@ -86,7 +87,6 @@ BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`�
 
 | 分支 | 角色 | 说明 |
 | --- | --- | --- |
-| `dev` | 开发分支 | 日常开发入口 |
 | `uat` | 测试分支 | 联调和验收 |
 | `prod` | 预发布分支 | 生产发布候选 |
 | `main` | 主分支 | 稳定基线，最终归档 |
@@ -94,7 +94,7 @@ BFF 在测试服务器上由 supervisor 托管，进程名为 `hellokitty-bff`�
 分支流转顺序：
 
 ```text
-dev -> uat -> prod -> main -> dev
+uat -> prod -> main -> dev
 ```
 
 每次更新和提交都记录在根目录的 [release-records](release-records/README.md) 里：
@@ -184,6 +184,7 @@ mvn -pl hellokitty-park-pay-service -am spring-boot:run
 mvn -pl hellokitty-park-menu-service -am spring-boot:run
 mvn -pl hellokitty-park-admin-config-service -am spring-boot:run
 mvn -pl hellokitty-park-xxl-job-service -am spring-boot:run
+mvn -pl hellokitty-park-thirdparty-service -am spring-boot:run
 ```
 
 打包示例：
@@ -203,18 +204,19 @@ hellokitty-park-pay-service/target/hellokitty-park-pay-service.jar
 hellokitty-park-menu-service/target/hellokitty-park-menu-service.jar
 hellokitty-park-admin-config-service/target/hellokitty-park-admin-config-service.jar
 hellokitty-park-xxl-job-service/target/hellokitty-park-xxl-job-service.jar
+hellokitty-park-thirdparty-service/target/hellokitty-park-thirdparty-service.jar
 ```
 
 ## BFF 小程序 API 安全
 
-BFF 对外接口默认需要 `Authorization: Bearer <accessToken>`。本地开发时，如果没有配置微信/支付宝密钥，`MINI_PROGRAM_MOCK_ENABLED` 默认为 `true`，可以用任意 code 走通登录流程；生产环境需要关闭 mock 并配置真实小程序密钥。
+BFF 对外接口默认需要 `Authorization: Bearer <accessToken>`。UAT 当前通过 `https://hellokitty-uat.yoursite.xin` 访问；本地开发时如果没有配置微信/支付宝密钥，`MINI_PROGRAM_MOCK_ENABLED` 默认为 `true`，可以用任意 code 走通登录流程；生产环境需要关闭 mock 并配置真实小程序密钥。
 
 完整时序图见：[BFF 小程序接口安全时序图](docs/bff-mini-program-security-sequence.md)，图片文件放在 `docs/images`，Mermaid 源文件放在 `docs/diagrams`。
 
 小程序登录：
 
 ```bash
-curl -X POST http://localhost:8080/api/bff/auth/mini-program/login \
+curl -X POST https://hellokitty-uat.yoursite.xin/api/bff/auth/mini-program/login \
   -H "Content-Type: application/json" \
   -d '{"platform":"WECHAT","code":"dev-code"}'
 ```
@@ -248,15 +250,16 @@ BODY_SHA256
 模块状态接口示例：
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/modules
-curl http://localhost:8081/api/order/status
-curl http://localhost:8082/api/promotion/status
-curl http://localhost:8083/api/member/status
-curl http://localhost:8084/api/pay/status
-curl http://localhost:8085/api/menu/status
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/admin-config/defaults
-curl http://localhost:8086/api/admin-config/defaults
-curl http://localhost:8087/api/xxl-job/status
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/modules
+curl http://47.99.149.184:8081/api/order/status
+curl http://47.99.149.184:8082/api/promotion/status
+curl http://47.99.149.184:8083/api/member/status
+curl http://47.99.149.184:8084/api/pay/status
+curl http://47.99.149.184:8085/api/menu/status
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/admin-config/defaults
+curl http://47.99.149.184:8086/api/admin-config/defaults
+curl http://47.99.149.184:8087/api/xxl-job/status
+curl http://47.99.149.184:8089/api/thirdparty/order/status
 ```
 
 ## Pay 支付集成
@@ -272,7 +275,7 @@ hellokitty-park-pay-service/src/main/resources/db/migration/V1__create_pay_payme
 BFF 预支付入口：
 
 ```bash
-curl -X POST http://localhost:8080/api/bff/pay/prepay \
+curl -X POST https://hellokitty-uat.yoursite.xin/api/bff/pay/prepay \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"orderNo":"ORDER202604260001","channel":"WECHAT","amountCent":9900,"subject":"HelloKitty 乐园门票","userUuid":"MEMBER-UUID-001","channelOpenId":"openid-or-user-id"}'
@@ -281,7 +284,7 @@ curl -X POST http://localhost:8080/api/bff/pay/prepay \
 主动查询支付状态：
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" http://localhost:8080/api/bff/pay/payments/PAY202604261030001234567890ab
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/pay/payments/PAY202604261030001234567890ab
 ```
 
 支付成功回调后，pay 服务会向 `hellokitty.order.exchange` 发送路由键为 `order.payment.paid` 的 MQ 消息；订单服务消费逻辑后续补。
@@ -308,6 +311,7 @@ hellokitty-park-pay-service
 hellokitty-park-menu-service
 hellokitty-park-admin-config-service
 hellokitty-park-xxl-job-service
+hellokitty-park-thirdparty-service
 ```
 
 本地启动时先执行 `scripts/start-local-infra.sh` 启动 Nacos，再启动需要被调用的业务服务，最后启动 BFF：
@@ -321,15 +325,15 @@ mvn -pl hellokitty-park-bff-service -am spring-boot:run
 所有可启动服务都会读取请求头 `X-Trace-Id`，如果请求没有传入则自动生成，并写入响应头和日志 MDC。BFF 通过 Feign 调内部服务时会继续透传该请求头。控制台日志格式已统一包含 `traceId=...`，方便按一次请求串联排查。
 
 ```bash
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" http://localhost:8080/api/bff/modules
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" https://hellokitty-uat.yoursite.xin/api/bff/modules
 ```
 
 ## Swagger 文档
 
 启动 BFF 后访问：
 
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+- Swagger UI: `https://hellokitty-uat.yoursite.xin/swagger-ui.html`
+- OpenAPI JSON: `https://hellokitty-uat.yoursite.xin/v3/api-docs`
 
 项目内静态 Swagger/OpenAPI 文档：
 
@@ -345,40 +349,71 @@ curl -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "X-Trace-Id: demo-trace-001" 
 
 ## XXL-JOB
 
-`hellokitty-park-xxl-job-service` 已接入 `XxlJobSpringExecutor`，默认不启用，避免本地未部署 admin 时影响启动。
+`hellokitty-park-xxl-job-service` 已接入 `XxlJobSpringExecutor`，默认不启用 Admin 注册，避免未开放调度后台时影响启动。
 
-```bash
-XXL_JOB_ENABLED=true XXL_JOB_ADMIN_ADDRESSES=http://127.0.0.1:8088/xxl-job-admin XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:9997 mvn -pl hellokitty-park-xxl-job-service -am spring-boot:run
-```
+UAT 已部署执行器服务，直连地址为 `http://47.99.149.184:8087`。UAT XXL-JOB Admin 地址为 `https://hellokitty-uat.yoursite.xin/xxl-job-admin/`。
 
-如果从 IntelliJ 启动 `XxlJobApplication`，也要在启动配置的环境变量里加：
+如果从 IntelliJ 启动 `XxlJobApplication` 连接 UAT 环境，使用 UAT 后台地址：
 
 ```text
 XXL_JOB_ENABLED=true
-XXL_JOB_ADMIN_ADDRESSES=http://127.0.0.1:8088/xxl-job-admin
-XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:9997
+XXL_JOB_ADMIN_ADDRESSES=https://hellokitty-uat.yoursite.xin/xxl-job-admin
+XXL_JOB_SERVICE_BASE_URL=http://47.99.149.184:8087
 ```
 
-本地后台登录：
+UAT 后台登录：
 
-- 地址：`http://localhost:8088/xxl-job-admin`
+- 地址：`https://hellokitty-uat.yoursite.xin/xxl-job-admin/`
 - 账号：`admin`
 - 密码：`123456`
-
-执行节假日同步：进入 `任务管理`，选择 `HelloKitty Park Job Executor`，执行器地址列表应为 `http://host.docker.internal:9997`；找到 `Sync holiday calendar to promotion_holiday_calendar`，点 `执行一次`。任务参数可以填 `2026`、`2026,2027` 或 `2026-2028`。
 
 也可以直接调用执行器接口：
 
 ```bash
-curl -X POST 'http://localhost:8087/api/xxl-job/holiday/sync?years=2026,2027'
+curl -X POST 'http://47.99.149.184:8087/api/xxl-job/holiday/sync?years=2026,2027'
 ```
 
-## 三方外部系统 API 模块
+## 三方外部系统服务
 
-模块名定义为 `hellokitty-park-thirdparty-api`。当前已放入一个示例：
+三方对接只保留一个可启动模块：
 
-- `InventoryExternalClient`
-- `InventoryCheckRequest`
-- `InventoryCheckResponse`
+- `hellokitty-park-thirdparty-service`：放真实外部供应商调用实现、内部 Controller、供应商配置类。深大、智游宝这类外部接口都在这里实现。
+- `hellokitty-park-common`：只放平台级共享能力，不放三方接口契约或深大/智游宝 DTO。
 
-后续接入 ERP、WMS、支付渠道、短信、物流、风控等系统时，都可以在这个模块里按供应商或业务域继续分包。
+包结构规则：
+
+```text
+hellokitty-park-common
+  common platform types only                         # 不放 thirdparty api/dto 包
+
+hellokitty-park-thirdparty-service
+  com.example.hellokitty.thirdparty.controller       # 暴露给内部服务的 REST 接口
+  com.example.hellokitty.thirdparty.client.shenda    # 深大外部 HTTP Client
+  com.example.hellokitty.thirdparty.client.zhiyoubao # 智游宝外部 HTTP Client
+  com.example.hellokitty.thirdparty.config.shenda    # 深大 Nacos 配置映射
+  com.example.hellokitty.thirdparty.config.zhiyoubao # 智游宝 Nacos 配置映射
+  com.example.hellokitty.thirdparty.dto.*            # 三方服务自己的供应商 DTO
+
+hellokitty-park-order-service
+  com.example.hellokitty.order.client.ThirdPartyOrderClient        # 订单侧 Feign Client
+  com.example.hellokitty.order.dto.thirdparty.*                    # 订单侧三方调用 DTO
+  com.example.hellokitty.order.service.OrderThirdPartyService      # 订单侧实际调用 ThirdPartyOrderClient
+  com.example.hellokitty.order.controller.OrderThirdPartyController # 订单侧暴露 /api/order/thirdparty/*
+```
+
+当前已补充深大/HS 和智游宝/票务宝对接骨架：
+
+- 深大：`ShendaMobileApiClient`，覆盖登录、订单试算、确认下单、退货试算、确认退货。
+- 智游宝：`ZhiyoubaoGatewayClient`，统一提交 `xmlMsg` / `sign`，覆盖下单发码、查询检票、取消订单、发码图片、短信/彩信、部分退票、批量退票、订单查询、检票记录、到付取消、退票状态查询。
+
+`ThirdPartyOrderController` 直接暴露 `/api/thirdparty/order/*`。`hellokitty-park-order-service` 已开启 OpenFeign，订单模块通过 `OrderThirdPartyService` 注入并调用 `ThirdPartyOrderClient`，不要直接引用供应商 Client，也不要把三方接口契约放进 `common`。
+
+订单侧内部入口统一在 `/api/order/thirdparty/*`，例如：
+
+```bash
+curl http://47.99.149.184:8081/api/order/thirdparty/status
+```
+
+外部接口真实参数不要写入源码或 `application.yml`，统一放到 Nacos 的 `hellokitty-park-thirdparty-service.yaml`。配置模板见：
+
+- `docs/nacos/hellokitty-park-thirdparty-service.yaml`

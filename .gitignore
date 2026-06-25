@@ -9,3 +9,10 @@ build/
 *.pid
 logs/
 outputs/
+__pycache__/
+*.pyc
+ops/alerting/*.env
+
+# Local-only production access notes. These files may contain plaintext credentials.
+docs/ops/*.local.md
+docs/ops/*.local.conf

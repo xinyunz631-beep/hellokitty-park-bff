@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotNull;
  *
  * @param platform 小程序渠道
  * @param code     前端通过 wx.login 或 my.getAuthCode 获取的临时 code
- * @param appId    多小程序场景下前端传入的 appId，单小程序可以不传
+ * @param appId    可选兼容字段；未传时后端按 Nacos active-app 选择默认微信凭证
  */
 public record MiniProgramLoginRequest(
         @NotNull(message = "小程序渠道不能为空")

@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant Trigger as BFF/控制台/XXL-JOB Admin
+    participant Job as xxl-job-service
+    participant Provider as TimorHolidayProvider
+    participant DB as PostgreSQL
+    participant Redis as Redis
+
+    alt 手动触发
+        Trigger->>Job: POST /api/xxl-job/holiday/sync?years=
+    else 定时触发
+        Trigger->>Job: holidaySyncJobHandler(jobParam)
+    end
+    Job->>Job: 解析年份，默认今年+明年
+    loop 每个年份
+        Job->>Provider: fetchYear(year)
+        Provider-->>Job: 节假日列表
+        loop 每个节假日
+            Job->>DB: upsert promotion_holiday_calendar
+            Job->>Redis: SET holiday cache
+            Job->>Redis: SET promotion config key
+            Job->>Redis: LPUSH promotion incrementalQueue
+        end
+    end
+    Job-->>Trigger: fetched/saved/cache 统计

@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.security;
 
-import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -42,12 +41,7 @@ public class JwtTokenService {
     /**
      * 为小程序用户签发短期 accessToken。
      */
-    public IssuedAccessToken issue(
-            String subject,
-            MiniProgramPlatform platform,
-            String externalUserId,
-            String appId
-    ) {
+    public IssuedAccessToken issue(String subject) {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(properties.getJwt().getAccessTokenTtl());
         String tokenId = randomBase64Url(32);
@@ -59,9 +53,6 @@ public class JwtTokenService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("iss", properties.getJwt().getIssuer());
         payload.put("sub", subject);
-        payload.put("plat", platform.name());
-        payload.put("ext", externalUserId);
-        payload.put("appId", appId);
         payload.put("jti", tokenId);
         payload.put("iat", now.getEpochSecond());
         payload.put("exp", expiresAt.getEpochSecond());
@@ -73,7 +64,7 @@ public class JwtTokenService {
     /**
      * 校验 JWT 签名和过期时间，返回当前登录用户。
      */
-    public AuthenticatedUser parse(String token) {
+    public ParsedAccessToken parse(String token) {
         String[] parts = token.split("\\.");
         if (parts.length != 3) {
             throw new BizException("AUTH_TOKEN_INVALID", "登录令牌格式不正确");
@@ -96,11 +87,8 @@ public class JwtTokenService {
             throw new BizException("AUTH_TOKEN_EXPIRED", "登录令牌已过期");
         }
 
-        return new AuthenticatedUser(
+        return new ParsedAccessToken(
                 requireText(payload, "sub"),
-                MiniProgramPlatform.from(requireText(payload, "plat")),
-                requireText(payload, "ext"),
-                requireText(payload, "appId"),
                 requireText(payload, "jti"),
                 expiresAt
         );
@@ -135,13 +123,17 @@ public class JwtTokenService {
     }
 
     private String hmacSha256(String value) {
+        String secret = properties.getJwt().getSecret();
+        if (!StringUtils.hasText(secret)) {
+            throw new BizException("AUTH_TOKEN_SECRET_MISSING", "登录令牌签名密钥未配置");
+        }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(properties.getJwt().getSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return Base64.getUrlEncoder()
                     .withoutPadding()
                     .encodeToString(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (GeneralSecurityException exception) {
+        } catch (GeneralSecurityException | IllegalArgumentException exception) {
             throw new BizException("AUTH_TOKEN_SIGN_FAILED", "登录令牌签名失败");
         }
     }

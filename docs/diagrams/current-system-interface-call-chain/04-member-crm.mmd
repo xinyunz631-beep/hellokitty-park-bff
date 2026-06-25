@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序
+    participant BFF as bff-service
+    participant Member as member-service
+    participant Repo as CrmMemberRepository
+    participant DB as PostgreSQL
+    participant Redis as Redis
+
+    MP->>BFF: /api/bff/crm/**
+    BFF->>BFF: 从 JWT 解析 platform/appId/externalUserId
+    BFF->>Member: POST /api/member/crm/**
+    alt profile/center/member-code
+        Member->>Repo: findOrCreateProfile / center / memberCode
+        Repo->>DB: 查/建会员档案、等级、权益
+    else address save/delete/default
+        Member->>Repo: 地址增删改查
+        Repo->>DB: 写会员地址
+        Repo->>Redis: 清理地址缓存
+    else legacy-bind
+        Member->>Repo: 按手机号绑定老会员
+        Repo->>DB: 更新绑定关系
+    end
+    Member-->>BFF: CRM 数据
+    BFF-->>MP: ApiResponse

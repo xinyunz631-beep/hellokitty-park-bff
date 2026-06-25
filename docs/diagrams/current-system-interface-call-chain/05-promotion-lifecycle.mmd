@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序/前端
+    participant BFF as bff-service
+    participant Promo as promotion-service
+    participant Repo as PromotionDataRepository
+    participant Holiday as PromotionHolidayCache
+    participant Redis as Redis
+    participant DB as PostgreSQL
+    participant Engine as PromotionRuleEngine/Optimizer
+
+    MP->>BFF: /api/bff/promotion/quote
+    BFF->>Promo: POST /api/promotion/quote
+    Promo->>Holiday: 查节假日促销可用性
+    Holiday->>Redis: 查 holiday cache
+    Promo->>Repo: 查活动、券
+    Repo->>DB: promotion_activity/member_coupon/holiday
+    Promo->>Engine: 规则计算 + 互斥最优
+    Promo->>Promo: 内存 snapshots 保存 QUOTED
+    Promo-->>BFF: quoteSnapshotNo/金额/优惠明细
+
+    MP->>BFF: /api/bff/promotion/lock
+    BFF->>Promo: POST /api/promotion/lock
+    Promo->>Promo: QUOTED -> LOCKED，生成 promotionSnapshotNo
+    Promo->>Repo: lockCoupon(couponNo, snapshotNo, orderNo)
+    Repo->>DB: 锁券
+    Promo-->>BFF: lock 结果
+
+    MP->>BFF: /api/bff/promotion/confirm 或 release
+    BFF->>Promo: POST /api/promotion/confirm|release
+    alt confirm
+        Promo->>Repo: useCoupon()
+        Repo->>DB: 券状态 USED
+        Promo->>Promo: snapshot -> USED
+    else release
+        Promo->>Repo: releaseCoupon()
+        Repo->>DB: 券状态释放
+        Promo->>Promo: snapshot -> RELEASED
+    end
+    Promo-->>BFF: snapshot 结果

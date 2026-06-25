@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminSystemConfigMapper">
+
+    <resultMap id="SystemConfigRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminSystemConfigMapper$SystemConfigRow">
+        <constructor>
+            <arg column="config_id" javaType="java.lang.String"/>
+            <arg column="config_code" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="kind" javaType="java.lang.String"/>
+            <arg column="biz_domain" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="owner_team" javaType="java.lang.String"/>
+            <arg column="owner_name" javaType="java.lang.String"/>
+            <arg column="summary" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="java.lang.Integer"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="SystemConfigColumns">
+        config_id,
+        config_code,
+        title,
+        kind,
+        biz_domain,
+        status,
+        owner_team,
+        owner_name,
+        summary,
+        sort_order,
+        publish_status,
+        channels::text AS channels,
+        effective_at,
+        expired_at,
+        operator_name,
+        payload::text AS payload,
+        updated_at
+    </sql>
+
+    <sql id="SystemConfigWhere">
+        WHERE deleted = FALSE
+        <if test="keywordLike != null">
+            AND (
+                LOWER(title) LIKE #{keywordLike}
+                OR LOWER(config_code) LIKE #{keywordLike}
+                OR LOWER(owner_team) LIKE #{keywordLike}
+                OR LOWER(owner_name) LIKE #{keywordLike}
+                OR LOWER(summary) LIKE #{keywordLike}
+                OR LOWER(payload::text) LIKE #{keywordLike}
+            )
+        </if>
+        <if test="kind != null">
+            AND kind = #{kind}
+        </if>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+    </sql>
+
+    <select id="countConfigs" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_system_config
+        <include refid="SystemConfigWhere"/>
+    </select>
+
+    <select id="findConfigs" resultMap="SystemConfigRowMap">
+        SELECT <include refid="SystemConfigColumns"/>
+          FROM admin_system_config
+        <include refid="SystemConfigWhere"/>
+         ORDER BY sort_order DESC NULLS LAST, updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findConfigById" resultMap="SystemConfigRowMap">
+        SELECT <include refid="SystemConfigColumns"/>
+          FROM admin_system_config
+         WHERE deleted = FALSE
+           AND config_id = #{configId}
+    </select>
+
+    <insert id="upsertConfig">
+        INSERT INTO admin_system_config (
+            config_id, config_code, title, kind, biz_domain, status, owner_team, owner_name,
+            summary, sort_order, publish_status, channels, effective_at, expired_at, operator_name, payload,
+            created_by, updated_by
+        )
+        VALUES (
+            #{configId}, #{configCode}, #{title}, #{kind}, #{bizDomain}, #{status}, #{ownerTeam}, #{ownerName},
+            #{summary}, #{sortOrder}, #{publishStatus}, #{channels}::jsonb, #{effectiveAt}, #{expiredAt}, #{operator}, #{payload}::jsonb,
+            #{operator}, #{operator}
+        )
+        ON CONFLICT (config_id) DO UPDATE SET
+            config_code = EXCLUDED.config_code,
+            title = EXCLUDED.title,
+            kind = EXCLUDED.kind,
+            biz_domain = EXCLUDED.biz_domain,
+            status = EXCLUDED.status,
+            owner_team = EXCLUDED.owner_team,
+            owner_name = EXCLUDED.owner_name,
+            summary = EXCLUDED.summary,
+            sort_order = EXCLUDED.sort_order,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            payload = EXCLUDED.payload,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_system_config.version + 1
+    </insert>
+</mapper>

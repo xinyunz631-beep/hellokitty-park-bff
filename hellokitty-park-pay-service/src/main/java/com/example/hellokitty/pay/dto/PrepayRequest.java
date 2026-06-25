@@ -9,10 +9,12 @@ import jakarta.validation.constraints.NotNull;
  * BFF 调用支付服务创建预支付单的请求。
  *
  * @param orderNo     订单号
+ * @param sceneType   业务场景，TICKET/MALL/HOTEL，用于分场景选择商户号
  * @param channel     支付渠道
  * @param amountCent  支付金额，单位分
  * @param subject     支付标题
  * @param description 支付描述
+ * @param appId         当前运行小程序 AppID，优先用于微信 JSAPI 下单主体
  * @param userUuid      本系统会员 UUID
  * @param channelOpenId 微信 openid 或支付宝 user_id/open_id
  * @param payerId       兼容字段，未传 channelOpenId 时作为渠道用户标识
@@ -20,6 +22,8 @@ import jakarta.validation.constraints.NotNull;
 public record PrepayRequest(
         @NotBlank(message = "订单号不能为空")
         String orderNo,
+
+        String sceneType,
 
         @NotNull(message = "支付渠道不能为空")
         PaymentChannel channel,
@@ -31,6 +35,8 @@ public record PrepayRequest(
         String subject,
 
         String description,
+
+        String appId,
 
         String userUuid,
 

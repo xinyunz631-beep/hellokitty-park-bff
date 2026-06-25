@@ -1,0 +1,97 @@
+package com.example.hellokitty.bff.order;
+
+import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
+import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
+
+import java.util.List;
+
+/**
+ * Maps internal order-service DTOs to front-facing BFF DTOs.
+ */
+public final class BffOrderViews {
+
+    private BffOrderViews() {
+    }
+
+    public static BffOrderView order(OrderView view) {
+        return order(view, null);
+    }
+
+    public static BffOrderView order(OrderView view, PromotionOrderCouponFactsView facts) {
+        if (view == null) {
+            return null;
+        }
+        OrderView sanitizedView = MallRuntimeSanitizer.sanitizeMallOrder(view);
+        return new BffOrderView(
+                sanitizedView.orderNo(),
+                sanitizedView.sceneType(),
+                sanitizedView.orderStatus(),
+                sanitizedView.paymentChannel(),
+                sanitizedView.channel(),
+                sanitizedView.originalAmountCent(),
+                sanitizedView.freightAmountCent(),
+                sanitizedView.discountAmountCent(),
+                sanitizedView.freightDiscountCent(),
+                sanitizedView.payableAmountCent(),
+                sanitizedView.quoteSnapshotNo(),
+                sanitizedView.promotionSnapshotNo(),
+                sanitizedView.payNo(),
+                sanitizedView.paymentStatus(),
+                sanitizedView.selectedCouponNos(),
+                facts == null ? null : facts.appliedCouponNos(),
+                facts == null ? null : facts.lockedCouponNos(),
+                facts == null ? null : facts.releasedCouponNos(),
+                facts == null ? null : facts.refundReturnedCouponNos(),
+                mapRejectedCoupons(facts == null ? null : facts.rejectedCoupons()),
+                sanitizedView.contactName(),
+                sanitizedView.contactPhone(),
+                sanitizedView.remark(),
+                sanitizedView.context(),
+                sanitizedView.items(),
+                sanitizedView.ticketVouchers(),
+                sanitizedView.annualCards(),
+                sanitizedView.paidAt(),
+                sanitizedView.payExpireAt(),
+                sanitizedView.createdAt(),
+                sanitizedView.updatedAt()
+        );
+    }
+
+    private static List<BffOrderRejectedCouponView> mapRejectedCoupons(List<OrderRejectedCouponView> rejectedCoupons) {
+        if (rejectedCoupons == null) {
+            return null;
+        }
+        return rejectedCoupons.stream()
+                .map(coupon -> new BffOrderRejectedCouponView(
+                        coupon.couponNo(),
+                        coupon.reason(),
+                        coupon.unavailableReason(),
+                        coupon.status()
+                ))
+                .toList();
+    }
+
+    public static List<BffOrderView> orders(List<OrderView> views) {
+        if (views == null) {
+            return null;
+        }
+        return views.stream().map(BffOrderViews::order).toList();
+    }
+
+    public static OrderPageResult<BffOrderView> orders(OrderPageResult<OrderView> page) {
+        if (page == null) {
+            return null;
+        }
+        return new OrderPageResult<>(
+                page.total(),
+                orders(page.list()),
+                page.page(),
+                page.current(),
+                page.pageSize(),
+                page.hasMore()
+        );
+    }
+}

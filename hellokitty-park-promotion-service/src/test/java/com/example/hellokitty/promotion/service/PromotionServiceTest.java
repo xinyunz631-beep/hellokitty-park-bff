@@ -4,24 +4,39 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.promotion.domain.PromotionItemType;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
+import com.example.hellokitty.promotion.domain.MemberCoupon;
+import com.example.hellokitty.promotion.domain.PromotionActivity;
+import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
+import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.MockPromotionDataRepository;
+import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.NoopPromotionHolidayCache;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class PromotionServiceTest {
 
@@ -36,7 +51,9 @@ class PromotionServiceTest {
                 new MockPromotionRuleEngine(),
                 new MockPromotionDataRepository(mockData),
                 new NoopPromotionHolidayCache(),
-                new PromotionOptimizer()
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
         );
     }
 
@@ -52,7 +69,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L2", "TICKET_CHILD", PromotionItemType.TICKET, "儿童票", "CHILD_TICKET", null, 9900, 1, Map.of("visitDate", "2026-05-01"))
                 ),
                 0,
-                List.of(),
+                List.of("CP_TICKET_BIRTHDAY_50"),
                 Map.of("visitDate", "2026-05-01")
         ));
 
@@ -77,7 +94,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
                 ),
                 1200,
-                List.of(),
+                List.of("CP_MALL_PLATFORM_20"),
                 Map.of("province", "Shanghai")
         ));
 
@@ -101,7 +118,7 @@ class PromotionServiceTest {
                         new PromotionQuoteItem("L3", "DISH_FRIES", PromotionItemType.DISH, "薯条", "SNACK", null, 1800, 1, Map.of("storeId", "STORE01"))
                 ),
                 600,
-                List.of(),
+                List.of("CP_DINING_10"),
                 Map.of("deliveryType", "DELIVERY")
         ));
 
@@ -119,6 +136,7 @@ class PromotionServiceTest {
     void lockAndConfirmShouldMoveSnapshotToUsed() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
                 quote.quoteSnapshotNo(),
                 "ORDER_PROMO_001"
         ));
@@ -127,6 +145,7 @@ class PromotionServiceTest {
         assertThat(lock.promotionSnapshotNo()).startsWith("PROMO");
 
         PromotionSnapshotResponse confirm = promotionService.confirm(new PromotionConfirmRequest(
+                "USER10001",
                 lock.promotionSnapshotNo(),
                 "ORDER_PROMO_001",
                 "PAY_PROMO_001"
@@ -139,17 +158,129 @@ class PromotionServiceTest {
     void releaseShouldMoveSnapshotToReleased() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
                 quote.quoteSnapshotNo(),
                 "ORDER_PROMO_002"
         ));
 
         PromotionSnapshotResponse release = promotionService.release(new PromotionReleaseRequest(
+                "USER10001",
                 lock.promotionSnapshotNo(),
                 "ORDER_PROMO_002",
                 "支付超时"
         ));
 
         assertThat(release.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.RELEASED);
+    }
+
+    @Test
+    void orderCouponFactsShouldExposeAppliedCouponsFromUsedSnapshot() {
+        PromotionQuoteResponse quote = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                List.of("CP_MALL_PLATFORM_20"),
+                Map.of("province", "Shanghai")
+        ));
+        PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
+                quote.quoteSnapshotNo(),
+                "ORDER-COUPON-FACT-001"
+        ));
+        promotionService.confirm(new PromotionConfirmRequest(
+                "USER10001",
+                lock.promotionSnapshotNo(),
+                "ORDER-COUPON-FACT-001",
+                "PAY-COUPON-FACT-001"
+        ));
+
+        var facts = promotionService.orderCouponFacts("USER10001", "ORDER-COUPON-FACT-001", lock.promotionSnapshotNo());
+
+        assertThat(facts.appliedCouponNos()).containsExactly("CP_MALL_PLATFORM_20");
+        assertThat(facts.lockedCouponNos()).isEmpty();
+        assertThat(facts.releasedCouponNos()).isEmpty();
+        assertThat(facts.refundReturnedCouponNos()).isEmpty();
+        assertThat(facts.rejectedCoupons()).isEmpty();
+    }
+
+    @Test
+    void orderCouponFactsShouldExposeRefundReturnFollowUps() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+        repository.usedCoupons = List.of(
+                usedCouponRecord("CP-RETURN-001", "TPL-RETURN-001", "RETURN_ON_FULL_REFUND"),
+                usedCouponRecord("CP-REVIEW-001", "TPL-REVIEW-001", "MANUAL_REVIEW"),
+                usedCouponRecord("CP-NOTRETURN-001", "TPL-NOTRETURN-001", "NO_RETURN_AFTER_REDEEM")
+        );
+
+        PromotionQuoteResponse quote = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER-REFUND",
+                "VIP",
+                "WECHAT",
+                List.of(new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of())),
+                0,
+                List.of(),
+                Map.of()
+        ));
+        PromotionLockResponse lock = service.lock(new PromotionLockRequest(
+                "USER-REFUND",
+                quote.quoteSnapshotNo(),
+                "ORDER-REFUND-001"
+        ));
+        service.confirm(new PromotionConfirmRequest(
+                "USER-REFUND",
+                lock.promotionSnapshotNo(),
+                "ORDER-REFUND-001",
+                "PAY-REFUND-001"
+        ));
+        service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "USER-REFUND",
+                "ORDER-REFUND-001",
+                "REFUND-001",
+                null,
+                null,
+                "FULL",
+                "idem-refund-001",
+                null
+        ));
+
+        var facts = service.orderCouponFacts("USER-REFUND", "ORDER-REFUND-001", lock.promotionSnapshotNo());
+
+        assertThat(facts.refundReturnedCouponNos()).containsExactly("CP-RETURN-001");
+        assertThat(facts.rejectedCoupons())
+                .extracting("couponNo", "status")
+                .containsExactlyInAnyOrder(
+                        tuple("CP-REVIEW-001", "pendingReview"),
+                        tuple("CP-NOTRETURN-001", "notReturned")
+                );
+    }
+
+    @Test
+    void snapshotOperationShouldRejectDifferentUser() {
+        PromotionQuoteResponse quote = promotionService.quote(mallRequest());
+
+        assertThatThrownBy(() -> promotionService.lock(new PromotionLockRequest(
+                "USER20002",
+                quote.quoteSnapshotNo(),
+                "ORDER_PROMO_003"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("PROMOTION_SNAPSHOT_USER_NOT_MATCH");
     }
 
     @Test
@@ -171,6 +302,30 @@ class PromotionServiceTest {
     }
 
     @Test
+    void quoteWithoutSelectedCouponShouldNotAutoApplyAvailableCoupons() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                null,
+                Map.of("province", "Shanghai")
+        ));
+
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_MALL_ORDER_200_30", "ACT_MALL_FREE_FREIGHT")
+                .doesNotContain("CP_MALL_PLATFORM_20");
+        assertThat(response.discountAmountCent()).isEqualTo(4200);
+        assertThat(response.payableAmountCent()).isEqualTo(19800);
+    }
+
+    @Test
     void holidayUnavailableShouldRejectPromotionQuote() {
         PromotionQuoteRequest request = new PromotionQuoteRequest(
                 PromotionSceneType.DINING,
@@ -188,6 +343,224 @@ class PromotionServiceTest {
                 .hasMessageContaining("当前日期不允许使用促销");
     }
 
+    @Test
+    void memberCouponsShouldBackfillMissingCrmCouponsBeforeRead() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        service.memberCoupons(PromotionSceneType.MALL, null, "USER-BACKFILL", 1, 20);
+
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-BACKFILL");
+        assertThat(repository.lastBackfillSceneType).isEqualTo(PromotionSceneType.MALL);
+    }
+
+    @Test
+    void availableCouponsShouldBackfillMissingCrmCouponsBeforeRead() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        service.availableCoupons(PromotionSceneType.MALL, "USER-BACKFILL", 100, List.of(), List.of(), null, null, null);
+
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-BACKFILL");
+        assertThat(repository.lastBackfillSceneType).isEqualTo(PromotionSceneType.MALL);
+    }
+
+    @Test
+    void refundReturnCouponsShouldRespectTemplatePolicyAndReuseIdempotentResult() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("CP-RETURN-001", "TPL-RETURN", "RETURN_ON_FULL_REFUND"),
+                usedCouponRecord("CP-MANUAL-001", "TPL-MANUAL", "MANUAL_REVIEW"),
+                usedCouponRecord("CP-NO-001", "TPL-NO", "NO_RETURN_AFTER_REDEEM"),
+                usedCouponRecord("CP-PARTIAL-001", "TPL-PARTIAL", "PARTIAL_RETURN")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var request = new com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest(
+                "USER-REFUND",
+                "ORDER-REFUND-001",
+                "REFUND-001",
+                null,
+                1000L,
+                "FULL",
+                "idem-refund-001",
+                "整单退款"
+        );
+
+        var response = service.refundReturnCoupons(request);
+        var replay = service.refundReturnCoupons(request);
+
+        assertThat(response.returnedCount()).isEqualTo(2);
+        assertThat(response.returnedCouponNos()).containsExactly("CP-RETURN-001", "CP-PARTIAL-001");
+        assertThat(response.pendingReviewCount()).isEqualTo(1);
+        assertThat(response.pendingReviewCouponNos()).containsExactly("CP-MANUAL-001");
+        assertThat(response.notReturnedCount()).isEqualTo(1);
+        assertThat(response.notReturnedCouponNos()).containsExactly("CP-NO-001");
+        assertThat(replay).isEqualTo(response);
+        assertThat(repository.refundReturnInvocationCount).isEqualTo(1);
+        assertThat(repository.lastRefundReturnedCouponNos).containsExactly("CP-RETURN-001", "CP-PARTIAL-001");
+        assertThat(repository.lastPendingReviewCouponNos).containsExactly("CP-MANUAL-001");
+        assertThat(repository.lastNotReturnedCouponNos).containsExactly("CP-NO-001");
+        assertThat(repository.decreasedTemplateUsedCounts)
+                .containsEntry("TPL-RETURN", 1L)
+                .containsEntry("TPL-PARTIAL", 1L);
+    }
+
+    @Test
+    void partialRefundShouldNotReturnFullRefundOnlyCoupons() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("CP-RETURN-002", "TPL-RETURN", "RETURN_ON_FULL_REFUND"),
+                usedCouponRecord("CP-PARTIAL-002", "TPL-PARTIAL", "PARTIAL_RETURN")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest(
+                "USER-REFUND",
+                "ORDER-REFUND-002",
+                "REFUND-002",
+                null,
+                500L,
+                "PARTIAL",
+                null,
+                "部分退款"
+        ));
+
+        assertThat(response.returnedCount()).isEqualTo(1);
+        assertThat(response.returnedCouponNos()).containsExactly("CP-PARTIAL-002");
+        assertThat(response.pendingReviewCount()).isZero();
+        assertThat(response.notReturnedCount()).isEqualTo(1);
+        assertThat(response.notReturnedCouponNos()).containsExactly("CP-RETURN-002");
+    }
+
+    @Test
+    void couponPackagesShouldReturnOwnedPackageInstances() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");
+        PromotionCouponAssetRecord second = couponRecord("CP-PKG-002", "PKG-001", "pkg_template_001", "亲子券包", "USED");
+        repository.memberCoupons = List.of(first, second);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.couponPackages(PromotionSceneType.MALL, "USER-PKG");
+
+        assertThat(response.packages()).hasSize(1);
+        assertThat(response.packages().get(0).packageNo()).isEqualTo("PKG-001");
+        assertThat(response.packages().get(0).packageId()).isEqualTo("pkg_template_001");
+        assertThat(response.packages().get(0).packageStatus()).isEqualTo("partiallyAvailable");
+        assertThat(response.packages().get(0).packageItems())
+                .extracting("couponNo")
+                .containsExactly("CP-PKG-001", "CP-PKG-002");
+        assertThat(repository.backfillCount).isEqualTo(1);
+    }
+
+    @Test
+    void claimCouponShouldForwardActivityIdentityToRepository() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_ACTIVITY");
+        template.setTemplateName("活动券");
+        template.setSceneType("MALL");
+        template.setValidityType("FIXED");
+        template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        repository.claimableTemplates = List.of(template);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.claimCoupon(new com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest(
+                "USER-CLAIM",
+                "TPL_ACTIVITY",
+                "claim_activity_001",
+                "618 领券活动"
+        ));
+
+        assertThat(response.coupon().couponNo()).startsWith("CP");
+        assertThat(repository.lastIssuedUserId).isEqualTo("USER-CLAIM");
+        assertThat(repository.lastIssuedTemplateNo).isEqualTo("TPL_ACTIVITY");
+        assertThat(repository.lastIssuedSource).isEqualTo("claimActivity");
+        assertThat(repository.lastIssuedSourceName).isEqualTo("618 领券活动");
+        assertThat(repository.lastIssuedActivityId).isEqualTo("claim_activity_001");
+        assertThat(repository.lastIssuedActivityName).isEqualTo("618 领券活动");
+    }
+
+    @Test
+    void hotelQuoteShouldRejectWhenAnyStayDateIsPromotionUnavailable() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.holidays = Map.of(
+                LocalDate.parse("2026-07-02"),
+                new PromotionHolidayInfo(PromotionSceneType.HOTEL, LocalDate.parse("2026-07-02"), "酒店满房日", "BLACKOUT_DAY", false, 1)
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionQuoteRequest request = new PromotionQuoteRequest(
+                PromotionSceneType.HOTEL,
+                "USER-HOTEL",
+                "NORMAL",
+                "WECHAT",
+                List.of(new PromotionQuoteItem("L1", "hotel_kitty", PromotionItemType.SKU, "主题房", null, null, 10000, 1, Map.of(
+                        "checkInDate", "2026-07-01",
+                        "checkOutDate", "2026-07-03"
+                ))),
+                0,
+                List.of(),
+                Map.of("checkInDate", "2026-07-01", "checkOutDate", "2026-07-03")
+        );
+
+        assertThatThrownBy(() -> service.quote(request))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("酒店满房日");
+    }
+
     private PromotionQuoteRequest mallRequest() {
         return new PromotionQuoteRequest(
                 PromotionSceneType.MALL,
@@ -202,5 +575,307 @@ class PromotionServiceTest {
                 List.of(),
                 Map.of("province", "Shanghai")
         );
+    }
+
+    private PromotionCouponAssetRecord couponRecord(
+            String couponNo,
+            String packageNo,
+            String packageId,
+            String packageName,
+            String status
+    ) {
+        PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
+        record.setCouponNo(couponNo);
+        record.setTemplateNo("TPL-" + couponNo);
+        record.setCouponName("测试券");
+        record.setUserId("USER-PKG");
+        record.setSceneType("MALL");
+        record.setCouponType("amount");
+        record.setThresholdAmountCent(0L);
+        record.setDiscountAmountCent(100L);
+        record.setCouponStatus(status);
+        record.setIssuedAt(OffsetDateTime.parse("2026-06-22T10:00:00+08:00"));
+        record.setValidStartAt(OffsetDateTime.parse("2026-06-22T10:00:00+08:00"));
+        record.setValidEndAt(OffsetDateTime.parse("2026-07-22T10:00:00+08:00"));
+        record.setSource("PACKAGE_GRANT");
+        record.setSourceName("后台赠送券包");
+        record.setPackageNo(packageNo);
+        record.setPackageId(packageId);
+        record.setPackageName(packageName);
+        record.setRefundReturnStatus("none");
+        return record;
+    }
+
+    private PromotionCouponAssetRecord usedCouponRecord(String couponNo, String templateNo, String refundReturnPolicy) {
+        PromotionCouponAssetRecord record = couponRecord(couponNo, null, null, null, "USED");
+        record.setUserId("USER-REFUND");
+        record.setTemplateNo(templateNo);
+        record.setUsedOrderNo("ORDER-REFUND-001");
+        record.setUsedAt(OffsetDateTime.parse("2026-06-22T10:30:00+08:00"));
+        record.setRefundReturnPolicy(refundReturnPolicy);
+        return record;
+    }
+
+    private static class NoopPromotionSnapshotMapper implements PromotionSnapshotMapper {
+
+        @Override
+        public int insertSnapshot(
+                String snapshotNo,
+                String quoteSnapshotNo,
+                String orderNo,
+                String userId,
+                String sceneType,
+                String snapshotStatus,
+                long originalAmountCent,
+                long freightAmountCent,
+                long discountAmountCent,
+                long freightDiscountCent,
+                long payableAmountCent,
+                String selectedCouponNos,
+                String appliedDiscounts,
+                String itemAllocations,
+                String mutualExclusionPayload,
+                String requestPayload,
+                String responsePayload,
+                OffsetDateTime expiresAt,
+                OffsetDateTime lockedAt
+        ) {
+            return 1;
+        }
+
+        @Override
+        public SnapshotRow findBySnapshotNo(String snapshotNo) {
+            return null;
+        }
+
+        @Override
+        public SnapshotRow findBySnapshotNoForUpdate(String snapshotNo) {
+            return null;
+        }
+
+        @Override
+        public int updateStatus(
+                String snapshotNo,
+                String orderNo,
+                String fromStatus,
+                String toStatus,
+                String releaseReason
+        ) {
+            return 1;
+        }
+    }
+
+    private static class TrackingPromotionDataRepository implements PromotionDataRepository {
+
+        private int backfillCount;
+        private String lastBackfillUserId;
+        private PromotionSceneType lastBackfillSceneType;
+        private List<PromotionCouponAssetRecord> memberCoupons = List.of();
+        private List<PromotionCouponTemplateRecord> claimableTemplates = List.of();
+        private Map<LocalDate, PromotionHolidayInfo> holidays = Map.of();
+        private List<PromotionCouponAssetRecord> usedCoupons = List.of();
+        private List<String> lastRefundReturnedCouponNos = List.of();
+        private List<String> lastPendingReviewCouponNos = List.of();
+        private List<String> lastNotReturnedCouponNos = List.of();
+        private int refundReturnInvocationCount;
+        private final Map<String, Long> decreasedTemplateUsedCounts = new java.util.LinkedHashMap<>();
+        private final Map<String, PromotionRefundReturnOperationRecord> refundReturnOperations = new java.util.LinkedHashMap<>();
+        private String lastIssuedUserId;
+        private String lastIssuedTemplateNo;
+        private String lastIssuedSource;
+        private String lastIssuedSourceName;
+        private String lastIssuedActivityId;
+        private String lastIssuedActivityName;
+
+        @Override
+        public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
+            return List.of();
+        }
+
+        @Override
+        public List<MemberCoupon> findCoupons(
+                String userId,
+                PromotionSceneType sceneType,
+                long orderAmountCent,
+                OffsetDateTime bizTime,
+                boolean holidayMode,
+                List<String> targetIds
+        ) {
+            return List.of();
+        }
+
+        @Override
+        public int backfillMemberCoupons(String userId, PromotionSceneType sceneType) {
+            backfillCount++;
+            lastBackfillUserId = userId;
+            lastBackfillSceneType = sceneType;
+            return 1;
+        }
+
+        @Override
+        public List<PromotionCouponAssetRecord> findMemberCoupons(
+                String userId,
+                PromotionSceneType sceneType,
+                CouponStatus status,
+                OffsetDateTime bizTime
+        ) {
+            return memberCoupons;
+        }
+
+        @Override
+        public PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime) {
+            return null;
+        }
+
+        @Override
+        public List<PromotionCouponTemplateRecord> findClaimableTemplates(
+                String userId,
+                PromotionSceneType sceneType,
+                OffsetDateTime bizTime
+        ) {
+            return claimableTemplates;
+        }
+
+        @Override
+        public PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime) {
+            return claimableTemplates.stream()
+                    .filter(template -> templateNo.equals(template.getTemplateNo()))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        @Override
+        public PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime) {
+            return null;
+        }
+
+        @Override
+        public void issueCoupon(
+                String couponNo,
+                PromotionCouponTemplateRecord template,
+                String userId,
+                String source,
+                String sourceName,
+                String activityId,
+                String activityName
+        ) {
+            lastIssuedUserId = userId;
+            lastIssuedTemplateNo = template == null ? null : template.getTemplateNo();
+            lastIssuedSource = source;
+            lastIssuedSourceName = sourceName;
+            lastIssuedActivityId = activityId;
+            lastIssuedActivityName = activityName;
+        }
+
+        @Override
+        public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+        }
+
+        @Override
+        public Optional<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
+            return Optional.ofNullable(holidays.get(holidayDate));
+        }
+
+        @Override
+        public void lockCoupon(String couponNo, String promotionSnapshotNo, String orderNo) {
+        }
+
+        @Override
+        public void useCoupon(String couponNo, String orderNo) {
+        }
+
+        @Override
+        public void releaseCoupon(String couponNo) {
+        }
+
+        @Override
+        public List<PromotionCouponAssetRecord> findUsedCouponsForRefund(String userId, String orderNo, OffsetDateTime bizTime) {
+            return usedCoupons;
+        }
+
+        @Override
+        public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
+            refundReturnInvocationCount++;
+            lastRefundReturnedCouponNos = List.copyOf(couponNos);
+            return couponNos.size();
+        }
+
+        @Override
+        public int markRefundReturnStatus(String userId, String orderNo, List<String> couponNos, String refundReturnStatus) {
+            if ("pendingReview".equals(refundReturnStatus)) {
+                lastPendingReviewCouponNos = List.copyOf(couponNos);
+            }
+            if ("notReturned".equals(refundReturnStatus)) {
+                lastNotReturnedCouponNos = List.copyOf(couponNos);
+            }
+            return couponNos.size();
+        }
+
+        @Override
+        public PromotionRefundReturnOperationRecord findRefundReturnOperation(String userId, String idempotencyKey) {
+            return refundReturnOperations.get(userId + ":" + idempotencyKey);
+        }
+
+        @Override
+        public List<PromotionRefundReturnOperationRecord> findRefundReturnOperationsByOrderNo(String userId, String orderNo) {
+            return refundReturnOperations.values().stream()
+                    .filter(record -> userId.equals(record.getUserId()))
+                    .filter(record -> orderNo.equals(record.getOrderNo()))
+                    .toList();
+        }
+
+        @Override
+        public boolean createRefundReturnOperation(
+                String userId,
+                String idempotencyKey,
+                String orderNo,
+                String refundNo,
+                String requestCouponNos
+        ) {
+            String key = userId + ":" + idempotencyKey;
+            if (refundReturnOperations.containsKey(key)) {
+                return false;
+            }
+            PromotionRefundReturnOperationRecord record = new PromotionRefundReturnOperationRecord();
+            record.setUserId(userId);
+            record.setIdempotencyKey(idempotencyKey);
+            record.setOrderNo(orderNo);
+            record.setRefundNo(refundNo);
+            record.setRequestCouponNos(requestCouponNos);
+            record.setStatus("processing");
+            refundReturnOperations.put(key, record);
+            return true;
+        }
+
+        @Override
+        public void completeRefundReturnOperation(
+                String userId,
+                String idempotencyKey,
+                int returnedCount,
+                String returnedCouponNos,
+                int pendingReviewCount,
+                String pendingReviewCouponNos,
+                int notReturnedCount,
+                String notReturnedCouponNos,
+                OffsetDateTime operatedAt
+        ) {
+            PromotionRefundReturnOperationRecord record = refundReturnOperations.get(userId + ":" + idempotencyKey);
+            if (record == null) {
+                return;
+            }
+            record.setStatus("completed");
+            record.setReturnedCount(returnedCount);
+            record.setReturnedCouponNos(returnedCouponNos);
+            record.setPendingReviewCount(pendingReviewCount);
+            record.setPendingReviewCouponNos(pendingReviewCouponNos);
+            record.setNotReturnedCount(notReturnedCount);
+            record.setNotReturnedCouponNos(notReturnedCouponNos);
+            record.setOperatedAt(operatedAt);
+        }
+
+        @Override
+        public void decreaseTemplateUsedStock(String templateNo, long count) {
+            decreasedTemplateUsedCounts.merge(templateNo, count, Long::sum);
+        }
     }
 }

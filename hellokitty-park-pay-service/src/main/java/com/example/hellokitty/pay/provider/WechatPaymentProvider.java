@@ -7,6 +7,7 @@ import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.RefundRequest;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAAutoCertificateConfig;
 import com.wechat.pay.java.core.notification.AutoCertificateNotificationConfig;
@@ -18,7 +19,14 @@ import com.wechat.pay.java.service.payments.jsapi.model.Payer;
 import com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse;
 import com.wechat.pay.java.service.payments.jsapi.model.QueryOrderByOutTradeNoRequest;
 import com.wechat.pay.java.service.payments.model.Transaction;
+import com.wechat.pay.java.service.refund.RefundService;
+import com.wechat.pay.java.service.refund.model.AmountReq;
+import com.wechat.pay.java.service.refund.model.CreateRequest;
+import com.wechat.pay.java.service.refund.model.Refund;
+import com.wechat.pay.java.service.refund.model.Status;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -34,6 +42,8 @@ import java.util.Map;
  */
 @Component
 public class WechatPaymentProvider implements PaymentProvider {
+
+    private static final Logger log = LoggerFactory.getLogger(WechatPaymentProvider.class);
 
     private final PayProperties properties;
 
@@ -54,16 +64,18 @@ public class WechatPaymentProvider implements PaymentProvider {
         if (useMock()) {
             return mockPrepay(record);
         }
-        assertConfigured();
 
-        PayProperties.Wechat wechat = properties.getWechat();
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
+        String appId = firstText(record.getAppId(), wechat.getAppId());
+        assertConfigured(wechat, record.getSceneType(), appId);
+        log.info("wechat.prepay sceneType={} mchId={} appId={}", record.getSceneType(), wechat.getMchId(), appId);
         JsapiServiceExtension service = new JsapiServiceExtension.Builder()
-                .config(wechatConfig())
+                .config(wechatConfig(wechat))
                 .build();
 
         com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest request =
                 new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
-        request.setAppid(wechat.getAppId());
+        request.setAppid(appId);
         request.setMchid(wechat.getMchId());
         request.setDescription(record.getSubject());
         request.setOutTradeNo(record.getPayNo());
@@ -96,6 +108,46 @@ public class WechatPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
+        if (useMock()) {
+            return mockRefund(request);
+        }
+
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
+        assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
+        log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={}",
+                record.getSceneType(), wechat.getMchId(), record.getPayNo(), request.refundNo());
+
+        CreateRequest createRequest = new CreateRequest();
+        if (StringUtils.hasText(record.getChannelTradeNo())) {
+            createRequest.setTransactionId(record.getChannelTradeNo());
+        } else {
+            createRequest.setOutTradeNo(record.getPayNo());
+        }
+        createRequest.setOutRefundNo(request.refundNo());
+        createRequest.setReason(request.reason());
+
+        AmountReq amount = new AmountReq();
+        amount.setRefund(request.amountCent());
+        amount.setTotal(record.getAmountCent());
+        amount.setCurrency(record.getCurrency());
+        createRequest.setAmount(amount);
+
+        Refund response = new RefundService.Builder()
+                .config(wechatConfig(wechat))
+                .build()
+                .create(createRequest);
+        return new ChannelRefundResult(
+                response.getRefundId(),
+                response.getOutRefundNo(),
+                refundStatus(response.getStatus()),
+                parseWechatTime(response.getSuccessTime()),
+                refundPayload(response),
+                false
+        );
+    }
+
+    @Override
     public PaymentCallbackResult parseCallback(
             HttpServletRequest request,
             String rawBody,
@@ -104,33 +156,22 @@ public class WechatPaymentProvider implements PaymentProvider {
         if (useMock()) {
             return mockCallback(rawBody);
         }
-        assertConfigured();
 
-        RequestParam requestParam = new RequestParam.Builder()
-                .serialNumber(request.getHeader("Wechatpay-Serial"))
-                .nonce(request.getHeader("Wechatpay-Nonce"))
-                .signature(request.getHeader("Wechatpay-Signature"))
-                .timestamp(request.getHeader("Wechatpay-Timestamp"))
-                .signType(request.getHeader("Wechatpay-Signature-Type"))
-                .body(rawBody)
-                .build();
-
-        NotificationParser parser = new NotificationParser(notificationConfig());
-        Transaction transaction = parser.parse(requestParam, Transaction.class);
-        boolean paid = transaction.getTradeState() == Transaction.TradeStateEnum.SUCCESS;
-        long amountCent = transaction.getAmount() == null || transaction.getAmount().getTotal() == null
-                ? 0L
-                : transaction.getAmount().getTotal();
-
-        return new PaymentCallbackResult(
-                PaymentChannel.WECHAT,
-                transaction.getOutTradeNo(),
-                transaction.getTransactionId(),
-                amountCent,
-                paid,
-                parseWechatTime(transaction.getSuccessTime()),
-                rawBody
-        );
+        RuntimeException lastException = null;
+        for (PayProperties.Wechat wechat : properties.wechatCandidates()) {
+            if (!isConfigured(wechat, wechat.getAppId())) {
+                continue;
+            }
+            try {
+                return parseCallbackWith(wechat, request, rawBody);
+            } catch (RuntimeException exception) {
+                lastException = exception;
+            }
+        }
+        if (lastException != null) {
+            throw lastException;
+        }
+        throw new BizException("WECHAT_PAY_CONFIG_MISSING", "微信支付配置不完整");
     }
 
     @Override
@@ -146,13 +187,14 @@ public class WechatPaymentProvider implements PaymentProvider {
                     toJson(Map.of("mock", true, "payNo", record.getPayNo(), "status", record.getStatus().name()))
             );
         }
-        assertConfigured();
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
+        assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
 
         QueryOrderByOutTradeNoRequest request = new QueryOrderByOutTradeNoRequest();
-        request.setMchid(properties.getWechat().getMchId());
+        request.setMchid(wechat.getMchId());
         request.setOutTradeNo(record.getPayNo());
         Transaction transaction = new JsapiServiceExtension.Builder()
-                .config(wechatConfig())
+                .config(wechatConfig(wechat))
                 .build()
                 .queryOrderByOutTradeNo(request);
 
@@ -173,8 +215,39 @@ public class WechatPaymentProvider implements PaymentProvider {
         );
     }
 
-    private Config wechatConfig() {
-        PayProperties.Wechat wechat = properties.getWechat();
+    private PaymentCallbackResult parseCallbackWith(
+            PayProperties.Wechat wechat,
+            HttpServletRequest request,
+            String rawBody
+    ) {
+        RequestParam requestParam = new RequestParam.Builder()
+                .serialNumber(request.getHeader("Wechatpay-Serial"))
+                .nonce(request.getHeader("Wechatpay-Nonce"))
+                .signature(request.getHeader("Wechatpay-Signature"))
+                .timestamp(request.getHeader("Wechatpay-Timestamp"))
+                .signType(request.getHeader("Wechatpay-Signature-Type"))
+                .body(rawBody)
+                .build();
+
+        NotificationParser parser = new NotificationParser(notificationConfig(wechat));
+        Transaction transaction = parser.parse(requestParam, Transaction.class);
+        boolean paid = transaction.getTradeState() == Transaction.TradeStateEnum.SUCCESS;
+        long amountCent = transaction.getAmount() == null || transaction.getAmount().getTotal() == null
+                ? 0L
+                : transaction.getAmount().getTotal();
+
+        return new PaymentCallbackResult(
+                PaymentChannel.WECHAT,
+                transaction.getOutTradeNo(),
+                transaction.getTransactionId(),
+                amountCent,
+                paid,
+                parseWechatTime(transaction.getSuccessTime()),
+                rawBody
+        );
+    }
+
+    private Config wechatConfig(PayProperties.Wechat wechat) {
         RSAAutoCertificateConfig.Builder builder = new RSAAutoCertificateConfig.Builder()
                 .merchantId(wechat.getMchId())
                 .merchantSerialNumber(wechat.getMerchantSerialNumber())
@@ -187,8 +260,7 @@ public class WechatPaymentProvider implements PaymentProvider {
         return builder.build();
     }
 
-    private AutoCertificateNotificationConfig notificationConfig() {
-        PayProperties.Wechat wechat = properties.getWechat();
+    private AutoCertificateNotificationConfig notificationConfig(PayProperties.Wechat wechat) {
         AutoCertificateNotificationConfig.Builder builder = new AutoCertificateNotificationConfig.Builder()
                 .merchantId(wechat.getMchId())
                 .merchantSerialNumber(wechat.getMerchantSerialNumber())
@@ -203,7 +275,7 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     private ChannelPrepayResult mockPrepay(PaymentRecord record) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("appId", "wx-dev-app");
+        params.put("appId", firstText(record.getAppId(), "wx-dev-app"));
         params.put("timeStamp", String.valueOf(System.currentTimeMillis() / 1000));
         params.put("nonceStr", "dev-nonce-" + record.getPayNo());
         params.put("package", "prepay_id=dev_" + record.getPayNo());
@@ -232,19 +304,63 @@ public class WechatPaymentProvider implements PaymentProvider {
         }
     }
 
+    private ChannelRefundResult mockRefund(RefundRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        String refundId = "dev_wechat_refund_" + request.refundNo();
+        payload.put("refundId", refundId);
+        payload.put("outRefundNo", request.refundNo());
+        payload.put("status", "SUCCESS");
+        payload.put("mock", true);
+        return new ChannelRefundResult(refundId, request.refundNo(), "SUCCESS", OffsetDateTime.now(), payload, true);
+    }
+
+    private String refundStatus(Status status) {
+        if (status == null) {
+            return "PROCESSING";
+        }
+        return switch (status) {
+            case SUCCESS, PROCESSING -> status.name();
+            case CLOSED, ABNORMAL -> "FAILED";
+        };
+    }
+
+    private Map<String, Object> refundPayload(Refund refund) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("refundId", refund.getRefundId());
+        payload.put("outRefundNo", refund.getOutRefundNo());
+        payload.put("transactionId", refund.getTransactionId());
+        payload.put("outTradeNo", refund.getOutTradeNo());
+        payload.put("status", refund.getStatus());
+        payload.put("successTime", refund.getSuccessTime());
+        payload.put("createTime", refund.getCreateTime());
+        payload.put("userReceivedAccount", refund.getUserReceivedAccount());
+        payload.put("channel", refund.getChannel());
+        payload.put("amount", refund.getAmount());
+        return payload;
+    }
+
     private boolean useMock() {
         return properties.isMockEnabled();
     }
 
-    private void assertConfigured() {
-        PayProperties.Wechat wechat = properties.getWechat();
-        if (!StringUtils.hasText(wechat.getAppId())
-                || !StringUtils.hasText(wechat.getMchId())
-                || !StringUtils.hasText(wechat.getMerchantSerialNumber())
-                || !StringUtils.hasText(wechat.getApiV3Key())
-                || (!StringUtils.hasText(wechat.getPrivateKey()) && !StringUtils.hasText(wechat.getPrivateKeyPath()))) {
-            throw new BizException("WECHAT_PAY_CONFIG_MISSING", "微信支付配置不完整");
+    private void assertConfigured(PayProperties.Wechat wechat, String sceneType, String resolvedAppId) {
+        if (!isConfigured(wechat, resolvedAppId)) {
+            throw new BizException("WECHAT_PAY_CONFIG_MISSING",
+                    "微信支付配置不完整" + (StringUtils.hasText(sceneType) ? "，场景：" + sceneType : ""));
         }
+    }
+
+    private boolean isConfigured(PayProperties.Wechat wechat, String resolvedAppId) {
+        return wechat != null
+                && StringUtils.hasText(resolvedAppId)
+                && StringUtils.hasText(wechat.getMchId())
+                && StringUtils.hasText(wechat.getMerchantSerialNumber())
+                && StringUtils.hasText(wechat.getApiV3Key())
+                && (StringUtils.hasText(wechat.getPrivateKey()) || StringUtils.hasText(wechat.getPrivateKeyPath()));
+    }
+
+    private String firstText(String candidate, String fallback) {
+        return StringUtils.hasText(candidate) ? candidate : fallback;
     }
 
     private String extractPrepayId(String packageValue) {

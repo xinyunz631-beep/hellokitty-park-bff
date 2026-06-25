@@ -3,6 +3,8 @@ package com.example.hellokitty.promotion.service;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
+import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
@@ -11,30 +13,61 @@ import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
 import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponAssetView;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponExchangeRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponPackageItemView;
+import com.example.hellokitty.promotion.dto.PromotionCouponPackageView;
+import com.example.hellokitty.promotion.dto.PromotionCouponPackagesResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponTemplateView;
 import com.example.hellokitty.promotion.dto.PromotionCouponView;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
+import com.example.hellokitty.promotion.dto.PromotionMemberCouponPackageView;
+import com.example.hellokitty.promotion.dto.PromotionMemberCouponsResponse;
+import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
+import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.PromotionHolidayCache;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 营销促销业务入口，由 BFF 通过内部 HTTP 调用。
@@ -44,6 +77,22 @@ public class PromotionService {
 
     private static final Logger log = LoggerFactory.getLogger(PromotionService.class);
 
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private enum RefundReturnPolicy {
+        RETURN_ON_FULL_REFUND,
+        NO_RETURN_AFTER_REDEEM,
+        MANUAL_REVIEW,
+        PARTIAL_RETURN
+    }
+
+    private record RefundReturnBuckets(
+            List<PromotionCouponAssetRecord> returnedCoupons,
+            List<PromotionCouponAssetRecord> pendingReviewCoupons,
+            List<PromotionCouponAssetRecord> notReturnedCoupons
+    ) {
+    }
+
     private final PromotionRuleEngine ruleEngine;
 
     private final PromotionDataRepository dataRepository;
@@ -52,18 +101,26 @@ public class PromotionService {
 
     private final PromotionOptimizer optimizer;
 
+    private final PromotionSnapshotMapper snapshotMapper;
+
+    private final ObjectMapper objectMapper;
+
     private final Map<String, StoredPromotionSnapshot> snapshots = new ConcurrentHashMap<>();
 
     public PromotionService(
             PromotionRuleEngine ruleEngine,
             PromotionDataRepository dataRepository,
             PromotionHolidayCache holidayCache,
-            PromotionOptimizer optimizer
+            PromotionOptimizer optimizer,
+            PromotionSnapshotMapper snapshotMapper,
+            ObjectMapper objectMapper
     ) {
         this.ruleEngine = ruleEngine;
         this.dataRepository = dataRepository;
         this.holidayCache = holidayCache;
         this.optimizer = optimizer;
+        this.snapshotMapper = snapshotMapper;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -75,27 +132,39 @@ public class PromotionService {
     }
 
     /**
-     * 对门票、商城、餐饮统一进行促销试算。
+     * 对门票、商城、餐饮、酒店统一进行促销试算。
      */
+    @Transactional
     public PromotionQuoteResponse quote(PromotionQuoteRequest request) {
         assertRealScene(request.sceneType());
-        OffsetDateTime bizTime = OffsetDateTime.now();
+        LocalDate today = LocalDate.now(DEFAULT_ZONE);
         LocalDate bizDate = resolveBizDate(request);
-        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(request.sceneType(), bizDate).orElse(null);
-        if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
+        OffsetDateTime bizTime = bizDate.equals(today)
+                ? OffsetDateTime.now(DEFAULT_ZONE)
+                : bizDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        List<PromotionHolidayInfo> holidayInfos = resolveHolidayInfos(
+                request.sceneType(),
+                businessDates(request.sceneType(), bizDate, resolveRequestDate(request, "checkInDate"), resolveRequestDate(request, "checkOutDate"))
+        );
+        PromotionHolidayInfo holidayInfo = firstUnavailableHoliday(holidayInfos).orElse(null);
+        if (holidayInfo != null) {
             throw new BizException("PROMOTION_HOLIDAY_UNAVAILABLE",
                     "当前日期不允许使用促销：" + holidayInfo.holidayDate() + " " + holidayInfo.holidayName());
         }
-        boolean holidayMode = holidayInfo != null;
+        boolean holidayMode = !holidayInfos.isEmpty();
 
         List<PromotionActivity> activities = dataRepository.findActivities(request.sceneType(), bizTime, holidayMode);
         List<PromotionCandidate> automaticCandidates = ruleEngine.evaluate(request, activities);
+        List<String> targetIds = quoteTargetIds(request);
+        log.info("promotion.quote.resolve sceneType={} userId={} orderAmountCent={} businessDate={} targetIds={} selectedCouponNos={}",
+                request.sceneType(), request.userId(), itemAmount(request), bizDate, targetIds, request.selectedCouponNos());
         List<MemberCoupon> availableCoupons = availableCoupons(
                 request.userId(),
                 request.sceneType(),
                 itemAmount(request),
                 bizTime,
-                holidayMode
+                holidayMode,
+                targetIds
         );
         List<PromotionCandidate> couponCandidates = toCouponCandidates(request, availableCoupons);
 
@@ -118,12 +187,14 @@ public class PromotionService {
                 plan.mutualExclusionMessages(),
                 OffsetDateTime.now()
         );
-        snapshots.put(quoteSnapshotNo, new StoredPromotionSnapshot(
+        StoredPromotionSnapshot snapshot = new StoredPromotionSnapshot(
                 quoteSnapshotNo,
                 PromotionSnapshotStatus.QUOTED,
                 request,
                 response
-        ));
+        );
+        snapshots.put(quoteSnapshotNo, snapshot);
+        persistQuoteSnapshot(snapshot);
         log.info("促销试算完成 quoteSnapshotNo={} sceneType={} userId={} discountAmountCent={} payableAmountCent={}",
                 quoteSnapshotNo, request.sceneType(), request.userId(), response.discountAmountCent(), response.payableAmountCent());
         return response;
@@ -132,31 +203,275 @@ public class PromotionService {
     /**
      * 查询某个场景下用户可用券。
      */
-    public AvailableCouponsResponse availableCoupons(PromotionSceneType sceneType, String userId, long orderAmountCent) {
+    public AvailableCouponsResponse availableCoupons(
+            PromotionSceneType sceneType,
+            String userId,
+            long orderAmountCent,
+            List<String> itemIds,
+            List<String> skuIds,
+            LocalDate visitDate,
+            LocalDate checkInDate,
+            LocalDate checkOutDate
+    ) {
         assertRealScene(sceneType);
-        OffsetDateTime bizTime = OffsetDateTime.now();
-        PromotionHolidayInfo holidayInfo = resolveHolidayInfo(sceneType, LocalDate.now()).orElse(null);
-        if (holidayInfo != null && !holidayInfo.promotionAvailable()) {
+        LocalDate today = LocalDate.now(DEFAULT_ZONE);
+        LocalDate businessDate = firstDate(visitDate, checkInDate, today);
+        OffsetDateTime bizTime = businessDate.equals(today)
+                ? OffsetDateTime.now(DEFAULT_ZONE)
+                : businessDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        List<PromotionHolidayInfo> holidayInfos = resolveHolidayInfos(
+                sceneType,
+                businessDates(sceneType, businessDate, checkInDate, checkOutDate)
+        );
+        if (firstUnavailableHoliday(holidayInfos).isPresent()) {
             return new AvailableCouponsResponse(sceneType, userId, List.of());
         }
-        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, holidayInfo != null);
+        List<String> targetIds = mergeIds(itemIds, skuIds);
+        log.info("promotion.coupons.available.resolve sceneType={} userId={} orderAmountCent={} businessDate={} checkOutDate={} holidayDates={} targetIds={}",
+                sceneType, userId, orderAmountCent, businessDate, checkOutDate,
+                holidayInfos.stream().map(PromotionHolidayInfo::holidayDate).toList(), targetIds);
+        List<MemberCoupon> coupons = availableCoupons(userId, sceneType, orderAmountCent, bizTime, !holidayInfos.isEmpty(), targetIds);
         return new AvailableCouponsResponse(sceneType, userId, toCouponViews(coupons, List.of(), null));
+    }
+
+    /**
+     * 查询当前用户券资产。
+     */
+    public PromotionMemberCouponsResponse memberCoupons(
+            PromotionSceneType sceneType,
+            CouponStatus status,
+            String userId,
+            int page,
+            int size
+    ) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(userId, sceneType);
+        List<PromotionCouponAssetRecord> allCoupons = dataRepository.findMemberCoupons(userId, sceneType, null, bizTime);
+        List<PromotionCouponAssetRecord> filtered = status == null
+                ? allCoupons
+                : allCoupons.stream()
+                        .filter(coupon -> status.name().equals(coupon.getCouponStatus()))
+                        .toList();
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        int total = filtered.size();
+        int fromIndex = Math.min((safePage - 1) * safeSize, total);
+        int toIndex = Math.min(fromIndex + safeSize, total);
+        List<PromotionCouponAssetView> pageList = filtered.subList(fromIndex, toIndex)
+                .stream()
+                .map(this::toAssetView)
+                .toList();
+        return new PromotionMemberCouponsResponse(
+                sceneType,
+                status,
+                pageList,
+                pageList,
+                total,
+                safePage,
+                safeSize,
+                toIndex < total,
+                statusCounts(allCoupons)
+        );
+    }
+
+    /**
+     * 查询当前用户已拥有的真实券包实例，同时保留可领取模板包兼容旧领券中心。
+     */
+    public PromotionCouponPackagesResponse couponPackages(PromotionSceneType sceneType, String userId) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(userId, sceneType);
+        List<PromotionCouponAssetRecord> allCoupons = dataRepository.findMemberCoupons(userId, sceneType, null, bizTime);
+        List<PromotionMemberCouponPackageView> packages = ownedCouponPackages(allCoupons);
+        List<PromotionCouponPackageView> claimablePackages = dataRepository.findClaimableTemplates(userId, sceneType, bizTime).stream()
+                .map(this::toPackageView)
+                .toList();
+        return new PromotionCouponPackagesResponse(sceneType, packages, claimablePackages);
+    }
+
+    private List<PromotionMemberCouponPackageView> ownedCouponPackages(List<PromotionCouponAssetRecord> coupons) {
+        Map<String, List<PromotionCouponAssetRecord>> grouped = coupons.stream()
+                .filter(coupon -> StringUtils.hasText(coupon.getPackageNo()))
+                .collect(Collectors.groupingBy(
+                        PromotionCouponAssetRecord::getPackageNo,
+                        LinkedHashMap::new,
+                        Collectors.toList()
+                ));
+        return grouped.entrySet().stream()
+                .map(entry -> toMemberPackageView(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    private PromotionMemberCouponPackageView toMemberPackageView(String packageNo, List<PromotionCouponAssetRecord> records) {
+        List<PromotionCouponAssetRecord> ordered = records.stream()
+                .sorted((left, right) -> {
+                    OffsetDateTime leftTime = left.getIssuedAt();
+                    OffsetDateTime rightTime = right.getIssuedAt();
+                    if (!Objects.equals(leftTime, rightTime)) {
+                        if (leftTime == null) {
+                            return 1;
+                        }
+                        if (rightTime == null) {
+                            return -1;
+                        }
+                        return leftTime.compareTo(rightTime);
+                    }
+                    return firstNonBlank(left.getCouponNo(), "").compareTo(firstNonBlank(right.getCouponNo(), ""));
+                })
+                .toList();
+        List<PromotionCouponPackageItemView> items = ordered.stream()
+                .map(this::toPackageItemView)
+                .toList();
+        return new PromotionMemberCouponPackageView(
+                packageNo,
+                firstNonBlank(firstValue(ordered, PromotionCouponAssetRecord::getPackageId), packageNo),
+                firstNonBlank(
+                        firstValue(ordered, PromotionCouponAssetRecord::getPackageName),
+                        firstValue(ordered, PromotionCouponAssetRecord::getSourceName),
+                        packageNo
+                ),
+                packageStatus(ordered),
+                PromotionSceneType.valueOf(firstNonBlank(firstValue(ordered, PromotionCouponAssetRecord::getSceneType), "ALL")),
+                firstValue(ordered, PromotionCouponAssetRecord::getSource),
+                firstValue(ordered, PromotionCouponAssetRecord::getSourceName),
+                ordered.stream().map(PromotionCouponAssetRecord::getIssuedAt).filter(Objects::nonNull).min(OffsetDateTime::compareTo).orElse(null),
+                ordered.stream().map(PromotionCouponAssetRecord::getValidEndAt).filter(Objects::nonNull).max(OffsetDateTime::compareTo).orElse(null),
+                ordered.size(),
+                countStatus(ordered, CouponStatus.AVAILABLE, CouponStatus.LOCKED),
+                countStatus(ordered, CouponStatus.USED),
+                countStatus(ordered, CouponStatus.EXPIRED),
+                items
+        );
+    }
+
+    private PromotionCouponPackageItemView toPackageItemView(PromotionCouponAssetRecord record) {
+        CouponStatus status = CouponStatus.valueOf(record.getCouponStatus());
+        return new PromotionCouponPackageItemView(
+                record.getCouponNo(),
+                record.getTemplateNo(),
+                record.getCouponName(),
+                PromotionSceneType.valueOf(record.getSceneType()),
+                record.getCouponType(),
+                status,
+                couponReason(status),
+                record.getIssuedAt(),
+                record.getValidStartAt(),
+                record.getValidEndAt(),
+                record.getLockedAt(),
+                record.getUsedAt(),
+                record.getSource(),
+                record.getSourceName(),
+                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
+        );
+    }
+
+    private String packageStatus(List<PromotionCouponAssetRecord> records) {
+        int total = records.size();
+        int active = countStatus(records, CouponStatus.AVAILABLE, CouponStatus.LOCKED);
+        int used = countStatus(records, CouponStatus.USED);
+        int expired = countStatus(records, CouponStatus.EXPIRED);
+        if (active == total) {
+            return "available";
+        }
+        if (active > 0) {
+            return "partiallyAvailable";
+        }
+        if (used == total) {
+            return "used";
+        }
+        if (expired == total) {
+            return "expired";
+        }
+        return "unavailable";
+    }
+
+    private int countStatus(List<PromotionCouponAssetRecord> records, CouponStatus... statuses) {
+        Set<String> expected = Arrays.stream(statuses).map(Enum::name).collect(Collectors.toSet());
+        return (int) records.stream()
+                .filter(record -> expected.contains(record.getCouponStatus()))
+                .count();
+    }
+
+    private String firstValue(List<PromotionCouponAssetRecord> records, Function<PromotionCouponAssetRecord, String> extractor) {
+        return records.stream()
+                .map(extractor)
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * 领取当前可领取券模板。
+     */
+    @Transactional
+    public PromotionCouponClaimResponse claimCoupon(PromotionCouponClaimRequest request) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        PromotionCouponTemplateRecord template = dataRepository.lockClaimableTemplate(
+                request.userId(),
+                request.templateNo(),
+                bizTime
+        );
+        if (template == null) {
+            throw new BizException("PROMOTION_COUPON_NOT_CLAIMABLE", "优惠券当前不可领取");
+        }
+        String source = StringUtils.hasText(request.activityId()) ? "claimActivity" : "claim";
+        String sourceName = firstNonBlank(request.activityName(), "领券");
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                source,
+                sourceName,
+                request.activityId(),
+                request.activityName()
+        );
+        log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
+                request.userId(), request.templateNo(), coupon.couponNo());
+        return new PromotionCouponClaimResponse(coupon);
+    }
+
+    /**
+     * 使用真实兑换码兑换优惠券。
+     */
+    @Transactional
+    public PromotionCouponClaimResponse exchangeCoupon(PromotionCouponExchangeRequest request) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        PromotionCouponTemplateRecord template = dataRepository.lockExchangeTemplate(
+                request.userId(),
+                request.exchangeCode(),
+                bizTime
+        );
+        if (template == null) {
+            throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不存在、已使用或已过期");
+        }
+        PromotionCouponAssetView coupon = issueCoupon(
+                request.userId(),
+                template,
+                bizTime,
+                "exchange",
+                "兑换码兑换",
+                null,
+                null
+        );
+        dataRepository.markExchangeCodeUsed(request.exchangeCode(), request.userId(), coupon.couponNo());
+        log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
+                request.userId(), template.getTemplateNo(), coupon.couponNo());
+        return new PromotionCouponClaimResponse(coupon);
     }
 
     /**
      * 下单前锁定试算快照和已选择优惠券。
      */
+    @Transactional
     public PromotionLockResponse lock(PromotionLockRequest request) {
-        StoredPromotionSnapshot quoteSnapshot = snapshots.get(request.quoteSnapshotNo());
-        if (quoteSnapshot == null || quoteSnapshot.getStatus() != PromotionSnapshotStatus.QUOTED) {
-            throw new BizException("PROMOTION_QUOTE_NOT_FOUND", "促销试算快照不存在或已失效");
-        }
+        StoredPromotionSnapshot quoteSnapshot = quoteSnapshot(request.quoteSnapshotNo());
+        assertSnapshotUser(quoteSnapshot, request.userId());
 
         String promotionSnapshotNo = nextNo("PROMO");
         quoteSnapshot.setPromotionSnapshotNo(promotionSnapshotNo);
         quoteSnapshot.setOrderNo(request.orderNo());
         quoteSnapshot.setStatus(PromotionSnapshotStatus.LOCKED);
         snapshots.put(promotionSnapshotNo, quoteSnapshot);
+        persistLockedSnapshot(quoteSnapshot, request.orderNo(), promotionSnapshotNo);
 
         couponNos(quoteSnapshot).forEach(couponNo ->
                 dataRepository.lockCoupon(couponNo, promotionSnapshotNo, request.orderNo()));
@@ -178,10 +493,18 @@ public class PromotionService {
     /**
      * 支付成功后核销优惠券和促销快照。
      */
+    @Transactional
     public PromotionSnapshotResponse confirm(PromotionConfirmRequest request) {
-        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo());
+        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(couponNo -> dataRepository.useCoupon(couponNo, request.orderNo()));
         snapshot.setStatus(PromotionSnapshotStatus.USED);
+        snapshotMapper.updateStatus(
+                request.promotionSnapshotNo(),
+                request.orderNo(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                PromotionSnapshotStatus.USED.name(),
+                null
+        );
         OffsetDateTime operatedAt = OffsetDateTime.now();
         log.info("促销优惠已核销 promotionSnapshotNo={} orderNo={} payNo={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.payNo());
@@ -196,10 +519,18 @@ public class PromotionService {
     /**
      * 订单取消或支付超时释放锁定优惠。
      */
+    @Transactional
     public PromotionSnapshotResponse release(PromotionReleaseRequest request) {
-        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo());
+        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
         couponNos(snapshot).forEach(dataRepository::releaseCoupon);
         snapshot.setStatus(PromotionSnapshotStatus.RELEASED);
+        snapshotMapper.updateStatus(
+                request.promotionSnapshotNo(),
+                request.orderNo(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                PromotionSnapshotStatus.RELEASED.name(),
+                request.reason()
+        );
         OffsetDateTime operatedAt = OffsetDateTime.now();
         log.info("促销优惠已释放 promotionSnapshotNo={} orderNo={} reason={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.reason());
@@ -211,15 +542,502 @@ public class PromotionService {
         );
     }
 
-    private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo) {
+    /**
+     * 退款成功后退回已核销券。
+     */
+    @Transactional
+    public PromotionCouponRefundReturnResponse refundReturnCoupons(PromotionCouponRefundReturnRequest request) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(request.userId(), null);
+        List<String> refundCouponNos = normalizeCouponNos(request.couponNos());
+        String idempotencyKey = normalizeRefundReturnIdempotencyKey(request.idempotencyKey());
+        if (idempotencyKey != null) {
+            String requestCouponNos = toJson(refundCouponNos);
+            PromotionCouponRefundReturnResponse existing = findRefundReturnIdempotentResponse(
+                    request,
+                    idempotencyKey,
+                    requestCouponNos
+            );
+            if (existing != null) {
+                return existing;
+            }
+            boolean created = dataRepository.createRefundReturnOperation(
+                    request.userId(),
+                    idempotencyKey,
+                    request.orderNo(),
+                    request.refundNo(),
+                    requestCouponNos
+            );
+            if (!created) {
+                PromotionCouponRefundReturnResponse concurrentResult = findRefundReturnIdempotentResponse(
+                        request,
+                        idempotencyKey,
+                        requestCouponNos
+                );
+                if (concurrentResult != null) {
+                    return concurrentResult;
+                }
+                throw new BizException("PROMOTION_REFUND_RETURN_PROCESSING", "退款退券正在处理中，请稍后重试");
+            }
+        }
+        List<PromotionCouponAssetRecord> usedCoupons = dataRepository.findUsedCouponsForRefund(
+                request.userId(),
+                request.orderNo(),
+                bizTime
+        ).stream()
+                .filter(record -> refundCouponNos.isEmpty() || refundCouponNos.contains(record.getCouponNo()))
+                .toList();
+        if (usedCoupons.isEmpty()) {
+            PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
+                    request.orderNo(),
+                    request.refundNo(),
+                    0,
+                    List.of(),
+                    0,
+                    List.of(),
+                    0,
+                    List.of(),
+                    bizTime
+            );
+            completeRefundReturnIdempotency(request, idempotencyKey, response);
+            return response;
+        }
+
+        RefundReturnBuckets buckets = resolveRefundReturnBuckets(usedCoupons, isPartialRefund(request.refundType()));
+        List<String> returnedCouponNos = couponNos(buckets.returnedCoupons());
+        List<String> pendingReviewCouponNos = couponNos(buckets.pendingReviewCoupons());
+        List<String> notReturnedCouponNos = couponNos(buckets.notReturnedCoupons());
+
+        int returned = returnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.refundReturnCoupons(request.userId(), request.orderNo(), returnedCouponNos);
+        int pendingReviewCount = pendingReviewCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), pendingReviewCouponNos, "pendingReview");
+        int notReturnedCount = notReturnedCouponNos.isEmpty()
+                ? 0
+                : dataRepository.markRefundReturnStatus(request.userId(), request.orderNo(), notReturnedCouponNos, "notReturned");
+
+        if (returned > 0) {
+            Map<String, Long> templateCounts = buckets.returnedCoupons().stream()
+                    .map(PromotionCouponAssetRecord::getTemplateNo)
+                    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
+            templateCounts.forEach(dataRepository::decreaseTemplateUsedStock);
+        }
+        log.info("退款退券完成 userId={} orderNo={} refundNo={} couponNos={} idempotencyKey={} returned={} pendingReview={} notReturned={}",
+                request.userId(),
+                request.orderNo(),
+                request.refundNo(),
+                refundCouponNos,
+                request.idempotencyKey(),
+                returned,
+                pendingReviewCount,
+                notReturnedCount);
+        PromotionCouponRefundReturnResponse response = new PromotionCouponRefundReturnResponse(
+                request.orderNo(),
+                request.refundNo(),
+                returned,
+                returnedCouponNos,
+                pendingReviewCount,
+                pendingReviewCouponNos,
+                notReturnedCount,
+                notReturnedCouponNos,
+                bizTime
+        );
+        completeRefundReturnIdempotency(request, idempotencyKey, response);
+        return response;
+    }
+
+    public PromotionOrderCouponFactsView orderCouponFacts(String userId, String orderNo, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
+            return emptyOrderCouponFacts();
+        }
+        StoredPromotionSnapshot snapshot = loadOrderCouponSnapshot(userId, promotionSnapshotNo);
+        List<String> selectedCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(snapshot.getRequest().selectedCouponNos());
+        List<String> snapshotCouponNos = snapshot == null
+                ? List.of()
+                : normalizeCouponNos(couponNos(snapshot));
+        List<String> appliedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.USED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> lockedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.LOCKED
+                ? snapshotCouponNos
+                : List.of();
+        List<String> releasedCouponNos = snapshot != null && snapshot.getStatus() == PromotionSnapshotStatus.RELEASED
+                ? snapshotCouponNos
+                : List.of();
+        List<PromotionRefundReturnOperationRecord> refundOperations = dataRepository.findRefundReturnOperationsByOrderNo(userId, orderNo.trim());
+        List<String> refundReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getReturnedCouponNos);
+        List<String> pendingReviewCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getPendingReviewCouponNos);
+        List<String> notReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getNotReturnedCouponNos);
+
+        LinkedHashSet<String> currentFacts = new LinkedHashSet<>();
+        currentFacts.addAll(appliedCouponNos);
+        currentFacts.addAll(lockedCouponNos);
+        currentFacts.addAll(releasedCouponNos);
+        currentFacts.addAll(refundReturnedCouponNos);
+
+        String rejectedReason = resolveRejectedReason(snapshot);
+        Map<String, OrderRejectedCouponView> rejectedCoupons = new LinkedHashMap<>();
+        for (String couponNo : selectedCouponNos) {
+            if (!currentFacts.contains(couponNo)) {
+                putRejectedCoupon(rejectedCoupons, couponNo, rejectedReason, "rejected");
+            }
+        }
+        for (String couponNo : pendingReviewCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还待人工审核", "pendingReview");
+        }
+        for (String couponNo : notReturnedCouponNos) {
+            putRejectedCoupon(rejectedCoupons, couponNo, "退款返还未生效", "notReturned");
+        }
+        return new PromotionOrderCouponFactsView(
+                appliedCouponNos,
+                lockedCouponNos,
+                releasedCouponNos,
+                refundReturnedCouponNos,
+                List.copyOf(rejectedCoupons.values())
+        );
+    }
+
+    private PromotionCouponRefundReturnResponse findRefundReturnIdempotentResponse(
+            PromotionCouponRefundReturnRequest request,
+            String idempotencyKey,
+            String requestCouponNos
+    ) {
+        PromotionRefundReturnOperationRecord operation = dataRepository.findRefundReturnOperation(
+                request.userId(),
+                idempotencyKey
+        );
+        if (operation == null) {
+            return null;
+        }
+        assertSameRefundReturnRequest(operation, request, requestCouponNos);
+        if (!"completed".equals(operation.getStatus())) {
+            throw new BizException("PROMOTION_REFUND_RETURN_PROCESSING", "退款退券正在处理中，请稍后重试");
+        }
+        return new PromotionCouponRefundReturnResponse(
+                operation.getOrderNo(),
+                operation.getRefundNo(),
+                operation.getReturnedCount() == null ? 0 : operation.getReturnedCount(),
+                readCouponNos(operation.getReturnedCouponNos()),
+                operation.getPendingReviewCount() == null ? 0 : operation.getPendingReviewCount(),
+                readCouponNos(operation.getPendingReviewCouponNos()),
+                operation.getNotReturnedCount() == null ? 0 : operation.getNotReturnedCount(),
+                readCouponNos(operation.getNotReturnedCouponNos()),
+                operation.getOperatedAt()
+        );
+    }
+
+    private void completeRefundReturnIdempotency(
+            PromotionCouponRefundReturnRequest request,
+            String idempotencyKey,
+            PromotionCouponRefundReturnResponse response
+    ) {
+        if (idempotencyKey == null) {
+            return;
+        }
+        dataRepository.completeRefundReturnOperation(
+                request.userId(),
+                idempotencyKey,
+                response.returnedCount(),
+                toJson(response.returnedCouponNos() == null ? List.of() : response.returnedCouponNos()),
+                response.pendingReviewCount(),
+                toJson(response.pendingReviewCouponNos() == null ? List.of() : response.pendingReviewCouponNos()),
+                response.notReturnedCount(),
+                toJson(response.notReturnedCouponNos() == null ? List.of() : response.notReturnedCouponNos()),
+                response.operatedAt()
+        );
+    }
+
+    private RefundReturnBuckets resolveRefundReturnBuckets(
+            List<PromotionCouponAssetRecord> usedCoupons,
+            boolean partialRefund
+    ) {
+        List<PromotionCouponAssetRecord> returnedCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> pendingReviewCoupons = new ArrayList<>();
+        List<PromotionCouponAssetRecord> notReturnedCoupons = new ArrayList<>();
+        for (PromotionCouponAssetRecord coupon : usedCoupons) {
+            RefundReturnPolicy policy = normalizeRefundReturnPolicy(coupon.getRefundReturnPolicy());
+            switch (policy) {
+                case RETURN_ON_FULL_REFUND -> {
+                    if (partialRefund) {
+                        notReturnedCoupons.add(coupon);
+                    } else {
+                        returnedCoupons.add(coupon);
+                    }
+                }
+                case PARTIAL_RETURN -> returnedCoupons.add(coupon);
+                case MANUAL_REVIEW -> pendingReviewCoupons.add(coupon);
+                case NO_RETURN_AFTER_REDEEM -> notReturnedCoupons.add(coupon);
+            }
+        }
+        return new RefundReturnBuckets(returnedCoupons, pendingReviewCoupons, notReturnedCoupons);
+    }
+
+    private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {
+        if (!StringUtils.hasText(value)) {
+            return RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "MANUAL_REVIEW", "MANUALREVIEW" -> RefundReturnPolicy.MANUAL_REVIEW;
+            case "NO_RETURN_AFTER_REDEEM", "NORETURNAFTERREDEEM" -> RefundReturnPolicy.NO_RETURN_AFTER_REDEEM;
+            case "PARTIAL_RETURN", "PARTIALRETURN" -> RefundReturnPolicy.PARTIAL_RETURN;
+            default -> RefundReturnPolicy.RETURN_ON_FULL_REFUND;
+        };
+    }
+
+    private boolean isPartialRefund(String refundType) {
+        if (!StringUtils.hasText(refundType)) {
+            return false;
+        }
+        String normalized = refundType.trim().toUpperCase(Locale.ROOT);
+        return normalized.contains("PARTIAL");
+    }
+
+    private List<String> couponNos(List<PromotionCouponAssetRecord> coupons) {
+        return coupons.stream()
+                .map(PromotionCouponAssetRecord::getCouponNo)
+                .filter(StringUtils::hasText)
+                .toList();
+    }
+
+    private void assertSameRefundReturnRequest(
+            PromotionRefundReturnOperationRecord operation,
+            PromotionCouponRefundReturnRequest request,
+            String requestCouponNos
+    ) {
+        if (!Objects.equals(operation.getOrderNo(), request.orderNo())
+                || !Objects.equals(operation.getRefundNo(), request.refundNo())
+                || !Objects.equals(operation.getRequestCouponNos(), requestCouponNos)) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_CONFLICT", "退款退券幂等键已被不同请求使用");
+        }
+    }
+
+    private String normalizeRefundReturnIdempotencyKey(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String key = value.trim();
+        if (key.length() > 128) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_KEY_TOO_LONG", "退款退券幂等键长度不能超过 128");
+        }
+        return key;
+    }
+
+    private List<String> readCouponNos(String value) {
+        if (!StringUtils.hasText(value)) {
+            return List.of();
+        }
+        try {
+            String[] couponNos = objectMapper.readValue(value, String[].class);
+            return Arrays.stream(couponNos)
+                    .filter(StringUtils::hasText)
+                    .toList();
+        } catch (JacksonException exception) {
+            throw new BizException("PROMOTION_REFUND_RETURN_IDEMPOTENCY_PAYLOAD_INVALID", "退款退券幂等记录解析失败");
+        }
+    }
+
+    private List<String> collectOperationCouponNos(
+            List<PromotionRefundReturnOperationRecord> operations,
+            Function<PromotionRefundReturnOperationRecord, String> extractor
+    ) {
+        if (CollectionUtils.isEmpty(operations)) {
+            return List.of();
+        }
+        LinkedHashSet<String> couponNos = new LinkedHashSet<>();
+        operations.stream()
+                .map(extractor)
+                .filter(StringUtils::hasText)
+                .map(this::readCouponNos)
+                .forEach(couponNos::addAll);
+        return List.copyOf(couponNos);
+    }
+
+    private void putRejectedCoupon(
+            Map<String, OrderRejectedCouponView> target,
+            String couponNo,
+            String reason,
+            String status
+    ) {
+        if (!StringUtils.hasText(couponNo)) {
+            return;
+        }
+        String normalizedCouponNo = couponNo.trim();
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        target.putIfAbsent(
+                normalizedCouponNo,
+                new OrderRejectedCouponView(
+                        normalizedCouponNo,
+                        normalizedReason,
+                        normalizedReason,
+                        status
+                )
+        );
+    }
+
+    private String resolveRejectedReason(StoredPromotionSnapshot snapshot) {
+        if (snapshot == null || CollectionUtils.isEmpty(snapshot.getResponse().mutualExclusionMessages())) {
+            return "未命中后端优惠规则";
+        }
+        return snapshot.getResponse().mutualExclusionMessages().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .findFirst()
+                .orElse("未命中后端优惠规则");
+    }
+
+    private PromotionOrderCouponFactsView emptyOrderCouponFacts() {
+        return new PromotionOrderCouponFactsView(List.of(), List.of(), List.of(), List.of(), List.of());
+    }
+
+    private List<String> normalizeCouponNos(List<String> couponNos) {
+        if (couponNos == null || couponNos.isEmpty()) {
+            return List.of();
+        }
+        return couponNos.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+    }
+
+    private StoredPromotionSnapshot quoteSnapshot(String quoteSnapshotNo) {
+        StoredPromotionSnapshot snapshot = snapshots.get(quoteSnapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(quoteSnapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(quoteSnapshotNo, snapshot);
+            }
+        }
+        if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.QUOTED) {
+            throw new BizException("PROMOTION_QUOTE_NOT_FOUND", "促销试算快照不存在或已失效");
+        }
+        return snapshot;
+    }
+
+    private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo, String userId) {
         StoredPromotionSnapshot snapshot = snapshots.get(promotionSnapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(promotionSnapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(promotionSnapshotNo, snapshot);
+            }
+        }
         if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.LOCKED) {
             throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
         }
         if (!snapshot.getOrderNo().equals(orderNo)) {
             throw new BizException("PROMOTION_ORDER_NOT_MATCH", "促销快照订单号不匹配");
         }
+        assertSnapshotUser(snapshot, userId);
         return snapshot;
+    }
+
+    private void persistQuoteSnapshot(StoredPromotionSnapshot snapshot) {
+        PromotionQuoteResponse response = snapshot.getResponse();
+        PromotionQuoteRequest request = snapshot.getRequest();
+        snapshotMapper.insertSnapshot(
+                snapshot.getQuoteSnapshotNo(),
+                null,
+                null,
+                request.userId(),
+                request.sceneType().name(),
+                PromotionSnapshotStatus.QUOTED.name(),
+                response.originalAmountCent(),
+                response.freightAmountCent(),
+                response.discountAmountCent(),
+                response.freightDiscountCent(),
+                response.payableAmountCent(),
+                toJson(request.selectedCouponNos() == null ? List.of() : request.selectedCouponNos()),
+                toJson(response.appliedDiscounts() == null ? List.of() : response.appliedDiscounts()),
+                toJson(response.itemAllocations() == null ? List.of() : response.itemAllocations()),
+                toJson(response.mutualExclusionMessages() == null ? List.of() : response.mutualExclusionMessages()),
+                toJson(request),
+                toJson(response),
+                OffsetDateTime.now().plusMinutes(30),
+                null
+        );
+    }
+
+    private void persistLockedSnapshot(
+            StoredPromotionSnapshot snapshot,
+            String orderNo,
+            String promotionSnapshotNo
+    ) {
+        PromotionQuoteResponse response = snapshot.getResponse();
+        PromotionQuoteRequest request = snapshot.getRequest();
+        snapshotMapper.insertSnapshot(
+                promotionSnapshotNo,
+                snapshot.getQuoteSnapshotNo(),
+                orderNo,
+                request.userId(),
+                request.sceneType().name(),
+                PromotionSnapshotStatus.LOCKED.name(),
+                response.originalAmountCent(),
+                response.freightAmountCent(),
+                response.discountAmountCent(),
+                response.freightDiscountCent(),
+                response.payableAmountCent(),
+                toJson(request.selectedCouponNos() == null ? List.of() : request.selectedCouponNos()),
+                toJson(response.appliedDiscounts() == null ? List.of() : response.appliedDiscounts()),
+                toJson(response.itemAllocations() == null ? List.of() : response.itemAllocations()),
+                toJson(response.mutualExclusionMessages() == null ? List.of() : response.mutualExclusionMessages()),
+                toJson(request),
+                toJson(response),
+                null,
+                OffsetDateTime.now()
+        );
+    }
+
+    private Optional<StoredPromotionSnapshot> loadSnapshot(String snapshotNo) {
+        PromotionSnapshotMapper.SnapshotRow row = snapshotMapper.findBySnapshotNo(snapshotNo);
+        if (row == null) {
+            return Optional.empty();
+        }
+        try {
+            PromotionQuoteRequest request = objectMapper.readValue(row.requestPayload(), PromotionQuoteRequest.class);
+            PromotionQuoteResponse response = objectMapper.readValue(row.responsePayload(), PromotionQuoteResponse.class);
+            StoredPromotionSnapshot snapshot = new StoredPromotionSnapshot(
+                    row.quoteSnapshotNo() == null ? row.snapshotNo() : row.quoteSnapshotNo(),
+                    PromotionSnapshotStatus.valueOf(row.snapshotStatus()),
+                    request,
+                    response
+            );
+            if (row.quoteSnapshotNo() != null) {
+                snapshot.setPromotionSnapshotNo(row.snapshotNo());
+            }
+            snapshot.setOrderNo(row.orderNo());
+            return Optional.of(snapshot);
+        } catch (JacksonException | IllegalArgumentException exception) {
+            throw new BizException("PROMOTION_SNAPSHOT_PAYLOAD_INVALID", "促销快照内容解析失败");
+        }
+    }
+
+    private StoredPromotionSnapshot loadOrderCouponSnapshot(String userId, String promotionSnapshotNo) {
+        if (!StringUtils.hasText(promotionSnapshotNo)) {
+            return null;
+        }
+        String snapshotNo = promotionSnapshotNo.trim();
+        StoredPromotionSnapshot snapshot = snapshots.get(snapshotNo);
+        if (snapshot == null) {
+            snapshot = loadSnapshot(snapshotNo).orElse(null);
+            if (snapshot != null) {
+                snapshots.put(snapshotNo, snapshot);
+            }
+        }
+        if (snapshot != null) {
+            assertSnapshotUser(snapshot, userId);
+        }
+        return snapshot;
+    }
+
+    private void assertSnapshotUser(StoredPromotionSnapshot snapshot, String userId) {
+        if (!snapshot.getRequest().userId().equals(userId)) {
+            throw new BizException("PROMOTION_SNAPSHOT_USER_NOT_MATCH", "促销快照不属于当前用户");
+        }
     }
 
     private List<MemberCoupon> availableCoupons(
@@ -227,21 +1045,217 @@ public class PromotionService {
             PromotionSceneType sceneType,
             long orderAmountCent,
             OffsetDateTime bizTime,
-            boolean holidayMode
+            boolean holidayMode,
+            List<String> targetIds
     ) {
-        return dataRepository.findCoupons(userId, sceneType, orderAmountCent, bizTime, holidayMode);
+        syncMissingMemberCoupons(userId, sceneType);
+        return dataRepository.findCoupons(userId, sceneType, orderAmountCent, bizTime, holidayMode, targetIds);
+    }
+
+    private void syncMissingMemberCoupons(String userId, PromotionSceneType sceneType) {
+        int repaired = dataRepository.backfillMemberCoupons(userId, sceneType);
+        if (repaired > 0) {
+            log.info("promotion.member-coupons.backfilled userId={} sceneType={} repaired={}", userId, sceneType, repaired);
+        }
+    }
+
+    private PromotionCouponAssetView issueCoupon(
+            String userId,
+            PromotionCouponTemplateRecord template,
+            OffsetDateTime bizTime,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName
+    ) {
+        requireClaimable(template);
+        String couponNo = nextNo("CP");
+        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName);
+        PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
+        if (asset != null) {
+            return toAssetView(asset);
+        }
+        return new PromotionCouponAssetView(
+                couponNo,
+                template.getTemplateNo(),
+                template.getTemplateName(),
+                PromotionSceneType.valueOf(template.getSceneType()),
+                template.getCouponType(),
+                value(template.getThresholdAmountCent()),
+                value(template.getDiscountAmountCent()),
+                template.getDiscountPercent(),
+                template.getMaxDiscountCent(),
+                CouponStatus.AVAILABLE,
+                "可用",
+                bizTime,
+                template.getValidStartAt(),
+                template.getValidEndAt(),
+                null,
+                null,
+                source,
+                sourceName,
+                null,
+                null,
+                null,
+                "none"
+        );
+    }
+
+    private void requireClaimable(PromotionCouponTemplateRecord template) {
+        Integer perUserLimit = template.getPerUserLimit();
+        long claimedCount = template.getClaimedCount() == null ? 0 : template.getClaimedCount();
+        if (perUserLimit != null && perUserLimit > 0 && claimedCount >= perUserLimit) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_LIMIT_REACHED", "已达到该优惠券领取上限");
+        }
+        Integer totalStock = template.getTotalStock();
+        int issuedStock = template.getIssuedStock() == null ? 0 : template.getIssuedStock();
+        if (totalStock != null && issuedStock >= totalStock) {
+            throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
+        }
+    }
+
+    private PromotionCouponPackageView toPackageView(PromotionCouponTemplateRecord template) {
+        PromotionCouponTemplateView coupon = toTemplateView(template);
+        return new PromotionCouponPackageView(
+                template.getTemplateNo(),
+                template.getTemplateName() + "券包",
+                PromotionSceneType.valueOf(template.getSceneType()),
+                List.of(coupon),
+                coupon.claimable(),
+                coupon.reason()
+        );
+    }
+
+    private PromotionCouponTemplateView toTemplateView(PromotionCouponTemplateRecord template) {
+        long claimedCount = template.getClaimedCount() == null ? 0 : template.getClaimedCount();
+        Integer remainingStock = remainingStock(template);
+        boolean limitReached = template.getPerUserLimit() != null
+                && template.getPerUserLimit() > 0
+                && claimedCount >= template.getPerUserLimit();
+        boolean stockEmpty = remainingStock != null && remainingStock <= 0;
+        boolean claimable = !limitReached && !stockEmpty;
+        return new PromotionCouponTemplateView(
+                template.getTemplateNo(),
+                template.getTemplateName(),
+                PromotionSceneType.valueOf(template.getSceneType()),
+                template.getCouponType(),
+                value(template.getThresholdAmountCent()),
+                value(template.getDiscountAmountCent()),
+                template.getDiscountPercent(),
+                template.getMaxDiscountCent(),
+                template.getIssueStartAt(),
+                template.getIssueEndAt(),
+                template.getValidStartAt(),
+                template.getValidEndAt(),
+                template.getTotalStock(),
+                template.getIssuedStock() == null ? 0 : template.getIssuedStock(),
+                remainingStock,
+                template.getPerUserLimit(),
+                claimedCount,
+                claimable,
+                claimable ? "可领取" : claimBlockedReason(limitReached, stockEmpty)
+        );
+    }
+
+    private Integer remainingStock(PromotionCouponTemplateRecord template) {
+        if (template.getTotalStock() == null) {
+            return null;
+        }
+        int issuedStock = template.getIssuedStock() == null ? 0 : template.getIssuedStock();
+        return Math.max(template.getTotalStock() - issuedStock, 0);
+    }
+
+    private String claimBlockedReason(boolean limitReached, boolean stockEmpty) {
+        if (limitReached) {
+            return "已达到领取上限";
+        }
+        if (stockEmpty) {
+            return "库存不足";
+        }
+        return "不可领取";
+    }
+
+    private PromotionCouponAssetView toAssetView(PromotionCouponAssetRecord record) {
+        CouponStatus status = CouponStatus.valueOf(record.getCouponStatus());
+        return new PromotionCouponAssetView(
+                record.getCouponNo(),
+                record.getTemplateNo(),
+                record.getCouponName(),
+                PromotionSceneType.valueOf(record.getSceneType()),
+                record.getCouponType(),
+                value(record.getThresholdAmountCent()),
+                value(record.getDiscountAmountCent()),
+                record.getDiscountPercent(),
+                record.getMaxDiscountCent(),
+                status,
+                couponReason(status),
+                record.getIssuedAt(),
+                record.getValidStartAt(),
+                record.getValidEndAt(),
+                record.getLockedAt(),
+                record.getUsedAt(),
+                record.getSource(),
+                record.getSourceName(),
+                record.getPackageNo(),
+                record.getLockOrderNo(),
+                record.getUsedOrderNo(),
+                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
+        );
+    }
+
+    private Map<CouponStatus, Long> statusCounts(List<PromotionCouponAssetRecord> records) {
+        Map<CouponStatus, Long> counts = new EnumMap<>(CouponStatus.class);
+        for (CouponStatus status : CouponStatus.values()) {
+            counts.put(status, 0L);
+        }
+        records.stream()
+                .map(record -> CouponStatus.valueOf(record.getCouponStatus()))
+                .forEach(status -> counts.put(status, counts.get(status) + 1));
+        return counts;
+    }
+
+    private String couponReason(CouponStatus status) {
+        return switch (status) {
+            case AVAILABLE -> "可用";
+            case LOCKED -> "已锁定";
+            case USED -> "已使用";
+            case EXPIRED -> "已过期";
+            case VOIDED -> "已作废";
+            case RETURNED -> "已返还";
+            case DISABLED -> "已停用";
+            case FROZEN -> "已冻结";
+        };
+    }
+
+    private String refundReturnStatus(CouponStatus status) {
+        return switch (status) {
+            case RETURNED -> "returned";
+            case VOIDED -> "voided";
+            default -> "none";
+        };
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return "";
+    }
+
+    private long value(Long value) {
+        return value == null ? 0 : value;
     }
 
     private List<PromotionCandidate> toCouponCandidates(PromotionQuoteRequest request, List<MemberCoupon> availableCoupons) {
         List<String> selectedCouponNos = CollectionUtils.isEmpty(request.selectedCouponNos())
-                ? availableCoupons.stream().map(MemberCoupon::getCouponNo).toList()
+                ? List.of()
                 : request.selectedCouponNos();
-        if (!CollectionUtils.isEmpty(request.selectedCouponNos())) {
-            for (String couponNo : selectedCouponNos) {
-                boolean exists = availableCoupons.stream().anyMatch(coupon -> coupon.getCouponNo().equals(couponNo));
-                if (!exists) {
-                    throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "选择的优惠券不可用");
-                }
+        for (String couponNo : selectedCouponNos) {
+            boolean exists = availableCoupons.stream().anyMatch(coupon -> coupon.getCouponNo().equals(couponNo));
+            if (!exists) {
+                throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "选择的优惠券不可用");
             }
         }
         return availableCoupons.stream()
@@ -282,7 +1296,12 @@ public class PromotionService {
                         coupon.getStatus(),
                         selected.contains(coupon.getCouponNo()),
                         coupon.getStatus() == CouponStatus.AVAILABLE ? "可用" : "当前状态不可用",
-                        coupon.getValidEndAt()
+                        coupon.getValidEndAt(),
+                        coupon.getStatus() == CouponStatus.AVAILABLE,
+                        coupon.getStatus() == CouponStatus.AVAILABLE ? "" : "当前状态不可用",
+                        coupon.getDiscountAmountCent(),
+                        60,
+                        coupon.getMutualGroupCode()
                 ))
                 .toList();
     }
@@ -316,6 +1335,40 @@ public class PromotionService {
         return dataRepository.findHoliday(sceneType, bizDate);
     }
 
+    private List<PromotionHolidayInfo> resolveHolidayInfos(PromotionSceneType sceneType, List<LocalDate> bizDates) {
+        return bizDates.stream()
+                .map(date -> resolveHolidayInfo(sceneType, date))
+                .flatMap(Optional::stream)
+                .toList();
+    }
+
+    private Optional<PromotionHolidayInfo> firstUnavailableHoliday(List<PromotionHolidayInfo> holidayInfos) {
+        return holidayInfos.stream()
+                .filter(info -> !info.promotionAvailable())
+                .findFirst();
+    }
+
+    private List<LocalDate> businessDates(
+            PromotionSceneType sceneType,
+            LocalDate businessDate,
+            LocalDate checkInDate,
+            LocalDate checkOutDate
+    ) {
+        if (sceneType == PromotionSceneType.HOTEL
+                && checkInDate != null
+                && checkOutDate != null
+                && checkOutDate.isAfter(checkInDate)) {
+            List<LocalDate> dates = new ArrayList<>();
+            LocalDate cursor = checkInDate;
+            while (cursor.isBefore(checkOutDate) && dates.size() < 62) {
+                dates.add(cursor);
+                cursor = cursor.plusDays(1);
+            }
+            return dates;
+        }
+        return List.of(businessDate);
+    }
+
     private LocalDate resolveBizDate(PromotionQuoteRequest request) {
         LocalDate contextDate = parseDate(request.context());
         if (contextDate != null) {
@@ -328,11 +1381,107 @@ public class PromotionService {
                 .orElse(LocalDate.now());
     }
 
+    private LocalDate resolveRequestDate(PromotionQuoteRequest request, String key) {
+        LocalDate contextDate = parseDate(request.context(), key);
+        if (contextDate != null) {
+            return contextDate;
+        }
+        return request.items().stream()
+                .map(item -> parseDate(item.attributes(), key))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private LocalDate firstDate(LocalDate... values) {
+        for (LocalDate value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return LocalDate.now(DEFAULT_ZONE);
+    }
+
+    private List<String> mergeIds(List<String> itemIds, List<String> skuIds) {
+        return java.util.stream.Stream.of(itemIds, skuIds)
+                .filter(list -> list != null && !list.isEmpty())
+                .flatMap(List::stream)
+                .flatMap(value -> java.util.Arrays.stream(value.split(",")))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .toList();
+    }
+
+    private List<String> quoteTargetIds(PromotionQuoteRequest request) {
+        Set<String> result = new LinkedHashSet<>();
+        if (request == null) {
+            return List.of();
+        }
+        if (!CollectionUtils.isEmpty(request.items())) {
+            for (PromotionQuoteItem item : request.items()) {
+                addTargetId(result, item.itemId());
+                addTargetId(result, item.categoryId());
+                addTargetId(result, item.brandId());
+                addTargetIds(result, item.attributes(),
+                        "itemId",
+                        "productId",
+                        "productCode",
+                        "spuId",
+                        "skuId",
+                        "sku_id",
+                        "variantCode",
+                        "roomTypeId",
+                        "ratePlanId",
+                        "hotelId",
+                        "ticketProductCode",
+                        "goodsCode"
+                );
+            }
+        }
+        addTargetIds(result, request.context(),
+                "itemId",
+                "productId",
+                "productCode",
+                "spuId",
+                "skuId",
+                "roomTypeId",
+                "ratePlanId",
+                "hotelId",
+                "ticketProductCode"
+        );
+        return List.copyOf(result);
+    }
+
+    private void addTargetIds(Set<String> result, Map<String, String> values, String... keys) {
+        if (CollectionUtils.isEmpty(values)) {
+            return;
+        }
+        for (String key : keys) {
+            addTargetId(result, values.get(key));
+        }
+    }
+
+    private void addTargetId(Set<String> result, String value) {
+        if (!StringUtils.hasText(value)) {
+            return;
+        }
+        for (String item : value.split(",")) {
+            if (StringUtils.hasText(item)) {
+                result.add(item.trim());
+            }
+        }
+    }
+
     private LocalDate parseDate(Map<String, String> context) {
+        return parseDate(context, "visitDate", "checkInDate", "bizDate", "orderDate", "useDate");
+    }
+
+    private LocalDate parseDate(Map<String, String> context, String... keys) {
         if (CollectionUtils.isEmpty(context)) {
             return null;
         }
-        for (String key : List.of("visitDate", "bizDate", "orderDate", "useDate")) {
+        for (String key : keys) {
             String value = context.get(key);
             if (value == null || value.isBlank()) {
                 continue;
@@ -356,5 +1505,13 @@ public class PromotionService {
         String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String random = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         return prefix + date + random;
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            throw new BizException("PROMOTION_SNAPSHOT_SERIALIZE_FAILED", "促销快照内容序列化失败");
+        }
     }
 }

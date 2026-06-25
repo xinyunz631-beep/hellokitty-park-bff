@@ -55,6 +55,11 @@ public class ApiSignatureService {
         if (publicPath) {
             return false;
         }
+        boolean excludedPath = properties.getSignature().getExcludedPaths().stream()
+                .anyMatch(pattern -> pathMatcher.match(pattern, path));
+        if (excludedPath) {
+            return false;
+        }
 
         String method = request.getMethod().toUpperCase(Locale.ROOT);
         boolean methodMatched = properties.getSignature().getProtectedMethods().stream()

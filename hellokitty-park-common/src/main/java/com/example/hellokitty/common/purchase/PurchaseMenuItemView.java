@@ -21,6 +21,9 @@ public record PurchaseMenuItemView(
         boolean holidayAvailable,
         OffsetDateTime startAt,
         OffsetDateTime endAt,
-        String description
+        String description,
+        String productType,
+        String categorySection,
+        String publishStatus
 ) {
 }

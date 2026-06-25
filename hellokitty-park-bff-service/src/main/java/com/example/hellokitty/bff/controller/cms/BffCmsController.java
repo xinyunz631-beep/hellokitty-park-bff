@@ -6,6 +6,8 @@ import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/bff/cms")
 public class BffCmsController {
+
+    private static final Logger log = LoggerFactory.getLogger(BffCmsController.class);
 
     private static final String DEFAULT_SCENE_TYPE = "TICKET";
     private static final String DEFAULT_PAGE_CODE = "PURCHASE_HOME";
@@ -38,6 +42,7 @@ public class BffCmsController {
             @RequestParam(defaultValue = DEFAULT_SCENE_TYPE) String sceneType,
             @RequestParam(defaultValue = DEFAULT_PAGE_CODE) String pageCode
     ) {
+        log.info("bff.cms.resources sceneType={} pageCode={}", sceneType, pageCode);
         return adminConfigClient.activeCmsResources(sceneType, pageCode);
     }
 
@@ -45,6 +50,7 @@ public class BffCmsController {
     @Operation(summary = "查询单个 CMS 资源位", description = "小程序前端按资源位编码读取单个资源位。")
     @RateLimited(resource = "bff-cms-resource-detail")
     public ApiResponse<CmsResourceSlotView> resourceDetail(@PathVariable String slotCode) {
+        log.info("bff.cms.resource-detail slotCode={}", slotCode);
         return adminConfigClient.cmsResource(slotCode);
     }
 }

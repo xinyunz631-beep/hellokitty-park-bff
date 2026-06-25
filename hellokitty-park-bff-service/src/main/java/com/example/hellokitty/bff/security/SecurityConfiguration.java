@@ -25,6 +25,7 @@ public class SecurityConfiguration {
             HttpSecurity http,
             MiniProgramSecurityProperties properties,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalApiBlockFilter internalApiBlockFilter,
             ApiSignatureFilter apiSignatureFilter,
             SecurityResponseWriter responseWriter
     ) throws Exception {
@@ -40,6 +41,7 @@ public class SecurityConfiguration {
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 responseWriter.write(response, HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "没有接口访问权限")))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(internalApiBlockFilter, JwtAuthenticationFilter.class)
                 .addFilterAfter(apiSignatureFilter, JwtAuthenticationFilter.class);
 
         return http.build();

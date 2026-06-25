@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    participant MP as 小程序/前端
+    participant BFF as bff-service
+    participant JWT as JwtAuthenticationFilter
+    participant SIG as ApiSignatureFilter
+    participant Redis as Redis
+    participant Biz as 下游业务服务
+
+    MP->>BFF: 请求 /api/bff/**
+    alt publicPaths
+        BFF->>Biz: 直接进入业务转发/查询
+        Biz-->>BFF: 业务响应
+        BFF-->>MP: ApiResponse
+    else 需登录
+        BFF->>JWT: 校验 Authorization Bearer JWT
+        JWT->>Redis: 查 token 黑名单
+        Redis-->>JWT: token 状态
+        JWT->>SIG: 建立 AuthenticatedUser
+        alt POST/PUT/PATCH/DELETE 且命中签名保护
+            SIG->>Redis: 查 signSecret + 写 nonce
+            Redis-->>SIG: 签名密钥/nonce 结果
+            SIG->>SIG: 校验 X-Timestamp/X-Nonce/X-Body-Sha256/X-Signature
+        end
+        SIG->>Biz: 进入 BFF controller
+        Biz-->>BFF: 业务响应
+        BFF-->>MP: ApiResponse
+    end

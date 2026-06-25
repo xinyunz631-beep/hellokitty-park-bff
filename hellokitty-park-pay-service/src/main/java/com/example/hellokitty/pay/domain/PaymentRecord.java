@@ -21,6 +21,12 @@ public class PaymentRecord {
 
     private String orderNo;
 
+    @TableField(exist = false)
+    private String sceneType;
+
+    @TableField(exist = false)
+    private String appId;
+
     private PaymentChannel channel;
 
     private String subject;
@@ -90,12 +96,28 @@ public class PaymentRecord {
         this.orderNo = orderNo;
     }
 
+    public String getSceneType() {
+        return sceneType;
+    }
+
+    public void setSceneType(String sceneType) {
+        this.sceneType = sceneType;
+    }
+
     public PaymentChannel getChannel() {
         return channel;
     }
 
     public void setChannel(PaymentChannel channel) {
         this.channel = channel;
+    }
+
+    public String getAppId() {
+        return appId;
+    }
+
+    public void setAppId(String appId) {
+        this.appId = appId;
     }
 
     public String getSubject() {

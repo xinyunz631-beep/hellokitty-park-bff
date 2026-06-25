@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant AdminUI as 后台/控制台
+    participant Admin as admin-config-service
+    participant DB as PostgreSQL
+    participant Redis as Redis
+    participant Promo as promotion-service
+
+    AdminUI->>Admin: CMS/购票/CRM 配置增删改查
+    Admin->>DB: upsert/delete/list 配置表
+    Admin->>Redis: 写/删/清理相关缓存
+    Admin-->>AdminUI: 配置结果
+
+    AdminUI->>Admin: POST /api/admin-config/promotion/publish/incremental
+    Admin->>Redis: SET promotion config key
+    opt publishType=HOLIDAY
+        Admin->>Redis: SET holiday cache
+    end
+    Admin->>Redis: LPUSH promotion incrementalQueue
+    Admin->>DB: insert admin_promotion_publish_log
+    Admin-->>AdminUI: publishNo/status
+    Redis--xPromo: 当前仓库未发现增量队列消费端

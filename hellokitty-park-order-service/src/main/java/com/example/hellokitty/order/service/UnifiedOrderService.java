@@ -1,0 +1,4521 @@
+package com.example.hellokitty.order.service;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
+import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
+import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderItemView;
+import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSelectionItem;
+import com.example.hellokitty.common.order.OrderStatusCountsView;
+import com.example.hellokitty.common.order.OrderSubmitItem;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
+import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.order.client.OrderPayClient;
+import com.example.hellokitty.order.client.OrderPromotionClient;
+import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoTicketOrder;
+import com.example.hellokitty.order.mapper.OrderCatalogMapper;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 酒店、商城和票务统一订单生命周期。
+ */
+@Service
+public class UnifiedOrderService {
+
+    private static final Logger log = LoggerFactory.getLogger(UnifiedOrderService.class);
+
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<Map<String, Object>>> OBJECT_MAP_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
+    private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
+
+    private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
+
+    private final OrderCatalogMapper catalogMapper;
+
+    private final OrderLifecycleMapper lifecycleMapper;
+
+    private final OrderPromotionClient promotionClient;
+
+    private final OrderPayClient payClient;
+
+    private final OrderThirdPartyService thirdPartyService;
+
+    private final ObjectMapper objectMapper;
+
+    private final String zhiyoubaoOrderStatusCallbackUrl;
+
+    private final String shendaDefaultLocationCode;
+
+    private final String shendaDefaultStorageCode;
+
+    private final boolean hotelPackageTicketOrderEnabled;
+
+    public UnifiedOrderService(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService,
+            ObjectMapper objectMapper,
+            @Value("${hellokitty.order.zhiyoubao.order-status-callback-url:}") String zhiyoubaoOrderStatusCallbackUrl,
+            @Value("${hellokitty.order.hotel-package.ticket-order-enabled:false}") boolean hotelPackageTicketOrderEnabled,
+            @Value("${hellokitty.order.shenda.default-location-code:PARK}") String shendaDefaultLocationCode,
+            @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode
+    ) {
+        this.catalogMapper = catalogMapper;
+        this.lifecycleMapper = lifecycleMapper;
+        this.promotionClient = promotionClient;
+        this.payClient = payClient;
+        this.thirdPartyService = thirdPartyService;
+        this.objectMapper = objectMapper;
+        this.zhiyoubaoOrderStatusCallbackUrl = zhiyoubaoOrderStatusCallbackUrl;
+        this.hotelPackageTicketOrderEnabled = hotelPackageTicketOrderEnabled;
+        this.shendaDefaultLocationCode = shendaDefaultLocationCode;
+        this.shendaDefaultStorageCode = shendaDefaultStorageCode;
+    }
+
+    public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
+        return prepare(userId, request, false).confirmation();
+    }
+
+    @Transactional
+    public OrderCreateResult create(
+            String userId,
+            String platform,
+            String appId,
+            String externalUserId,
+            OrderUnifiedRequest request
+    ) {
+        PreparedOrder prepared = prepare(userId, request, true);
+        String orderNo = nextOrderNo(prepared.sceneType());
+        Map<String, Object> promotionLock = Map.of();
+        String promotionSnapshotNo = null;
+        try {
+            promotionLock = callPromotionLock(userId, prepared.confirmation().quoteSnapshotNo(), orderNo);
+            promotionSnapshotNo = text(promotionLock, "promotionSnapshotNo");
+            insertOrder(orderNo, userId, platform, appId, externalUserId, prepared, promotionSnapshotNo);
+            lifecycleMapper.insertStatusEvent(
+                    orderNo,
+                    "CREATE",
+                    null,
+                    "PENDING_PAYMENT",
+                    "USER",
+                    userId,
+                    toJson(Map.of("sceneType", prepared.sceneType(), "channel", prepared.channel()))
+            );
+            return new OrderCreateResult(
+                    loadOrder(userId, orderNo, false),
+                    withPromotionSnapshot(prepared.confirmation(), promotionSnapshotNo),
+                    promotionLock
+            );
+        } catch (RuntimeException exception) {
+            releasePromotionQuietly(userId, promotionSnapshotNo, orderNo, "ORDER_CREATE_FAILED");
+            throw exception;
+        }
+    }
+
+    public OrderView detail(String userId, String orderNo) {
+        return loadOrder(userId, orderNo, true);
+    }
+
+    public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedSceneType = normalizeListSceneType(sceneType);
+        int resolvedPage = resolvePage(page);
+        int resolvedSize = resolvePageSize(size);
+        int offset = (resolvedPage - 1) * resolvedSize;
+        long total = lifecycleMapper.countUserOrders(normalizedUserId, normalizedSceneType);
+        List<OrderView> orders = lifecycleMapper.findUserOrderNos(normalizedUserId, normalizedSceneType, resolvedSize, offset).stream()
+                .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
+                .toList();
+        return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
+    }
+
+    public OrderStatusCountsView statusCounts(String userId) {
+        String normalizedUserId = required(userId, "userId");
+        OrderLifecycleMapper.OrderStatusCountsRow counts = lifecycleMapper.countUserOrderStatusSummary(normalizedUserId);
+        if (counts == null) {
+            return new OrderStatusCountsView(0, 0, 0, 0);
+        }
+        return new OrderStatusCountsView(
+                toCount(counts.pendingPayCount()),
+                toCount(counts.pendingReceiveCount()),
+                toCount(counts.pendingReviewCount()),
+                toCount(counts.aftersaleCount())
+        );
+    }
+
+    @Transactional
+    public OrderConfirmReceiveResponse confirmReceive(String userId, String orderNo, OrderConfirmReceiveRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (!"MALL".equalsIgnoreCase(row.sceneType())) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_SCENE_INVALID", "当前订单不是商城订单");
+        }
+        OffsetDateTime now = request == null || request.receivedAt() == null ? OffsetDateTime.now() : request.receivedAt();
+        String status = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        if ("COMPLETED".equals(status)) {
+            return new OrderConfirmReceiveResponse(
+                    row.orderNo(),
+                    "COMPLETED",
+                    "FULFILLED",
+                    resolveCompletedMallReviewStatus(lifecycleMapper.findLatestReviewStatus(row.orderNo())),
+                    now
+            );
+        }
+        if (!List.of("FULFILLING", "WAIT_USE", "FULFILLED", "USED", "PART_USED").contains(status)) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_NOT_ALLOWED", "当前订单状态不允许确认收货");
+        }
+        int updated = lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("FULFILLING", "WAIT_USE", "FULFILLED", "USED", "PART_USED"),
+                "COMPLETED",
+                "FULFILLED",
+                null,
+                null
+        );
+        if (updated <= 0) {
+            throw new BizException("ORDER_CONFIRM_RECEIVE_NOT_ALLOWED", "当前订单状态不允许确认收货");
+        }
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "CONFIRM_RECEIVE",
+                row.orderStatus(),
+                "COMPLETED",
+                "USER",
+                row.userId(),
+                toJson(jsonPayload(
+                        "receivedAt", now,
+                        "remark", request == null ? "" : firstNonBlank(request.remark())
+                ))
+        );
+        return new OrderConfirmReceiveResponse(
+                row.orderNo(),
+                "COMPLETED",
+                "FULFILLED",
+                resolveCompletedMallReviewStatus(lifecycleMapper.findLatestReviewStatus(row.orderNo())),
+                now
+        );
+    }
+
+    public OrderStatusSnapshotView statusSnapshot(String userId, String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        OrderLifecycleMapper.AuxiliaryStatusRow aftersale = lifecycleMapper.findLatestAftersaleStatus(row.orderNo());
+        OrderLifecycleMapper.AuxiliaryStatusRow logistics = lifecycleMapper.findLatestLogisticsStatus(row.orderNo());
+        OrderLifecycleMapper.AuxiliaryStatusRow review = lifecycleMapper.findLatestReviewStatus(row.orderNo());
+        OffsetDateTime updatedAt = latestUpdatedAt(row.updatedAt(), aftersale, logistics, review);
+        long version = snapshotVersion(updatedAt);
+        List<OrderStatusSnapshotView.TicketVoucherSummary> ticketSummaries = ticketVoucherSummaries(row);
+        return new OrderStatusSnapshotView(
+                row.orderNo(),
+                row.sceneType(),
+                firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT),
+                paymentStatus(row),
+                resolveFulfillmentStatus(row),
+                resolveRefundStatus(row),
+                resolveAftersaleStatus(row, aftersale),
+                resolveLogisticsStatus(row, logistics),
+                resolveReviewStatus(row, review),
+                firstNonBlank(row.payNo()),
+                version,
+                updatedAt,
+                "TICKET".equalsIgnoreCase(row.sceneType()) ? version : 0L,
+                ticketSummaries
+        );
+    }
+
+    @Transactional
+    public OrderView markPaymentStarted(String userId, String orderNo, OrderPaymentStartedRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (request.amountCent() != row.payableAmountCent()) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
+        if ("PAYING".equals(row.orderStatus())) {
+            if (Objects.equals(row.payNo(), required(request.payNo(), "payNo"))) {
+                log.info("order.payment.started.idempotent orderNo={} payNo={}", row.orderNo(), row.payNo());
+                return loadOrder(userId, orderNo, false);
+            }
+            throw new BizException("ORDER_PAYMENT_ALREADY_STARTED", "订单已有支付流水，请刷新后继续支付");
+        }
+        if (!"PENDING_PAYMENT".equals(row.orderStatus())) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
+        int updated = lifecycleMapper.updatePaymentStarted(
+                required(orderNo, "orderNo"),
+                required(userId, "userId"),
+                required(request.payNo(), "payNo"),
+                normalizeDefault(request.paymentChannel(), "WECHAT"),
+                request.amountCent()
+        );
+        if (updated <= 0) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "PAYMENT_STARTED",
+                null,
+                "PAYING",
+                "SYSTEM",
+                "pay-service",
+                toJson(Map.of("payNo", request.payNo(), "amountCent", request.amountCent()))
+        );
+        return loadOrder(userId, orderNo, false);
+    }
+
+    @Transactional
+    public void handlePaymentPaid(OrderPaymentPaidMessage message) {
+        if (message == null || !StringUtils.hasText(message.orderNo())) {
+            throw new BizException("ORDER_PAYMENT_MESSAGE_INVALID", "支付成功消息缺少订单号");
+        }
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(message.orderNo());
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        if (List.of("WAIT_USE", "FULFILLING", "FULFILLED", "USED", "COMPLETED").contains(row.orderStatus())) {
+            log.info("order.payment.paid.idempotent orderNo={} status={}", row.orderNo(), row.orderStatus());
+            return;
+        }
+        if (isRefundingOrRefunded(row)) {
+            log.info(
+                    "order.payment.paid.ignored.refund orderNo={} payNo={} status={} refundStatus={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    row.refundStatus()
+            );
+            return;
+        }
+        if (message.amountCent() != row.payableAmountCent()) {
+            throw new BizException("ORDER_PAYMENT_AMOUNT_NOT_MATCH", "支付金额与订单应付金额不一致");
+        }
+        boolean latePaidBeforeClose = isLatePaidBeforeClose(row, message);
+        if (!List.of("PENDING_PAYMENT", "PAYING", "PAID").contains(row.orderStatus()) && !latePaidBeforeClose) {
+            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
+        }
+        if (latePaidBeforeClose) {
+            log.warn(
+                    "order.payment.paid.recover.closed orderNo={} payNo={} currentStatus={} paidAt={} closedAt={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    message.paidAt(),
+                    row.updatedAt()
+            );
+        }
+        int paid = lifecycleMapper.updatePaid(
+                row.orderNo(),
+                required(message.payNo(), "payNo"),
+                normalizeDefault(message.channel(), row.paymentChannel()),
+                message.paidAt() == null ? OffsetDateTime.now() : message.paidAt()
+        );
+        if (paid <= 0 && !"PAID".equals(row.orderStatus())) {
+            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
+        }
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "CONFIRMED", "PAYMENT_PAID");
+        confirmPromotion(row, message, latePaidBeforeClose);
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "PAYMENT_PAID",
+                row.orderStatus(),
+                "PAID",
+                "SYSTEM",
+                "pay-service",
+                toJson(Map.of("payNo", message.payNo(), "amountCent", message.amountCent()))
+        );
+        fulfillAfterPaid(row.orderNo(), row.sceneType());
+    }
+
+    @Transactional
+    public OrderOperationResponse cancel(String userId, String orderNo, OrderCancelRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (!List.of("PENDING_PAYMENT", "PAYING").contains(row.orderStatus())) {
+            throw new BizException("ORDER_CANCEL_NOT_ALLOWED", "当前订单状态不允许取消");
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PENDING_PAYMENT", "PAYING"),
+                "CANCELED",
+                "CANCELED",
+                null,
+                OffsetDateTime.now()
+        );
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "RELEASED", reason(request.reason()));
+        releasePromotionQuietly(row.userId(), row.promotionSnapshotNo(), row.orderNo(), reason(request.reason()));
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "CANCEL",
+                row.orderStatus(),
+                "CANCELED",
+                "USER",
+                row.userId(),
+                toJson(Map.of("reason", reason(request.reason())))
+        );
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "CANCEL",
+                "CANCELED",
+                "订单已取消",
+                Map.of("reason", reason(request.reason())),
+                OffsetDateTime.now()
+        );
+    }
+
+    @Transactional
+    public OrderOperationResponse refund(String userId, String orderNo, OrderRefundRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (isHotelPackageChildTicketOrder(row)) {
+            throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
+        }
+        if (!List.of("PAID", "WAIT_USE", "FULFILLING", "FULFILLED", "PART_USED", "USED").contains(row.orderStatus())) {
+            throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
+        }
+        OrderLifecycleMapper.OrderRow linkedTicketOrder = null;
+        if ("HOTEL".equals(row.sceneType())) {
+            linkedTicketOrder = lifecycleMapper.findLinkedChildOrderForUpdate(row.orderNo(), "TICKET");
+            ensureHotelPackageChildRefundable(linkedTicketOrder);
+        }
+        long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
+                ? row.payableAmountCent()
+                : request.refundAmountCent();
+        if (refundAmount <= 0 || refundAmount > row.payableAmountCent()) {
+            throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
+        }
+        String refundNo = nextBusinessNo("RF");
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
+        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePay(row, items, refundNo);
+        if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
+            Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
+            thirdpartyPayload = jsonPayload(
+                    "vendor", "HOTEL_PACKAGE",
+                    "status", "SUCCESS",
+                    "hotel", thirdpartyPayload,
+                    "ticketChild", childRefundPayload
+            );
+        }
+        lifecycleMapper.insertRefund(
+                refundNo,
+                row.orderNo(),
+                row.payNo(),
+                row.sceneType(),
+                refundAmount,
+                "PROCESSING",
+                reason(request.reason()),
+                toJson(request.lineNos() == null ? List.of() : request.lineNos()),
+                toJson(thirdpartyPayload)
+        );
+        String payNo = required(row.payNo(), "payNo");
+        Map<String, Object> payRefund = refundPayment(row, refundNo, payNo, refundAmount, reason(request.reason()));
+        String refundStatus = refundAmount == row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
+        Map<String, Object> completedPayload = jsonPayload(
+                "thirdparty", thirdpartyPayload,
+                "pay", payRefund
+        );
+        if (!"TICKET".equals(row.sceneType())) {
+            completedPayload.put("shenda", refundShendaAfterPay(row, items, refundNo, refundAmount));
+        }
+        lifecycleMapper.updateRefund(
+                refundNo,
+                "SUCCESS",
+                textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                toJson(completedPayload),
+                null
+        );
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(request.reason()));
+        if ("TICKET".equals(row.sceneType())) {
+            updateTicketFulfillmentsAfterRefund(row, thirdpartyPayload);
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of(row.orderStatus()),
+                refundStatus,
+                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                refundStatus,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "REFUND",
+                row.orderStatus(),
+                refundStatus,
+                "USER",
+                row.userId(),
+                toJson(Map.of("refundNo", refundNo, "refundAmountCent", refundAmount))
+        );
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "REFUND",
+                refundStatus,
+                "退款已处理",
+                Map.of("refundNo", refundNo, "refundAmountCent", refundAmount, "payRefund", payRefund),
+                OffsetDateTime.now()
+        );
+    }
+
+    private Map<String, Object> refundPayment(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            String payNo,
+            long refundAmount,
+            String reason
+    ) {
+        if (isPaymentBypassed(row)) {
+            return jsonPayload(
+                    "status", "SKIPPED",
+                    "reason", "PAYMENT_BYPASSED",
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", payNo,
+                    "amountCent", refundAmount
+            );
+        }
+        return requireOk(payClient.refund(Map.of(
+                "refundNo", refundNo,
+                "orderNo", row.orderNo(),
+                "payNo", payNo,
+                "amountCent", refundAmount,
+                "reason", reason
+        )), "PAY_REFUND_FAILED");
+    }
+
+    private void updateTicketFulfillmentsAfterRefund(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, Object> thirdpartyPayload
+    ) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                null
+        );
+        OffsetDateTime now = OffsetDateTime.now();
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(voucherPayload);
+            fields.put("status", "REFUNDED");
+            fields.put("ticketStatus", "REFUNDED");
+            if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+                Object responseFields = thirdpartyPayload.get("fields");
+                if (responseFields instanceof Map<?, ?> responseFieldMap) {
+                    Object retreatBatchNo = responseFieldMap.get("retreatBatchNo");
+                    if (retreatBatchNo != null) {
+                        fields.put("retreatBatchNo", String.valueOf(retreatBatchNo));
+                    }
+                }
+            }
+            voucherPayload.put("fields", fields);
+            voucherPayload.put("refund", thirdpartyPayload);
+            voucherPayload.put("ticketStatus", "REFUNDED");
+            lifecycleMapper.updateFulfillmentFromCallback(
+                    fulfillment.fulfillmentNo(),
+                    "REFUNDED",
+                    normalizeBlank(fulfillment.voucherCode()),
+                    toJson(voucherPayload),
+                    null
+            );
+        }
+        if (useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo()))) {
+            for (OrderLifecycleMapper.TicketInstanceRow ticketInstance : lifecycleMapper.findTicketInstancesByOrderNo(row.orderNo())) {
+                lifecycleMapper.updateTicketInstanceRefunded(ticketInstance.ticketNo(), "order-service", now);
+                lifecycleMapper.insertTicketInstanceOperationLog(
+                        nextBusinessNo("TL"),
+                        ticketInstance.ticketNo(),
+                        row.orderNo(),
+                        "refund",
+                        "success",
+                        "system",
+                        "order-service",
+                        "",
+                        ticketInstance.status(),
+                        "refunded",
+                        "ORDER_REFUND",
+                        "快速通票码退款关闭",
+                        toJson(jsonPayload("orderNo", row.orderNo(), "ticketNo", ticketInstance.ticketNo())),
+                        toJson(jsonPayload("status", "refunded", "refundStatus", "succeeded")),
+                        now
+                );
+            }
+        }
+        lifecycleMapper.updateAnnualCardsRefunded(row.orderNo(), "order-service", now);
+    }
+
+    @Transactional
+    public ZhiyoubaoGatewayResponse syncZhiyoubaoCheckStatus(String orderCode) {
+        String queryOrderCode = required(orderCode, "orderCode");
+        ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoCheckStatus(queryOrderCode);
+        if (response == null || !response.success()) {
+            return response;
+        }
+        Map<String, String> responseFields = response.fields() == null
+                ? Map.of()
+                : new LinkedHashMap<>(response.fields());
+        int usedNum = parseNonNegativeInt(firstField(responseFields, "alreadyCheckNum", "usedNum", "useNum",
+                "checkedNum", "checkNum"), 0);
+        int totalNum = parseNonNegativeInt(firstField(responseFields, "needCheckNum", "totalNum", "total",
+                "quantity", "totalQuantity"), 0);
+        int returnNum = parseNonNegativeInt(firstField(responseFields, "returnNum", "retreatNum", "refundNum"), 0);
+        String status = zhiyoubaoActiveQueryStatus(responseFields, usedNum, totalNum, returnNum);
+        String vendorOrderCode = firstField(responseFields, "orderCode", "subOrderCode", "ticketCode",
+                "voucherCode", "couponCode");
+        Map<String, String> callbackFields = new LinkedHashMap<>(responseFields);
+        callbackFields.put("source", "ACTIVE_QUERY");
+        callbackFields.put("orderCode", queryOrderCode);
+        putIfText(callbackFields, "subOrderCode", vendorOrderCode);
+        putIfText(callbackFields, "voucherCode", vendorOrderCode);
+        callbackFields.put("status", status);
+        callbackFields.put("orderStatus", status);
+        callbackFields.put("ticketStatus", status);
+        callbackFields.put("usedNum", String.valueOf(usedNum));
+        callbackFields.put("totalNum", String.valueOf(totalNum));
+        callbackFields.put("returnNum", String.valueOf(returnNum));
+        handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
+                queryOrderCode,
+                normalizeBlank(vendorOrderCode),
+                null,
+                normalizeBlank(vendorOrderCode),
+                status,
+                status,
+                status,
+                usedNum,
+                totalNum,
+                callbackFields
+        ));
+        return response;
+    }
+
+    @Transactional
+    public OrderOperationResponse handleZhiyoubaoOrderStatusCallback(ZhiyoubaoOrderStatusCallbackRequest request) {
+        if (request == null) {
+            throw new BizException("ORDER_ZHIYOUBAO_CALLBACK_INVALID", "智游宝订单状态回调为空");
+        }
+        Map<String, String> callbackFields = callbackFields(request);
+        String orderCode = firstNonBlank(request.orderCode(), callbackFields.get("orderCode"), callbackFields.get("orderNo"));
+        String subOrderCode = firstNonBlank(request.subOrderCode(), callbackFields.get("subOrderCode"),
+                callbackFields.get("subOrderNo"));
+        String ticketCode = firstNonBlank(request.ticketCode(), request.voucherCode(), callbackFields.get("ticketCode"),
+                callbackFields.get("voucherCode"), callbackFields.get("couponCode"));
+        if (!StringUtils.hasText(orderCode) && !StringUtils.hasText(subOrderCode) && !StringUtils.hasText(ticketCode)) {
+            throw new BizException("ORDER_ZHIYOUBAO_CALLBACK_IDENTIFIER_MISSING", "智游宝回调缺少订单号、子订单号或票码");
+        }
+        OrderLifecycleMapper.FulfillmentRow fulfillment = lifecycleMapper.findTicketFulfillmentForCallback(
+                normalizeBlank(orderCode),
+                normalizeBlank(subOrderCode),
+                normalizeBlank(ticketCode)
+        );
+        if (fulfillment == null) {
+            throw new BizException("ORDER_ZHIYOUBAO_CALLBACK_ORDER_NOT_FOUND", "智游宝回调未匹配到本地票务履约记录");
+        }
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(fulfillment.orderNo());
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        int totalNum = callbackTotalNum(request, callbackFields, row);
+        int usedNum = callbackUsedNum(request, callbackFields);
+        StatusTransition transition = zhiyoubaoStatusTransition(callbackFields, usedNum, totalNum);
+        String voucherCode = firstNonBlank(ticketCode, request.voucherCode(), fulfillment.voucherCode());
+        if (zhiyoubaoRefundedTerminal(row, fulfillment) && !"REFUNDED".equals(transition.orderStatus())) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "reason", "REFUNDED_ORDER_TERMINAL",
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "voucherCode", voucherCode,
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                            "incomingFulfillmentStatus", transition.fulfillmentStatus()
+                    ))
+            );
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    "已退票订单忽略智游宝后续核销/取消回调",
+                    jsonPayload(
+                            "fulfillmentNo", fulfillment.fulfillmentNo(),
+                            "fulfillmentStatus", fulfillment.fulfillmentStatus(),
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "ignored", true
+                    ),
+                    OffsetDateTime.now()
+            );
+        }
+        if (zhiyoubaoUsageRegression(row, fulfillment, transition, usedNum)) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "reason", "USAGE_STATUS_REGRESSION",
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "voucherCode", voucherCode,
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                            "incomingFulfillmentStatus", transition.fulfillmentStatus()
+                    ))
+            );
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                    row.orderStatus(),
+                    "智游宝回调状态低于本地已核销进度，已忽略",
+                    jsonPayload(
+                            "fulfillmentNo", fulfillment.fulfillmentNo(),
+                            "fulfillmentStatus", fulfillment.fulfillmentStatus(),
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "ignored", true
+                    ),
+                    OffsetDateTime.now()
+            );
+        }
+        Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
+        Map<String, String> mergedFields = voucherFields(voucherPayload);
+        mergedFields.putAll(callbackFields);
+        putIfText(mergedFields, "orderCode", orderCode);
+        putIfText(mergedFields, "subOrderCode", subOrderCode);
+        putIfText(mergedFields, "ticketCode", ticketCode);
+        putIfText(mergedFields, "voucherCode", voucherCode);
+        voucherPayload.put("fields", mergedFields);
+        voucherPayload.put("callback", jsonPayload(
+                "orderCode", orderCode,
+                "subOrderCode", subOrderCode,
+                "ticketCode", ticketCode,
+                "voucherCode", voucherCode,
+                "usedNum", usedNum,
+                "totalNum", totalNum,
+                "status", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                "fields", callbackFields
+        ));
+        voucherPayload.put("usedNum", usedNum);
+        voucherPayload.put("totalNum", totalNum);
+        voucherPayload.put("ticketStatus", transition.fulfillmentStatus());
+        lifecycleMapper.updateFulfillmentFromCallback(
+                fulfillment.fulfillmentNo(),
+                transition.fulfillmentStatus(),
+                normalizeBlank(voucherCode),
+                toJson(voucherPayload),
+                null
+        );
+        syncZhiyoubaoTicketInstance(
+                row,
+                lifecycleMapper.findOrderItems(row.orderNo()),
+                fulfillment.fulfillmentNo(),
+                voucherCode,
+                transition.orderStatus(),
+                usedNum,
+                totalNum,
+                mergedFields,
+                firstNonBlank(callbackFields.get("source"), "CALLBACK")
+        );
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of(row.orderStatus()),
+                transition.orderStatus(),
+                transition.orderFulfillmentStatus(),
+                transition.refundStatus(),
+                transition.canceledAt()
+        );
+        boolean changed = !Objects.equals(row.orderStatus(), transition.orderStatus())
+                || !Objects.equals(fulfillment.fulfillmentStatus(), transition.fulfillmentStatus())
+                || (StringUtils.hasText(voucherCode) && !Objects.equals(voucherCode, fulfillment.voucherCode()));
+        if (changed) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                    row.orderStatus(),
+                    transition.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "voucherCode", voucherCode,
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "fulfillmentStatus", transition.fulfillmentStatus()
+                    ))
+            );
+        }
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                transition.orderStatus(),
+                "智游宝订单状态已同步",
+                jsonPayload(
+                        "fulfillmentNo", fulfillment.fulfillmentNo(),
+                        "fulfillmentStatus", transition.fulfillmentStatus(),
+                        "usedNum", usedNum,
+                        "totalNum", totalNum
+                ),
+                OffsetDateTime.now()
+        );
+    }
+
+    private String zhiyoubaoActiveQueryStatus(
+            Map<String, String> fields,
+            int usedNum,
+            int totalNum,
+            int returnNum
+    ) {
+        if (totalNum > 0 && returnNum >= totalNum) {
+            return "RETREAT_SUCCESS";
+        }
+        if (returnNum > 0) {
+            return "RETREAT_PART";
+        }
+        String checkStatus = firstField(fields, "checkStatus", "status", "ticketStatus", "orderStatus");
+        if (StringUtils.hasText(checkStatus)) {
+            return checkStatus;
+        }
+        if (totalNum > 0 && usedNum >= totalNum) {
+            return "success";
+        }
+        if (usedNum > 0) {
+            return "checking";
+        }
+        return "un_check";
+    }
+
+    private boolean zhiyoubaoRefundedTerminal(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.FulfillmentRow fulfillment
+    ) {
+        return "REFUNDED".equals(row.orderStatus())
+                || "REFUNDED".equals(row.refundStatus())
+                || "REFUNDED".equals(fulfillment.fulfillmentStatus());
+    }
+
+    private boolean zhiyoubaoUsageRegression(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            StatusTransition transition,
+            int usedNum
+    ) {
+        if ("REFUNDED".equals(transition.orderStatus())) {
+            return false;
+        }
+        int currentUsedNum = currentZhiyoubaoUsedNum(fulfillment);
+        if (currentUsedNum > usedNum) {
+            return true;
+        }
+        if (("USED".equals(row.orderStatus()) || "FULFILLED".equals(fulfillment.fulfillmentStatus()))
+                && !"USED".equals(transition.orderStatus())) {
+            return true;
+        }
+        return ("PART_USED".equals(row.orderStatus()) || "PART_USED".equals(fulfillment.fulfillmentStatus()))
+                && "WAIT_USE".equals(transition.orderStatus());
+    }
+
+    private int currentZhiyoubaoUsedNum(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+        return parseNonNegativeInt(firstField(voucherFields(payload), "usedNum", "useNum", "alreadyCheckNum",
+                "checkedNum", "checkNum"), 0);
+    }
+
+    private PreparedOrder prepare(String userId, OrderUnifiedRequest request, boolean validateTicketGoodsCodeBeforeQuote) {
+        String sceneType = normalizeSceneType(request.sceneType());
+        String channel = normalizeDefault(request.channel(), "MINI_PROGRAM");
+        String paymentChannel = normalizeDefault(request.paymentChannel(), "WECHAT");
+        Map<String, String> context = request.context() == null ? Map.of() : new LinkedHashMap<>(request.context());
+        List<OrderSubmitItem> items = new ArrayList<>();
+        List<PreparedInventoryLock> locks = new ArrayList<>();
+        switch (sceneType) {
+            case "TICKET" -> prepareTicket(request, context, items, locks);
+            case "MALL" -> prepareMall(request, channel, items, locks);
+            case "HOTEL" -> prepareHotel(request, context, items, locks);
+            default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
+        }
+        if (validateTicketGoodsCodeBeforeQuote) {
+            validateTicketZhiyoubaoGoodsCodes(sceneType, items);
+        }
+        long originalAmountCent = items.stream().mapToLong(OrderSubmitItem::amountCent).sum();
+        long freightAmountCent = normalizeFreight(request, sceneType);
+        Map<String, Object> quote = callPromotionQuote(
+                userId,
+                sceneType,
+                request.memberLevel(),
+                channel,
+                items,
+                freightAmountCent,
+                request.selectedCouponNos(),
+                context
+        );
+        OrderConfirmResponse confirmation = new OrderConfirmResponse(
+                sceneType,
+                channel,
+                paymentChannel,
+                items,
+                numberOrDefault(quote, "originalAmountCent", originalAmountCent),
+                numberOrDefault(quote, "freightAmountCent", freightAmountCent),
+                number(quote, "discountAmountCent"),
+                number(quote, "freightDiscountCent"),
+                number(quote, "payableAmountCent"),
+                text(quote, "quoteSnapshotNo"),
+                quote,
+                context,
+                List.of(),
+                OffsetDateTime.now()
+        );
+        return new PreparedOrder(sceneType, channel, paymentChannel, request, confirmation, locks);
+    }
+
+    private void prepareTicket(
+            OrderUnifiedRequest request,
+            Map<String, String> context,
+            List<OrderSubmitItem> items,
+            List<PreparedInventoryLock> locks
+    ) {
+        for (OrderSelectionItem selection : request.items()) {
+            int quantity = positiveQuantity(selection.quantity());
+            LocalDate visitDate = localDate(firstText(selection.attributes(), context, "visitDate", "useDate", "bizDate"),
+                    "票务订单必须提供 visitDate");
+            OrderCatalogMapper.CatalogItemRow row = catalogMapper.findTicketItem(
+                    required(selection.itemId(), "itemId"),
+                    selection.skuId(),
+                    visitDate
+            );
+            if (row == null) {
+                throw new BizException("ORDER_TICKET_NOT_AVAILABLE", "票项不可售或库存不存在");
+            }
+            ensureTicketDailySaleWindow(row);
+            ensureStock(row, quantity);
+            Map<String, String> attributes = attributesOf(row.attributes());
+            attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
+            attributes.put("visitDate", visitDate.toString());
+            OrderSubmitItem item = new OrderSubmitItem(
+                    required(selection.lineNo(), "lineNo"),
+                    row.itemId(),
+                    "TICKET",
+                    row.itemName(),
+                    row.categoryId(),
+                    row.brandId(),
+                    row.unitPriceCent(),
+                    quantity,
+                    attributes
+            );
+            items.add(item);
+            locks.add(new PreparedInventoryLock(item.lineNo(), row.itemId(), row.skuId(), row.inventoryKey(), visitDate, quantity));
+        }
+    }
+
+    private void prepareMall(
+            OrderUnifiedRequest request,
+            String channel,
+            List<OrderSubmitItem> items,
+            List<PreparedInventoryLock> locks
+    ) {
+        for (OrderSelectionItem selection : request.items()) {
+            int quantity = positiveQuantity(selection.quantity());
+            OrderCatalogMapper.CatalogItemRow row = catalogMapper.findMallItem(
+                    required(selection.itemId(), "itemId"),
+                    selection.skuId(),
+                    channel
+            );
+            if (row == null) {
+                throw new BizException("ORDER_MALL_SKU_NOT_AVAILABLE", "商城 SKU 不可售或库存不存在");
+            }
+            ensureStock(row, quantity);
+            Map<String, String> attributes = attributesOf(row.attributes());
+            attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
+            OrderSubmitItem item = new OrderSubmitItem(
+                    required(selection.lineNo(), "lineNo"),
+                    row.itemId(),
+                    "SKU",
+                    row.itemName(),
+                    row.categoryId(),
+                    row.brandId(),
+                    row.unitPriceCent(),
+                    quantity,
+                    attributes
+            );
+            items.add(item);
+            locks.add(new PreparedInventoryLock(item.lineNo(), row.itemId(), row.skuId(), row.inventoryKey(), null, quantity));
+        }
+    }
+
+    private void prepareHotel(
+            OrderUnifiedRequest request,
+            Map<String, String> context,
+            List<OrderSubmitItem> items,
+            List<PreparedInventoryLock> locks
+    ) {
+        for (OrderSelectionItem selection : request.items()) {
+            int rooms = positiveQuantity(selection.quantity());
+            Map<String, String> selected = selection.attributes() == null ? Map.of() : selection.attributes();
+            String roomTypeId = required(firstText(selected, context, "roomTypeId"), "roomTypeId");
+            String ratePlanId = required(StringUtils.hasText(selection.skuId())
+                    ? selection.skuId()
+                    : firstText(selected, context, "ratePlanId"), "ratePlanId");
+            LocalDate checkInDate = localDate(firstText(selected, context, "checkInDate"), "酒店订单必须提供 checkInDate");
+            LocalDate checkOutDate = localDate(firstText(selected, context, "checkOutDate"), "酒店订单必须提供 checkOutDate");
+            long nights = ChronoUnit.DAYS.between(checkInDate, checkOutDate);
+            if (nights <= 0) {
+                throw new BizException("ORDER_HOTEL_DATE_INVALID", "酒店离店日期必须晚于入住日期");
+            }
+            List<OrderCatalogMapper.CatalogItemRow> rows = catalogMapper.findHotelNightItems(
+                    required(selection.itemId(), "hotelId"),
+                    roomTypeId,
+                    ratePlanId,
+                    checkInDate,
+                    checkOutDate
+            );
+            if (rows.size() != nights) {
+                throw new BizException("ORDER_HOTEL_INVENTORY_NOT_AVAILABLE", "酒店连续房态不可售或库存不足");
+            }
+            long nightlyTotal = 0;
+            for (OrderCatalogMapper.CatalogItemRow row : rows) {
+                ensureStock(row, rooms);
+                nightlyTotal += row.unitPriceCent();
+                locks.add(new PreparedInventoryLock(
+                        required(selection.lineNo(), "lineNo"),
+                        row.itemId(),
+                        row.skuId(),
+                        row.inventoryKey(),
+                        localDate(attributesOf(row.attributes()).get("inventoryDate"), "酒店房态日期无效"),
+                        rooms
+                ));
+            }
+            OrderCatalogMapper.CatalogItemRow first = rows.get(0);
+            Map<String, String> attributes = attributesOf(first.attributes());
+            attributes.putAll(selected);
+            attributes.put("checkInDate", checkInDate.toString());
+            attributes.put("checkOutDate", checkOutDate.toString());
+            attributes.put("nights", String.valueOf(nights));
+            attributes.put("rooms", String.valueOf(rooms));
+            OrderSubmitItem item = new OrderSubmitItem(
+                    required(selection.lineNo(), "lineNo"),
+                    first.itemId(),
+                    "HOTEL_ROOM",
+                    first.itemName().replace(" " + checkInDate, ""),
+                    first.categoryId(),
+                    first.brandId(),
+                    nightlyTotal,
+                    rooms,
+                    attributes
+            );
+            items.add(item);
+        }
+    }
+
+    private long normalizeFreight(OrderUnifiedRequest request, String sceneType) {
+        if ("MALL".equals(sceneType)) {
+            return Math.max(0, request.freightAmountCent());
+        }
+        return Math.max(0, request.freightAmountCent());
+    }
+
+    private Map<String, Object> callPromotionQuote(
+            String userId,
+            String sceneType,
+            String memberLevel,
+            String channel,
+            List<OrderSubmitItem> items,
+            long freightAmountCent,
+            List<String> selectedCouponNos,
+            Map<String, String> context
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("sceneType", sceneType);
+        payload.put("userId", userId);
+        payload.put("memberLevel", memberLevel);
+        payload.put("channel", channel);
+        payload.put("items", items.stream().map(this::promotionItem).toList());
+        payload.put("freightAmountCent", freightAmountCent);
+        payload.put("selectedCouponNos", selectedCouponNos == null ? List.of() : selectedCouponNos);
+        payload.put("context", context == null ? Map.of() : context);
+        return requireOk(promotionClient.quote(payload), "PROMOTION_QUOTE_FAILED");
+    }
+
+    private Map<String, Object> callPromotionLock(String userId, String quoteSnapshotNo, String orderNo) {
+        return requireOk(promotionClient.lock(Map.of(
+                "userId", userId,
+                "quoteSnapshotNo", quoteSnapshotNo,
+                "orderNo", orderNo
+        )), "PROMOTION_LOCK_FAILED");
+    }
+
+    private void confirmPromotion(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message,
+            boolean tolerateFailure
+    ) {
+        if (!StringUtils.hasText(row.promotionSnapshotNo())) {
+            return;
+        }
+        try {
+            requireOk(promotionClient.confirm(Map.of(
+                    "userId", row.userId(),
+                    "promotionSnapshotNo", row.promotionSnapshotNo(),
+                    "orderNo", row.orderNo(),
+                    "payNo", message.payNo()
+            )), "PROMOTION_CONFIRM_FAILED");
+        } catch (RuntimeException exception) {
+            if (!tolerateFailure) {
+                throw exception;
+            }
+            log.error(
+                    "order.promotion.confirm.latePaid.failed orderNo={} snapshotNo={} payNo={} error={}",
+                    row.orderNo(),
+                    row.promotionSnapshotNo(),
+                    message.payNo(),
+                    exception.getMessage(),
+                    exception
+            );
+        }
+    }
+
+    private void releasePromotionQuietly(String userId, String promotionSnapshotNo, String orderNo, String reason) {
+        if (!StringUtils.hasText(promotionSnapshotNo)) {
+            return;
+        }
+        try {
+            promotionClient.release(Map.of(
+                    "userId", userId,
+                    "promotionSnapshotNo", promotionSnapshotNo,
+                    "orderNo", orderNo,
+                    "reason", reason
+            ));
+        } catch (RuntimeException exception) {
+            log.error("order.promotion.release.failed orderNo={} snapshotNo={} error={}",
+                    orderNo, promotionSnapshotNo, exception.getMessage(), exception);
+        }
+    }
+
+    private void refundReturnPromotionQuietly(String userId, String orderNo, String refundNo, long refundAmountCent, String reason) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
+            return;
+        }
+        try {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("userId", userId);
+            request.put("orderNo", orderNo);
+            request.put("refundAmountCent", refundAmountCent);
+            request.put("reason", reason);
+            request.put(
+                    "idempotencyKey",
+                    StringUtils.hasText(refundNo)
+                            ? "order-refund-return-" + refundNo
+                            : "order-refund-return-" + orderNo + "-" + normalizeDefault(reason, "UNKNOWN")
+            );
+            if (StringUtils.hasText(refundNo)) {
+                request.put("refundNo", refundNo);
+            }
+            promotionClient.refundReturnCoupons(request);
+        } catch (RuntimeException exception) {
+            log.error("order.promotion.refund-return.failed orderNo={} refundNo={} error={}",
+                    orderNo, refundNo, exception.getMessage(), exception);
+        }
+    }
+
+    private void insertOrder(
+            String orderNo,
+            String userId,
+            String platform,
+            String appId,
+            String externalUserId,
+            PreparedOrder prepared,
+            String promotionSnapshotNo
+    ) {
+        OrderConfirmResponse confirmation = prepared.confirmation();
+        lifecycleMapper.insertOrder(
+                orderNo,
+                userId,
+                platform,
+                appId,
+                externalUserId,
+                prepared.sceneType(),
+                "PENDING_PAYMENT",
+                prepared.paymentChannel(),
+                prepared.channel(),
+                prepared.request().memberLevel(),
+                confirmation.originalAmountCent(),
+                confirmation.freightAmountCent(),
+                confirmation.discountAmountCent(),
+                confirmation.freightDiscountCent(),
+                confirmation.payableAmountCent(),
+                confirmation.quoteSnapshotNo(),
+                promotionSnapshotNo,
+                toJson(prepared.request().selectedCouponNos() == null ? List.of() : prepared.request().selectedCouponNos()),
+                toJson(confirmation.context() == null ? Map.of() : confirmation.context()),
+                prepared.request().contactName(),
+                prepared.request().contactPhone(),
+                prepared.request().remark()
+        );
+        for (OrderSubmitItem item : confirmation.items()) {
+            lifecycleMapper.insertOrderItem(
+                    orderNo,
+                    item.lineNo(),
+                    item.itemId(),
+                    item.itemType(),
+                    item.itemName(),
+                    item.categoryId(),
+                    item.brandId(),
+                    item.unitPriceCent(),
+                    item.quantity(),
+                    item.amountCent(),
+                    toJson(item.attributes() == null ? Map.of() : item.attributes())
+            );
+        }
+        for (PreparedInventoryLock lock : prepared.locks()) {
+            lifecycleMapper.insertInventoryLock(
+                    nextBusinessNo("LK"),
+                    orderNo,
+                    lock.lineNo(),
+                    prepared.sceneType(),
+                    lock.itemId(),
+                    lock.skuId(),
+                    lock.inventoryKey(),
+                    lock.inventoryDate(),
+                    lock.quantity()
+            );
+        }
+    }
+
+    private void fulfillAfterPaid(String orderNo, String sceneType) {
+        try {
+            switch (sceneType) {
+                case "TICKET" -> fulfillTicket(orderNo);
+                case "HOTEL" -> fulfillHotel(orderNo);
+                case "MALL" -> fulfillMall(orderNo);
+                default -> lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "SUCCESS", null, null);
+            }
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "订单履约失败");
+            lifecycleMapper.updateStatus(orderNo, List.of("PAID", "FULFILLING"), "FULFILLING", "FAILED", null, null);
+            lifecycleMapper.insertStatusEvent(
+                    orderNo,
+                    "FULFILLMENT_FAILED",
+                    "PAID",
+                    "FULFILLING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload("error", errorMessage))
+            );
+            log.error("order.fulfillment.failed orderNo={} sceneType={} error={}",
+                    orderNo, sceneType, errorMessage, exception);
+        }
+    }
+
+    private void fulfillTicket(String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> annualCardItems = items.stream()
+                .filter(this::isAnnualCardItem)
+                .toList();
+        List<OrderLifecycleMapper.OrderItemRow> localFastPassItems = items.stream()
+                .filter(this::isLocalFastPassItem)
+                .toList();
+        List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
+                .filter(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item))
+                .toList();
+        if (!annualCardItems.isEmpty()) {
+            fulfillAnnualCardTicket(row, annualCardItems);
+        }
+        if (!localFastPassItems.isEmpty()) {
+            fulfillLocalFastPassTicket(row, localFastPassItems);
+        }
+        if (zhiyoubaoItems.isEmpty()) {
+            return;
+        }
+        List<ZhiyoubaoTicketIssueUnit> issueUnits = zhiyoubaoTicketIssueUnits(row, zhiyoubaoItems);
+        for (ZhiyoubaoTicketIssueUnit unit : issueUnits) {
+            lifecycleMapper.insertFulfillment(
+                    unit.fulfillmentNo(),
+                    orderNo,
+                    unit.subOrderCode(),
+                    "TICKET",
+                    "TICKET_CODE",
+                    "PROCESSING",
+                    "ZHIYOUBAO",
+                    unit.subOrderCode(),
+                    null,
+                    toJson(jsonPayload(
+                            "orderNo", orderNo,
+                            "subOrderCode", unit.subOrderCode(),
+                            "lineNo", unit.item().lineNo(),
+                            "ticketIndex", unit.itemSequence()
+                    )),
+                    null
+            );
+        }
+        ZhiyoubaoGatewayResponse response;
+        try {
+            response = thirdPartyService.sendZhiyoubaoCode(ticketSendCodeRequest(row, issueUnits));
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "智游宝出票失败");
+            markTicketIssueFailed(row, issueUnits, null, errorMessage);
+            refundAfterTicketIssueFailure(row, errorMessage);
+            throw new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", errorMessage);
+        }
+        if (!response.success()) {
+            markTicketIssueFailed(row, issueUnits, response, response.description());
+            refundAfterTicketIssueFailure(row, response.description());
+            throw new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", firstNonBlank(response.description(), "智游宝出票失败"));
+        }
+        for (ZhiyoubaoTicketIssueUnit unit : issueUnits) {
+            String voucherCode = unit.subOrderCode();
+            lifecycleMapper.updateFulfillment(
+                    unit.fulfillmentNo(),
+                    "WAIT_USE",
+                    unit.subOrderCode(),
+                    voucherCode,
+                    toJson(zhiyoubaoTicketVoucherPayload(
+                            row,
+                            unit,
+                            response,
+                            voucherCode,
+                            0,
+                            1
+                    )),
+                    null
+            );
+            syncZhiyoubaoTicketInstance(
+                    row,
+                    List.of(unit.item()),
+                    unit.fulfillmentNo(),
+                    voucherCode,
+                    "WAIT_USE",
+                    0,
+                    1,
+                    zhiyoubaoTicketIssueFields(row, unit, response, voucherCode, 0, 1),
+                    "ISSUE"
+            );
+        }
+        lifecycleMapper.updateStatus(
+                orderNo,
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "thirdparty-service",
+                toJson(Map.of("vendor", "ZHIYOUBAO", "success", true, "issuedCount", issueUnits.size()))
+        );
+    }
+
+    private void markTicketIssueFailed(
+            OrderLifecycleMapper.OrderRow row,
+            List<ZhiyoubaoTicketIssueUnit> issueUnits,
+            ZhiyoubaoGatewayResponse response,
+            String errorMessage
+    ) {
+        for (ZhiyoubaoTicketIssueUnit unit : issueUnits) {
+            markTicketIssueFailed(row, unit.fulfillmentNo(), response, errorMessage);
+        }
+    }
+
+    private List<ZhiyoubaoTicketIssueUnit> zhiyoubaoTicketIssueUnits(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        List<ZhiyoubaoTicketIssueUnit> units = new ArrayList<>();
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            BigDecimal price = yuan(item.unitPriceCent());
+            LocalDate visitDate = localDate(attributes.get("visitDate"), "票务履约缺少 visitDate");
+            String goodsCode = firstNonBlank(
+                    attributes.get("zhiyoubaoGoodsCode"),
+                    attributes.get("goodsCode"),
+                    attributes.get("externalGoodsCode")
+            );
+            if (!StringUtils.hasText(goodsCode)) {
+                throw new BizException(
+                        "ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                        "票务商品未配置智游宝商品编码：" + item.itemName()
+                );
+            }
+            int quantity = positiveQuantity(item.quantity());
+            for (int index = 1; index <= quantity; index++) {
+                units.add(new ZhiyoubaoTicketIssueUnit(
+                        nextBusinessNo("FF"),
+                        item,
+                        index,
+                        zhiyoubaoSubOrderCode(row.orderNo(), item.lineNo(), quantity, index),
+                        price,
+                        visitDate,
+                        goodsCode
+                ));
+            }
+        }
+        return units;
+    }
+
+    private String zhiyoubaoSubOrderCode(String orderNo, String lineNo, int quantity, int sequence) {
+        String base = required(orderNo, "orderNo") + "-" + required(lineNo, "lineNo");
+        return quantity <= 1 ? base : base + "-" + sequence;
+    }
+
+    private record ZhiyoubaoTicketIssueUnit(
+            String fulfillmentNo,
+            OrderLifecycleMapper.OrderItemRow item,
+            int itemSequence,
+            String subOrderCode,
+            BigDecimal price,
+            LocalDate visitDate,
+            String goodsCode
+    ) {
+    }
+
+    private void fulfillLocalFastPassTicket(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int issuedCount = 0;
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            LocalDate visitDate = localDate(
+                    firstNonBlank(attributes.get("visitDate"), valueFromContext(row, "visitDate", null)),
+                    "快速通票务履约缺少 visitDate"
+            );
+            int totalUseTimes = positiveQuantity(item.quantity());
+            String ticketNo = nextBusinessNo("TK");
+            String qrCodePayload = ticketNo;
+            String codeImage = generateLocalTicketQrCodeImage(qrCodePayload);
+            String fulfillmentNo = nextBusinessNo("FF");
+            lifecycleMapper.insertFulfillment(
+                    fulfillmentNo,
+                    row.orderNo(),
+                    item.lineNo(),
+                    "TICKET",
+                    "TICKET_CODE",
+                    "WAIT_USE",
+                    "LOCAL",
+                    ticketNo,
+                    ticketNo,
+                    toJson(localTicketVoucherPayload(row, item, ticketNo, qrCodePayload, codeImage, visitDate, totalUseTimes)),
+                    null
+            );
+            lifecycleMapper.insertTicketInstance(
+                    ticketNo,
+                    row.orderNo(),
+                    item.lineNo(),
+                    firstNonBlank(attributes.get("productId"), attributes.get("productCode"), item.itemId()),
+                    firstNonBlank(attributes.get("productCode"), item.itemId()),
+                    item.itemName(),
+                    firstNonBlank(attributes.get("skuId"), ""),
+                    firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
+                    valueFromContext(row, "memberNo", ""),
+                    maskedName(firstNonBlank(valueFromContext(row, "memberName", ""), row.contactName())),
+                    maskedName(firstNonBlank(row.contactName(), valueFromContext(row, "contactName", ""))),
+                    maskedMobile(firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))),
+                    maskedCertificateNo(firstNonBlank(
+                            valueFromContext(row, "certificateNo", ""),
+                            valueFromContext(row, "idCard", ""),
+                            valueFromContext(row, "idNo", ""),
+                            valueFromContext(row, "cardNo", ""),
+                            firstNonBlank(attributes.get("certificateNo"), attributes.get("idCard"), attributes.get("idNo"),
+                                    attributes.get("cardNo"))
+                    )),
+                    toJson(localTicketTravelerSnapshot(row, attributes)),
+                    visitDate,
+                    visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
+                    visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                    "unused",
+                    qrCodePayload,
+                    totalUseTimes,
+                    totalUseTimes,
+                    0,
+                    "none",
+                    "miniProgram",
+                    "",
+                    now,
+                    toJson(jsonPayload(
+                            "source", "LOCAL_FAST_PASS",
+                            "fulfillmentNo", fulfillmentNo,
+                            "lineNo", item.lineNo()
+                    )),
+                    "order-service"
+            );
+            lifecycleMapper.insertTicketInstanceOperationLog(
+                    nextBusinessNo("TL"),
+                    ticketNo,
+                    row.orderNo(),
+                    "issue",
+                    "success",
+                    "system",
+                    "order-service",
+                    "",
+                    null,
+                    "unused",
+                    "LOCAL_FAST_PASS_ISSUE",
+                    "快速通自产码出票",
+                    toJson(jsonPayload("ticketNo", ticketNo, "orderNo", row.orderNo(), "lineNo", item.lineNo())),
+                    toJson(jsonPayload("status", "unused", "totalUseTimes", totalUseTimes)),
+                    now
+            );
+            issuedCount++;
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("vendor", "LOCAL", "success", true, "issuedCount", issuedCount))
+        );
+    }
+
+    private void fulfillAnnualCardTicket(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int issuedCount = 0;
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, Object> rawAttributes = payloadMapOf(item.attributes());
+            Map<String, String> attributes = attributesOf(item.attributes());
+            int quantity = positiveQuantity(item.quantity());
+            for (int index = 1; index <= quantity; index++) {
+                String sequenceLineNo = quantity <= 1 ? item.lineNo() : item.lineNo() + "-" + index;
+                String cardId = nextBusinessNo("AC");
+                String cardNo = nextBusinessNo("HKPYP");
+                Map<String, Object> cardRule = objectMapValue(rawAttributes.get("cardRule"));
+                List<String> entryMethods = stringListValue(rawAttributes.get("entryMethods"), List.of("ID_CARD", "PHYSICAL_CARD"));
+                String holderName = firstNonBlank(
+                        attributes.get("holderName"),
+                        attributes.get("travelerName"),
+                        valueFromContext(row, "holderName", null),
+                        row.contactName()
+                );
+                String holderMobile = firstNonBlank(
+                        attributes.get("holderMobile"),
+                        attributes.get("holderPhone"),
+                        attributes.get("travelerPhone"),
+                        valueFromContext(row, "holderMobile", null),
+                        valueFromContext(row, "holderPhone", null),
+                        row.contactPhone()
+                );
+                String holderIdCard = firstNonBlank(
+                        attributes.get("holderIdCard"),
+                        attributes.get("holderIdNo"),
+                        attributes.get("travelerIdCard"),
+                        attributes.get("certificateNo"),
+                        valueFromContext(row, "holderIdCard", null),
+                        valueFromContext(row, "certificateNo", null)
+                );
+                lifecycleMapper.upsertAnnualCardAsset(
+                        cardId,
+                        cardNo,
+                        valueFromContext(row, "memberNo", null),
+                        row.userId(),
+                        row.externalUserId(),
+                        firstNonBlank(attributes.get("productCode"), item.itemId()),
+                        item.itemName(),
+                        firstNonBlank(attributes.get("skuId"), ""),
+                        firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
+                        holderName,
+                        holderMobile,
+                        holderIdCard,
+                        maskedCertificateNo(holderIdCard),
+                        row.orderNo(),
+                        sequenceLineNo,
+                        toJson(entryMethods),
+                        firstNonBlank(attributes.get("usageInstructionHtml"), attributes.get("notice"), ""),
+                        toJson(cardRule),
+                        toJson(jsonPayload(
+                                "orderNo", row.orderNo(),
+                                "lineNo", item.lineNo(),
+                                "orderItemNo", sequenceLineNo,
+                                "payNo", row.payNo(),
+                                "paidAt", row.paidAt() == null ? null : row.paidAt().toString(),
+                                "quantity", item.quantity(),
+                                "unitPriceCent", item.unitPriceCent()
+                        )),
+                        toJson(jsonPayload(
+                                "memberNo", valueFromContext(row, "memberNo", null),
+                                "userId", row.userId(),
+                                "externalUserId", row.externalUserId(),
+                                "contactName", row.contactName(),
+                                "contactPhone", row.contactPhone()
+                        )),
+                        "order-service",
+                        now
+                );
+                String fulfillmentNo = nextBusinessNo("FF");
+                lifecycleMapper.insertFulfillment(
+                        fulfillmentNo,
+                        row.orderNo(),
+                        sequenceLineNo,
+                        "TICKET",
+                        "ANNUAL_CARD_ASSET",
+                        "PENDING_ACTIVATION",
+                        "MEMBER",
+                        cardNo,
+                        cardNo,
+                        toJson(jsonPayload(
+                                "cardId", cardId,
+                                "cardNo", cardNo,
+                                "status", "PENDING_ACTIVATION",
+                                "productCode", firstNonBlank(attributes.get("productCode"), item.itemId()),
+                                "skuId", firstNonBlank(attributes.get("skuId"), ""),
+                                "entryMethods", entryMethods
+                        )),
+                        null
+                );
+                issuedCount++;
+            }
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("fulfillmentType", "ANNUAL_CARD_ASSET", "success", true, "issuedCount", issuedCount))
+        );
+    }
+
+    private void fulfillHotel(String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
+        try {
+            createHotelPackageTicketOrderIfNeeded(row, items);
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "酒店套票门票履约失败");
+            refundAfterHotelPackageTicketIssueFailure(row, errorMessage);
+            throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_ISSUE_FAILED", errorMessage);
+        }
+        String fulfillmentNo = nextBusinessNo("FF");
+        lifecycleMapper.insertFulfillment(
+                fulfillmentNo,
+                orderNo,
+                null,
+                "HOTEL",
+                "HOTEL_BOOKING",
+                "SUCCESS",
+                "INTERNAL",
+                orderNo,
+                orderNo,
+                toJson(Map.of("bookingNo", orderNo)),
+                null
+        );
+        lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "WAIT_USE", "WAIT_USE", null, null);
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("fulfillmentType", "HOTEL_BOOKING"))
+        );
+        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
+    }
+
+    private void createHotelPackageTicketOrderIfNeeded(
+            OrderLifecycleMapper.OrderRow hotelOrder,
+            List<OrderLifecycleMapper.OrderItemRow> hotelItems
+    ) {
+        if (!hotelPackageTicketOrderEnabled) {
+            return;
+        }
+        List<OrderSubmitItem> ticketItems = hotelPackageTicketItems(hotelOrder, hotelItems);
+        if (ticketItems.isEmpty()) {
+            return;
+        }
+        OrderLifecycleMapper.OrderRow existingChild = lifecycleMapper.findLinkedChildOrderForUpdate(hotelOrder.orderNo(), "TICKET");
+        if (existingChild != null) {
+            if (List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED", "COMPLETED").contains(existingChild.orderStatus())) {
+                return;
+            }
+            if (List.of("PAID", "FULFILLING").contains(existingChild.orderStatus())) {
+                fulfillTicket(existingChild.orderNo());
+                return;
+            }
+            if (List.of("REFUNDED", "CLOSED", "CANCELED").contains(existingChild.orderStatus())) {
+                throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_CHILD_TERMINAL", "酒店套票门票子单已关闭，无法继续履约");
+            }
+        }
+        PreparedOrder childOrder = prepareHotelPackageTicketOrder(hotelOrder, hotelItems, ticketItems);
+        String childOrderNo = nextOrderNo("TICKET");
+        String bypassPayNo = nextBusinessNo(BYPASS_PAYMENT_PAY_NO_PREFIX + "HOTELPKG");
+        insertOrder(
+                childOrderNo,
+                hotelOrder.userId(),
+                hotelOrder.platform(),
+                hotelOrder.appId(),
+                hotelOrder.externalUserId(),
+                childOrder,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                childOrderNo,
+                "CREATE",
+                null,
+                "PENDING_PAYMENT",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "sceneType", "TICKET",
+                        "sourceOrderNo", hotelOrder.orderNo(),
+                        "sourceSceneType", "HOTEL",
+                        "autoCreated", true
+                ))
+        );
+        lifecycleMapper.updatePaymentStarted(
+                childOrderNo,
+                hotelOrder.userId(),
+                bypassPayNo,
+                normalizeDefault(hotelOrder.paymentChannel(), "WECHAT"),
+                childOrder.confirmation().payableAmountCent()
+        );
+        lifecycleMapper.insertStatusEvent(
+                childOrderNo,
+                "PAYMENT_STARTED",
+                "PENDING_PAYMENT",
+                "PAYING",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "payNo", bypassPayNo,
+                        "amountCent", childOrder.confirmation().payableAmountCent(),
+                        "bypassed", true
+                ))
+        );
+        lifecycleMapper.updatePaid(
+                childOrderNo,
+                bypassPayNo,
+                normalizeDefault(hotelOrder.paymentChannel(), "WECHAT"),
+                hotelOrder.paidAt() == null ? OffsetDateTime.now() : hotelOrder.paidAt()
+        );
+        lifecycleMapper.updateInventoryLocks(childOrderNo, List.of("LOCKED"), "CONFIRMED", "HOTEL_PACKAGE_CHILD_PAYMENT_BYPASSED");
+        lifecycleMapper.insertStatusEvent(
+                childOrderNo,
+                "PAYMENT_PAID",
+                "PAYING",
+                "PAID",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "payNo", bypassPayNo,
+                        "amountCent", childOrder.confirmation().payableAmountCent(),
+                        "bypassed", true,
+                        "sourceOrderNo", hotelOrder.orderNo()
+                ))
+        );
+        fulfillTicket(childOrderNo);
+    }
+
+    private PreparedOrder prepareHotelPackageTicketOrder(
+            OrderLifecycleMapper.OrderRow hotelOrder,
+            List<OrderLifecycleMapper.OrderItemRow> hotelItems,
+            List<OrderSubmitItem> ticketItems
+    ) {
+        OrderLifecycleMapper.OrderItemRow hotelItem = primaryHotelOrderItem(hotelItems);
+        Map<String, String> hotelAttributes = attributesOf(hotelItem.attributes());
+        LocalDate visitDate = localDate(
+                firstNonBlank(hotelAttributes.get("checkInDate"), valueFromContext(hotelOrder, "checkInDate", "")),
+                "酒店套票门票缺少入住日期"
+        );
+        long originalAmountCent = ticketItems.stream().mapToLong(OrderSubmitItem::amountCent).sum();
+        Map<String, String> context = new LinkedHashMap<>(attributesOf(hotelOrder.contextPayload()));
+        context.put("sourceOrderNo", hotelOrder.orderNo());
+        context.put("sourceSceneType", "HOTEL");
+        context.put("visitDate", visitDate.toString());
+        context.put("hotelId", firstNonBlank(hotelAttributes.get("hotelId"), hotelItem.itemId()));
+        context.put("roomTypeId", firstNonBlank(hotelAttributes.get("roomTypeId")));
+        context.put("ratePlanId", firstNonBlank(hotelAttributes.get("ratePlanId"), hotelItem.categoryId()));
+        context.put("autoCreated", "true");
+        OrderUnifiedRequest request = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                hotelOrder.memberLevel(),
+                hotelOrder.channel(),
+                hotelOrder.paymentChannel(),
+                ticketItems.stream()
+                        .map(item -> new OrderSelectionItem(
+                                item.lineNo(),
+                                item.itemId(),
+                                item.attributes() == null ? null : item.attributes().get("skuId"),
+                                item.itemType(),
+                                item.quantity(),
+                                item.attributes()
+                        ))
+                        .toList(),
+                0L,
+                List.of(),
+                context,
+                hotelOrder.contactName(),
+                hotelOrder.contactPhone(),
+                "HOTEL_PACKAGE_CHILD_ORDER"
+        );
+        OrderConfirmResponse confirmation = new OrderConfirmResponse(
+                "TICKET",
+                firstNonBlank(hotelOrder.channel(), "MINI_PROGRAM"),
+                normalizeDefault(hotelOrder.paymentChannel(), "WECHAT"),
+                ticketItems,
+                originalAmountCent,
+                0L,
+                originalAmountCent,
+                0L,
+                0L,
+                null,
+                jsonPayload(
+                        "autoCreated", true,
+                        "sourceOrderNo", hotelOrder.orderNo(),
+                        "sourceSceneType", "HOTEL",
+                        "originalAmountCent", originalAmountCent,
+                        "discountAmountCent", originalAmountCent,
+                        "payableAmountCent", 0L
+                ),
+                context,
+                List.of("HOTEL_PACKAGE_INCLUDED_TICKETS"),
+                OffsetDateTime.now()
+        );
+        return new PreparedOrder(
+                "TICKET",
+                firstNonBlank(hotelOrder.channel(), "MINI_PROGRAM"),
+                normalizeDefault(hotelOrder.paymentChannel(), "WECHAT"),
+                request,
+                confirmation,
+                ticketItems.stream()
+                        .map(item -> new PreparedInventoryLock(
+                                item.lineNo(),
+                                item.itemId(),
+                                item.attributes() == null ? null : item.attributes().get("skuId"),
+                                required(item.attributes().get("inventoryNo"), "inventoryNo"),
+                                localDate(item.attributes().get("visitDate"), "酒店套票门票缺少 visitDate"),
+                                item.quantity()
+                        ))
+                        .toList()
+        );
+    }
+
+    private List<OrderSubmitItem> hotelPackageTicketItems(
+            OrderLifecycleMapper.OrderRow hotelOrder,
+            List<OrderLifecycleMapper.OrderItemRow> hotelItems
+    ) {
+        OrderLifecycleMapper.OrderItemRow hotelItem = primaryHotelOrderItem(hotelItems);
+        Map<String, String> hotelAttributes = attributesOf(hotelItem.attributes());
+        String ticketBenefitsJson = firstNonBlank(hotelAttributes.get("ticketBenefitsJson"));
+        if (!StringUtils.hasText(ticketBenefitsJson)) {
+            return List.of();
+        }
+        LocalDate visitDate = localDate(
+                firstNonBlank(hotelAttributes.get("checkInDate"), valueFromContext(hotelOrder, "checkInDate", "")),
+                "酒店套票门票缺少入住日期"
+        );
+        int rooms = positiveQuantity(hotelItem.quantity());
+        List<Map<String, Object>> benefits = objectListOf(ticketBenefitsJson);
+        List<OrderSubmitItem> ticketItems = new ArrayList<>();
+        int index = 1;
+        for (Map<String, Object> benefit : benefits) {
+            Map<String, String> benefitFields = toTextMap(benefit);
+            if (!"ticket".equalsIgnoreCase(benefitFields.get("benefitType"))) {
+                continue;
+            }
+            int bundledQuantity = positiveQuantity(parseNonNegativeInt(benefitFields.get("quantity"), 0));
+            int quantity = bundledQuantity * rooms;
+            String linkedObjectId = firstNonBlank(benefitFields.get("linkedObjectId"));
+            String productCode = firstNonBlank(
+                    benefitFields.get("productCode"),
+                    fallbackTicketProductCode(linkedObjectId)
+            );
+            String skuId = firstNonBlank(
+                    benefitFields.get("skuId"),
+                    fallbackTicketSkuId(linkedObjectId)
+            );
+            OrderCatalogMapper.CatalogItemRow ticketRow = catalogMapper.findTicketItem(productCode, skuId, visitDate);
+            if (ticketRow == null) {
+                throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_NOT_AVAILABLE", "酒店套票门票不可售或库存不存在：" + firstNonBlank(benefitFields.get("title"), linkedObjectId));
+            }
+            ensureTicketDailySaleWindow(ticketRow);
+            ensureStock(ticketRow, quantity);
+            Map<String, String> itemAttributes = attributesOf(ticketRow.attributes());
+            itemAttributes.put("visitDate", visitDate.toString());
+            itemAttributes.put("sourceOrderNo", hotelOrder.orderNo());
+            itemAttributes.put("sourceSceneType", "HOTEL");
+            itemAttributes.put("sourceHotelId", firstNonBlank(hotelAttributes.get("hotelId"), hotelItem.itemId()));
+            itemAttributes.put("sourceRoomTypeId", firstNonBlank(hotelAttributes.get("roomTypeId")));
+            itemAttributes.put("sourceRatePlanId", firstNonBlank(hotelAttributes.get("ratePlanId"), hotelItem.categoryId()));
+            itemAttributes.put("benefitId", firstNonBlank(benefitFields.get("benefitId"), "ticket_" + index));
+            itemAttributes.put("benefitTitle", firstNonBlank(benefitFields.get("title"), ticketRow.itemName()));
+            itemAttributes.put("benefitType", "ticket");
+            itemAttributes.put("linkedObjectId", linkedObjectId);
+            itemAttributes.put("bundleQuantityPerRoom", String.valueOf(bundledQuantity));
+            itemAttributes.put("bundleRooms", String.valueOf(rooms));
+            itemAttributes.put("hotelPackageIncluded", "true");
+            ticketItems.add(new OrderSubmitItem(
+                    "PKG-" + index,
+                    ticketRow.itemId(),
+                    "TICKET",
+                    firstNonBlank(benefitFields.get("title"), ticketRow.itemName()),
+                    ticketRow.categoryId(),
+                    ticketRow.brandId(),
+                    ticketRow.unitPriceCent(),
+                    quantity,
+                    itemAttributes
+            ));
+            index++;
+        }
+        return ticketItems;
+    }
+
+    private OrderLifecycleMapper.OrderItemRow primaryHotelOrderItem(List<OrderLifecycleMapper.OrderItemRow> hotelItems) {
+        return hotelItems.stream()
+                .filter(item -> "HOTEL_ROOM".equalsIgnoreCase(item.itemType()))
+                .findFirst()
+                .orElseThrow(() -> new BizException("ORDER_HOTEL_ITEM_MISSING", "酒店订单缺少房型明细"));
+    }
+
+    private String fallbackTicketProductCode(String linkedObjectId) {
+        return switch (firstNonBlank(linkedObjectId)) {
+            case "TICKET-HKP-DAY-ADULT" -> "10033";
+            case "TICKET-HKP-DAY-CHILD" -> "10035";
+            default -> "";
+        };
+    }
+
+    private String fallbackTicketSkuId(String linkedObjectId) {
+        return switch (firstNonBlank(linkedObjectId)) {
+            case "TICKET-HKP-DAY-ADULT" -> "10033_standard";
+            case "TICKET-HKP-DAY-CHILD" -> "10035_standard";
+            default -> "";
+        };
+    }
+
+    private void ensureHotelPackageChildRefundable(OrderLifecycleMapper.OrderRow childOrder) {
+        if (childOrder == null) {
+            return;
+        }
+        if (List.of("PART_USED", "USED", "COMPLETED").contains(childOrder.orderStatus())) {
+            throw new BizException("ORDER_REFUND_NOT_ALLOWED", "套票门票已使用，酒店订单不支持整单退款");
+        }
+        for (OrderLifecycleMapper.TicketInstanceRow ticket : lifecycleMapper.findTicketInstancesByOrderNo(childOrder.orderNo())) {
+            if (ticket.usedTimes() > 0 || List.of("used", "partUsed", "checked").contains(firstNonBlank(ticket.status()).toLowerCase(Locale.ROOT))) {
+                throw new BizException("ORDER_REFUND_NOT_ALLOWED", "套票门票已使用，酒店订单不支持整单退款");
+            }
+        }
+    }
+
+    private Map<String, Object> refundHotelPackageChildOrder(
+            OrderLifecycleMapper.OrderRow childOrder,
+            String reason
+    ) {
+        if (childOrder == null) {
+            return jsonPayload("status", "SKIPPED", "reason", "CHILD_ORDER_NOT_FOUND");
+        }
+        if (List.of("REFUNDED", "CLOSED", "CANCELED").contains(childOrder.orderStatus())) {
+            return jsonPayload(
+                    "status", "SKIPPED",
+                    "reason", "CHILD_ORDER_TERMINAL",
+                    "orderNo", childOrder.orderNo(),
+                    "orderStatus", childOrder.orderStatus()
+            );
+        }
+        List<OrderLifecycleMapper.OrderItemRow> childItems = lifecycleMapper.findOrderItems(childOrder.orderNo());
+        String refundNo = nextBusinessNo("RF");
+        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePay(childOrder, childItems, refundNo);
+        lifecycleMapper.insertRefund(
+                refundNo,
+                childOrder.orderNo(),
+                childOrder.payNo(),
+                childOrder.sceneType(),
+                0L,
+                "PROCESSING",
+                reason,
+                toJson(List.of()),
+                toJson(thirdpartyPayload)
+        );
+        Map<String, Object> payRefund = refundPayment(
+                childOrder,
+                refundNo,
+                required(childOrder.payNo(), "payNo"),
+                0L,
+                reason
+        );
+        lifecycleMapper.updateRefund(
+                refundNo,
+                "SUCCESS",
+                textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                null
+        );
+        lifecycleMapper.updateInventoryLocks(childOrder.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason);
+        updateTicketFulfillmentsAfterRefund(childOrder, thirdpartyPayload);
+        lifecycleMapper.updateStatus(
+                childOrder.orderNo(),
+                List.of(childOrder.orderStatus()),
+                "REFUNDED",
+                "REFUNDED",
+                "REFUNDED",
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                childOrder.orderNo(),
+                "REFUND",
+                childOrder.orderStatus(),
+                "REFUNDED",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "refundNo", refundNo,
+                        "reason", reason,
+                        "sourceOrderNo", valueFromContext(childOrder, "sourceOrderNo", "")
+                ))
+        );
+        return jsonPayload(
+                "status", "SUCCESS",
+                "orderNo", childOrder.orderNo(),
+                "refundNo", refundNo,
+                "thirdparty", thirdpartyPayload,
+                "pay", payRefund
+        );
+    }
+
+    private void refundAfterHotelPackageTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
+        String refundNo = nextBusinessNo("RF");
+        Map<String, Object> thirdpartyPayload = jsonPayload(
+                "vendor", "HOTEL_PACKAGE",
+                "status", "TICKET_CHILD_ISSUE_FAILED",
+                "error", firstNonBlank(issueError, "酒店套票门票履约失败")
+        );
+        lifecycleMapper.insertRefund(
+                refundNo,
+                row.orderNo(),
+                row.payNo(),
+                row.sceneType(),
+                row.payableAmountCent(),
+                "PROCESSING",
+                "HOTEL_PACKAGE_TICKET_ISSUE_FAILED",
+                toJson(List.of()),
+                toJson(thirdpartyPayload)
+        );
+        try {
+            Map<String, Object> payRefund = refundPayment(
+                    row,
+                    refundNo,
+                    required(row.payNo(), "payNo"),
+                    row.payableAmountCent(),
+                    "HOTEL_PACKAGE_TICKET_ISSUE_FAILED"
+            );
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    "SUCCESS",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                    null
+            );
+            lifecycleMapper.updateInventoryLocks(
+                    row.orderNo(),
+                    List.of("LOCKED", "CONFIRMED"),
+                    "REFUNDED",
+                    "HOTEL_PACKAGE_TICKET_ISSUE_FAILED"
+            );
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of("PAID", "FULFILLING"),
+                    "REFUNDED",
+                    "FAILED",
+                    "REFUNDED",
+                    null
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "AUTO_REFUND_AFTER_HOTEL_PACKAGE_TICKET_ISSUE_FAILED",
+                    "FULFILLING",
+                    "REFUNDED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload(
+                            "refundNo", refundNo,
+                            "issueError", firstNonBlank(issueError, "")
+                    ))
+            );
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
+            lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "PAY_REFUND_COMPENSATION_REQUIRED",
+                    "FULFILLING",
+                    "FULFILLING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "error", errorMessage))
+            );
+            log.error("order.hotel.package.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
+                    row.orderNo(), refundNo, errorMessage, exception);
+        }
+    }
+
+    private void fulfillMall(String orderNo) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
+        String fulfillmentNo = nextBusinessNo("FF");
+        lifecycleMapper.insertFulfillment(
+                fulfillmentNo,
+                orderNo,
+                null,
+                "MALL",
+                "MALL_DELIVERY",
+                "PENDING",
+                "INTERNAL",
+                null,
+                null,
+                toJson(Map.of("orderNo", orderNo)),
+                null
+        );
+        lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLING", "PROCESSING", null, null);
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "FULFILLMENT",
+                "PAID",
+                "FULFILLING",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("fulfillmentType", "MALL_DELIVERY"))
+        );
+        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
+    }
+
+    private ZhiyoubaoSendCodeRequest ticketSendCodeRequest(
+            OrderLifecycleMapper.OrderRow row,
+            List<ZhiyoubaoTicketIssueUnit> issueUnits
+    ) {
+        List<ZhiyoubaoTicketOrder> ticketOrders = issueUnits.stream()
+                .map(unit -> new ZhiyoubaoTicketOrder(
+                        unit.subOrderCode(),
+                        unit.price(),
+                        1,
+                        unit.price(),
+                        unit.visitDate(),
+                        unit.goodsCode(),
+                        unit.item().itemName(),
+                        row.remark()
+                ))
+                .toList();
+        return new ZhiyoubaoSendCodeRequest(
+                zhiyoubaoCertificateNo(row, issueUnits.stream().map(ZhiyoubaoTicketIssueUnit::item).toList()),
+                firstNonBlank(row.contactName(), valueFromContext(row, "contactName", "游客")),
+                firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", "")),
+                row.orderNo(),
+                yuan(row.payableAmountCent()),
+                valueFromContext(row, "groupNo", null),
+                normalizeDefault(row.paymentChannel(), "WECHAT"),
+                normalizeBlank(zhiyoubaoOrderStatusCallbackUrl),
+                ticketOrders
+        );
+    }
+
+    private String zhiyoubaoCertificateNo(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        String certificateNo = firstNonBlank(
+                context.get("certificateNo"),
+                context.get("idCard"),
+                context.get("idNo"),
+                context.get("cardNo"),
+                ticketCertificateNo(items),
+                certificateNoFromTravelerSummary(context.get("travelerSummary")),
+                lifecycleMapper.findMemberCertificateNo(
+                        firstNonBlank(row.externalUserId(), row.userId()),
+                        firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))
+                )
+        );
+        if (!StringUtils.hasText(certificateNo)) {
+            throw new BizException("ORDER_TICKET_CERTIFICATE_NO_MISSING", "票务履约缺少身份证号");
+        }
+        return certificateNo;
+    }
+
+    private String ticketCertificateNo(List<OrderLifecycleMapper.OrderItemRow> items) {
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            String direct = firstNonBlank(
+                    attributes.get("certificateNo"),
+                    attributes.get("idCard"),
+                    attributes.get("idNo"),
+                    attributes.get("cardNo"),
+                    firstToken(attributes.get("travelerIds"))
+            );
+            if (StringUtils.hasText(direct)) {
+                return direct;
+            }
+            String travelerCertificateNo = firstTravelerCertificateNo(attributes.get("travelers"));
+            if (StringUtils.hasText(travelerCertificateNo)) {
+                return travelerCertificateNo;
+            }
+        }
+        return "";
+    }
+
+    private String firstTravelerCertificateNo(String travelersJson) {
+        if (!StringUtils.hasText(travelersJson)) {
+            return "";
+        }
+        try {
+            List<Map<String, Object>> travelers = objectMapper.readValue(travelersJson, OBJECT_MAP_LIST_TYPE);
+            for (Map<String, Object> traveler : travelers) {
+                Map<String, String> fields = toTextMap(traveler);
+                String certificateNo = firstNonBlank(
+                        fields.get("certificateNo"),
+                        fields.get("idCard"),
+                        fields.get("idNo"),
+                        fields.get("cardNo")
+                );
+                if (StringUtils.hasText(certificateNo)) {
+                    return certificateNo;
+                }
+            }
+            return "";
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "票务旅客信息 JSON 解析失败");
+        }
+    }
+
+    private String certificateNoFromTravelerSummary(String travelerSummary) {
+        if (!StringUtils.hasText(travelerSummary)) {
+            return "";
+        }
+        String[] parts = travelerSummary.split("[/,，;；|\\s]+");
+        for (String part : parts) {
+            String text = normalizeBlank(part);
+            if (text != null && text.matches("(?i)^[0-9]{17}[0-9X]$")) {
+                return text;
+            }
+        }
+        return "";
+    }
+
+    private String firstToken(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String[] parts = value.split("[,，;；|\\s]+");
+        for (String part : parts) {
+            if (StringUtils.hasText(part)) {
+                return part.trim();
+            }
+        }
+        return "";
+    }
+
+    private Map<String, Object> refundZhiyoubaoBeforePay(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String refundNo
+    ) {
+        if (!"TICKET".equals(row.sceneType())) {
+            return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
+        }
+        List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
+                .filter(item -> !isLocalFastPassItem(item) && !isAnnualCardItem(item))
+                .toList();
+        if (zhiyoubaoItems.isEmpty()) {
+            return jsonPayload(
+                    "vendor", "LOCAL",
+                    "status", "SKIPPED",
+                    "reason", "NO_ZHIYOUBAO_TICKET"
+            );
+        }
+        int totalQuantity = zhiyoubaoItems.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
+        List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
+        int expectedReturnNum = returnItems.stream().mapToInt(ZhiyoubaoReturnTicketItem::returnNum).sum();
+        if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
+            return jsonPayload(
+                    "vendor", "ZHIYOUBAO",
+                    "success", true,
+                    "returnTickets", returnItems.stream()
+                            .map(item -> jsonPayload("orderCode", item.orderCode(), "returnNum", item.returnNum()))
+                            .toList(),
+                    "code", "0",
+                    "description", "供应商已退票",
+                    "fields", Map.of("status", "ALREADY_RETURNED")
+            );
+        }
+        ZhiyoubaoGatewayResponse response = returnZhiyoubaoTickets(returnItems, refundNo);
+        if (!response.success()) {
+            if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
+                response = new ZhiyoubaoGatewayResponse(
+                        response.transactionName(),
+                        "0",
+                        "供应商已退票",
+                        response.rawXml(),
+                        Map.of("status", "ALREADY_RETURNED", "originalCode", response.code())
+                );
+            }
+        }
+        if (!response.success()) {
+            throw new BizException("ORDER_ZHIYOUBAO_RETURN_REJECTED",
+                    firstNonBlank(response.description(), "智游宝退票失败"));
+        }
+        return jsonPayload(
+                "vendor", "ZHIYOUBAO",
+                "success", response.success(),
+                "returnTickets", returnItems.stream()
+                        .map(item -> jsonPayload("orderCode", item.orderCode(), "returnNum", item.returnNum()))
+                        .toList(),
+                "code", response.code(),
+                "description", response.description(),
+                "fields", response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private ZhiyoubaoGatewayResponse returnZhiyoubaoTickets(
+            List<ZhiyoubaoReturnTicketItem> returnItems,
+            String refundNo
+    ) {
+        if (returnItems.size() == 1) {
+            return returnSingleZhiyoubaoTicket(returnItems.get(0), refundNo);
+        }
+        ZhiyoubaoGatewayResponse batchResponse = thirdPartyService.batchReturnZhiyoubaoTickets(returnItems);
+        if (batchResponse.success() || !shouldFallbackSingleZhiyoubaoReturn(batchResponse)) {
+            return batchResponse;
+        }
+        log.warn("order.zhiyoubao.batch-return.fallback refundNo={} code={} description={}",
+                refundNo, batchResponse.code(), batchResponse.description());
+        ZhiyoubaoGatewayResponse lastResponse = batchResponse;
+        for (ZhiyoubaoReturnTicketItem item : returnItems) {
+            lastResponse = returnSingleZhiyoubaoTicket(item, refundNo);
+            if (!lastResponse.success()) {
+                return lastResponse;
+            }
+        }
+        return lastResponse;
+    }
+
+    private boolean shouldFallbackSingleZhiyoubaoReturn(ZhiyoubaoGatewayResponse response) {
+        if (response == null) {
+            return false;
+        }
+        return "1015".equals(response.code()) || "其他错误".equals(response.description());
+    }
+
+    private ZhiyoubaoGatewayResponse returnSingleZhiyoubaoTicket(
+            ZhiyoubaoReturnTicketItem item,
+            String refundNo
+    ) {
+        return thirdPartyService.returnZhiyoubaoTicket(new ZhiyoubaoReturnTicketRequest(
+                item.orderCode(),
+                item.returnNum(),
+                refundNo
+        ));
+    }
+
+    private List<ZhiyoubaoReturnTicketItem> zhiyoubaoReturnTicketItems(
+            OrderLifecycleMapper.OrderRow row,
+            int totalQuantity
+    ) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                "ZHIYOUBAO"
+        );
+        Map<String, Integer> returnItemMap = new LinkedHashMap<>();
+        int defaultReturnNum = fulfillments.size() == 1 ? Math.max(totalQuantity, 1) : 1;
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            int returnNum = zhiyoubaoReturnNum(fulfillment, defaultReturnNum);
+            if (returnNum <= 0) {
+                continue;
+            }
+            Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
+            String orderCode = firstNonBlank(
+                    firstField(fields, "scenicThirdCode", "subOrderCode", "subOrderNo"),
+                    firstField(fields, "ticketCode", "voucherCode", "couponCode"),
+                    fulfillment.voucherCode(),
+                    fulfillment.lineNo(),
+                    fulfillment.vendorOrderNo(),
+                    firstField(fields, "orderCode", "orderNo")
+            );
+            if (StringUtils.hasText(orderCode)) {
+                returnItemMap.merge(orderCode, returnNum, Integer::sum);
+            }
+        }
+        if (!returnItemMap.isEmpty()) {
+            return returnItemMap.entrySet().stream()
+                    .map(entry -> new ZhiyoubaoReturnTicketItem(entry.getKey(), entry.getValue()))
+                    .toList();
+        }
+        return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
+    }
+
+    private boolean zhiyoubaoReturnedEnough(String orderNo, int expectedReturnNum) {
+        if (expectedReturnNum <= 0) {
+            return false;
+        }
+        try {
+            ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoOrder(orderNo);
+            if (response == null || !response.success()) {
+                return false;
+            }
+            int returnedNum = sumXmlIntValues(response.rawXml(), "returnNum");
+            boolean enough = returnedNum >= expectedReturnNum;
+            if (enough) {
+                log.info("order.zhiyoubao.return.already-completed orderNo={} expectedReturnNum={} returnedNum={}",
+                        orderNo, expectedReturnNum, returnedNum);
+            }
+            return enough;
+        } catch (RuntimeException exception) {
+            log.warn("order.zhiyoubao.query-returned-num.failed orderNo={} error={}",
+                    orderNo, exception.getMessage());
+            return false;
+        }
+    }
+
+    private int sumXmlIntValues(String xml, String tagName) {
+        if (!StringUtils.hasText(xml) || !StringUtils.hasText(tagName)) {
+            return 0;
+        }
+        Matcher matcher = Pattern.compile("<" + tagName + ">(\\d+)</" + tagName + ">").matcher(xml);
+        int sum = 0;
+        while (matcher.find()) {
+            sum += parseNonNegativeInt(matcher.group(1), 0);
+        }
+        return sum;
+    }
+
+    private int zhiyoubaoReturnNum(OrderLifecycleMapper.FulfillmentRow fulfillment, int defaultTotalNum) {
+        if (!"ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+            return 0;
+        }
+        String status = firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT);
+        if (List.of("REFUNDED", "CANCELED", "VOIDED", "EXPIRED", "FAILED").contains(status)) {
+            return 0;
+        }
+        Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
+        int totalNum = parseNonNegativeInt(
+                firstField(fields, "totalNum", "quantity", "needCheckNum"),
+                Math.max(defaultTotalNum, 1)
+        );
+        int usedNum = parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0);
+        return Math.max(totalNum - usedNum, 0);
+    }
+
+    private Map<String, Object> refundShendaAfterPay(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String refundNo,
+            long refundAmountCent
+    ) {
+        return uploadShendaBillOrCompensate(row, items, "shenda.refundBill", refundNo, refundAmountCent, true);
+    }
+
+    private Map<String, Object> uploadShendaBillOrCompensate(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String operation,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        ShendaBillUploadRequest request = shendaBillRequest(row, items, billNo, amountCent, refund);
+        try {
+            ShendaMobileApiResponse response = thirdPartyService.uploadShendaBill(request);
+            if (!shendaAccepted(response)) {
+                throw new BizException("ORDER_SHENDA_BILL_REJECTED",
+                        response == null ? "深大单据上报失败" : response.errorMessage().orElse("深大单据上报失败"));
+            }
+            Map<String, Object> payload = shendaPayload(response);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    refund ? "SHENDA_REFUND_UPLOADED" : "SHENDA_ORDER_UPLOADED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "thirdparty-service",
+                    toJson(payload)
+            );
+            return payload;
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "深大单据上报失败");
+            Map<String, Object> requestPayload = shendaRequestPayload(request);
+            recordThirdPartyCompensation(row, "SHENDA", operation, billNo, requestPayload, null, errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    refund ? "SHENDA_REFUND_COMPENSATION_REQUIRED" : "SHENDA_ORDER_COMPENSATION_REQUIRED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload(
+                            "vendor", "SHENDA",
+                            "operation", operation,
+                            "billNo", billNo,
+                            "error", errorMessage
+                    ))
+            );
+            log.error("order.shenda.compensation.required orderNo={} operation={} billNo={} error={}",
+                    row.orderNo(), operation, billNo, errorMessage, exception);
+            return jsonPayload(
+                    "vendor", "SHENDA",
+                    "operation", operation,
+                    "status", "PENDING_COMPENSATION",
+                    "billNo", billNo,
+                    "error", errorMessage
+            );
+        }
+    }
+
+    private void markTicketIssueFailed(
+            OrderLifecycleMapper.OrderRow row,
+            String fulfillmentNo,
+            ZhiyoubaoGatewayResponse response,
+            String errorMessage
+    ) {
+        lifecycleMapper.updateFulfillment(
+                fulfillmentNo,
+                "FAILED",
+                row.orderNo(),
+                null,
+                toJson(jsonPayload(
+                        "code", response == null ? "" : response.code(),
+                        "description", response == null ? errorMessage : response.description(),
+                        "fields", response == null || response.fields() == null ? Map.of() : response.fields()
+                )),
+                firstNonBlank(errorMessage, "智游宝出票失败")
+        );
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "FULFILLING",
+                "FAILED",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "ZHIYOUBAO_TICKET_ISSUE_FAILED",
+                "PAID",
+                "FULFILLING",
+                "SYSTEM",
+                "thirdparty-service",
+                toJson(jsonPayload(
+                        "vendor", "ZHIYOUBAO",
+                        "success", false,
+                        "error", firstNonBlank(errorMessage, "智游宝出票失败")
+                ))
+        );
+    }
+
+    private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
+        Map<String, Object> thirdpartyPayload = jsonPayload(
+                "vendor", "ZHIYOUBAO",
+                "status", "ISSUE_FAILED",
+                "error", firstNonBlank(issueError, "智游宝出票失败")
+        );
+        if (isPaymentBypassed(row)) {
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "RELEASED",
+                    "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of("PAID", "FULFILLING"),
+                    "CLOSED",
+                    "FAILED",
+                    null,
+                    null
+            );
+            refundReturnPromotionQuietly(
+                    row.userId(),
+                    row.orderNo(),
+                    null,
+                    row.payableAmountCent(),
+                    "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED"
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "TICKET_ISSUE_FAILED_PAYMENT_BYPASSED",
+                    "FULFILLING",
+                    "CLOSED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(thirdpartyPayload)
+            );
+            return;
+        }
+        String refundNo = nextBusinessNo("RF");
+        lifecycleMapper.insertRefund(
+                refundNo,
+                row.orderNo(),
+                row.payNo(),
+                row.sceneType(),
+                row.payableAmountCent(),
+                "PROCESSING",
+                "ZHIYOUBAO_ISSUE_FAILED",
+                toJson(List.of()),
+                toJson(thirdpartyPayload)
+        );
+        try {
+            Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", required(row.payNo(), "payNo"),
+                    "amountCent", row.payableAmountCent(),
+                    "reason", "ZHIYOUBAO_ISSUE_FAILED"
+            )), "PAY_REFUND_FAILED");
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    "SUCCESS",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                    null
+            );
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
+                    "ZHIYOUBAO_ISSUE_FAILED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of("PAID", "FULFILLING"),
+                    "REFUNDED",
+                    "FAILED",
+                    "REFUNDED",
+                    null
+            );
+            refundReturnPromotionQuietly(
+                    row.userId(),
+                    row.orderNo(),
+                    refundNo,
+                    row.payableAmountCent(),
+                    "ZHIYOUBAO_ISSUE_FAILED"
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
+                    "FULFILLING",
+                    "REFUNDED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
+            );
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
+            lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "PAY_REFUND_COMPENSATION_REQUIRED",
+                    "FULFILLING",
+                    "FULFILLING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "error", errorMessage))
+            );
+            log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
+                    row.orderNo(), refundNo, errorMessage, exception);
+        }
+    }
+
+    private boolean isPaymentBypassed(OrderLifecycleMapper.OrderRow row) {
+        return row != null
+                && StringUtils.hasText(row.payNo())
+                && row.payNo().startsWith(BYPASS_PAYMENT_PAY_NO_PREFIX);
+    }
+
+    private ShendaBillUploadRequest shendaBillRequest(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
+        return new ShendaBillUploadRequest(
+                timestamp,
+                billNo,
+                timestamp,
+                shendaLocationCode(row),
+                shendaStorageCode(row, items),
+                shendaGoodsInfo(row, items, refund),
+                shendaPayInfo(row, billNo, amountCent, refund)
+        );
+    }
+
+    private List<Map<String, Object>> shendaGoodsInfo(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            boolean refund
+    ) {
+        long allocated = 0;
+        List<Map<String, Object>> goods = new ArrayList<>();
+        long totalAmount = Math.max(1, items.stream().mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent).sum());
+        for (int index = 0; index < items.size(); index++) {
+            OrderLifecycleMapper.OrderItemRow item = items.get(index);
+            Map<String, String> attributes = attributesOf(item.attributes());
+            long lineDiscount = index == items.size() - 1
+                    ? Math.max(0, row.discountAmountCent() - allocated)
+                    : Math.round((double) row.discountAmountCent() * item.amountCent() / totalAmount);
+            allocated += lineDiscount;
+            long signedQuantity = refund ? -item.quantity() : item.quantity();
+            long signedAmount = refund ? -item.amountCent() : item.amountCent();
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("goodscode", firstNonBlank(
+                    attributes.get("shendaGoodsCode"),
+                    attributes.get("productCode"),
+                    attributes.get("skuId"),
+                    item.itemId()
+            ));
+            line.put("GoodsCount", signedQuantity);
+            line.put("sellprice", yuan(item.unitPriceCent()));
+            line.put("rebate", yuan(refund ? -lineDiscount : lineDiscount));
+            line.put("PaySum", yuan(signedAmount).toPlainString());
+            goods.add(line);
+        }
+        return goods;
+    }
+
+    private List<Map<String, Object>> shendaPayInfo(
+            OrderLifecycleMapper.OrderRow row,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        Map<String, Object> pay = new LinkedHashMap<>();
+        pay.put("PayTypeCode", ShendaPaymentType.codeOf(row.paymentChannel()));
+        pay.put("PaySum", yuan(refund ? -amountCent : amountCent).toPlainString());
+        return List.of(pay);
+    }
+
+    private String shendaLocationCode(OrderLifecycleMapper.OrderRow row) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        return firstNonBlank(
+                context.get("shendaLocationCode"),
+                context.get("locationCode"),
+                context.get("storeCode"),
+                context.get("merchantId"),
+                shendaDefaultLocationCode
+        );
+    }
+
+    private String shendaStorageCode(OrderLifecycleMapper.OrderRow row, List<OrderLifecycleMapper.OrderItemRow> items) {
+        Map<String, String> context = attributesOf(row.contextPayload());
+        String itemStorage = items.stream()
+                .map(item -> attributesOf(item.attributes()))
+                .map(attributes -> firstNonBlank(
+                        attributes.get("shendaStorageCode"),
+                        attributes.get("storageCode"),
+                        attributes.get("warehouseId"),
+                        ""
+                ))
+                .filter(StringUtils::hasText)
+                .findFirst()
+                .orElse("");
+        return firstNonBlank(
+                context.get("shendaStorageCode"),
+                context.get("storageCode"),
+                context.get("warehouseId"),
+                itemStorage,
+                shendaDefaultStorageCode
+        );
+    }
+
+    private Map<String, Object> shendaRequestPayload(ShendaBillUploadRequest request) {
+        return jsonPayload(
+                "timeStamp", request.timeStamp(),
+                "billNo", request.billNo(),
+                "tradeDate", request.tradeDate(),
+                "locationCode", request.locationCode(),
+                "storageCode", request.storageCode(),
+                "goodsInfo", request.goodsInfo(),
+                "payInfo", request.payInfo()
+        );
+    }
+
+    private Map<String, Object> shendaPayload(ShendaMobileApiResponse response) {
+        return jsonPayload(
+                "vendor", "SHENDA",
+                "status", "SUCCESS",
+                "fields", response == null || response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private boolean shendaAccepted(ShendaMobileApiResponse response) {
+        if (response == null) {
+            return false;
+        }
+        if (response.errorMessage().filter(StringUtils::hasText).isPresent()) {
+            return false;
+        }
+        return response.text("success")
+                .map(value -> !"false".equalsIgnoreCase(value))
+                .orElseGet(() -> response.text("errCode")
+                        .map(value -> List.of("0", "0000", "SUCCESS").contains(value.toUpperCase(Locale.ROOT)))
+                        .orElse(true));
+    }
+
+    private void recordThirdPartyCompensation(
+            OrderLifecycleMapper.OrderRow row,
+            String vendor,
+            String operation,
+            String businessNo,
+            Map<String, Object> requestPayload,
+            Map<String, Object> responsePayload,
+            String errorMessage
+    ) {
+        lifecycleMapper.insertThirdPartyCompensation(
+                nextBusinessNo("CP"),
+                row.orderNo(),
+                row.sceneType(),
+                vendor,
+                operation,
+                businessNo,
+                toJson(requestPayload == null ? Map.of() : requestPayload),
+                toJson(responsePayload == null ? Map.of() : responsePayload),
+                limited(firstNonBlank(errorMessage, "三方调用失败"), 512),
+                OffsetDateTime.now().plusMinutes(5)
+        );
+    }
+
+    private List<Map<String, Object>> ticketVouchers(
+            OrderLifecycleMapper.OrderRow row,
+            boolean requireTicketVoucherImage
+    ) {
+        if (!"TICKET".equals(row.sceneType())) {
+            return List.of();
+        }
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                null
+        );
+        if (fulfillments.isEmpty()) {
+            if (requireTicketVoucherImage && ticketVoucherShouldBeAvailable(row.orderStatus())) {
+                throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
+            }
+            return List.of();
+        }
+        List<Map<String, Object>> vouchers = new ArrayList<>();
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(payload);
+            if (requireTicketVoucherImage
+                    && ticketVoucherShouldBeAvailable(row.orderStatus())
+                    && !StringUtils.hasText(ticketVoucherImage(fields))
+                    && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+                fields = ensureTicketVoucherImage(fulfillment, payload, fields);
+            }
+            if (requireTicketVoucherImage
+                    && ticketVoucherShouldBeAvailable(row.orderStatus())
+                    && !StringUtils.hasText(ticketVoucherImage(fields))) {
+                throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
+            }
+            vouchers.add(ticketVoucher(fulfillment, fields));
+        }
+        return vouchers;
+    }
+
+    private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
+        if (!"TICKET".equals(row.sceneType())) {
+            return List.of();
+        }
+        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
+        if (cards == null || cards.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> views = new ArrayList<>();
+        for (OrderLifecycleMapper.AnnualCardAssetRow card : cards) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("cardId", card.cardId());
+            view.put("cardNo", card.cardNo());
+            view.put("orderNo", card.orderNo());
+            view.put("orderItemNo", card.orderItemNo());
+            view.put("productCode", card.productCode());
+            view.put("productName", card.productName());
+            view.put("skuId", card.skuId());
+            view.put("skuName", card.skuName());
+            view.put("status", card.status());
+            view.put("statusText", annualCardStatusText(card.status()));
+            view.put("holderName", card.holderName());
+            view.put("holderMobileMasked", maskedMobile(card.holderMobile()));
+            view.put("holderIdCardMasked", firstNonBlank(card.holderIdCardMasked()));
+            view.put("validFrom", card.validFrom());
+            view.put("validTo", card.validTo());
+            view.put("activatedAt", card.activatedAt());
+            view.put("entryMethods", stringListValue(card.entryMethods(), List.of()));
+            view.put("usageInstructionHtml", firstNonBlank(card.usageInstructionHtml()));
+            views.add(view);
+        }
+        return views;
+    }
+
+    private String annualCardStatusText(String status) {
+        return switch (firstNonBlank(status).toUpperCase(Locale.ROOT)) {
+            case "PENDING_ACTIVATION" -> "待激活";
+            case "ACTIVE" -> "已激活";
+            case "EXPIRED" -> "已过期";
+            case "REFUNDED" -> "已退款";
+            case "VOIDED" -> "已作废";
+            default -> firstNonBlank(status);
+        };
+    }
+
+    private boolean ticketVoucherShouldBeAvailable(String orderStatus) {
+        return List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED").contains(orderStatus);
+    }
+
+    private Map<String, Object> ticketVoucher(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields
+    ) {
+        Map<String, Object> voucher = new LinkedHashMap<>();
+        String ticketCode = firstNonBlank(fulfillment.voucherCode(),
+                firstField(fields, "ticketCode", "voucherCode", "couponCode", "code"));
+        voucher.put("source", firstNonBlank(fulfillment.vendor(), "INTERNAL"));
+        voucher.put("orderCode", firstNonBlank(firstField(fields, "orderCode", "orderNo"), fulfillment.vendorOrderNo(),
+                fulfillment.orderNo()));
+        voucher.put("subOrderCode", firstNonBlank(firstField(fields, "subOrderCode", "subOrderNo"), fulfillment.lineNo()));
+        voucher.put("qrCodePayload", firstNonBlank(firstField(fields, "qrCodePayload", "payload", "voucherCode", "ticketCode"), ticketCode));
+        voucher.put("ticketCode", ticketCode);
+        voucher.put("voucherCode", firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
+        voucher.put("codeImage", normalizeTicketVoucherImage(ticketVoucherImage(fields)));
+        voucher.put("qrImage", normalizeTicketVoucherImage(firstField(fields, "qrImage", "img")));
+        voucher.put("qrCodeUrl", firstField(fields, "qrCodeUrl", "qrCode", "qrcode"));
+        voucher.put("ticketStatus", fulfillment.fulfillmentStatus());
+        voucher.put("usedNum", parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0));
+        voucher.put("totalNum", parseNonNegativeInt(firstField(fields, "totalNum", "quantity", "needCheckNum"), 0));
+        voucher.put("rawFields", fields);
+        return voucher;
+    }
+
+    private Map<String, String> ensureTicketVoucherImage(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, Object> payload,
+            Map<String, String> fields
+    ) {
+        List<String> queryCodes = new ArrayList<>();
+        addIfAbsent(queryCodes, firstField(fields, "subOrderCode", "subOrderNo"));
+        addIfAbsent(queryCodes, firstField(fields, "ticketCode", "voucherCode", "couponCode"));
+        addIfAbsent(queryCodes, fulfillment.voucherCode());
+        addIfAbsent(queryCodes, fulfillment.vendorOrderNo());
+        addIfAbsent(queryCodes, firstField(fields, "orderCode", "orderNo"));
+        addIfAbsent(queryCodes, fulfillment.orderNo());
+        RuntimeException lastException = null;
+        for (String queryCode : queryCodes) {
+            try {
+                ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoCodeImage(queryCode);
+                Map<String, String> responseFields = response == null || response.fields() == null
+                        ? Map.of()
+                        : response.fields();
+                if (response != null && response.success() && StringUtils.hasText(ticketVoucherImage(responseFields))) {
+                    Map<String, String> mergedFields = new LinkedHashMap<>(fields);
+                    mergedFields.putAll(responseFields);
+                    Map<String, Object> updatedPayload = new LinkedHashMap<>(payload);
+                    updatedPayload.put("fields", mergedFields);
+                    updatedPayload.put("codeImageQuery", jsonPayload(
+                            "orderCode", queryCode,
+                            "code", response.code(),
+                            "description", response.description(),
+                            "fields", responseFields
+                    ));
+                    lifecycleMapper.updateFulfillmentFromCallback(
+                            fulfillment.fulfillmentNo(),
+                            fulfillment.fulfillmentStatus(),
+                            normalizeBlank(firstNonBlank(fulfillment.voucherCode(),
+                                    firstField(mergedFields, "ticketCode", "voucherCode", "couponCode"))),
+                            toJson(updatedPayload),
+                            null
+                    );
+                    return mergedFields;
+                }
+            } catch (RuntimeException exception) {
+                lastException = exception;
+            }
+        }
+        if (lastException != null) {
+            throw new BizException("ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE",
+                    firstNonBlank(lastException.getMessage(), "智游宝未返回可用门票二维码"));
+        }
+        throw new BizException("ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE", "智游宝未返回可用门票二维码");
+    }
+
+    private String ticketVoucherImage(Map<String, String> fields) {
+        return firstField(fields, "codeImage", "qrImage", "qrCodeUrl", "qrCode", "qrcode", "codeImg", "imageUrl", "img");
+    }
+
+    private String normalizeTicketVoucherImage(String value) {
+        String text = normalizeBlank(value);
+        if (text == null) {
+            return "";
+        }
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        if (lowerText.startsWith("http://")
+                || lowerText.startsWith("https://")
+                || lowerText.startsWith("data:")
+                || lowerText.startsWith("wxfile://")
+                || lowerText.startsWith("cloud://")
+                || lowerText.startsWith("file://")) {
+            return text;
+        }
+
+        String compactText = text.replaceAll("\\s+", "");
+        if (!StringUtils.hasText(compactText)) {
+            return "";
+        }
+        if (compactText.startsWith("/9j/")) {
+            return "data:image/jpeg;base64," + compactText;
+        }
+        if (compactText.startsWith("iVBORw0KGgo")) {
+            return "data:image/png;base64," + compactText;
+        }
+        if (compactText.startsWith("R0lGOD")) {
+            return "data:image/gif;base64," + compactText;
+        }
+        if (compactText.startsWith("UklGR")) {
+            return "data:image/webp;base64," + compactText;
+        }
+        if (compactText.length() > 100 && compactText.matches("[A-Za-z0-9+/=]+")) {
+            return "data:image/jpeg;base64," + compactText;
+        }
+        return text;
+    }
+
+    private Map<String, Object> localTicketVoucherPayload(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.OrderItemRow item,
+            String ticketNo,
+            String qrCodePayload,
+            String codeImage,
+            LocalDate visitDate,
+            int totalUseTimes
+    ) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("ticketCode", ticketNo);
+        fields.put("voucherCode", ticketNo);
+        fields.put("qrCodePayload", qrCodePayload);
+        fields.put("codeImage", codeImage);
+        fields.put("ticketStatus", "WAIT_USE");
+        fields.put("usedNum", "0");
+        fields.put("totalNum", String.valueOf(totalUseTimes));
+        fields.put("orderCode", row.orderNo());
+        fields.put("subOrderCode", item.lineNo());
+        fields.put("visitDate", visitDate.toString());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("source", "LOCAL_FAST_PASS");
+        payload.put("ticketCode", ticketNo);
+        payload.put("voucherCode", ticketNo);
+        payload.put("qrCodePayload", qrCodePayload);
+        payload.put("fields", fields);
+        return payload;
+    }
+
+    private Map<String, Object> zhiyoubaoTicketVoucherPayload(
+            OrderLifecycleMapper.OrderRow row,
+            ZhiyoubaoTicketIssueUnit unit,
+            ZhiyoubaoGatewayResponse response,
+            String voucherCode,
+            int usedNum,
+            int totalNum
+    ) {
+        Map<String, String> fields = zhiyoubaoTicketIssueFields(row, unit, response, voucherCode, usedNum, totalNum);
+        return jsonPayload(
+                "source", "ZHIYOUBAO",
+                "fulfillmentNo", unit.fulfillmentNo(),
+                "orderCode", row.orderNo(),
+                "subOrderCode", unit.subOrderCode(),
+                "lineNo", unit.item().lineNo(),
+                "ticketIndex", unit.itemSequence(),
+                "code", response == null ? "" : response.code(),
+                "description", response == null ? "" : response.description(),
+                "ticketCode", voucherCode,
+                "voucherCode", voucherCode,
+                "fields", fields
+        );
+    }
+
+    private Map<String, String> zhiyoubaoTicketIssueFields(
+            OrderLifecycleMapper.OrderRow row,
+            ZhiyoubaoTicketIssueUnit unit,
+            ZhiyoubaoGatewayResponse response,
+            String voucherCode,
+            int usedNum,
+            int totalNum
+    ) {
+        Map<String, String> fields = response == null || response.fields() == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(response.fields());
+        fields.put("orderCode", row.orderNo());
+        fields.put("subOrderCode", unit.subOrderCode());
+        fields.put("ticketCode", voucherCode);
+        fields.put("voucherCode", voucherCode);
+        fields.put("lineNo", unit.item().lineNo());
+        fields.put("ticketIndex", String.valueOf(unit.itemSequence()));
+        fields.put("usedNum", String.valueOf(Math.max(usedNum, 0)));
+        fields.put("totalNum", String.valueOf(Math.max(totalNum, 0)));
+        fields.put("ticketStatus", usedNum >= totalNum && totalNum > 0 ? "FULFILLED" : "WAIT_USE");
+        return fields;
+    }
+
+    private void syncZhiyoubaoTicketInstance(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String fulfillmentNo,
+            String voucherCode,
+            String orderStatus,
+            int usedNum,
+            int totalNum,
+            Map<String, String> fields,
+            String source
+    ) {
+        String ticketNo = firstNonBlank(voucherCode);
+        if (!StringUtils.hasText(ticketNo)) {
+            return;
+        }
+        int resolvedTotalUseTimes = totalNum > 0
+                ? totalNum
+                : Math.max(items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum(), 1);
+        int resolvedUsedTimes = Math.min(Math.max(usedNum, 0), resolvedTotalUseTimes);
+        int remainingUseTimes = Math.max(resolvedTotalUseTimes - resolvedUsedTimes, 0);
+        String ticketStatus = zhiyoubaoTicketInstanceStatus(orderStatus, resolvedUsedTimes, resolvedTotalUseTimes);
+        String refundStatus = "REFUNDED".equalsIgnoreCase(orderStatus) ? "succeeded" : "none";
+        OffsetDateTime now = OffsetDateTime.now();
+        OrderLifecycleMapper.TicketInstanceRow existing = lifecycleMapper.findTicketInstanceByTicketNo(ticketNo);
+        if (existing == null) {
+            insertZhiyoubaoTicketInstance(
+                    row,
+                    items,
+                    fulfillmentNo,
+                    ticketNo,
+                    ticketStatus,
+                    resolvedTotalUseTimes,
+                    remainingUseTimes,
+                    resolvedUsedTimes,
+                    refundStatus,
+                    fields,
+                    now
+            );
+            lifecycleMapper.insertTicketInstanceOperationLog(
+                    nextBusinessNo("TL"),
+                    ticketNo,
+                    row.orderNo(),
+                    resolvedUsedTimes > 0 ? "verify" : "issue",
+                    "success",
+                    "thirdparty",
+                    "zhiyoubao",
+                    "",
+                    null,
+                    ticketStatus,
+                    "ZHIYOUBAO_" + normalizeDefault(source, "SYNC"),
+                    resolvedUsedTimes > 0 ? "智游宝票码核销同步补实例" : "智游宝票码出票同步补实例",
+                    toJson(jsonPayload(
+                            "ticketNo", ticketNo,
+                            "orderNo", row.orderNo(),
+                            "fulfillmentNo", fulfillmentNo,
+                            "source", source
+                    )),
+                    toJson(jsonPayload(
+                            "status", ticketStatus,
+                            "usedTimes", resolvedUsedTimes,
+                            "totalUseTimes", resolvedTotalUseTimes
+                    )),
+                    now
+            );
+            return;
+        }
+        boolean statusChanged = !Objects.equals(existing.status(), ticketStatus)
+                || existing.usedTimes() != resolvedUsedTimes
+                || existing.remainingUseTimes() != remainingUseTimes
+                || !Objects.equals(existing.refundStatus(), refundStatus);
+        if (!statusChanged) {
+            return;
+        }
+        lifecycleMapper.updateTicketInstanceState(
+                ticketNo,
+                ticketStatus,
+                remainingUseTimes,
+                resolvedUsedTimes,
+                refundStatus,
+                resolvedUsedTimes > 0 ? "zhiyoubao" : "",
+                resolvedUsedTimes > 0 ? now : null,
+                toJson(zhiyoubaoTicketInstanceExtraPayload(row, items, fulfillmentNo, ticketNo, fields, source)),
+                "order-service",
+                now
+        );
+        lifecycleMapper.insertTicketInstanceOperationLog(
+                nextBusinessNo("TL"),
+                ticketNo,
+                row.orderNo(),
+                resolvedUsedTimes > existing.usedTimes() ? "verify" : "sync",
+                "success",
+                "thirdparty",
+                "zhiyoubao",
+                resolvedUsedTimes > 0 ? "zhiyoubao" : "",
+                existing.status(),
+                ticketStatus,
+                "ZHIYOUBAO_" + normalizeDefault(source, "SYNC"),
+                "智游宝票码状态同步",
+                toJson(jsonPayload(
+                        "ticketNo", ticketNo,
+                        "orderNo", row.orderNo(),
+                        "fulfillmentNo", fulfillmentNo,
+                        "usedTimes", resolvedUsedTimes,
+                        "totalUseTimes", resolvedTotalUseTimes,
+                        "source", source
+                )),
+                toJson(jsonPayload(
+                        "status", ticketStatus,
+                        "usedTimes", resolvedUsedTimes,
+                        "remainingUseTimes", remainingUseTimes,
+                        "refundStatus", refundStatus
+                )),
+                now
+        );
+    }
+
+    private void insertZhiyoubaoTicketInstance(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String fulfillmentNo,
+            String ticketNo,
+            String status,
+            int totalUseTimes,
+            int remainingUseTimes,
+            int usedTimes,
+            String refundStatus,
+            Map<String, String> fields,
+            OffsetDateTime now
+    ) {
+        OrderLifecycleMapper.OrderItemRow primaryItem = items.isEmpty() ? null : items.get(0);
+        Map<String, String> attributes = primaryItem == null ? Map.of() : attributesOf(primaryItem.attributes());
+        LocalDate visitDate = resolveZhiyoubaoVisitDate(row, items, fields);
+        lifecycleMapper.insertTicketInstance(
+                ticketNo,
+                row.orderNo(),
+                primaryItem == null ? "" : primaryItem.lineNo(),
+                firstNonBlank(primaryItem == null ? "" : primaryItem.itemId(), attributes.get("productId"), attributes.get("productCode")),
+                firstNonBlank(attributes.get("productCode"), primaryItem == null ? "" : primaryItem.itemId()),
+                resolveZhiyoubaoProductName(items),
+                firstNonBlank(attributes.get("skuId"), ""),
+                firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
+                valueFromContext(row, "memberNo", ""),
+                maskedName(firstNonBlank(valueFromContext(row, "memberName", ""), row.contactName())),
+                maskedName(firstNonBlank(row.contactName(), valueFromContext(row, "contactName", ""))),
+                maskedMobile(firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))),
+                maskedCertificateNo(firstNonBlank(
+                        valueFromContext(row, "certificateNo", ""),
+                        valueFromContext(row, "idCard", ""),
+                        valueFromContext(row, "idNo", ""),
+                        valueFromContext(row, "cardNo", ""),
+                        firstNonBlank(attributes.get("certificateNo"), attributes.get("idCard"), attributes.get("idNo"),
+                                attributes.get("cardNo"))
+                )),
+                toJson(localTicketTravelerSnapshot(row, attributes)),
+                visitDate,
+                visitDate == null ? null : visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
+                visitDate == null ? null : visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                status,
+                ticketNo,
+                totalUseTimes,
+                remainingUseTimes,
+                usedTimes,
+                refundStatus,
+                resolveTicketInstanceChannel(row.channel()),
+                "",
+                now,
+                toJson(zhiyoubaoTicketInstanceExtraPayload(row, items, fulfillmentNo, ticketNo, fields, "ISSUE")),
+                "order-service"
+        );
+    }
+
+    private Map<String, Object> zhiyoubaoTicketInstanceExtraPayload(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String fulfillmentNo,
+            String ticketNo,
+            Map<String, String> fields,
+            String source
+    ) {
+        return jsonPayload(
+                "source", "ZHIYOUBAO",
+                "syncSource", normalizeDefault(source, "SYNC"),
+                "fulfillmentNo", fulfillmentNo,
+                "orderNo", row.orderNo(),
+                "ticketNo", ticketNo,
+                "lineNos", items.stream().map(OrderLifecycleMapper.OrderItemRow::lineNo).toList(),
+                "itemNames", items.stream().map(OrderLifecycleMapper.OrderItemRow::itemName).toList(),
+                "fields", fields == null ? Map.of() : fields
+        );
+    }
+
+    private LocalDate resolveZhiyoubaoVisitDate(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            Map<String, String> fields
+    ) {
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            String visitDate = attributesOf(item.attributes()).get("visitDate");
+            if (StringUtils.hasText(visitDate)) {
+                return LocalDate.parse(visitDate.trim());
+            }
+        }
+        String contextVisitDate = firstNonBlank(
+                valueFromContext(row, "visitDate", null),
+                valueFromContext(row, "useDate", null),
+                firstField(fields, "visitDate", "useDate")
+        );
+        return StringUtils.hasText(contextVisitDate) ? LocalDate.parse(contextVisitDate.trim()) : null;
+    }
+
+    private String resolveZhiyoubaoProductName(List<OrderLifecycleMapper.OrderItemRow> items) {
+        if (items.isEmpty()) {
+            return "智游宝门票";
+        }
+        if (items.size() == 1) {
+            return items.get(0).itemName();
+        }
+        return items.get(0).itemName() + "等";
+    }
+
+    private String resolveTicketInstanceChannel(String orderChannel) {
+        String normalized = firstNonBlank(orderChannel).toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "ADMIN" -> "admin";
+            case "WECHAT", "WECHAT_OFFICIAL_ACCOUNT" -> "wechat";
+            case "OTA" -> "ota";
+            case "OFFLINE", "POS" -> "offline";
+            default -> "miniProgram";
+        };
+    }
+
+    private String zhiyoubaoTicketInstanceStatus(String orderStatus, int usedTimes, int totalUseTimes) {
+        String normalizedStatus = firstNonBlank(orderStatus).toUpperCase(Locale.ROOT);
+        if ("REFUNDED".equals(normalizedStatus)) {
+            return "refunded";
+        }
+        if ("CANCELED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)) {
+            return "voided";
+        }
+        if (totalUseTimes > 0 && usedTimes >= totalUseTimes) {
+            return "used";
+        }
+        if (usedTimes > 0) {
+            return "partiallyUsed";
+        }
+        return "unused";
+    }
+
+    private Map<String, Object> localTicketTravelerSnapshot(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> attributes
+    ) {
+        return jsonPayload(
+                "holderNameMasked", maskedName(firstNonBlank(row.contactName(), valueFromContext(row, "contactName", ""))),
+                "holderMobileMasked", maskedMobile(firstNonBlank(row.contactPhone(), valueFromContext(row, "contactPhone", ""))),
+                "holderIdCardMasked", maskedCertificateNo(firstNonBlank(
+                        valueFromContext(row, "certificateNo", ""),
+                        valueFromContext(row, "idCard", ""),
+                        valueFromContext(row, "idNo", ""),
+                        valueFromContext(row, "cardNo", ""),
+                        firstNonBlank(attributes.get("certificateNo"), attributes.get("idCard"), attributes.get("idNo"),
+                                attributes.get("cardNo"))
+                ))
+        );
+    }
+
+    private String generateLocalTicketQrCodeImage(String payload) {
+        try {
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.MARGIN, 1);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            BitMatrix matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 320, 320, hints);
+            BufferedImage image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
+            for (int x = 0; x < matrix.getWidth(); x++) {
+                for (int y = 0; y < matrix.getHeight(); y++) {
+                    image.setRGB(x, y, matrix.get(x, y) ? Color.BLACK.getRGB() : Color.WHITE.getRGB());
+                }
+            }
+            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", outputStream);
+            return Base64.getEncoder().encodeToString(outputStream.toByteArray());
+        } catch (WriterException | java.io.IOException exception) {
+            throw new BizException("ORDER_TICKET_QR_CODE_GENERATE_FAILED", "快速通二维码生成失败");
+        }
+    }
+
+    private String maskedName(String value) {
+        String text = normalizeBlank(value);
+        if (text == null) {
+            return "";
+        }
+        if (text.length() <= 1) {
+            return "*";
+        }
+        if (text.length() == 2) {
+            return text.charAt(0) + "*";
+        }
+        return text.charAt(0) + "*" + text.charAt(text.length() - 1);
+    }
+
+    private String maskedMobile(String value) {
+        String text = normalizeBlank(value);
+        if (text == null || text.length() < 7) {
+            return "";
+        }
+        return text.substring(0, 3) + "****" + text.substring(text.length() - 4);
+    }
+
+    private String maskedCertificateNo(String value) {
+        String text = normalizeBlank(value);
+        if (text == null || text.length() < 8) {
+            return "";
+        }
+        return text.substring(0, 4) + "********" + text.substring(text.length() - 4);
+    }
+
+    private Map<String, String> voucherFields(Map<String, Object> payload) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.putAll(toTextMap(payload.get("fields")));
+        fields.putAll(toTextMap(payload.get("callback")));
+        payload.forEach((key, value) -> {
+            if (!(value instanceof Map<?, ?>) && value != null) {
+                fields.putIfAbsent(key, String.valueOf(value));
+            }
+        });
+        return fields;
+    }
+
+    private Map<String, String> callbackFields(ZhiyoubaoOrderStatusCallbackRequest request) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        if (request.fields() != null) {
+            fields.putAll(request.fields());
+        }
+        putIfText(fields, "orderCode", request.orderCode());
+        putIfText(fields, "subOrderCode", request.subOrderCode());
+        putIfText(fields, "ticketCode", request.ticketCode());
+        putIfText(fields, "voucherCode", request.voucherCode());
+        putIfText(fields, "orderStatus", request.orderStatus());
+        putIfText(fields, "ticketStatus", request.ticketStatus());
+        putIfText(fields, "status", request.status());
+        if (request.usedNum() != null) {
+            fields.put("usedNum", String.valueOf(request.usedNum()));
+        }
+        if (request.totalNum() != null) {
+            fields.put("totalNum", String.valueOf(request.totalNum()));
+        }
+        return fields;
+    }
+
+    private int callbackUsedNum(ZhiyoubaoOrderStatusCallbackRequest request, Map<String, String> fields) {
+        if (request.usedNum() != null) {
+            return Math.max(request.usedNum(), 0);
+        }
+        return parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum", "checkNum"), 0);
+    }
+
+    private int callbackTotalNum(
+            ZhiyoubaoOrderStatusCallbackRequest request,
+            Map<String, String> fields,
+            OrderLifecycleMapper.OrderRow row
+    ) {
+        if (request.totalNum() != null && request.totalNum() > 0) {
+            return request.totalNum();
+        }
+        int payloadTotal = parseNonNegativeInt(firstField(fields, "totalNum", "quantity", "needCheckNum", "totalQuantity"), 0);
+        if (payloadTotal > 0) {
+            return payloadTotal;
+        }
+        return lifecycleMapper.findOrderItems(row.orderNo()).stream()
+                .mapToInt(OrderLifecycleMapper.OrderItemRow::quantity)
+                .sum();
+    }
+
+    private StatusTransition zhiyoubaoStatusTransition(Map<String, String> fields, int usedNum, int totalNum) {
+        String status = firstField(fields, "status", "ticketStatus", "orderStatus", "retreatStatus", "refundStatus",
+                "cancelStatus");
+        String normalized = status.toUpperCase(Locale.ROOT);
+        if (containsAny(normalized, "REFUND", "RETURN", "RETREAT", "退")) {
+            return new StatusTransition("REFUNDED", "REFUNDED", "REFUNDED", "REFUNDED", null);
+        }
+        if (containsAny(normalized, "CANCEL", "CANCELED", "CANCELLED", "CLOSE", "取消")) {
+            return new StatusTransition("CANCELED", "CANCELED", "CANCELED", null, OffsetDateTime.now());
+        }
+        if (totalNum > 0 && usedNum >= totalNum) {
+            return new StatusTransition("USED", "FULFILLED", "FULFILLED", null, null);
+        }
+        if (usedNum > 0) {
+            return new StatusTransition("PART_USED", "PART_USED", "PART_USED", null, null);
+        }
+        return new StatusTransition("WAIT_USE", "WAIT_USE", "WAIT_USE", null, null);
+    }
+
+    private boolean containsAny(String value, String... needles) {
+        for (String needle : needles) {
+            if (StringUtils.hasText(needle) && value.contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, Object> payloadMapOf(String json) {
+        if (!StringUtils.hasText(json)) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            return new LinkedHashMap<>(objectMapper.readValue(json, OBJECT_MAP_TYPE));
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+        }
+    }
+
+    private Map<String, Object> objectMapValue(Object value) {
+        if (value instanceof Map<?, ?> raw) {
+            Map<String, Object> converted = new LinkedHashMap<>();
+            raw.forEach((key, entryValue) -> converted.put(String.valueOf(key), entryValue));
+            return converted;
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return new LinkedHashMap<>(objectMapper.readValue(text, OBJECT_MAP_TYPE));
+            } catch (JacksonException exception) {
+                throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+            }
+        }
+        return Map.of();
+    }
+
+    private List<String> stringListValue(Object value, List<String> defaultValue) {
+        if (value instanceof List<?> values) {
+            List<String> converted = values.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .map(String::trim)
+                    .filter(StringUtils::hasText)
+                    .toList();
+            return converted.isEmpty() ? defaultValue : converted;
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            String trimmed = text.trim();
+            if (trimmed.startsWith("[")) {
+                try {
+                    List<String> parsed = objectMapper.readValue(trimmed, STRING_LIST_TYPE);
+                    List<String> converted = parsed == null ? List.of() : parsed.stream()
+                            .filter(StringUtils::hasText)
+                            .map(String::trim)
+                            .toList();
+                    return converted.isEmpty() ? defaultValue : converted;
+                } catch (JacksonException exception) {
+                    throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
+                }
+            }
+            List<String> split = List.of(trimmed.split("[,，;；|\\s]+")).stream()
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .toList();
+            return split.isEmpty() ? defaultValue : split;
+        }
+        return defaultValue;
+    }
+
+    private List<Map<String, Object>> objectListOf(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> values = objectMapper.readValue(json, OBJECT_MAP_LIST_TYPE);
+            return values == null ? List.of() : values;
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
+        }
+    }
+
+    private long ticketOrderAmountCent(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (row.payableAmountCent() > 0) {
+            return row.payableAmountCent();
+        }
+        long faceAmountCent = items.stream().mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent).sum();
+        return Math.max(faceAmountCent, 0L);
+    }
+
+    private boolean isHotelPackageChildTicketOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"TICKET".equalsIgnoreCase(row.sceneType())) {
+            return false;
+        }
+        return "HOTEL".equalsIgnoreCase(valueFromContext(row, "sourceSceneType", ""))
+                && StringUtils.hasText(valueFromContext(row, "sourceOrderNo", ""));
+    }
+
+    private Map<String, String> toTextMap(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, String> converted = new LinkedHashMap<>();
+        raw.forEach((key, fieldValue) -> {
+            if (key != null && fieldValue != null) {
+                converted.put(String.valueOf(key), String.valueOf(fieldValue));
+            }
+        });
+        return converted;
+    }
+
+    private void putIfText(Map<String, String> target, String key, String value) {
+        if (StringUtils.hasText(value)) {
+            target.put(key, value.trim());
+        }
+    }
+
+    private void addIfAbsent(List<String> target, String value) {
+        String text = normalizeBlank(value);
+        if (text != null && !target.contains(text)) {
+            target.add(text);
+        }
+    }
+
+    private String firstField(Map<String, String> fields, String... keys) {
+        for (String key : keys) {
+            String value = fields == null ? null : fields.get(key);
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private int parseNonNegativeInt(String value, int defaultValue) {
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        try {
+            return Math.max(Integer.parseInt(value.trim()), 0);
+        } catch (NumberFormatException exception) {
+            return defaultValue;
+        }
+    }
+
+    private OrderView loadOrder(String userId, String orderNo, boolean requireTicketVoucherImage) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        List<OrderItemView> items = lifecycleMapper.findOrderItems(orderNo).stream()
+                .map(item -> new OrderItemView(
+                        item.lineNo(),
+                        item.itemId(),
+                        item.itemType(),
+                        item.itemName(),
+                        item.categoryId(),
+                        item.brandId(),
+                        item.unitPriceCent(),
+                        item.quantity(),
+                        item.amountCent(),
+                        enrichOrderItemImage(row.sceneType(), item, attributesOf(item.attributes()))
+                ))
+                .toList();
+        Map<String, String> context = enrichAftersaleFailureContext(
+                row,
+                new LinkedHashMap<>(attributesOf(row.contextPayload()))
+        );
+        return new OrderView(
+                row.orderNo(),
+                row.userId(),
+                row.sceneType(),
+                row.orderStatus(),
+                row.paymentChannel(),
+                row.channel(),
+                row.originalAmountCent(),
+                row.freightAmountCent(),
+                row.discountAmountCent(),
+                row.freightDiscountCent(),
+                row.payableAmountCent(),
+                row.quoteSnapshotNo(),
+                row.promotionSnapshotNo(),
+                row.payNo(),
+                paymentStatus(row),
+                stringListOf(row.selectedCouponNos()),
+                row.contactName(),
+                row.contactPhone(),
+                row.remark(),
+                context,
+                items,
+                ticketVouchers(row, requireTicketVoucherImage),
+                annualCards(row),
+                row.paidAt(),
+                payExpireAt(row),
+                row.createdAt(),
+                row.updatedAt()
+        );
+    }
+
+    private Map<String, String> enrichAftersaleFailureContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context
+    ) {
+        Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
+        putIfText(enriched, "aftersaleFailureReason", resolveLatestAftersaleFailureReason(row));
+        return enriched;
+    }
+
+    private String resolveLatestAftersaleFailureReason(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return "";
+        }
+        return firstNonBlank(
+                resolveFulfillmentFailureReason(row.orderNo()),
+                resolveStatusEventFailureReason(row.orderNo()),
+                resolveRefundFailureReason(row.orderNo())
+        );
+    }
+
+    private String resolveFulfillmentFailureReason(String orderNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(orderNo, null, null);
+        for (int index = fulfillments.size() - 1; index >= 0; index--) {
+            OrderLifecycleMapper.FulfillmentRow fulfillment = fulfillments.get(index);
+            Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(payload);
+            String failureReason = readableFailureText(
+                    fulfillment.errorMessage(),
+                    textValue(payload.get("description")),
+                    textValue(payload.get("message")),
+                    textValue(payload.get("error")),
+                    textValue(payload.get("detail")),
+                    firstField(fields, "description", "message", "error", "detail", "reason", "msg")
+            );
+            if (StringUtils.hasText(failureReason)) {
+                return failureReason;
+            }
+        }
+        return "";
+    }
+
+    private String resolveStatusEventFailureReason(String orderNo) {
+        OrderLifecycleMapper.StatusEventRow event = lifecycleMapper.findLatestRelevantStatusEvent(orderNo);
+        if (event == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(event.eventPayload());
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        return readableFailureText(
+                textValue(payload.get("error")),
+                textValue(payload.get("issueError")),
+                textValue(payload.get("detail")),
+                textValue(payload.get("message")),
+                textValue(payload.get("remark")),
+                textValue(payload.get("description")),
+                textValue(payload.get("reason")),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(thirdparty, "error", "message", "detail", "reason")
+        );
+    }
+
+    private String resolveRefundFailureReason(String orderNo) {
+        OrderLifecycleMapper.RefundRow refund = lifecycleMapper.findLatestRefund(orderNo);
+        if (refund == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> pay = toTextMap(payload.get("pay"));
+        return readableFailureText(
+                refund.errorMessage(),
+                textValue(payload.get("error")),
+                textValue(payload.get("message")),
+                textValue(payload.get("detail")),
+                firstField(thirdparty, "error", "message", "detail", "reason"),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(pay, "errorMessage", "message", "detail"),
+                refund.reason()
+        );
+    }
+
+    private String readableFailureText(String... candidates) {
+        for (String candidate : candidates) {
+            String normalized = normalizeFailureReason(candidate);
+            if (isReadableFailureReason(normalized)) {
+                return normalized;
+            }
+        }
+        return "";
+    }
+
+    private boolean isReadableFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim();
+        return normalized.length() >= 2 && !normalized.matches("^[A-Z0-9_\\-]+$");
+    }
+
+    private String normalizeFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String normalized = value.trim();
+        for (String prefix : Set.of("下单失败：", "退款失败：")) {
+            String repeated = prefix + prefix;
+            while (normalized.startsWith(repeated)) {
+                normalized = normalized.substring(prefix.length());
+            }
+        }
+        return normalized;
+    }
+
+    private String textValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private String paymentStatus(OrderLifecycleMapper.OrderRow row) {
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        if (List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "AFTER_SALE").contains(orderStatus)
+                || List.of("REQUESTED", "PROCESSING", "PART_REFUNDED").contains(refundStatus)) {
+            return "refunding";
+        }
+        if ("REFUNDED".equals(orderStatus) || "REFUNDED".equals(refundStatus)) {
+            return "refunded";
+        }
+        if (List.of("PAID", "FULFILLING", "WAIT_USE", "FULFILLED", "PART_USED", "USED", "COMPLETED").contains(orderStatus)) {
+            return "paid";
+        }
+        if ("CLOSED".equals(orderStatus) && row.paidAt() != null) {
+            return "paid";
+        }
+        return "unpaid";
+    }
+
+    private Map<String, String> enrichOrderItemImage(
+            String sceneType,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes
+    ) {
+        String existingImageUrl = firstOrderItemImage(attributes);
+        if (StringUtils.hasText(existingImageUrl)) {
+            return fillOrderItemImageAliases(attributes, existingImageUrl);
+        }
+        if (item == null) {
+            return attributes;
+        }
+        String skuId = attributes == null ? "" : firstNonBlank(attributes.get("skuId"));
+        String categoryId = firstNonBlank(item.categoryId());
+        String imageUrl = catalogMapper.findOrderItemImage(
+                firstNonBlank(sceneType).toUpperCase(Locale.ROOT),
+                item.itemId(),
+                skuId,
+                categoryId
+        );
+        if (!StringUtils.hasText(imageUrl)) {
+            return attributes;
+        }
+        return fillOrderItemImageAliases(attributes, imageUrl);
+    }
+
+    private Map<String, String> fillOrderItemImageAliases(Map<String, String> attributes, String imageUrl) {
+        if (!StringUtils.hasText(imageUrl)) {
+            return attributes;
+        }
+        Map<String, String> enriched = new LinkedHashMap<>(attributes == null ? Map.of() : attributes);
+        putIfText(enriched, "imageUrl", imageUrl);
+        putIfText(enriched, "imageSrc", imageUrl);
+        putIfText(enriched, "mainImageUrl", imageUrl);
+        return enriched;
+    }
+
+    private String firstOrderItemImage(Map<String, String> attributes) {
+        if (attributes == null) {
+            return "";
+        }
+        return firstNonBlank(
+                attributes.get("imageUrl"),
+                attributes.get("imageSrc"),
+                attributes.get("mainImageUrl")
+        );
+    }
+
+    private OffsetDateTime payExpireAt(OrderLifecycleMapper.OrderRow row) {
+        return row.createdAt() == null ? null : row.createdAt().plusMinutes(30);
+    }
+
+    private String resolveFulfillmentStatus(OrderLifecycleMapper.OrderRow row) {
+        String fulfillmentStatus = firstNonBlank(row.fulfillmentStatus()).toUpperCase(Locale.ROOT);
+        if (StringUtils.hasText(fulfillmentStatus)) {
+            return fulfillmentStatus;
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        return switch (orderStatus) {
+            case "FULFILLING", "WAIT_USE", "PART_USED" -> "PROCESSING";
+            case "FULFILLED", "USED", "COMPLETED" -> "FULFILLED";
+            case "CANCELED", "CLOSED" -> "CANCELED";
+            case "REFUNDED" -> "REFUNDED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveRefundStatus(OrderLifecycleMapper.OrderRow row) {
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        if (StringUtils.hasText(refundStatus)) {
+            return refundStatus;
+        }
+        return "NONE";
+    }
+
+    private String resolveAftersaleStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow aftersale
+    ) {
+        if (aftersale != null && StringUtils.hasText(aftersale.status())) {
+            return normalizeAuxiliaryStatus(aftersale.status());
+        }
+        String refundStatus = resolveRefundStatus(row);
+        return switch (refundStatus) {
+            case "REQUESTED", "PROCESSING", "PART_REFUNDED" -> "PROCESSING";
+            case "REFUNDED" -> "COMPLETED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveLogisticsStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow logistics
+    ) {
+        if (!"MALL".equalsIgnoreCase(row.sceneType())) {
+            return "NONE";
+        }
+        if (logistics != null && StringUtils.hasText(logistics.status())) {
+            return normalizeAuxiliaryStatus(logistics.status());
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        return switch (orderStatus) {
+            case "FULFILLING", "WAIT_USE", "PART_USED" -> "DELIVERING";
+            case "FULFILLED", "USED", "COMPLETED" -> "SIGNED";
+            default -> "NONE";
+        };
+    }
+
+    private String resolveReviewStatus(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AuxiliaryStatusRow review
+    ) {
+        if (review != null && StringUtils.hasText(review.status())) {
+            return normalizeAuxiliaryStatus(review.status());
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        if ("MALL".equalsIgnoreCase(row.sceneType())
+                && List.of("FULFILLED", "USED", "COMPLETED").contains(orderStatus)) {
+            return "PENDING_REVIEW";
+        }
+        return "NONE";
+    }
+
+    private String resolveCompletedMallReviewStatus(OrderLifecycleMapper.AuxiliaryStatusRow review) {
+        if (review != null && StringUtils.hasText(review.status())) {
+            return normalizeAuxiliaryStatus(review.status());
+        }
+        return "PENDING_REVIEW";
+    }
+
+    private String normalizeAuxiliaryStatus(String status) {
+        if (!StringUtils.hasText(status)) {
+            return "NONE";
+        }
+        return switch (status.trim()) {
+            case "pendingReview" -> "PENDING_REVIEW";
+            case "pendingShipment" -> "PENDING_SHIPMENT";
+            case "inTransit" -> "IN_TRANSIT";
+            default -> status.trim().toUpperCase(Locale.ROOT);
+        };
+    }
+
+    private OffsetDateTime latestUpdatedAt(
+            OffsetDateTime base,
+            OrderLifecycleMapper.AuxiliaryStatusRow aftersale,
+            OrderLifecycleMapper.AuxiliaryStatusRow logistics,
+            OrderLifecycleMapper.AuxiliaryStatusRow review
+    ) {
+        OffsetDateTime latest = base == null ? OffsetDateTime.now() : base;
+        latest = later(latest, aftersale == null ? null : aftersale.updatedAt());
+        latest = later(latest, logistics == null ? null : logistics.updatedAt());
+        latest = later(latest, review == null ? null : review.updatedAt());
+        return latest;
+    }
+
+    private OffsetDateTime later(OffsetDateTime current, OffsetDateTime candidate) {
+        if (candidate == null) {
+            return current;
+        }
+        if (current == null || candidate.isAfter(current)) {
+            return candidate;
+        }
+        return current;
+    }
+
+    private long snapshotVersion(OffsetDateTime updatedAt) {
+        return updatedAt == null ? 0L : Math.max(updatedAt.toInstant().toEpochMilli(), 1L);
+    }
+
+    private List<OrderStatusSnapshotView.TicketVoucherSummary> ticketVoucherSummaries(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"TICKET".equalsIgnoreCase(row.sceneType())) {
+            return List.of();
+        }
+        return ticketVouchers(row, false).stream()
+                .map(voucher -> new OrderStatusSnapshotView.TicketVoucherSummary(
+                        firstNonBlank(textOptional(voucher, "ticketCode").orElse("")),
+                        firstNonBlank(textOptional(voucher, "voucherCode").orElse("")),
+                        firstNonBlank(textOptional(voucher, "ticketStatus").orElse("NONE")).toUpperCase(Locale.ROOT),
+                        intValue(voucher.get("usedNum")),
+                        intValue(voucher.get("totalNum"))
+                ))
+                .toList();
+    }
+
+    private int intValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+
+    private OrderView loadOrderForCreateResponse(String userId, String orderNo, boolean ticketPaymentBypassed) {
+        if (!ticketPaymentBypassed) {
+            return loadOrder(userId, orderNo, false);
+        }
+        try {
+            return loadOrder(userId, orderNo, true);
+        } catch (BizException exception) {
+            if (!List.of("ORDER_ZHIYOUBAO_CODE_IMAGE_UNAVAILABLE", "ORDER_TICKET_VOUCHER_NOT_FOUND")
+                    .contains(exception.code())) {
+                throw exception;
+            }
+            log.warn("order.ticket.voucher.image.unavailable orderNo={} code={} message={}",
+                    orderNo, exception.code(), exception.getMessage());
+            return loadOrder(userId, orderNo, false);
+        }
+    }
+
+    private Map<String, Object> promotionItem(OrderSubmitItem item) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("lineNo", item.lineNo());
+        payload.put("itemId", item.itemId());
+        payload.put("itemType", item.itemType());
+        payload.put("itemName", item.itemName());
+        payload.put("categoryId", item.categoryId());
+        payload.put("brandId", item.brandId());
+        payload.put("unitPriceCent", item.unitPriceCent());
+        payload.put("quantity", item.quantity());
+        payload.put("attributes", item.attributes() == null ? Map.of() : item.attributes());
+        return payload;
+    }
+
+    private OrderConfirmResponse withPromotionSnapshot(OrderConfirmResponse confirmation, String promotionSnapshotNo) {
+        Map<String, Object> lockAwareQuote = new LinkedHashMap<>(confirmation.promotionQuote());
+        lockAwareQuote.put("promotionSnapshotNo", promotionSnapshotNo);
+        return new OrderConfirmResponse(
+                confirmation.sceneType(),
+                confirmation.channel(),
+                confirmation.paymentChannel(),
+                confirmation.items(),
+                confirmation.originalAmountCent(),
+                confirmation.freightAmountCent(),
+                confirmation.discountAmountCent(),
+                confirmation.freightDiscountCent(),
+                confirmation.payableAmountCent(),
+                confirmation.quoteSnapshotNo(),
+                lockAwareQuote,
+                confirmation.context(),
+                confirmation.warnings(),
+                confirmation.confirmedAt()
+        );
+    }
+
+    private void validateTicketZhiyoubaoGoodsCodes(PreparedOrder prepared) {
+        validateTicketZhiyoubaoGoodsCodes(prepared.sceneType(), prepared.confirmation().items());
+    }
+
+    private void validateTicketZhiyoubaoGoodsCodes(String sceneType, List<OrderSubmitItem> items) {
+        if (!"TICKET".equals(sceneType)) {
+            return;
+        }
+        for (OrderSubmitItem item : items) {
+            if (isLocalFastPassItem(item) || isAnnualCardItem(item)) {
+                continue;
+            }
+            Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+            String goodsCode = firstNonBlank(
+                    attributes.get("zhiyoubaoGoodsCode"),
+                    attributes.get("goodsCode"),
+                    attributes.get("externalGoodsCode")
+            );
+            if (!StringUtils.hasText(goodsCode)) {
+                throw new BizException(
+                        "ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                        "票务商品未配置智游宝商品编码：" + item.itemName()
+                );
+            }
+        }
+    }
+
+    private boolean useLocalFastPassFulfillmentRows(List<OrderLifecycleMapper.OrderItemRow> items) {
+        return !items.isEmpty() && items.stream().allMatch(this::isLocalFastPassItem);
+    }
+
+    private boolean useLocalFastPassFulfillmentItems(List<OrderSubmitItem> items) {
+        return !items.isEmpty() && items.stream().allMatch(this::isLocalFastPassItem);
+    }
+
+    private boolean isLocalFastPassItem(OrderLifecycleMapper.OrderItemRow item) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        return "LOCAL_FAST_PASS_VOUCHER".equals(attributes.get("fulfillmentType"))
+                || isFastPassCategory(item.categoryId())
+                || isFastPassCategory(attributes.get("productType"))
+                || isFastPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isLocalFastPassItem(OrderSubmitItem item) {
+        Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+        return "LOCAL_FAST_PASS_VOUCHER".equals(attributes.get("fulfillmentType"))
+                || isFastPassCategory(item.categoryId())
+                || isFastPassCategory(attributes.get("productType"))
+                || isFastPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isAnnualCardItem(OrderLifecycleMapper.OrderItemRow item) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
+                || isAnnualPassCategory(attributes.get("productType"))
+                || isAnnualPassCategory(item.categoryId())
+                || isAnnualPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isAnnualCardItem(OrderSubmitItem item) {
+        Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+        return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
+                || isAnnualPassCategory(attributes.get("productType"))
+                || isAnnualPassCategory(item.categoryId())
+                || isAnnualPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isFastPassCategory(String categoryId) {
+        String normalized = normalizeBlank(categoryId);
+        if (normalized == null) {
+            return false;
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        return "fastpass".equals(lower) || "fast_pass".equals(lower) || "fast-pass".equals(lower);
+    }
+
+    private boolean isAnnualPassCategory(String categoryId) {
+        String normalized = normalizeBlank(categoryId);
+        if (normalized == null) {
+            return false;
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
+    }
+
+    private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
+        String orderStatus = normalizeBlank(row.orderStatus());
+        String refundStatus = normalizeBlank(row.refundStatus());
+        return (orderStatus != null
+                && List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "REFUNDED", "AFTER_SALE")
+                .contains(orderStatus))
+                || (refundStatus != null
+                && List.of("REQUESTED", "PROCESSING", "PART_REFUNDED", "REFUNDED")
+                .contains(refundStatus));
+    }
+
+    private boolean isLatePaidBeforeClose(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message
+    ) {
+        if (!List.of("CLOSED", "CANCELED").contains(row.orderStatus())) {
+            return false;
+        }
+        if (message.paidAt() == null || row.updatedAt() == null) {
+            return false;
+        }
+        return !message.paidAt().isAfter(row.updatedAt());
+    }
+
+    private void ensureOwned(OrderLifecycleMapper.OrderRow row, String userId) {
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        if (!Objects.equals(row.userId(), required(userId, "userId"))) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+    }
+
+    private void ensureStock(OrderCatalogMapper.CatalogItemRow row, int quantity) {
+        if (row.availableStock() < quantity) {
+            throw new BizException("ORDER_STOCK_NOT_ENOUGH", "库存不足：" + row.itemName());
+        }
+    }
+
+    private void ensureTicketDailySaleWindow(OrderCatalogMapper.CatalogItemRow row) {
+        String startText = firstNonBlank(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String endText = firstNonBlank(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime endTime = parseDailySaleTime(endText, DEFAULT_DAILY_SALE_END_TIME);
+        if (!startTime.isBefore(endTime)) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
+        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        if (now.isBefore(startTime) || !now.isBefore(endTime)) {
+            throw new BizException(
+                    "ORDER_TICKET_DAILY_SALE_TIME_CLOSED",
+                    "当前不在每日售卖时间段内：" + startText + "-" + endText
+            );
+        }
+    }
+
+    private LocalTime parseDailySaleTime(String value, String defaultValue) {
+        try {
+            return LocalTime.parse(firstNonBlank(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
+    }
+
+    private int positiveQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new BizException("ORDER_QUANTITY_INVALID", "购买数量必须大于 0");
+        }
+        return quantity;
+    }
+
+    private LocalDate localDate(String value, String message) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ORDER_DATE_INVALID", message);
+        }
+        return LocalDate.parse(value.trim());
+    }
+
+    private String firstText(Map<String, String> first, Map<String, String> second, String... keys) {
+        for (String key : keys) {
+            String value = first == null ? null : first.get(key);
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+            value = second == null ? null : second.get(key);
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, String> attributesOf(String json) {
+        if (!StringUtils.hasText(json)) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            Map<String, Object> raw = objectMapper.readValue(json, OBJECT_MAP_TYPE);
+            Map<String, String> converted = new LinkedHashMap<>();
+            raw.forEach((key, value) -> converted.put(key, value == null ? null : String.valueOf(value)));
+            return converted;
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+        }
+    }
+
+    private List<String> stringListOf(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            List<String> values = objectMapper.readValue(json, STRING_LIST_TYPE);
+            if (values == null || values.isEmpty()) {
+                return List.of();
+            }
+            return values.stream()
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .toList();
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
+        }
+    }
+
+    private String valueFromContext(OrderLifecycleMapper.OrderRow row, String key, String defaultValue) {
+        return Optional.ofNullable(attributesOf(row.contextPayload()).get(key))
+                .filter(StringUtils::hasText)
+                .orElse(defaultValue);
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private String limited(String value, int maxLength) {
+        String text = value == null ? "" : value;
+        return text.length() <= maxLength ? text : text.substring(0, maxLength);
+    }
+
+    private BigDecimal yuan(long amountCent) {
+        return BigDecimal.valueOf(amountCent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    private String normalizeSceneType(OrderSceneType sceneType) {
+        if (sceneType == null) {
+            throw new BizException("ORDER_FIELD_REQUIRED", "sceneType 不能为空");
+        }
+        return sceneType.name();
+    }
+
+    private String normalizeSceneType(String sceneType) {
+        String normalized = required(sceneType, "sceneType").toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "TICKET", "MALL", "HOTEL", "DINING" -> normalized;
+            default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + normalized);
+        };
+    }
+
+    private String normalizeListSceneType(String sceneType) {
+        if (!StringUtils.hasText(sceneType)) {
+            return "ALL";
+        }
+        String normalized = sceneType.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "ALL", "TICKET", "MALL", "HOTEL", "DINING" -> normalized;
+            default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + normalized);
+        };
+    }
+
+    private int resolvePage(int page) {
+        return Math.max(1, page);
+    }
+
+    private int resolvePageSize(int pageSize) {
+        return Math.max(1, Math.min(pageSize, 100));
+    }
+
+    private int toCount(long value) {
+        return Math.toIntExact(Math.max(0L, value));
+    }
+
+    private String normalizeDefault(String value, String defaultValue) {
+        return StringUtils.hasText(value) ? value.trim().toUpperCase(Locale.ROOT) : defaultValue;
+    }
+
+    private String normalizeBlank(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String required(String value, String fieldName) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ORDER_FIELD_REQUIRED", fieldName + " 不能为空");
+        }
+        return value.trim();
+    }
+
+    private String reason(String value) {
+        return StringUtils.hasText(value) ? value.trim() : "USER_REQUEST";
+    }
+
+    private long number(Map<String, Object> data, String key) {
+        Object value = data.get(key);
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        throw new BizException("ORDER_PROMOTION_RESPONSE_INVALID", "促销响应缺少字段：" + key);
+    }
+
+    private long numberOrDefault(Map<String, Object> data, String key, long defaultValue) {
+        Object value = data.get(key);
+        return value instanceof Number number ? number.longValue() : defaultValue;
+    }
+
+    private String text(Map<String, Object> data, String key) {
+        return textOptional(data, key)
+                .orElseThrow(() -> new BizException("ORDER_PROMOTION_RESPONSE_INVALID", "响应缺少字段：" + key));
+    }
+
+    private Optional<String> textOptional(Map<String, Object> data, String key) {
+        Object value = data == null ? null : data.get(key);
+        return value == null || !StringUtils.hasText(String.valueOf(value))
+                ? Optional.empty()
+                : Optional.of(String.valueOf(value));
+    }
+
+    private <T> T requireOk(ApiResponse<T> response, String code) {
+        if (response == null || !response.success()) {
+            throw new BizException(code, response == null ? "内部服务调用失败" : response.message());
+        }
+        return response.data();
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            throw new BizException("ORDER_JSON_WRITE_FAILED", "订单 JSON 字段序列化失败");
+        }
+    }
+
+    private Map<String, Object> jsonPayload(Object... entries) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        for (int index = 0; index < entries.length; index += 2) {
+            payload.put(String.valueOf(entries[index]), entries[index + 1]);
+        }
+        return payload;
+    }
+
+    private String nextOrderNo(String sceneType) {
+        String prefix = switch (sceneType) {
+            case "TICKET" -> "TKT";
+            case "MALL" -> "MAL";
+            case "HOTEL" -> "HTL";
+            default -> "ORD";
+        };
+        return nextBusinessNo(prefix);
+    }
+
+    private String nextBusinessNo(String prefix) {
+        String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        return prefix + date + random;
+    }
+
+    private record PreparedOrder(
+            String sceneType,
+            String channel,
+            String paymentChannel,
+            OrderUnifiedRequest request,
+            OrderConfirmResponse confirmation,
+            List<PreparedInventoryLock> locks
+    ) {
+    }
+
+    private record PreparedInventoryLock(
+            String lineNo,
+            String itemId,
+            String skuId,
+            String inventoryKey,
+            LocalDate inventoryDate,
+            int quantity
+    ) {
+    }
+
+    private record StatusTransition(
+            String orderStatus,
+            String fulfillmentStatus,
+            String orderFulfillmentStatus,
+            String refundStatus,
+            OffsetDateTime canceledAt
+    ) {
+    }
+}

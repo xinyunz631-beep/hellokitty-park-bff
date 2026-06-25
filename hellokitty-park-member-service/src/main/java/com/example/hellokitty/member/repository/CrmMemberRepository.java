@@ -1,0 +1,1724 @@
+package com.example.hellokitty.member.repository;
+
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.crm.CrmMemberAddressView;
+import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
+import com.example.hellokitty.common.crm.CrmMemberBenefitView;
+import com.example.hellokitty.common.crm.CrmMemberCodeView;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
+import com.example.hellokitty.common.crm.CrmMemberFavoriteView;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberGrowthLevelView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthMemberView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRecordView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthRuleSectionView;
+import com.example.hellokitty.common.crm.CrmMemberGrowthView;
+import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
+import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.redis.CrmRedisKeys;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * CRM 会员中心仓库，查询顺序固定为 Redis -> PostgreSQL。
+ */
+@Repository
+public class CrmMemberRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(CrmMemberRepository.class);
+
+    private static final Duration CACHE_TTL = Duration.ofMinutes(15);
+
+    private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
+
+    private static final String MEMBER_CODE_TOKEN_PREFIX = "MEMBER_CODE_TOKEN:";
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static final TypeReference<List<CrmMemberLevelRuleView>> LEVEL_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<CrmMemberBenefitView>> BENEFIT_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<CrmMemberAddressView>> ADDRESS_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<CrmMemberFavoriteView>> FAVORITE_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final JdbcTemplate jdbcTemplate;
+
+    private final StringRedisTemplate redisTemplate;
+
+    private final ObjectMapper objectMapper;
+
+    public CrmMemberRepository(JdbcTemplate jdbcTemplate, StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    public CrmMemberProfileView findOrCreateProfile(CrmMemberIdentity identity) {
+        String platform = normalizePlatform(identity.platform());
+        String appId = normalizeText(identity.appId(), "appId");
+        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
+        String redisKey = CrmRedisKeys.memberProfile(platform, appId, externalUserId);
+
+        Optional<CrmMemberProfileView> cached = readOne(redisKey, CrmMemberProfileView.class);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        Optional<CrmMemberProfileView> loaded = loadProfile(platform, appId, externalUserId);
+        if (loaded.isPresent()) {
+            writeOne(redisKey, loaded.get());
+            return loaded.get();
+        }
+
+        String memberNo = "MBR_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_profile (
+                            member_no, platform, app_id, external_user_id, nick_name, avatar_url,
+                            level_code, growth_value, status, created_at, updated_at, deleted, version
+                        )
+                        VALUES (?, ?, ?, ?, '微信用户', '', 'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                        ON CONFLICT (platform, app_id, external_user_id) DO NOTHING
+                        """,
+                memberNo,
+                platform,
+                appId,
+                externalUserId
+        );
+        CrmMemberProfileView profile = loadProfile(platform, appId, externalUserId)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_PROFILE_CREATE_FAILED", "创建会员档案失败"));
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+                        VALUES (?, 0, 5, 0)
+                        ON CONFLICT (member_no) DO NOTHING
+                        """,
+                profile.memberNo()
+        );
+        profile = loadProfile(platform, appId, externalUserId)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_PROFILE_CREATE_FAILED", "创建会员档案失败"));
+        writeOne(redisKey, profile);
+        return profile;
+    }
+
+    public Optional<CrmMemberProfileView> findProfile(CrmMemberIdentity identity) {
+        String platform = normalizePlatform(identity.platform());
+        String appId = normalizeText(identity.appId(), "appId");
+        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
+        String redisKey = CrmRedisKeys.memberProfile(platform, appId, externalUserId);
+
+        Optional<CrmMemberProfileView> cached = readOne(redisKey, CrmMemberProfileView.class);
+        if (cached.isPresent()) {
+            return cached;
+        }
+
+        Optional<CrmMemberProfileView> loaded = loadProfile(platform, appId, externalUserId);
+        loaded.ifPresent(profile -> writeOne(redisKey, profile));
+        return loaded;
+    }
+
+    public CrmMemberProfileView updateProfile(CrmMemberIdentity identity, CrmMemberProfileUpdateRequest request) {
+        CrmMemberProfileView current = findOrCreateProfile(identity);
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET nick_name = COALESCE(?, nick_name),
+                               avatar_url = COALESCE(?, avatar_url),
+                               phone = COALESCE(?, phone),
+                               id_card_no = COALESCE(?, id_card_no),
+                               birthday = COALESCE(?, birthday),
+                               gender = COALESCE(?, gender),
+                               region_code = COALESCE(?, region_code),
+                               region_name = COALESCE(?, region_name),
+                               car_plate_no = COALESCE(?, car_plate_no),
+                               online_store_url = COALESCE(?, online_store_url),
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                        """,
+                blankToNull(request.nickName()),
+                blankToNull(request.avatarUrl()),
+                blankToNull(request.phone()),
+                blankToNull(request.idCardNo()),
+                request.birthday(),
+                normalizeNullableGender(request.gender()),
+                blankToNull(request.regionCode()),
+                blankToNull(request.regionName()),
+                blankToNull(request.carPlateNo()),
+                blankToNull(request.onlineStoreUrl()),
+                current.memberNo()
+        );
+        evictProfile(identity);
+        return findOrCreateProfile(identity);
+    }
+
+    public List<CrmMemberLevelRuleView> findActiveLevels() {
+        return findActiveLevels(null, null);
+    }
+
+    public List<CrmMemberLevelRuleView> findActiveLevels(String memberSchemeId, String fallbackLevelCode) {
+        List<CrmMemberLevelRuleView> levels = loadAllActiveLevels();
+        Set<String> schemeLevelCodes = schemeLevelCodes(memberSchemeId, fallbackLevelCode);
+        if (schemeLevelCodes.isEmpty()) {
+            return levels;
+        }
+        return levels.stream()
+                .filter(level -> schemeLevelCodes.contains(level.levelCode()))
+                .toList();
+    }
+
+    private List<CrmMemberLevelRuleView> loadAllActiveLevels() {
+        String redisKey = CrmRedisKeys.levelActiveList();
+        Optional<List<CrmMemberLevelRuleView>> cached = readList(redisKey, LEVEL_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<CrmMemberLevelRuleView> levels = jdbcTemplate.query(
+                """
+                        SELECT level_code, level_name, level_no, growth_threshold, badge_color, icon_url,
+                               sort_order, status, description, created_at, updated_at
+                          FROM crm_member_level_rule
+                         WHERE status = 'ENABLED'
+                           AND deleted = FALSE
+                         ORDER BY level_no ASC
+                        """,
+                this::mapLevel
+        );
+        writeList(redisKey, levels);
+        return levels;
+    }
+
+    public List<CrmMemberBenefitView> findActiveBenefits(String levelCode) {
+        return findActiveBenefits(null, levelCode);
+    }
+
+    public List<CrmMemberBenefitView> findActiveBenefits(String memberSchemeId, String levelCode) {
+        String normalizedLevelCode = normalizeCode(levelCode, "levelCode");
+        Set<String> schemeLevelCodes = schemeLevelCodes(memberSchemeId, normalizedLevelCode);
+        if (!schemeLevelCodes.isEmpty() && !schemeLevelCodes.contains(normalizedLevelCode)) {
+            return List.of();
+        }
+        String redisKey = CrmRedisKeys.benefitActiveList(normalizedLevelCode);
+        Optional<List<CrmMemberBenefitView>> cached = readList(redisKey, BENEFIT_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<CrmMemberBenefitView> benefits = jdbcTemplate.query(
+                """
+                        SELECT benefit_no, level_code, benefit_type, benefit_title, benefit_summary, icon_url,
+                               highlight_text, sort_order, status, start_at, end_at, description, created_at, updated_at
+                          FROM crm_member_benefit
+                         WHERE level_code = ?
+                           AND status = 'ENABLED'
+                           AND deleted = FALSE
+                           AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
+                           AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)
+                         ORDER BY sort_order DESC, id DESC
+                        """,
+                this::mapBenefit,
+                normalizedLevelCode
+        );
+        writeList(redisKey, benefits);
+        return benefits;
+    }
+
+    public CrmMemberGrowthView growth(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
+        List<CrmMemberGrowthRecordView> growthRecords = growthRecords(profile.memberNo(), 20);
+        return new CrmMemberGrowthView(
+                "",
+                blankToNull(profile.avatarUrl()),
+                new CrmMemberGrowthMemberView(profile.levelCode(), profile.growthValue()),
+                mapGrowthLevels(levels),
+                buildGrowthRuleIntro(profile, levels),
+                buildGrowthRuleSections(levels),
+                growthRecords
+        );
+    }
+
+    public List<CrmMemberGrowthRecordView> growthRecords(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        return growthRecords(profile.memberNo(), 100);
+    }
+
+    public List<CrmMemberAddressView> findAddresses(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        String redisKey = CrmRedisKeys.memberAddresses(profile.memberNo());
+        Optional<List<CrmMemberAddressView>> cached = readList(redisKey, ADDRESS_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<CrmMemberAddressView> addresses = jdbcTemplate.query(
+                """
+                        SELECT address_no, member_no, contact_name, phone, province_code, province_name,
+                               city_code, city_name, district_code, district_name, detail_address,
+                               default_address, status, created_at, updated_at
+                          FROM crm_member_address
+                         WHERE member_no = ?
+                           AND status = 'ENABLED'
+                           AND deleted = FALSE
+                         ORDER BY default_address DESC, id DESC
+                        """,
+                this::mapAddress,
+                profile.memberNo()
+        );
+        writeList(redisKey, addresses);
+        return addresses;
+    }
+
+    public List<CrmMemberFavoriteView> findFavorites(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        String redisKey = CrmRedisKeys.memberFavorites(profile.memberNo());
+        Optional<List<CrmMemberFavoriteView>> cached = readList(redisKey, FAVORITE_LIST_TYPE);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<CrmMemberFavoriteView> favorites = jdbcTemplate.query(
+                """
+                        SELECT favorite_no, member_no, product_id, product_title, product_image_url,
+                               status, created_at, updated_at
+                          FROM crm_member_favorite_product
+                         WHERE member_no = ?
+                           AND status = 'ENABLED'
+                           AND deleted = FALSE
+                         ORDER BY updated_at DESC, id DESC
+                        """,
+                this::mapFavorite,
+                profile.memberNo()
+        );
+        writeList(redisKey, favorites);
+        return favorites;
+    }
+
+    public CrmMemberAddressView saveAddress(CrmMemberAddressSaveRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        CrmMemberAddressUpdateRequest address = request.address();
+        String addressNo = StringUtils.hasText(address.addressNo())
+                ? address.addressNo().trim()
+                : "ADDR_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        boolean shouldDefault = address.defaultAddress() || findAddresses(request.identity()).isEmpty();
+
+        if (shouldDefault) {
+            clearDefaultAddress(profile.memberNo());
+        }
+
+        if (StringUtils.hasText(address.addressNo())) {
+            ensureAddressBelongs(profile.memberNo(), addressNo);
+            jdbcTemplate.update(
+                    """
+                            UPDATE crm_member_address
+                               SET contact_name = ?,
+                                   phone = ?,
+                                   province_code = ?,
+                                   province_name = ?,
+                                   city_code = ?,
+                                   city_name = ?,
+                                   district_code = ?,
+                                   district_name = ?,
+                                   detail_address = ?,
+                                   default_address = ?,
+                                   status = 'ENABLED',
+                                   updated_at = CURRENT_TIMESTAMP,
+                                   version = version + 1
+                             WHERE member_no = ?
+                               AND address_no = ?
+                               AND deleted = FALSE
+                            """,
+                    normalizeText(address.contactName(), "contactName"),
+                    normalizeText(address.phone(), "phone"),
+                    blankToNull(address.provinceCode()),
+                    blankToNull(address.provinceName()),
+                    blankToNull(address.cityCode()),
+                    blankToNull(address.cityName()),
+                    blankToNull(address.districtCode()),
+                    blankToNull(address.districtName()),
+                    normalizeText(address.detailAddress(), "detailAddress"),
+                    shouldDefault,
+                    profile.memberNo(),
+                    addressNo
+            );
+        } else {
+            jdbcTemplate.update(
+                    """
+                            INSERT INTO crm_member_address (
+                                address_no, member_no, contact_name, phone, province_code, province_name,
+                                city_code, city_name, district_code, district_name, detail_address,
+                                default_address, status, created_at, updated_at, deleted, version
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                            """,
+                    addressNo,
+                    profile.memberNo(),
+                    normalizeText(address.contactName(), "contactName"),
+                    normalizeText(address.phone(), "phone"),
+                    blankToNull(address.provinceCode()),
+                    blankToNull(address.provinceName()),
+                    blankToNull(address.cityCode()),
+                    blankToNull(address.cityName()),
+                    blankToNull(address.districtCode()),
+                    blankToNull(address.districtName()),
+                    normalizeText(address.detailAddress(), "detailAddress"),
+                    shouldDefault
+            );
+        }
+
+        evictAddresses(profile.memberNo());
+        return loadAddress(profile.memberNo(), addressNo)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_ADDRESS_SAVE_FAILED", "保存地址失败"));
+    }
+
+    public CrmMemberFavoriteView saveFavorite(CrmMemberFavoriteSaveRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String memberNo = profile.memberNo();
+        String productId = normalizeText(request.productId(), "productId");
+        String productTitle = normalizeText(request.productTitle(), "productTitle");
+        String productImageUrl = blankToNull(request.productImageUrl());
+        String favoriteNo = "FAV_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_favorite_product (
+                            favorite_no, member_no, product_id, product_title, product_image_url,
+                            status, created_at, updated_at, deleted, version
+                        )
+                        VALUES (?, ?, ?, ?, ?, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                        ON CONFLICT (member_no, product_id) DO UPDATE
+                           SET product_title = EXCLUDED.product_title,
+                               product_image_url = EXCLUDED.product_image_url,
+                               status = 'ENABLED',
+                               deleted = FALSE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_member_favorite_product.version + 1
+                        """,
+                favoriteNo,
+                memberNo,
+                productId,
+                productTitle,
+                productImageUrl
+        );
+        refreshFavoriteCount(memberNo);
+        evictFavorites(memberNo);
+        evictProfile(request.identity());
+        return loadFavorite(memberNo, productId)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_FAVORITE_SAVE_FAILED", "保存收藏失败"));
+    }
+
+    public void deleteAddress(CrmMemberAddressActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        ensureAddressBelongs(profile.memberNo(), request.addressNo());
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET deleted = TRUE,
+                               status = 'DISABLED',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND address_no = ?
+                           AND deleted = FALSE
+                        """,
+                profile.memberNo(),
+                request.addressNo().trim()
+        );
+        evictAddresses(profile.memberNo());
+    }
+
+    public void deleteFavorite(CrmMemberFavoriteActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String memberNo = profile.memberNo();
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_favorite_product
+                           SET deleted = TRUE,
+                               status = 'DISABLED',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND product_id = ?
+                           AND deleted = FALSE
+                           AND status = 'ENABLED'
+                        """,
+                memberNo,
+                normalizeText(request.productId(), "productId")
+        );
+        refreshFavoriteCount(memberNo);
+        evictFavorites(memberNo);
+        evictProfile(request.identity());
+    }
+
+    public CrmMemberAddressView setDefaultAddress(CrmMemberAddressActionRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String addressNo = request.addressNo().trim();
+        ensureAddressBelongs(profile.memberNo(), addressNo);
+        clearDefaultAddress(profile.memberNo());
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET default_address = TRUE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND address_no = ?
+                           AND deleted = FALSE
+                        """,
+                profile.memberNo(),
+                addressNo
+        );
+        evictAddresses(profile.memberNo());
+        return loadAddress(profile.memberNo(), addressNo)
+                .orElseThrow(() -> new BizException("CRM_MEMBER_ADDRESS_NOT_FOUND", "地址不存在"));
+    }
+
+    public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withNano(0);
+        OffsetDateTime slotStart = resolveMemberCodeSlotStart(now);
+        String expectedQrContent = buildMemberCodeToken(profile.memberNo(), slotStart);
+        String redisKey = CrmRedisKeys.memberCode(profile.memberNo());
+        Optional<CrmMemberCodeView> cached = readOne(redisKey, CrmMemberCodeView.class);
+        if (cached.isPresent()
+                && expectedQrContent.equals(cached.get().qrContent())
+                && cached.get().updatedAt() != null
+                && !cached.get().updatedAt().isBefore(slotStart)) {
+            return cached.get();
+        }
+
+        Optional<LegacyBindRow> legacyBind = loadLegacyBind(profile.memberNo());
+        CrmMemberCodeView view = new CrmMemberCodeView(
+                profile.memberNo(),
+                expectedQrContent,
+                legacyBind.isPresent(),
+                legacyBind.map(LegacyBindRow::legacyMemberNo).orElse(null),
+                slotStart
+        );
+        writeOne(redisKey, view, resolveMemberCodeCacheTtl(now, slotStart));
+        return view;
+    }
+
+    public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
+        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
+        String phone = normalizeText(request.phone(), "phone");
+        String legacyMemberNo = "LEGACY_" + phone.replaceAll("\\D", "");
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_legacy_member_bind (
+                            member_no, phone, legacy_member_no, bind_status, created_at, updated_at, version
+                        )
+                        VALUES (?, ?, ?, 'BOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET phone = EXCLUDED.phone,
+                               legacy_member_no = EXCLUDED.legacy_member_no,
+                               bind_status = 'BOUND',
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_legacy_member_bind.version + 1
+                        """,
+                profile.memberNo(),
+                phone,
+                legacyMemberNo
+        );
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET phone = COALESCE(phone, ?),
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                        """,
+                phone,
+                profile.memberNo()
+        );
+        evictProfile(request.identity());
+        redisTemplate.delete(CrmRedisKeys.memberCode(profile.memberNo()));
+        redisTemplate.delete(CrmRedisKeys.legacyBind(profile.memberNo()));
+        return new CrmLegacyMemberBindView(
+                profile.memberNo(),
+                legacyMemberNo,
+                phone,
+                true,
+                "绑定成功",
+                OffsetDateTime.now()
+        );
+    }
+
+    public Map<String, Object> kcoinBalance(CrmMemberIdentity identity) {
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        KcoinBalanceRow balance = loadKcoinBalanceForUpdate(profile.memberNo(), false);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("memberNo", profile.memberNo());
+        view.put("pointsBalance", balance.pointsBalance());
+        view.put("availablePoints", Math.max(0L, balance.pointsBalance() - balance.frozenPoints()));
+        view.put("frozenPoints", balance.frozenPoints());
+        view.put("updatedAt", balance.updatedAt());
+        return view;
+    }
+
+    public PageResult<Map<String, Object>> kcoinLedgers(Map<String, Object> request) {
+        Map<String, Object> payload = request == null ? Map.of() : request;
+        CrmMemberProfileView profile = findOrCreateProfile(identityFrom(payload.get("identity")));
+        int page = Math.max(1, intValue(payload.get("page"), 1));
+        int pageSize = Math.min(Math.max(1, intValue(payload.get("pageSize"), 20)), 200);
+        String bizType = blankToNull(stringValue(payload.get("bizType")));
+        long total = jdbcTemplate.queryForObject(
+                """
+                        SELECT COUNT(*)
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND (? IS NULL OR biz_type = ?)
+                        """,
+                Long.class,
+                profile.memberNo(),
+                bizType,
+                bizType
+        );
+        List<Map<String, Object>> list = jdbcTemplate.query(
+                """
+                        SELECT record_id, biz_type, biz_no, title, COALESCE(points_value, 0) AS points_value,
+                               change_type, COALESCE(balance_after, 0) AS balance_after,
+                               occurred_at, remark
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND (? IS NULL OR biz_type = ?)
+                         ORDER BY occurred_at DESC, id DESC
+                         LIMIT ? OFFSET ?
+                        """,
+                (rs, rowNum) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    long pointsDelta = rs.getLong("points_value");
+                    row.put("ledgerNo", rs.getString("record_id"));
+                    row.put("bizType", rs.getString("biz_type"));
+                    row.put("pointsDelta", pointsDelta);
+                    row.put("beforeBalance", rs.getLong("balance_after") - pointsDelta);
+                    row.put("afterBalance", rs.getLong("balance_after"));
+                    row.put("relatedNo", rs.getString("biz_no"));
+                    row.put("title", rs.getString("title"));
+                    row.put("changeType", rs.getString("change_type"));
+                    row.put("remark", rs.getString("remark"));
+                    row.put("createdAt", rs.getObject("occurred_at", OffsetDateTime.class));
+                    return row;
+                },
+                profile.memberNo(),
+                bizType,
+                bizType,
+                pageSize,
+                (page - 1) * pageSize
+        );
+        return new PageResult<>(total, list, page, pageSize);
+    }
+
+    public Map<String, Object> kcoinExchange(Map<String, Object> request) {
+        Map<String, Object> payload = request == null ? Map.of() : request;
+        CrmMemberIdentity identity = identityFrom(payload.get("identity"));
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        String memberNo = profile.memberNo();
+        String itemNo = normalizeText(stringValue(payload.get("itemNo")), "itemNo");
+        int quantity = Math.max(1, intValue(payload.get("quantity"), 1));
+        String idempotencyKey = blankToNull(stringValue(payload.get("idempotencyKey")));
+        Optional<Map<String, Object>> idempotent = findKcoinExchange(memberNo, idempotencyKey);
+        if (idempotent.isPresent()) {
+            return idempotent.get();
+        }
+
+        KcoinItemRow item = lockKcoinItem(itemNo);
+        Map<String, Object> extraPayload = readExtraPayload(item.extraPayload());
+        String couponTemplateId = firstText(
+                stringValue(payload.get("couponTemplateId")),
+                stringValue(extraPayload.get("couponTemplateId")),
+                stringValue(extraPayload.get("exchangeCouponTemplateId"))
+        );
+        if (!StringUtils.hasText(couponTemplateId)) {
+            throw new BizException("COUPON_EXCHANGE_CODE_INVALID", "兑换商品未配置发放券模板");
+        }
+        int couponQuantity = Math.max(1, intValue(firstNonNull(
+                payload.get("couponQuantity"),
+                extraPayload.get("couponQuantity"),
+                extraPayload.get("exchangeCouponQuantity")
+        ), 1));
+        long pointsCost = Math.max(0L, item.pointsCost()) * quantity;
+        KcoinBalanceRow balance = loadKcoinBalanceForUpdate(memberNo, true);
+        long beforeBalance = balance.pointsBalance();
+        if (beforeBalance < pointsCost) {
+            throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
+        }
+        if (item.stockAvailable() != null && item.stockAvailable() < quantity) {
+            throw new BizException("COUPON_STOCK_NOT_ENOUGH", "兑换商品库存不足");
+        }
+
+        String exchangeNo = "KEX_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase();
+        String bizNo = firstText(idempotencyKey, exchangeNo);
+        int updatedBalance = jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET points_balance = COALESCE(points_balance, 0) - ?,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND COALESCE(points_balance, 0) >= ?
+                        """,
+                pointsCost,
+                memberNo,
+                pointsCost
+        );
+        if (updatedBalance <= 0) {
+            throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
+        }
+        if (item.stockAvailable() != null) {
+            int updatedStock = jdbcTemplate.update(
+                    """
+                            UPDATE crm_entry_config_item
+                               SET stock_available = stock_available - ?,
+                                   exchanged_count = COALESCE(exchanged_count, 0) + ?,
+                                   updated_at = CURRENT_TIMESTAMP,
+                                   version = version + 1
+                             WHERE item_no = ?
+                               AND deleted = FALSE
+                               AND stock_available >= ?
+                            """,
+                    quantity,
+                    quantity,
+                    itemNo,
+                    quantity
+            );
+            if (updatedStock <= 0) {
+                throw new BizException("COUPON_STOCK_NOT_ENOUGH", "兑换商品库存不足");
+            }
+        }
+
+        long afterBalance = beforeBalance - pointsCost;
+        String sceneType = promotionSceneTypeForWrite(firstText(
+                stringValue(payload.get("sceneType")),
+                stringValue(payload.get("businessType")),
+                stringValue(extraPayload.get("sceneType")),
+                stringValue(extraPayload.get("businessType"))
+        ));
+        OffsetDateTime expiredAt = parseOptionalTime(firstText(
+                stringValue(payload.get("expiredAt")),
+                stringValue(payload.get("validEndAt")),
+                stringValue(payload.get("endAt")),
+                stringValue(extraPayload.get("expiredAt")),
+                stringValue(extraPayload.get("validEndAt")),
+                stringValue(extraPayload.get("endAt"))
+        ));
+        List<String> couponNos = issueKcoinCoupons(
+                memberNo,
+                identity.externalUserId(),
+                item,
+                couponTemplateId,
+                sceneType,
+                expiredAt,
+                quantity * couponQuantity,
+                exchangeNo,
+                idempotencyKey,
+                extraPayload
+        );
+        jdbcTemplate.update(
+                """
+                        INSERT INTO admin_member_growth_record (
+                            record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
+                            change_type, points_status, balance_after, occurred_at, remark,
+                            deleted, created_at, updated_at, version
+                        )
+                        VALUES (?, ?, 'coupon_exchange', ?, ?, 0, ?, 'decrease', 'COMPLETED', ?,
+                                CURRENT_TIMESTAMP, ?, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
+                        """,
+                exchangeNo,
+                memberNo,
+                bizNo,
+                "K 币兑换-" + item.itemName(),
+                -pointsCost,
+                afterBalance,
+                itemNo
+        );
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+                        VALUES (?, 0, ?, 0)
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET coupon_count = crm_member_stat.coupon_count + EXCLUDED.coupon_count
+                        """,
+                memberNo,
+                couponNos.size()
+        );
+        evictProfile(identity);
+        return kcoinExchangeResponse(exchangeNo, itemNo, quantity, couponNos, pointsCost, beforeBalance, afterBalance);
+    }
+
+    private Optional<CrmMemberProfileView> loadProfile(String platform, String appId, String externalUserId) {
+        try {
+            CrmMemberProfileView base = jdbcTemplate.queryForObject(
+                    """
+                            SELECT p.member_no, p.platform, p.app_id, p.external_user_id, p.nick_name, p.avatar_url,
+                                   p.phone, p.id_card_no, p.birthday, p.gender, p.region_code, p.region_name,
+                                   p.car_plate_no, p.online_store_url, p.member_scheme_id, p.member_scheme_name,
+                                   p.level_code, p.growth_value, COALESCE(p.points_balance, 0) AS points_balance, p.status,
+                                   p.created_at, p.updated_at,
+                                   COALESCE(s.favorite_count, 0) AS favorite_count,
+                                   COALESCE(s.coupon_count, 0) AS coupon_count,
+                                   COALESCE(s.distribution_amount_cent, 0) AS distribution_amount_cent
+                              FROM crm_member_profile p
+                              LEFT JOIN crm_member_stat s ON s.member_no = p.member_no
+                             WHERE p.platform = ?
+                               AND p.app_id = ?
+                               AND p.external_user_id = ?
+                               AND p.deleted = FALSE
+                            """,
+                    this::mapProfile,
+                    platform,
+                    appId,
+                    externalUserId
+            );
+            return Optional.ofNullable(withLevelInfo(base));
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile) {
+        List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
+        CrmMemberLevelRuleView current = levels.stream()
+                .filter(level -> profile.growthValue() >= level.growthThreshold())
+                .reduce((first, second) -> second)
+                .orElseGet(() -> levels.isEmpty()
+                        ? new CrmMemberLevelRuleView("L1", "初级会员", 1, 0, "#FFC23D", "", 0, "ENABLED", "", null, null)
+                        : levels.get(0));
+        if (!current.levelCode().equals(profile.levelCode())) {
+            jdbcTemplate.update(
+                    """
+                            UPDATE crm_member_profile
+                               SET level_code = ?,
+                                   updated_at = CURRENT_TIMESTAMP,
+                                   version = version + 1
+                             WHERE member_no = ?
+                               AND deleted = FALSE
+                            """,
+                    current.levelCode(),
+                    profile.memberNo()
+            );
+        }
+        Optional<CrmMemberLevelRuleView> next = levels.stream()
+                .filter(level -> level.growthThreshold() > profile.growthValue())
+                .findFirst();
+        return new CrmMemberProfileView(
+                profile.memberNo(),
+                profile.platform(),
+                profile.appId(),
+                profile.externalUserId(),
+                profile.nickName(),
+                profile.avatarUrl(),
+                profile.phone(),
+                profile.idCardNo(),
+                profile.birthday(),
+                profile.gender(),
+                profile.regionCode(),
+                profile.regionName(),
+                profile.carPlateNo(),
+                profile.onlineStoreUrl(),
+                profile.memberSchemeId(),
+                profile.memberSchemeName(),
+                current.levelCode(),
+                current.levelName(),
+                current.levelNo(),
+                current.badgeColor(),
+                current.iconUrl(),
+                profile.growthValue(),
+                next.map(CrmMemberLevelRuleView::levelCode).orElse(null),
+                next.map(CrmMemberLevelRuleView::levelName).orElse(null),
+                next.map(CrmMemberLevelRuleView::growthThreshold).orElse(null),
+                profile.pointsBalance(),
+                profile.couponCount(),
+                profile.favoriteCount(),
+                profile.distributionAmountCent(),
+                profile.status(),
+                profile.createdAt(),
+                profile.updatedAt()
+        );
+    }
+
+    private CrmMemberProfileView mapProfile(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberProfileView(
+                rs.getString("member_no"),
+                rs.getString("platform"),
+                rs.getString("app_id"),
+                rs.getString("external_user_id"),
+                rs.getString("nick_name"),
+                rs.getString("avatar_url"),
+                rs.getString("phone"),
+                rs.getString("id_card_no"),
+                rs.getObject("birthday", java.time.LocalDate.class),
+                rs.getString("gender"),
+                rs.getString("region_code"),
+                rs.getString("region_name"),
+                rs.getString("car_plate_no"),
+                rs.getString("online_store_url"),
+                rs.getString("member_scheme_id"),
+                rs.getString("member_scheme_name"),
+                rs.getString("level_code"),
+                "",
+                0,
+                "",
+                "",
+                rs.getLong("growth_value"),
+                null,
+                null,
+                null,
+                rs.getLong("points_balance"),
+                rs.getInt("coupon_count"),
+                rs.getInt("favorite_count"),
+                rs.getLong("distribution_amount_cent"),
+                rs.getString("status"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private Set<String> schemeLevelCodes(String memberSchemeId, String fallbackLevelCode) {
+        String normalizedSchemeId = blankToNull(memberSchemeId);
+        if (!StringUtils.hasText(normalizedSchemeId)) {
+            return Set.of();
+        }
+        List<String> rows = jdbcTemplate.queryForList(
+                """
+                        SELECT DISTINCT level_code
+                          FROM (
+                                SELECT jsonb_array_elements_text(COALESCE(gs.level_codes, '[]'::jsonb)) AS level_code
+                                  FROM admin_member_growth_scheme gs
+                                 WHERE gs.deleted = FALSE
+                                   AND gs.member_scheme_id = ?
+                                UNION
+                                SELECT jsonb_array_elements_text(COALESCE(gs.level_codes, '[]'::jsonb)) AS level_code
+                                  FROM admin_member_scheme ms
+                                  JOIN admin_member_growth_scheme gs
+                                    ON gs.scheme_id = NULLIF(ms.growth_policy ->> 'linkedGrowthSchemeId', '')
+                                   AND gs.deleted = FALSE
+                                 WHERE ms.scheme_id = ?
+                                   AND ms.deleted = FALSE
+                               ) scheme_levels
+                         WHERE level_code IS NOT NULL
+                        """,
+                String.class,
+                normalizedSchemeId,
+                normalizedSchemeId
+        );
+        LinkedHashSet<String> levelCodes = new LinkedHashSet<>();
+        for (String row : rows) {
+            String code = blankToNull(row);
+            if (code != null) {
+                levelCodes.add(code);
+            }
+        }
+        String fallbackCode = blankToNull(fallbackLevelCode);
+        if (levelCodes.isEmpty() && fallbackCode != null) {
+            levelCodes.add(fallbackCode);
+        }
+        return levelCodes;
+    }
+
+    private CrmMemberLevelRuleView mapLevel(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberLevelRuleView(
+                rs.getString("level_code"),
+                rs.getString("level_name"),
+                rs.getInt("level_no"),
+                rs.getLong("growth_threshold"),
+                rs.getString("badge_color"),
+                rs.getString("icon_url"),
+                rs.getInt("sort_order"),
+                rs.getString("status"),
+                rs.getString("description"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private List<CrmMemberGrowthLevelView> mapGrowthLevels(List<CrmMemberLevelRuleView> levels) {
+        return levels.stream()
+                .map(level -> new CrmMemberGrowthLevelView(
+                        level.levelCode(),
+                        level.levelNo(),
+                        level.levelName(),
+                        level.growthThreshold(),
+                        blankToNull(level.badgeColor())
+                ))
+                .toList();
+    }
+
+    private List<String> buildGrowthRuleIntro(CrmMemberProfileView profile, List<CrmMemberLevelRuleView> levels) {
+        List<String> intro = new ArrayList<>();
+        intro.add("成长值达到对应等级门槛后立即升级，等级门槛以当前会员等级配置为准。");
+        levels.stream()
+                .filter(level -> level.growthThreshold() > profile.growthValue())
+                .findFirst()
+                .ifPresentOrElse(
+                        nextLevel -> intro.add("当前成长值 " + profile.growthValue()
+                                + "，距离" + nextLevel.levelName()
+                                + "还差 " + Math.max(0L, nextLevel.growthThreshold() - profile.growthValue()) + "。"),
+                        () -> intro.add("当前成长值已达到最高等级门槛。")
+                );
+        return intro;
+    }
+
+    private List<CrmMemberGrowthRuleSectionView> buildGrowthRuleSections(List<CrmMemberLevelRuleView> levels) {
+        return levels.stream()
+                .map(level -> new CrmMemberGrowthRuleSectionView(
+                        level.levelCode(),
+                        level.levelName(),
+                        growthRuleContent(level)
+                ))
+                .toList();
+    }
+
+    private String growthRuleContent(CrmMemberLevelRuleView level) {
+        StringBuilder content = new StringBuilder("成长值达到 ")
+                .append(level.growthThreshold())
+                .append(" 可升级为")
+                .append(level.levelName())
+                .append("。");
+        if (StringUtils.hasText(level.description())) {
+            content.append(level.description().trim());
+        }
+        return content.toString();
+    }
+
+    private List<CrmMemberGrowthRecordView> growthRecords(String memberNo, int limit) {
+        return jdbcTemplate.query(
+                """
+                        SELECT record_id, title, biz_type, COALESCE(growth_value, 0) AS growth_value, occurred_at
+                          FROM admin_member_growth_record
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                           AND COALESCE(growth_value, 0) <> 0
+                         ORDER BY occurred_at DESC, id DESC
+                         LIMIT ?
+                        """,
+                (rs, rowNum) -> new CrmMemberGrowthRecordView(
+                        rs.getString("record_id"),
+                        firstText(rs.getString("title"), rs.getString("biz_type"), "成长值变动"),
+                        rs.getLong("growth_value"),
+                        rs.getObject("occurred_at", OffsetDateTime.class)
+                ),
+                memberNo,
+                limit
+        );
+    }
+
+    private CrmMemberBenefitView mapBenefit(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberBenefitView(
+                rs.getString("benefit_no"),
+                rs.getString("level_code"),
+                rs.getString("benefit_type"),
+                rs.getString("benefit_title"),
+                rs.getString("benefit_summary"),
+                rs.getString("icon_url"),
+                rs.getString("highlight_text"),
+                rs.getInt("sort_order"),
+                rs.getString("status"),
+                rs.getObject("start_at", OffsetDateTime.class),
+                rs.getObject("end_at", OffsetDateTime.class),
+                rs.getString("description"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private CrmMemberAddressView mapAddress(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberAddressView(
+                rs.getString("address_no"),
+                rs.getString("member_no"),
+                rs.getString("contact_name"),
+                rs.getString("phone"),
+                rs.getString("province_code"),
+                rs.getString("province_name"),
+                rs.getString("city_code"),
+                rs.getString("city_name"),
+                rs.getString("district_code"),
+                rs.getString("district_name"),
+                rs.getString("detail_address"),
+                rs.getBoolean("default_address"),
+                rs.getString("status"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private CrmMemberFavoriteView mapFavorite(ResultSet rs, int rowNum) throws SQLException {
+        return new CrmMemberFavoriteView(
+                rs.getString("favorite_no"),
+                rs.getString("member_no"),
+                rs.getString("product_id"),
+                rs.getString("product_title"),
+                rs.getString("product_image_url"),
+                rs.getString("status"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("updated_at", OffsetDateTime.class)
+        );
+    }
+
+    private Optional<CrmMemberAddressView> loadAddress(String memberNo, String addressNo) {
+        try {
+            CrmMemberAddressView address = jdbcTemplate.queryForObject(
+                    """
+                            SELECT address_no, member_no, contact_name, phone, province_code, province_name,
+                                   city_code, city_name, district_code, district_name, detail_address,
+                                   default_address, status, created_at, updated_at
+                              FROM crm_member_address
+                             WHERE member_no = ?
+                               AND address_no = ?
+                               AND deleted = FALSE
+                            """,
+                    this::mapAddress,
+                    memberNo,
+                    addressNo
+            );
+            return Optional.ofNullable(address);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<CrmMemberFavoriteView> loadFavorite(String memberNo, String productId) {
+        try {
+            CrmMemberFavoriteView favorite = jdbcTemplate.queryForObject(
+                    """
+                            SELECT favorite_no, member_no, product_id, product_title, product_image_url,
+                                   status, created_at, updated_at
+                              FROM crm_member_favorite_product
+                             WHERE member_no = ?
+                               AND product_id = ?
+                               AND status = 'ENABLED'
+                               AND deleted = FALSE
+                            """,
+                    this::mapFavorite,
+                    memberNo,
+                    productId
+            );
+            return Optional.ofNullable(favorite);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private void ensureAddressBelongs(String memberNo, String addressNo) {
+        if (loadAddress(memberNo, addressNo.trim()).isEmpty()) {
+            throw new BizException("CRM_MEMBER_ADDRESS_NOT_FOUND", "地址不存在");
+        }
+    }
+
+    private void clearDefaultAddress(String memberNo) {
+        jdbcTemplate.update(
+                """
+                        UPDATE crm_member_address
+                           SET default_address = FALSE,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND default_address = TRUE
+                           AND deleted = FALSE
+                        """,
+                memberNo
+        );
+    }
+
+    private void refreshFavoriteCount(String memberNo) {
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+                        VALUES (
+                            ?,
+                            (
+                                SELECT COUNT(*)
+                                  FROM crm_member_favorite_product
+                                 WHERE member_no = ?
+                                   AND status = 'ENABLED'
+                                   AND deleted = FALSE
+                            ),
+                            0,
+                            0
+                        )
+                        ON CONFLICT (member_no) DO UPDATE
+                           SET favorite_count = EXCLUDED.favorite_count,
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = crm_member_stat.version + 1
+                        """,
+                memberNo,
+                memberNo
+        );
+    }
+
+    private KcoinBalanceRow loadKcoinBalanceForUpdate(String memberNo, boolean forUpdate) {
+        String sql = """
+                SELECT COALESCE(points_balance, 0) AS points_balance,
+                       COALESCE(pending_points, 0) AS frozen_points,
+                       updated_at
+                  FROM crm_member_profile
+                 WHERE member_no = ?
+                   AND deleted = FALSE
+                """ + (forUpdate ? " FOR UPDATE" : "");
+        return jdbcTemplate.queryForObject(
+                sql,
+                (rs, rowNum) -> new KcoinBalanceRow(
+                        rs.getLong("points_balance"),
+                        rs.getLong("frozen_points"),
+                        rs.getObject("updated_at", OffsetDateTime.class)
+                ),
+                memberNo
+        );
+    }
+
+    private KcoinItemRow lockKcoinItem(String itemNo) {
+        try {
+            return jdbcTemplate.queryForObject(
+                    """
+                            SELECT item_no, item_name, item_type, COALESCE(points_cost, 0) AS points_cost,
+                                   stock_available, extra_payload
+                              FROM crm_entry_config_item
+                             WHERE item_no = ?
+                               AND item_type = 'EXCHANGE'
+                               AND status = 'ENABLED'
+                               AND deleted = FALSE
+                               AND (start_at IS NULL OR start_at <= CURRENT_TIMESTAMP)
+                               AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)
+                             FOR UPDATE
+                            """,
+                    (rs, rowNum) -> new KcoinItemRow(
+                            rs.getString("item_no"),
+                            rs.getString("item_name"),
+                            rs.getString("item_type"),
+                            rs.getLong("points_cost"),
+                            nullableInteger(rs, "stock_available"),
+                            rs.getString("extra_payload")
+                    ),
+                    itemNo
+            );
+        } catch (EmptyResultDataAccessException ex) {
+            throw new BizException("COUPON_EXCHANGE_CODE_INVALID", "兑换商品不存在或未启用");
+        }
+    }
+
+    private Optional<Map<String, Object>> findKcoinExchange(String memberNo, String idempotencyKey) {
+        if (!StringUtils.hasText(idempotencyKey)) {
+            return Optional.empty();
+        }
+        try {
+            ExchangeLedgerRow ledger = jdbcTemplate.queryForObject(
+                    """
+                            SELECT record_id, ABS(COALESCE(points_value, 0)) AS points_cost,
+                                   COALESCE(balance_after, 0) AS after_balance
+                              FROM admin_member_growth_record
+                             WHERE member_no = ?
+                               AND biz_type = 'coupon_exchange'
+                               AND biz_no = ?
+                               AND deleted = FALSE
+                             ORDER BY id DESC
+                             LIMIT 1
+                            """,
+                    (rs, rowNum) -> new ExchangeLedgerRow(
+                            rs.getString("record_id"),
+                            rs.getLong("points_cost"),
+                            rs.getLong("after_balance")
+                    ),
+                    memberNo,
+                    idempotencyKey
+            );
+            if (ledger == null) {
+                return Optional.empty();
+            }
+            List<String> couponNos = jdbcTemplate.queryForList(
+                    """
+                            SELECT coupon_instance_no
+                              FROM crm_member_coupon_instance
+                             WHERE source_task_no = ?
+                               AND member_no = ?
+                               AND deleted = FALSE
+                             ORDER BY id ASC
+                            """,
+                    String.class,
+                    ledger.exchangeNo(),
+                    memberNo
+            );
+            Map<String, Object> response = kcoinExchangeResponse(
+                    ledger.exchangeNo(),
+                    null,
+                    0,
+                    couponNos,
+                    ledger.pointsCost(),
+                    ledger.afterBalance() + ledger.pointsCost(),
+                    ledger.afterBalance()
+            );
+            response.put("idempotent", true);
+            return Optional.of(response);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private List<String> issueKcoinCoupons(
+            String memberNo,
+            String userId,
+            KcoinItemRow item,
+            String couponTemplateId,
+            String sceneType,
+            OffsetDateTime expiredAt,
+            int totalCoupons,
+            String exchangeNo,
+            String idempotencyKey,
+            Map<String, Object> extraPayload
+    ) {
+        List<String> couponNos = new ArrayList<>();
+        OffsetDateTime now = OffsetDateTime.now();
+        for (int index = 0; index < totalCoupons; index++) {
+            String couponNo = "CPN_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase();
+            String couponIdempotencyKey = exchangeNo + "_" + (index + 1);
+            Map<String, Object> payload = new LinkedHashMap<>(extraPayload);
+            payload.put("source", "exchange");
+            payload.put("sourceId", exchangeNo);
+            payload.put("sourceName", "K 币兑换");
+            payload.put("itemNo", item.itemNo());
+            payload.put("itemName", item.itemName());
+            payload.put("exchangeNo", exchangeNo);
+            payload.put("idempotencyKey", idempotencyKey);
+            payload.put("couponTemplateId", couponTemplateId);
+            payload.put("sceneType", sceneType);
+            payload.put("operationRecords", List.of(Map.of(
+                    "operationType", "exchange",
+                    "operationName", "K 币兑换发券",
+                    "operatedAt", now.toString()
+            )));
+            int inserted = jdbcTemplate.update(
+                    """
+                            INSERT INTO crm_member_coupon_instance (
+                                coupon_instance_no, idempotency_key, source_task_no, source_recipient_no,
+                                member_no, template_no, coupon_code, scene_type, issue_channel,
+                                coupon_status, issued_at, extra_payload, created_at, updated_at, deleted, version
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, '', ?, 'EXCHANGE',
+                                    'AVAILABLE', CURRENT_TIMESTAMP, CAST(? AS jsonb),
+                                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                            ON CONFLICT (idempotency_key) DO NOTHING
+                            """,
+                    couponNo,
+                    couponIdempotencyKey,
+                    exchangeNo,
+                    memberNo + "_" + (index + 1),
+                    memberNo,
+                    couponTemplateId,
+                    sceneType,
+                    writeJson(payload)
+            );
+            if (inserted > 0) {
+                couponNos.add(couponNo);
+                syncPromotionMemberCoupon(couponNo, couponTemplateId, userId, sceneType, expiredAt, now);
+            }
+        }
+        if (couponNos.isEmpty()) {
+            throw new BizException("COUPON_EXCHANGE_REPEATED", "兑换请求已处理，请刷新券包");
+        }
+        return couponNos;
+    }
+
+    private void syncPromotionMemberCoupon(
+            String couponNo,
+            String templateNo,
+            String userId,
+            String sceneType,
+            OffsetDateTime expiredAt,
+            OffsetDateTime now
+    ) {
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
+        jdbcTemplate.update(
+                """
+                        INSERT INTO promotion_member_coupon (
+                            coupon_no, template_no, user_id, scene_type, coupon_status,
+                            issued_at, expired_at, source, source_name, package_no, refund_return_status,
+                            created_at, updated_at, version
+                        )
+                        VALUES (?, ?, ?, ?, 'AVAILABLE', ?, ?, 'kcoin', 'K 币兑换', NULL, 'none', ?, ?, 0)
+                        ON CONFLICT (coupon_no) DO UPDATE
+                           SET template_no = EXCLUDED.template_no,
+                               user_id = EXCLUDED.user_id,
+                               scene_type = EXCLUDED.scene_type,
+                               source = EXCLUDED.source,
+                               source_name = EXCLUDED.source_name,
+                               package_no = EXCLUDED.package_no,
+                               refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+                               coupon_status = CASE
+                                   WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED')
+                                       THEN promotion_member_coupon.coupon_status
+                                   ELSE EXCLUDED.coupon_status
+                               END,
+                               expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+                               updated_at = EXCLUDED.updated_at,
+                               version = promotion_member_coupon.version + 1
+                        """,
+                couponNo,
+                templateNo,
+                userId.trim(),
+                promotionSceneTypeForWrite(sceneType),
+                now,
+                expiredAt,
+                now,
+                now
+        );
+    }
+
+    private Map<String, Object> kcoinExchangeResponse(
+            String exchangeNo,
+            String itemNo,
+            int quantity,
+            List<String> couponNos,
+            long pointsCost,
+            long beforeBalance,
+            long afterBalance
+    ) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("exchangeNo", exchangeNo);
+        response.put("itemNo", itemNo);
+        response.put("quantity", quantity);
+        response.put("couponNos", couponNos);
+        response.put("packageNos", List.of());
+        response.put("pointsCost", pointsCost);
+        response.put("beforeBalance", beforeBalance);
+        response.put("afterBalance", afterBalance);
+        response.put("pointsBalance", afterBalance);
+        return response;
+    }
+
+    private CrmMemberIdentity identityFrom(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new BizException("CRM_MEMBER_IDENTITY_INVALID", "缺少会员身份");
+        }
+        return new CrmMemberIdentity(
+                stringValue(map.get("platform")),
+                stringValue(map.get("appId")),
+                stringValue(map.get("externalUserId"))
+        );
+    }
+
+    private Map<String, Object> readExtraPayload(String value) {
+        if (!StringUtils.hasText(value)) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(value, MAP_TYPE);
+        } catch (Exception ex) {
+            throw new BizException("CRM_ENTRY_EXTRA_PAYLOAD_INVALID", "兑换商品扩展配置不是合法 JSON");
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value == null ? Map.of() : value);
+        } catch (Exception ex) {
+            throw new BizException("CRM_MEMBER_JSON_INVALID", "会员 JSON 序列化失败");
+        }
+    }
+
+    private Optional<LegacyBindRow> loadLegacyBind(String memberNo) {
+        String redisKey = CrmRedisKeys.legacyBind(memberNo);
+        Optional<LegacyBindRow> cached = readOne(redisKey, LegacyBindRow.class);
+        if (cached.isPresent()) {
+            return cached;
+        }
+        try {
+            LegacyBindRow loaded = jdbcTemplate.queryForObject(
+                    """
+                            SELECT member_no, phone, legacy_member_no, bind_status, updated_at
+                              FROM crm_legacy_member_bind
+                             WHERE member_no = ?
+                               AND bind_status = 'BOUND'
+                            """,
+                    (rs, rowNum) -> new LegacyBindRow(
+                            rs.getString("member_no"),
+                            rs.getString("phone"),
+                            rs.getString("legacy_member_no"),
+                            rs.getString("bind_status"),
+                            rs.getObject("updated_at", OffsetDateTime.class)
+                    ),
+                    memberNo
+            );
+            if (loaded != null) {
+                writeOne(redisKey, loaded);
+            }
+            return Optional.ofNullable(loaded);
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private <T> Optional<T> readOne(String redisKey, Class<T> type) {
+        try {
+            String value = redisTemplate.opsForValue().get(redisKey);
+            if (!StringUtils.hasText(value)) {
+                return Optional.empty();
+            }
+            return Optional.of(objectMapper.readValue(value, type));
+        } catch (Exception ex) {
+            log.warn("读取 CRM 缓存失败 redisKey={} message={}", redisKey, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private <T> Optional<List<T>> readList(String redisKey, TypeReference<List<T>> type) {
+        try {
+            String value = redisTemplate.opsForValue().get(redisKey);
+            if (!StringUtils.hasText(value)) {
+                return Optional.empty();
+            }
+            return Optional.of(objectMapper.readValue(value, type));
+        } catch (Exception ex) {
+            log.warn("读取 CRM 列表缓存失败 redisKey={} message={}", redisKey, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private void writeOne(String redisKey, Object value) {
+        writeOne(redisKey, value, CACHE_TTL);
+    }
+
+    private void writeOne(String redisKey, Object value, Duration ttl) {
+        try {
+            redisTemplate.opsForValue().set(redisKey, objectMapper.writeValueAsString(value), ttl);
+        } catch (Exception ex) {
+            log.warn("写入 CRM 缓存失败 redisKey={} message={}", redisKey, ex.getMessage());
+        }
+    }
+
+    private void writeList(String redisKey, Object value) {
+        writeOne(redisKey, value);
+    }
+
+    private void evictProfile(CrmMemberIdentity identity) {
+        redisTemplate.delete(CrmRedisKeys.memberProfile(
+                normalizePlatform(identity.platform()),
+                normalizeText(identity.appId(), "appId"),
+                normalizeText(identity.externalUserId(), "externalUserId")
+        ));
+    }
+
+    private void evictAddresses(String memberNo) {
+        redisTemplate.delete(CrmRedisKeys.memberAddresses(memberNo));
+    }
+
+    private OffsetDateTime resolveMemberCodeSlotStart(OffsetDateTime now) {
+        long slotOffset = Math.floorMod(now.toEpochSecond(), MEMBER_CODE_REFRESH_INTERVAL.getSeconds());
+        return now.minusSeconds(slotOffset).withNano(0);
+    }
+
+    private Duration resolveMemberCodeCacheTtl(OffsetDateTime now, OffsetDateTime slotStart) {
+        Duration ttl = Duration.between(now, slotStart.plus(MEMBER_CODE_REFRESH_INTERVAL));
+        if (ttl.isNegative() || ttl.isZero()) {
+            return Duration.ofSeconds(1);
+        }
+        return ttl.plusSeconds(1);
+    }
+
+    private String buildMemberCodeToken(String memberNo, OffsetDateTime slotStart) {
+        String tokenSeed = memberNo + ":" + slotStart.toEpochSecond();
+        return MEMBER_CODE_TOKEN_PREFIX + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void evictFavorites(String memberNo) {
+        redisTemplate.delete(CrmRedisKeys.memberFavorites(memberNo));
+    }
+
+    private String normalizePlatform(String value) {
+        String normalized = normalizeText(value, "platform").toUpperCase();
+        if (!"WECHAT".equals(normalized) && !"ALIPAY".equals(normalized)) {
+            throw new BizException("CRM_MEMBER_IDENTITY_INVALID", "platform 只支持 WECHAT/ALIPAY");
+        }
+        return normalized;
+    }
+
+    private String normalizeCode(String value, String field) {
+        return normalizeText(value, field).toUpperCase();
+    }
+
+    private String normalizeText(String value, String field) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("CRM_MEMBER_PARAM_INVALID", field + " 不能为空");
+        }
+        return value.trim();
+    }
+
+    private String normalizeNullableGender(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase();
+        if (!"MALE".equals(normalized) && !"FEMALE".equals(normalized) && !"UNKNOWN".equals(normalized)) {
+            throw new BizException("CRM_MEMBER_PROFILE_INVALID", "gender 只支持 MALE/FEMALE/UNKNOWN");
+        }
+        return normalized;
+    }
+
+    private String blankToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private String promotionSceneTypeForWrite(String value) {
+        String normalized = blankToNull(value);
+        if (normalized == null) {
+            return "ALL";
+        }
+        return switch (normalized.toLowerCase(Locale.ROOT)) {
+            case "ticket", "ticketing", "门票", "票务" -> "TICKET";
+            case "mall", "shop", "retail", "商城", "零售" -> "MALL";
+            case "hotel", "酒店" -> "HOTEL";
+            case "dining", "restaurant", "餐饮" -> "DINING";
+            case "all", "全部", "全场景" -> "ALL";
+            default -> {
+                String upper = normalized.toUpperCase(Locale.ROOT);
+                if ("TICKET".equals(upper)
+                        || "MALL".equals(upper)
+                        || "HOTEL".equals(upper)
+                        || "DINING".equals(upper)
+                        || "ALL".equals(upper)) {
+                    yield upper;
+                }
+                yield "ALL";
+            }
+        };
+    }
+
+    private OffsetDateTime parseOptionalTime(String value) {
+        String text = blankToNull(value);
+        if (text == null) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text);
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_SECOND_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(text, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private Object firstNonNull(Object... values) {
+        if (values == null) {
+            return null;
+        }
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private int intValue(Object value, int defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException ex) {
+            return defaultValue;
+        }
+    }
+
+    private Integer nullableInteger(ResultSet rs, String columnName) throws SQLException {
+        int value = rs.getInt(columnName);
+        return rs.wasNull() ? null : value;
+    }
+
+    private record LegacyBindRow(
+            String memberNo,
+            String phone,
+            String legacyMemberNo,
+            String bindStatus,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    private record KcoinBalanceRow(long pointsBalance, long frozenPoints, OffsetDateTime updatedAt) {
+    }
+
+    private record KcoinItemRow(
+            String itemNo,
+            String itemName,
+            String itemType,
+            long pointsCost,
+            Integer stockAvailable,
+            String extraPayload
+    ) {
+    }
+
+    private record ExchangeLedgerRow(String exchangeNo, long pointsCost, long afterBalance) {
+    }
+}
