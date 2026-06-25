@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.mall;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.mall.BffMallReviewRecords.MallReviewItem;
 import com.example.hellokitty.bff.mall.BffMallReviewRecords.MallReviewsData;
@@ -33,12 +33,12 @@ public class BffMallReviewService {
 
     private static final int REVIEW_LOOKUP_SIZE = 500;
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
     private final MemberClient memberClient;
 
-    public BffMallReviewService(AdminConfigClient adminConfigClient, MemberClient memberClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffMallReviewService(OrderClient orderClient, MemberClient memberClient) {
+        this.orderClient = orderClient;
         this.memberClient = memberClient;
     }
 
@@ -50,7 +50,7 @@ public class BffMallReviewService {
             throw new BizException("BFF_MALL_REVIEW_PRODUCT_REQUIRED", "商品不能为空");
         }
         PageResult<Map<String, Object>> response = requireOk(
-                adminConfigClient.miniProgramOrderReviews(null, null, productId.trim(), "mall", "visible", page, size),
+                orderClient.miniProgramOrderReviews(null, null, productId.trim(), "mall", "visible", page, size),
                 "商城评价服务暂不可用"
         );
         List<MallReviewItem> items = response == null || response.list() == null
@@ -68,7 +68,7 @@ public class BffMallReviewService {
             return new MemberReviewLookupData(List.of());
         }
         PageResult<Map<String, Object>> response = requireOk(
-                adminConfigClient.miniProgramOrderReviews(memberNo, null, null, "mall", null, 1, REVIEW_LOOKUP_SIZE),
+                orderClient.miniProgramOrderReviews(memberNo, null, null, "mall", null, 1, REVIEW_LOOKUP_SIZE),
                 "商城评价服务暂不可用"
         );
         List<MemberReviewLookupItem> items = response == null || response.list() == null

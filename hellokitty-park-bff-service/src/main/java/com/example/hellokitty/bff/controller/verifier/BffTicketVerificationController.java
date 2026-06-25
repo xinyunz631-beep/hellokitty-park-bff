@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.verifier;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -38,12 +38,12 @@ public class BffTicketVerificationController {
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
     private final ObjectMapper objectMapper;
 
-    public BffTicketVerificationController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
-        this.adminConfigClient = adminConfigClient;
+    public BffTicketVerificationController(OrderClient orderClient, ObjectMapper objectMapper) {
+        this.orderClient = orderClient;
         this.objectMapper = objectMapper;
     }
 
@@ -56,7 +56,7 @@ public class BffTicketVerificationController {
         log.info("bff.verifier.ticket.verify ticketNo={} deviceNo={}",
                 maskTicketCode(request.couponCode()), request.deviceNo());
         try {
-            return adminConfigClient.verifyTicket(request);
+            return orderClient.verifyTicket(request);
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_TICKET_VERIFY_FAILED", "票码核销服务暂不可用");
         }
@@ -71,7 +71,7 @@ public class BffTicketVerificationController {
     ) {
         log.info("bff.verifier.ticket.records deviceNo={} page={} pageSize={}", deviceNo, page, pageSize);
         try {
-            return adminConfigClient.ticketVerificationRecords(page, pageSize, deviceNo);
+            return orderClient.ticketVerificationRecords(page, pageSize, deviceNo);
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_TICKET_RECORDS_FAILED", "票码核销记录服务暂不可用");
         }

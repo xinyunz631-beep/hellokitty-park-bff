@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.mall;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.AddCartItemRequest;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartCountData;
 import com.example.hellokitty.bff.mall.BffMallCartRecords.CartData;
@@ -58,16 +58,16 @@ public class BffMallCartService {
 
     private final ObjectMapper objectMapper;
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
     public BffMallCartService(
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
-            AdminConfigClient adminConfigClient
+            OrderClient orderClient
     ) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
-        this.adminConfigClient = adminConfigClient;
+        this.orderClient = orderClient;
     }
 
     public CartData cart(AuthenticatedUser user) {
@@ -261,7 +261,7 @@ public class BffMallCartService {
     }
 
     private Map<String, Object> availableProduct(String productId) {
-        Map<String, Object> data = requireOk(adminConfigClient.miniProgramMallProduct(productId));
+        Map<String, Object> data = requireOk(orderClient.miniProgramMallProduct(productId));
         if (data == null || !visibleProduct(data)) {
             throw new BizException("BFF_MALL_PRODUCT_NOT_AVAILABLE", "商城商品未发布、未在售或未开放小程序渠道");
         }
@@ -327,7 +327,7 @@ public class BffMallCartService {
 
     private List<Map<String, Object>> recommendProducts() {
         try {
-            return sourceList(adminConfigClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)).stream()
+            return sourceList(orderClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)).stream()
                     .filter(this::visibleProduct)
                     .limit(12)
                     .map(this::summaryProduct)
@@ -368,7 +368,7 @@ public class BffMallCartService {
 
     private <T> T requireOk(ApiResponse<T> response) {
         if (response == null || !response.success()) {
-            throw new BizException("BFF_MALL_SOURCE_UNAVAILABLE", response == null ? "admin-config 服务无响应" : response.message());
+            throw new BizException("BFF_MALL_SOURCE_UNAVAILABLE", response == null ? "order runtime 服务无响应" : response.message());
         }
         return response.data();
     }

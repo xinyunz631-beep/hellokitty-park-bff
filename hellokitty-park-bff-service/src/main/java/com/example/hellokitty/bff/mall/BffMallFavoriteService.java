@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.mall;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.mall.BffMallFavoriteRecords.AddFavoriteRequest;
 import com.example.hellokitty.bff.mall.BffMallFavoriteRecords.FavoriteImage;
@@ -36,11 +36,11 @@ public class BffMallFavoriteService {
 
     private final MemberClient memberClient;
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffMallFavoriteService(MemberClient memberClient, AdminConfigClient adminConfigClient) {
+    public BffMallFavoriteService(MemberClient memberClient, OrderClient orderClient) {
         this.memberClient = memberClient;
-        this.adminConfigClient = adminConfigClient;
+        this.orderClient = orderClient;
     }
 
     public FavoritesData favorites(AuthenticatedUser user) {
@@ -119,7 +119,7 @@ public class BffMallFavoriteService {
     }
 
     private Map<String, Object> availableProduct(String productId) {
-        Map<String, Object> data = requireOk(adminConfigClient.miniProgramMallProduct(productId), "商城商品服务暂不可用");
+        Map<String, Object> data = requireOk(orderClient.miniProgramMallProduct(productId), "商城商品服务暂不可用");
         if (data == null || !visibleProduct(data)) {
             throw new BizException("BFF_MALL_PRODUCT_NOT_AVAILABLE", "商城商品未发布、未在售或未开放小程序渠道");
         }
@@ -128,7 +128,7 @@ public class BffMallFavoriteService {
 
     private Map<String, Object> loadProduct(String productId) {
         try {
-            Map<String, Object> data = requireOk(adminConfigClient.miniProgramMallProduct(productId), "商城商品服务暂不可用");
+            Map<String, Object> data = requireOk(orderClient.miniProgramMallProduct(productId), "商城商品服务暂不可用");
             return data == null ? null : MallRuntimeSanitizer.sanitizeMap(new LinkedHashMap<>(data));
         } catch (RuntimeException exception) {
             log.warn("bff.mall.favorite.product.degraded productId={} message={}", productId, exception.getMessage());

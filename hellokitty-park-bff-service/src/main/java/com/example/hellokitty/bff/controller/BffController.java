@@ -1,7 +1,5 @@
 package com.example.hellokitty.bff.controller;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
-import com.example.hellokitty.bff.client.AdminConfigSnapshot;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.client.OrderClient;
@@ -39,7 +37,6 @@ public class BffController {
     private final MemberClient memberClient;
     private final PayClient payClient;
     private final MenuClient menuClient;
-    private final AdminConfigClient adminConfigClient;
     private final XxlJobClient xxlJobClient;
 
     public BffController(
@@ -48,7 +45,6 @@ public class BffController {
             MemberClient memberClient,
             PayClient payClient,
             MenuClient menuClient,
-            AdminConfigClient adminConfigClient,
             XxlJobClient xxlJobClient
     ) {
         this.orderClient = orderClient;
@@ -56,7 +52,6 @@ public class BffController {
         this.memberClient = memberClient;
         this.payClient = payClient;
         this.menuClient = menuClient;
-        this.adminConfigClient = adminConfigClient;
         this.xxlJobClient = xxlJobClient;
     }
 
@@ -73,7 +68,6 @@ public class BffController {
                 memberClient.status().data(),
                 payClient.status().data(),
                 menuClient.status().data(),
-                adminConfigClient.status().data(),
                 xxlJobClient.status().data()
         );
 
@@ -86,14 +80,4 @@ public class BffController {
         ));
     }
 
-    /**
-     * 通过 BFF 边界代理后台配置服务的默认配置接口。
-     */
-    @GetMapping("/admin-config/defaults")
-    @RateLimited(resource = "bff-admin-config-defaults")
-    @Operation(summary = "查询后台默认配置", description = "BFF 通过 Feign 调用独立后台配置服务获取默认配置。")
-    public ApiResponse<AdminConfigSnapshot> adminConfigDefaults() {
-        log.info("查询后台默认配置");
-        return adminConfigClient.defaults();
-    }
 }

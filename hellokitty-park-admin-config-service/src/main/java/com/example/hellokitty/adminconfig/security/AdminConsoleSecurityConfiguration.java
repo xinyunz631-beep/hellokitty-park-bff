@@ -1,10 +1,8 @@
 package com.example.hellokitty.adminconfig.security;
 
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -31,9 +29,7 @@ public class AdminConsoleSecurityConfiguration {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
-                    authorize.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
-                    authorize.requestMatchers(AdminConsoleSecurityConfiguration::isPublicCrmEntryRead).permitAll();
-                    authorize.requestMatchers(AdminConsoleSecurityConfiguration::isPublicMiniProgramAnnualCardRead).permitAll();
+                    authorize.requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll();
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
                     authorize.anyRequest().authenticated();
                 })
@@ -47,44 +43,5 @@ public class AdminConsoleSecurityConfiguration {
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
-    }
-
-    static boolean isPublicCrmEntryRead(HttpServletRequest request) {
-        if (!HttpMethod.GET.matches(request.getMethod())) {
-            return false;
-        }
-        String path = request.getServletPath();
-        if (path == null || path.isBlank()) {
-            path = request.getRequestURI();
-            String contextPath = request.getContextPath();
-            if (contextPath != null && !contextPath.isBlank() && path.startsWith(contextPath)) {
-                path = path.substring(contextPath.length());
-            }
-        }
-        String permissionPath = AdminConsolePermissionService.normalizePermissionPath(path);
-        return permissionPath.equals("/api/admin-config/crm/entries/items/active")
-                || permissionPath.startsWith("/api/admin-config/crm/entries/items/");
-    }
-
-    static boolean isPublicMiniProgramAnnualCardRead(HttpServletRequest request) {
-        if (!HttpMethod.GET.matches(request.getMethod())) {
-            return false;
-        }
-        String path = requestPath(request);
-        String permissionPath = AdminConsolePermissionService.normalizePermissionPath(path);
-        return permissionPath.equals("/api/admin-config/mini-program/members/annual-cards")
-                || permissionPath.startsWith("/api/admin-config/mini-program/members/annual-cards/");
-    }
-
-    private static String requestPath(HttpServletRequest request) {
-        String path = request.getServletPath();
-        if (path == null || path.isBlank()) {
-            path = request.getRequestURI();
-            String contextPath = request.getContextPath();
-            if (contextPath != null && !contextPath.isBlank() && path.startsWith(contextPath)) {
-                path = path.substring(contextPath.length());
-            }
-        }
-        return path;
     }
 }

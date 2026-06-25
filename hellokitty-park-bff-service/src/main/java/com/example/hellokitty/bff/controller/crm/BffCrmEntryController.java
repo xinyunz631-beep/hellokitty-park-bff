@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.crm;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -25,10 +25,10 @@ public class BffCrmEntryController {
 
     private static final Logger log = LoggerFactory.getLogger(BffCrmEntryController.class);
 
-    private final AdminConfigClient adminConfigClient;
+    private final MemberClient memberClient;
 
-    public BffCrmEntryController(AdminConfigClient adminConfigClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffCrmEntryController(MemberClient memberClient) {
+        this.memberClient = memberClient;
     }
 
     @GetMapping("/mall")
@@ -36,7 +36,7 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-mall")
     public ApiResponse<List<CrmEntryConfigItemView>> mall() {
         log.info("bff.crm.entries.mall");
-        return adminConfigClient.activeCrmEntryItems("MALL");
+        return memberClient.activeCrmEntryItems("MALL");
     }
 
     @GetMapping("/coupons")
@@ -44,7 +44,7 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-coupons")
     public ApiResponse<List<CrmEntryConfigItemView>> coupons() {
         log.info("bff.crm.entries.coupons");
-        return adminConfigClient.activeCrmEntryItems("COUPON");
+        return memberClient.activeCrmEntryItems("COUPON");
     }
 
     @GetMapping("/exchanges")
@@ -52,7 +52,7 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-exchanges")
     public ApiResponse<List<CrmEntryConfigItemView>> exchanges() {
         log.info("bff.crm.entries.exchanges");
-        return adminConfigClient.activeCrmEntryItems("EXCHANGE");
+        return memberClient.activeCrmEntryItems("EXCHANGE");
     }
 
     @GetMapping("/hotels")
@@ -60,7 +60,7 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-hotels")
     public ApiResponse<List<CrmEntryConfigItemView>> hotels() {
         log.info("bff.crm.entries.hotels");
-        return adminConfigClient.activeCrmEntryItems("HOTEL");
+        return memberClient.activeCrmEntryItems("HOTEL");
     }
 
     @GetMapping("/services")
@@ -68,7 +68,7 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-services")
     public ApiResponse<List<CrmEntryConfigItemView>> services() {
         log.info("bff.crm.entries.services");
-        return adminConfigClient.activeCrmEntryItems("SERVICE");
+        return memberClient.activeCrmEntryItems("SERVICE");
     }
 
     @GetMapping("/items/{itemNo}")
@@ -76,6 +76,6 @@ public class BffCrmEntryController {
     @RateLimited(resource = "bff-crm-entry-item-detail")
     public ApiResponse<CrmEntryConfigItemView> item(@PathVariable String itemNo) {
         log.info("bff.crm.entries.item itemNo={}", itemNo);
-        return adminConfigClient.crmEntryItem(itemNo);
+        return memberClient.crmEntryItem(itemNo);
     }
 }

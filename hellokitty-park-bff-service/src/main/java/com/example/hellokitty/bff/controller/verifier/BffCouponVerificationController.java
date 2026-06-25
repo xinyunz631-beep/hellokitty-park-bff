@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.verifier;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -38,12 +38,12 @@ public class BffCouponVerificationController {
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
     private final ObjectMapper objectMapper;
 
-    public BffCouponVerificationController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
-        this.adminConfigClient = adminConfigClient;
+    public BffCouponVerificationController(OrderClient orderClient, ObjectMapper objectMapper) {
+        this.orderClient = orderClient;
         this.objectMapper = objectMapper;
     }
 
@@ -56,7 +56,7 @@ public class BffCouponVerificationController {
         log.info("bff.verifier.coupon.verify coupon={} deviceNo={}",
                 maskCoupon(request.couponCode()), request.deviceNo());
         try {
-            return adminConfigClient.verifyCoupon(request);
+            return orderClient.verifyCoupon(request);
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_VERIFY_FAILED", "核销服务暂不可用");
         }
@@ -71,7 +71,7 @@ public class BffCouponVerificationController {
     ) {
         log.info("bff.verifier.coupon.records deviceNo={} page={} pageSize={}", deviceNo, page, pageSize);
         try {
-            return adminConfigClient.couponVerificationRecords(page, pageSize, deviceNo);
+            return orderClient.couponVerificationRecords(page, pageSize, deviceNo);
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_RECORDS_FAILED", "核销记录服务暂不可用");
         }

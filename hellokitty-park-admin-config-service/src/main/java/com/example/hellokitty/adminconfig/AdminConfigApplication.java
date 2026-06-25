@@ -1,6 +1,5 @@
 package com.example.hellokitty.adminconfig;
 
-import com.example.hellokitty.adminconfig.config.VerifierThirdPartyProperties;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -17,10 +16,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 @SpringBootApplication(scanBasePackages = "com.example.hellokitty")
 @EnableFeignClients(basePackages = "com.example.hellokitty.adminconfig.client")
 @MapperScan("com.example.hellokitty.adminconfig.mapper")
-@EnableConfigurationProperties({
-        AdminFileStorageProperties.class,
-        VerifierThirdPartyProperties.class
-})
+@EnableConfigurationProperties(AdminFileStorageProperties.class)
 public class AdminConfigApplication {
 
     public static void main(String[] args) {
