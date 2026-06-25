@@ -5,6 +5,7 @@ import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository.Re
 import com.example.hellokitty.adminconfig.service.MarketingAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -529,5 +530,27 @@ public class MarketingAdminController {
             @RequestBody(required = false) Map<String, Object> payload
     ) {
         return ApiResponse.ok(marketingAdminService.update(RecordType.MUTEX_SCHEME, id, payload));
+    }
+
+    @PutMapping("/mutex-schemes")
+    @Operation(summary = "编辑共享互斥方案", description = "兼容 collection PUT；按请求体 schemeId/id/recordId 定位同一套共享互斥方案更新。")
+    @RateLimited(resource = "admin-config-http-marketing-mutex-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> updateMutexSchemeByPayload(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        String id = requiredPayloadIdentity(payload, "schemeId", "id", "recordId");
+        return ApiResponse.ok(marketingAdminService.update(RecordType.MUTEX_SCHEME, id, payload));
+    }
+
+    private String requiredPayloadIdentity(Map<String, Object> payload, String... keys) {
+        if (payload != null) {
+            for (String key : keys) {
+                Object value = payload.get(key);
+                if (value instanceof String text && !text.isBlank()) {
+                    return text.trim();
+                }
+            }
+        }
+        throw new BizException("ADMIN_MARKETING_PARAM_INVALID", String.join("/", keys) + " 不能为空");
     }
 }

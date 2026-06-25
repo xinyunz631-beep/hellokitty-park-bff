@@ -456,19 +456,23 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 商城商品 | GET | `/api/admin-config/mall/products` | query `keyword?`, `publishStatus?`, `saleStatus?`, `productType?`, `businessScope?`, `shelfStatus?`, `healthFlag?`, `categoryId?`, `merchantId?`, `channel?`, `updatedStartAt?`, `updatedEndAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProductView>` | 分页查询 SPU、SKU、规格、媒体、配送、售后、业务域、货架健康和票务关联字段 |
 | 商城商品 | GET | `/api/admin-config/mall/products/{id}` | path `id=spuId/productCode/dbId` | `ProductView` | 查询商城商品详情 |
 | 商城商品 | POST | `/api/admin-config/mall/products` | `ProductUpsertRequest`，`productCode?` 可省略 | `ProductView` | 新增商城商品；未传 `productCode` 时后端按 `spuId` 或业务流水号自动生成 |
+| 商城商品 | PUT | `/api/admin-config/mall/products` | `ProductUpsertRequest`，`spuId/productCode?` | `ProductView` | 兼容 collection PUT 保存商品；业务行为与商品 upsert 一致 |
 | 商城商品 | PUT | `/api/admin-config/mall/products/{id}` | `ProductUpsertRequest` | `ProductView` | 编辑商城商品 |
-| 商城商品 | PATCH | `/api/admin-config/mall/products/{id}/status` | `{ "publishStatus": "published", "saleStatus": "onSale", "operator": "admin" }` | `ProductView` | 变更发布状态或售卖状态 |
-| 商城商品 | PATCH | `/api/admin-config/mall/products/{id}/operation` | `operation/operationType/action`, `reason?`, `remark?`, `operator?` | `ProductView` | 执行 `submitReview/publish/offline/archive/deleteDraft`；发布前会跑发布检查 |
+| 商城商品 | PATCH | `/api/admin-config/mall/products/{id}/status` | `{ "publishStatus": "published", "saleStatus": "onSale", "operator": "admin" }` | `ProductView` | 变更发布状态或售卖状态；进入 `published` 或 `onSale` 前会跑发布检查 |
+| 商城商品 | PATCH/POST | `/api/admin-config/mall/products/{id}/operation` | `operation/operationType/action`, `reason?`, `remark?`, `operator?` | `ProductView` | 执行 `submitReview/publish/offline/archive/deleteDraft`；`POST` 为兼容别名，发布前会跑发布检查 |
 | 商城商品 | POST | `/api/admin-config/mall/products/{id}/publish-check` | path `id=spuId/productCode/dbId` | `PublishCheckResult` | 返回发布检查项，包含 `severity` 和 `actionHint` |
 | 商城分类 | GET | `/api/admin-config/mall/categories` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<CategoryView>` | 查询分类层级、图标、Banner 和关联商品数 |
 | 商城分类 | POST | `/api/admin-config/mall/categories` | `CategoryUpsertRequest`，`categoryId?` 可省略 | `CategoryView` | 新增商城分类；未传 `categoryId` 时后端自动生成 |
+| 商城分类 | PUT | `/api/admin-config/mall/categories` | `CategoryUpsertRequest`，`categoryId?` | `CategoryView` | 兼容 collection PUT 保存分类 |
 | 商城分类 | PUT | `/api/admin-config/mall/categories/{id}` | `CategoryUpsertRequest` | `CategoryView` | 编辑商城分类 |
 | 商城分类 | PATCH | `/api/admin-config/mall/categories/{id}/operation` | `operation/operationType/action`, `reason?`, `operator?` | `CategoryView` | 执行 `enable/disable/archive/deleteDraft` 分类运营动作 |
 | 搜索推荐 | GET | `/api/admin-config/mall/recommendations` | query `keyword?`, `publishStatus?`, `placement?`, `page/current=1`, `size/pageSize=20` | `PageResult<RecommendationView>` | 查询首页推荐、搜索热词、分类货架和购物车推荐 |
 | 搜索推荐 | POST | `/api/admin-config/mall/recommendations` | `RecommendationUpsertRequest`，`poolId?` 可省略 | `RecommendationView` | 新增推荐池或热搜词；未传 `poolId` 时后端自动生成 |
+| 搜索推荐 | PUT | `/api/admin-config/mall/recommendations` | `RecommendationUpsertRequest`，`poolId?` | `RecommendationView` | 兼容 collection PUT 保存推荐池或热搜词 |
 | 搜索推荐 | PUT | `/api/admin-config/mall/recommendations/{id}` | `RecommendationUpsertRequest` | `RecommendationView` | 编辑推荐池或热搜词 |
 | 赠品规则 | GET | `/api/admin-config/mall/gifts` | query `keyword?`, `publishStatus?`, `conditionType?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<GiftRuleView>` | 查询满额赠、满件赠、指定商品赠、券模板赠送和库存限制 |
 | 赠品规则 | POST | `/api/admin-config/mall/gifts` | `GiftRuleUpsertRequest`，`giftRuleId?` 可省略 | `GiftRuleView` | 新增赠品规则；未传 `giftRuleId` 时后端自动生成 |
+| 赠品规则 | PUT | `/api/admin-config/mall/gifts` | `GiftRuleUpsertRequest`，`giftRuleId?` | `GiftRuleView` | 兼容 collection PUT 保存赠品规则 |
 | 赠品规则 | PUT | `/api/admin-config/mall/gifts/{id}` | `GiftRuleUpsertRequest` | `GiftRuleView` | 编辑赠品规则 |
 | 赠品规则 | PATCH | `/api/admin-config/mall/gifts/{id}/status` | `{ "publishStatus": "published", "operator": "admin" }` | `GiftRuleView` | 变更赠品规则发布状态 |
 | 库存配送 | GET | `/api/admin-config/mall/inventory` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<InventoryRecordView>` | 查询 SKU 价格、库存、仓点、渠道和配送限制 |
@@ -493,6 +497,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - 商城票务联动字段：`ticketProductCodes` 为关联票务商品编码数组；`ticketBundleRules` 为套票、加购票或赠票规则数组。保存时后端校验编码必须存在于 `admin_ticket_product` 且未删除。
 - `productType` 支持 `normal`、`exchange`、`gift`、`virtual`；前端提交 `physical/pointsExchange/ticketLinked/hotelLinked/memberBenefit` 时后端会兼容映射到现有存储枚举。`saleStatus` 支持 `onSale`、`offSale`、`soldOut`、`preSale`。
 - `ProductUpsertRequest.mainImageUrl` 草稿态可为空；发布检查会拦截缺少主图、分类、SKU、库存、配送和票务关联等问题。
+- `PATCH /api/admin-config/mall/products/{id}/status` 若把商品从非发布/非可售状态切到 `published` 或 `onSale`，会复用 `publish-check` 规则；失败返回 `400 ADMIN_MALL_PRODUCT_PUBLISH_CHECK_FAILED` 和首个阻断原因，避免旧状态接口绕过发布检查。
 - `RecommendationView/RecommendationUpsertRequest` 支持 `sourceRefType/sourceRefId/sourceRefIds/sourceRefLabel`，供前端保存推荐源引用。
 - `GiftRuleView/GiftRuleUpsertRequest` 支持 `couponTemplateIds`，列表响应同时返回 `issuedCount/lockedCount/remainingCount/unavailableReason`。
 - 商城金额字段单位统一为分：`price/minPrice/maxPrice/marketPrice/costPrice/freightAmount/freeShippingThreshold` 均为整数分；前端不得按元提交。
@@ -581,6 +586,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 互斥规则 | GET | `/api/admin-config/marketing/mutex-schemes` | query `keyword?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询优惠共享互斥矩阵和特殊券规则 |
 | 互斥规则 | GET | `/api/admin-config/marketing/mutex-schemes/{id}` | path `id=schemeId/dbId` | `MarketingRecord` | 查询共享互斥方案详情 |
 | 互斥规则 | POST | `/api/admin-config/marketing/mutex-schemes` | `MarketingMutexSchemePayload` | `MarketingRecord` | 新增共享互斥方案 |
+| 互斥规则 | PUT | `/api/admin-config/marketing/mutex-schemes` | `MarketingMutexSchemePayload`，需含 `schemeId/id/recordId` 任一字段 | `MarketingRecord` | 兼容 collection PUT 编辑共享互斥方案 |
 | 互斥规则 | PUT | `/api/admin-config/marketing/mutex-schemes/{id}` | `MarketingMutexSchemePayload` | `MarketingRecord` | 编辑共享互斥方案 |
 
 字段和规则：
