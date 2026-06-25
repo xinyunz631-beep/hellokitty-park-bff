@@ -1685,7 +1685,7 @@ public class UnifiedOrderService {
                         sequenceLineNo,
                         "TICKET",
                         "ANNUAL_CARD_ASSET",
-                        "PENDING_ACTIVATION",
+                        "WAIT_USE",
                         "MEMBER",
                         cardNo,
                         cardNo,

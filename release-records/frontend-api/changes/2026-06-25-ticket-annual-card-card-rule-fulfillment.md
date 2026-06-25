@@ -26,7 +26,8 @@
 
 - 年卡订单支付成功后，`cardRule` 为标准 JSON 或 `{key=value}` 兼容字符串时，均可创建 `member_annual_card` 年卡资产。
 - `cardRule` 兼容字符串会转成结构化规则快照，保留 `validMonths/entryMethods/activationRequired` 等值，后台激活时仍按规则计算有效期。
-- 年卡订单不会落入智游宝出票；仍按 `ANNUAL_CARD_ASSET` 创建本地年卡资产和 `PENDING_ACTIVATION` 履约记录。
+- 年卡订单不会落入智游宝出票；仍按 `ANNUAL_CARD_ASSET` 创建本地年卡资产。
+- 年卡资产状态为 `PENDING_ACTIVATION`；履约表 `park_order_fulfillment.fulfillment_status` 使用现有约束允许的 `WAIT_USE`，避免生产写入撞状态约束。
 
 ## 验证
 
