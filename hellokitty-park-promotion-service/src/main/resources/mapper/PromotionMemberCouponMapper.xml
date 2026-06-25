@@ -698,7 +698,7 @@
         UPDATE promotion_coupon_template ct
         SET used_stock = ct.used_stock + 1,
             updated_at = CURRENT_TIMESTAMP,
-            version = version + 1
+            version = ct.version + 1
         FROM promotion_member_coupon mc
         WHERE mc.coupon_no = #{couponNo}
           AND mc.template_no = ct.template_no
