@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -72,7 +73,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
 
     private final Object wechatAccessTokenLock = new Object();
 
-    private volatile CachedWechatAccessToken cachedWechatAccessToken;
+    private final Map<String, CachedWechatAccessToken> cachedWechatAccessTokens = new ConcurrentHashMap<>();
 
     public DefaultMiniProgramIdentityClient(MiniProgramSecurityProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
@@ -102,14 +103,14 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
 
     private MiniProgramIdentity exchangeWechat(String requestAppId, String code) {
         MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
-        String appId = firstText(requestAppId, wechat.getAppId());
-        if (!StringUtils.hasText(appId) || !StringUtils.hasText(wechat.getAppSecret())) {
-            return mockOrFail(MiniProgramPlatform.WECHAT, appId, code, "微信小程序 appId/appSecret 未配置");
+        WechatCredential credential = resolveWechatCredential(requestAppId);
+        if (!StringUtils.hasText(credential.appId()) || !StringUtils.hasText(credential.appSecret())) {
+            return mockOrFail(MiniProgramPlatform.WECHAT, credential.appId(), code, "微信小程序 appId/appSecret 未配置");
         }
 
         URI uri = UriComponentsBuilder.fromUriString(wechat.getCode2SessionUrl())
-                .queryParam("appid", appId)
-                .queryParam("secret", wechat.getAppSecret())
+                .queryParam("appid", credential.appId())
+                .queryParam("secret", credential.appSecret())
                 .queryParam("js_code", code)
                 .queryParam("grant_type", "authorization_code")
                 .build()
@@ -140,7 +141,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         }
         return new MiniProgramIdentity(
                 MiniProgramPlatform.WECHAT,
-                appId,
+                credential.appId(),
                 openId,
                 asString(response.get("unionid")),
                 asString(response.get("session_key"))
@@ -154,13 +155,18 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         }
 
         MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
-        String appId = firstText(requestAppId, wechat.getAppId());
-        if (!StringUtils.hasText(appId) || !StringUtils.hasText(wechat.getAppSecret())) {
-            return mockPhoneOrFail(MiniProgramPlatform.WECHAT, appId, credential, "微信小程序 appId/appSecret 未配置");
+        WechatCredential wechatCredential = resolveWechatCredential(requestAppId);
+        if (!StringUtils.hasText(wechatCredential.appId()) || !StringUtils.hasText(wechatCredential.appSecret())) {
+            return mockPhoneOrFail(
+                    MiniProgramPlatform.WECHAT,
+                    wechatCredential.appId(),
+                    credential,
+                    "微信小程序 appId/appSecret 未配置"
+            );
         }
 
         URI uri = UriComponentsBuilder.fromUriString(wechat.getPhoneNumberUrl())
-                .queryParam("access_token", wechatAccessToken(appId, wechat))
+                .queryParam("access_token", wechatAccessToken(wechatCredential, wechat))
                 .build()
                 .toUri();
 
@@ -198,22 +204,22 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         }
         return new MiniProgramPhoneNumber(
                 MiniProgramPlatform.WECHAT,
-                appId,
+                wechatCredential.appId(),
                 firstText(phoneNumber, purePhoneNumber),
                 firstText(purePhoneNumber, phoneNumber),
                 firstText(countryCode, DEFAULT_COUNTRY_CODE)
         );
     }
 
-    private String wechatAccessToken(String appId, MiniProgramSecurityProperties.Wechat wechat) {
-        CachedWechatAccessToken cached = cachedWechatAccessToken;
-        if (cached != null && cached.validFor(appId)) {
+    private String wechatAccessToken(WechatCredential credential, MiniProgramSecurityProperties.Wechat wechat) {
+        CachedWechatAccessToken cached = cachedWechatAccessTokens.get(credential.appId());
+        if (cached != null && cached.validFor(credential.appId())) {
             return cached.token();
         }
 
         synchronized (wechatAccessTokenLock) {
-            cached = cachedWechatAccessToken;
-            if (cached != null && cached.validFor(appId)) {
+            cached = cachedWechatAccessTokens.get(credential.appId());
+            if (cached != null && cached.validFor(credential.appId())) {
                 return cached.token();
             }
 
@@ -222,8 +228,8 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
                     jsonBody(
                             Map.of(
                                     "grant_type", "client_credential",
-                                    "appid", appId,
-                                    "secret", wechat.getAppSecret(),
+                                    "appid", credential.appId(),
+                                    "secret", credential.appSecret(),
                                     "force_refresh", false
                             ),
                             "MINI_PROGRAM_WECHAT_TOKEN_REQUEST_INVALID",
@@ -253,9 +259,51 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
             }
             long expiresIn = Math.max(60L, asLong(response.get("expires_in"), 7200L)
                     - WECHAT_TOKEN_REFRESH_MARGIN.toSeconds());
-            cachedWechatAccessToken = new CachedWechatAccessToken(appId, token, Instant.now().plusSeconds(expiresIn));
+            cachedWechatAccessTokens.put(
+                    credential.appId(),
+                    new CachedWechatAccessToken(credential.appId(), token, Instant.now().plusSeconds(expiresIn))
+            );
             return token;
         }
+    }
+
+    private WechatCredential resolveWechatCredential(String requestAppId) {
+        MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
+        if (StringUtils.hasText(requestAppId)) {
+            WechatCredential credential = findWechatCredential(wechat, requestAppId);
+            if (credential == null) {
+                throw new BizException(
+                        "MINI_PROGRAM_WECHAT_APP_NOT_CONFIGURED",
+                        "微信小程序 appId 未配置: " + requestAppId
+                );
+            }
+            return credential;
+        }
+
+        String defaultAppId = firstText(wechat.getAppId());
+        if (!StringUtils.hasText(defaultAppId)) {
+            return new WechatCredential("", "");
+        }
+        WechatCredential credential = findWechatCredential(wechat, defaultAppId);
+        return credential == null ? new WechatCredential(defaultAppId, firstText(wechat.getAppSecret())) : credential;
+    }
+
+    private WechatCredential findWechatCredential(MiniProgramSecurityProperties.Wechat wechat, String appId) {
+        if (!StringUtils.hasText(appId)) {
+            return null;
+        }
+        for (MiniProgramSecurityProperties.Wechat.AppCredential credential : wechat.getApps()) {
+            if (credential != null && appId.equals(credential.getAppId())) {
+                return new WechatCredential(appId, firstText(credential.getAppSecret()));
+            }
+        }
+        if (wechat.getCredentials().containsKey(appId)) {
+            return new WechatCredential(appId, firstText(wechat.getCredentials().get(appId)));
+        }
+        if (appId.equals(wechat.getAppId())) {
+            return new WechatCredential(appId, firstText(wechat.getAppSecret()));
+        }
+        return null;
     }
 
     private MiniProgramIdentity exchangeAlipay(String requestAppId, String code) {
@@ -605,6 +653,9 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
     }
 
     private record AlipayEncryptedPhoneMessage(String encryptedContent, String sign, String signType) {
+    }
+
+    private record WechatCredential(String appId, String appSecret) {
     }
 
     private record CachedWechatAccessToken(String appId, String token, Instant expiresAt) {

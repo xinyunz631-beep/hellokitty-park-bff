@@ -63,6 +63,7 @@ X-Body-Sha256
 - `POST /api/bff/files/images` 是登录接口，但上传体为 `multipart/form-data`，只校验 `Authorization`，不要求 BFF 签名 Header。
 - 截至 2026-06-08，除登录和刷新外，所有小程序 BFF 业务接口均需要登录校验；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
 - 截至 2026-06-18，BFF 小程序官方登录和手机号授权默认关闭 mock 身份；`MINI_PROGRAM_MOCK_ENABLED` 未显式配置时为 `false`。缺少 `WECHAT_MINI_APP_ID/WECHAT_MINI_APP_SECRET` 或支付宝对应密钥时，登录/手机号授权返回稳定业务错误 `MINI_PROGRAM_CONFIG_MISSING`，不再生成 `dev-*` 用户、`dev-session-key` 或 mock 手机号。
+- 截至 2026-06-25，微信小程序登录支持多 `appId` 凭证；`POST /api/bff/auth/mini-program/login` 建议显式传当前微信小程序 `appId`，后端按 `appId` 精确选择 secret。未传 `appId` 继续使用默认单套配置；传入未配置 `appId` 返回 `MINI_PROGRAM_WECHAT_APP_NOT_CONFIGURED`，不会错用默认 secret。手机号授权沿用当前登录态里的 `appId`，微信 `stable_token` 缓存按 `appId` 隔离。
 - 当前会员身份只由 BFF 根据 `Authorization` 解析，前端不得传 `userId`、`openId`、`externalUserId`、`memberNo`、`channelOpenId`、`payerId` 作为当前用户查询条件。
 - accessToken 仅作为访问凭证，JWT payload 不包含微信 openId、支付宝 userId、会员号或手机号；前端不要解析 token 获取业务身份。
 - `/api/member/**`、`/api/order/**`、`/api/promotion/**`、`/api/pay/**` 等内部服务路径不是小程序前端入口，外部访问由 BFF 返回 `404 BFF_ROUTE_NOT_FOUND`。

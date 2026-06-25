@@ -10,8 +10,8 @@
 
 ## 背景
 
-上一轮售后进度修复已让接口优先读取订单上下文里的 `aftersaleFailureReason`。  
-但 UAT 新样本表明，部分智游宝自动退款终态单在售后进度查询当下，订单上下文仍可能没有这段失败文案；与此同时，订单详情 `ticketVouchers[].rawFields.description` 已经拿到了真实三方失败原因。  
+上一轮售后进度修复已让接口优先读取订单上下文里的 `aftersaleFailureReason`。
+但 UAT 新样本表明，部分智游宝自动退款终态单在售后进度查询当下，订单上下文仍可能没有这段失败文案；与此同时，订单详情 `ticketVouchers[].rawFields.description` 已经拿到了真实三方失败原因。
 结果是售后进度页仍会回落成“用户在小程序提交退款申请”。
 
 ## 后端调整

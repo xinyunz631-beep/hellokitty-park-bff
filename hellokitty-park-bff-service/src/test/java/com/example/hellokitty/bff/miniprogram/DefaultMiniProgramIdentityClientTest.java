@@ -39,6 +39,86 @@ class DefaultMiniProgramIdentityClientTest {
     }
 
     @Test
+    void wechatLoginUsesLegacyCredentialWhenRequestAppIdMissing() {
+        server.createContext("/session", exchange -> respond(exchange, 200,
+                "{\"openid\":\"OPENID-DEFAULT\",\"session_key\":\"SESSION-DEFAULT\"}"));
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties(),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        MiniProgramIdentity identity = client.exchangeCode(MiniProgramPlatform.WECHAT, null, "login-code");
+
+        assertThat(identity.appId()).isEqualTo("wx-test");
+        assertThat(identity.externalUserId()).isEqualTo("OPENID-DEFAULT");
+        assertThat(capturedRequests).hasSize(1);
+        assertThat(capturedRequests.get(0).query())
+                .contains("appid=wx-test")
+                .contains("secret=secret")
+                .contains("js_code=login-code");
+    }
+
+    @Test
+    void wechatLoginSelectsUatCredentialByRequestAppId() {
+        server.createContext("/session", exchange -> respond(exchange, 200,
+                "{\"openid\":\"OPENID-UAT\",\"session_key\":\"SESSION-UAT\"}"));
+        MiniProgramSecurityProperties properties = properties();
+        addWechatApp(properties, "wx-uat", "uat-secret");
+        addWechatApp(properties, "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        MiniProgramIdentity identity = client.exchangeCode(MiniProgramPlatform.WECHAT, "wx-uat", "uat-code");
+
+        assertThat(identity.appId()).isEqualTo("wx-uat");
+        assertThat(identity.externalUserId()).isEqualTo("OPENID-UAT");
+        assertThat(capturedRequests).hasSize(1);
+        assertThat(capturedRequests.get(0).query())
+                .contains("appid=wx-uat")
+                .contains("secret=uat-secret")
+                .contains("js_code=uat-code");
+    }
+
+    @Test
+    void wechatLoginSelectsProductionCredentialByRequestAppId() {
+        server.createContext("/session", exchange -> respond(exchange, 200,
+                "{\"openid\":\"OPENID-PROD\",\"session_key\":\"SESSION-PROD\"}"));
+        MiniProgramSecurityProperties properties = properties();
+        addWechatApp(properties, "wx-uat", "uat-secret");
+        addWechatApp(properties, "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        MiniProgramIdentity identity = client.exchangeCode(MiniProgramPlatform.WECHAT, "wx-prod", "prod-code");
+
+        assertThat(identity.appId()).isEqualTo("wx-prod");
+        assertThat(identity.externalUserId()).isEqualTo("OPENID-PROD");
+        assertThat(capturedRequests).hasSize(1);
+        assertThat(capturedRequests.get(0).query())
+                .contains("appid=wx-prod")
+                .contains("secret=prod-secret")
+                .contains("js_code=prod-code");
+    }
+
+    @Test
+    void wechatLoginRejectsUnknownRequestAppId() {
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties(),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        assertThatThrownBy(() -> client.exchangeCode(MiniProgramPlatform.WECHAT, "wx-unknown", "login-code"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("MINI_PROGRAM_WECHAT_APP_NOT_CONFIGURED");
+        assertThat(capturedRequests).isEmpty();
+    }
+
+    @Test
     void wechatPhoneRequestsSendExplicitContentLength() {
         server.createContext("/stable_token", exchange -> respond(exchange, 200,
                 "{\"access_token\":\"ACCESS-TOKEN\",\"expires_in\":7200}"));
@@ -68,6 +148,58 @@ class DefaultMiniProgramIdentityClientTest {
     }
 
     @Test
+    void wechatAccessTokenCacheIsSeparatedByAppId() {
+        server.createContext("/stable_token", exchange -> {
+            CapturedRequest request = capture(exchange);
+            String token = request.body().contains("\"appid\":\"wx-prod\"") ? "TOKEN-PROD" : "TOKEN-UAT";
+            sendJson(exchange, 200, "{\"access_token\":\"" + token + "\",\"expires_in\":7200}");
+        });
+        server.createContext("/phone", exchange -> respond(exchange, 200,
+                "{\"errcode\":0,\"phone_info\":{\"phoneNumber\":\"13000000000\",\"purePhoneNumber\":\"13000000000\",\"countryCode\":\"86\"}}"));
+        MiniProgramSecurityProperties properties = properties();
+        addWechatApp(properties, "wx-uat", "uat-secret");
+        addWechatApp(properties, "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        client.getPhoneNumber(
+                MiniProgramPlatform.WECHAT,
+                "wx-uat",
+                new MiniProgramPhoneCredential("uat-phone-code", null, null, null, null)
+        );
+        client.getPhoneNumber(
+                MiniProgramPlatform.WECHAT,
+                "wx-prod",
+                new MiniProgramPhoneCredential("prod-phone-code", null, null, null, null)
+        );
+        client.getPhoneNumber(
+                MiniProgramPlatform.WECHAT,
+                "wx-uat",
+                new MiniProgramPhoneCredential("uat-phone-code-2", null, null, null, null)
+        );
+
+        List<CapturedRequest> tokenRequests = capturedRequests.stream()
+                .filter(request -> "/stable_token".equals(request.path()))
+                .toList();
+        List<CapturedRequest> phoneRequests = capturedRequests.stream()
+                .filter(request -> "/phone".equals(request.path()))
+                .toList();
+        assertThat(tokenRequests).hasSize(2);
+        assertThat(tokenRequests.get(0).body())
+                .contains("\"appid\":\"wx-uat\"")
+                .contains("\"secret\":\"uat-secret\"");
+        assertThat(tokenRequests.get(1).body())
+                .contains("\"appid\":\"wx-prod\"")
+                .contains("\"secret\":\"prod-secret\"");
+        assertThat(phoneRequests).hasSize(3);
+        assertThat(phoneRequests.get(0).query()).contains("access_token=TOKEN-UAT");
+        assertThat(phoneRequests.get(1).query()).contains("access_token=TOKEN-PROD");
+        assertThat(phoneRequests.get(2).query()).contains("access_token=TOKEN-UAT");
+    }
+
+    @Test
     void wechatStableTokenHttpErrorMapsToBusinessCode() {
         server.createContext("/stable_token", exchange -> respond(exchange, 412, ""));
         DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
@@ -90,21 +222,41 @@ class DefaultMiniProgramIdentityClientTest {
         MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
         wechat.setAppId("wx-test");
         wechat.setAppSecret("secret");
+        wechat.setCode2SessionUrl(baseUrl + "/session");
         wechat.setStableAccessTokenUrl(baseUrl + "/stable_token");
         wechat.setPhoneNumberUrl(baseUrl + "/phone");
         properties.getMiniProgram().setMockEnabled(false);
         return properties;
     }
 
+    private void addWechatApp(MiniProgramSecurityProperties properties, String appId, String appSecret) {
+        MiniProgramSecurityProperties.Wechat.AppCredential credential =
+                new MiniProgramSecurityProperties.Wechat.AppCredential();
+        credential.setAppId(appId);
+        credential.setAppSecret(appSecret);
+        properties.getMiniProgram().getWechat().getApps().add(credential);
+    }
+
     private void respond(HttpExchange exchange, int status, String body) throws IOException {
+        capture(exchange);
+        sendJson(exchange, status, body);
+    }
+
+    private CapturedRequest capture(HttpExchange exchange) throws IOException {
         byte[] requestBody = exchange.getRequestBody().readAllBytes();
-        capturedRequests.add(new CapturedRequest(
+        CapturedRequest capturedRequest = new CapturedRequest(
                 exchange.getRequestURI().getPath(),
+                exchange.getRequestURI().getRawQuery(),
                 exchange.getRequestHeaders().getFirst("Content-Type"),
                 exchange.getRequestHeaders().getFirst("Content-Length"),
                 new String(requestBody, StandardCharsets.UTF_8),
                 requestBody.length
-        ));
+        );
+        capturedRequests.add(capturedRequest);
+        return capturedRequest;
+    }
+
+    private void sendJson(HttpExchange exchange, int status, String body) throws IOException {
         byte[] responseBody = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json;charset=UTF-8");
         exchange.sendResponseHeaders(status, responseBody.length);
@@ -114,6 +266,7 @@ class DefaultMiniProgramIdentityClientTest {
 
     private record CapturedRequest(
             String path,
+            String query,
             String contentType,
             String contentLength,
             String body,
