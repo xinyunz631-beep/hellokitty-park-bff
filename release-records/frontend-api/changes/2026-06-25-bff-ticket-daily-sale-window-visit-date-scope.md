@@ -7,7 +7,9 @@
 ## 接口变化
 
 - `GET /api/bff/tickets/products`
-  - 商品列表无 `visitDate`，不再按每日售卖时间过滤商品。
+  - 商品列表新增可选 query `visitDate`。
+  - 未传 `visitDate` 时按服务端当天处理；如果当前不在 `dailySaleStartTime/dailySaleEndTime` 内，当天不可售商品不返回。
+  - 前端切换到明天或后续日期时必须传对应 `visitDate`；未来游玩日不因当前时间段被过滤。
 - `GET /api/bff/tickets/products/{productCode}`
   - 商品详情无 `visitDate`，不再按每日售卖时间返回 `BFF_TICKET_PRODUCT_DAILY_SALE_CLOSED`。
 - `GET /api/bff/tickets/products/{productCode}/calendar`
@@ -34,7 +36,9 @@
 ## 验证
 
 - 本地 `InternalMiniProgramTicketControllerTest` 覆盖：
-  - 商品列表/详情无 `visitDate` 时不按每日售卖窗口过滤。
+  - 商品列表无 `visitDate` 时按服务端当天处理，`16:01` 后过滤 `00:00-16:00` 的当天不可售商品。
+  - 商品列表传未来 `visitDate` 时保留同一个商品，不因当前时间段过滤。
+  - 商品详情无 `visitDate` 时不按每日售卖窗口过滤。
   - `calendar` 和 `calendar-batch` 未来日期保留可售，当天日期在 `16:01` 后被过滤。
 - 本地 `BffTicketControllerTest` 覆盖：
   - `quote` 未来日期在 `16:01` 后仍成功。
