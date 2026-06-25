@@ -251,6 +251,25 @@
          LIMIT 1
     </select>
 
+    <select id="findMemberNo" resultType="java.lang.String">
+        SELECT p.member_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND (
+               (#{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId})
+               OR
+               (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '' AND p.phone = #{phone})
+           )
+         ORDER BY CASE
+                      WHEN #{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId}
+                          THEN 0
+                      ELSE 1
+                  END,
+                  p.updated_at DESC,
+                  p.id DESC
+         LIMIT 1
+    </select>
+
     <select id="countUserOrders" resultType="long">
         SELECT COUNT(1)
           FROM park_order

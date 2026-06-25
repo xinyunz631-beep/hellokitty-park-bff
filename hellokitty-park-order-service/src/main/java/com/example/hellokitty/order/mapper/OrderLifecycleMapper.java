@@ -71,6 +71,11 @@ public interface OrderLifecycleMapper {
             @Param("phone") String phone
     );
 
+    String findMemberNo(
+            @Param("externalUserId") String externalUserId,
+            @Param("phone") String phone
+    );
+
     List<String> findUserOrderNos(
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,

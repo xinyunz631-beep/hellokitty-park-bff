@@ -985,37 +985,82 @@
     </select>
 
     <update id="activateAnnualCard">
-        UPDATE member_annual_card
+        UPDATE member_annual_card AS a
            SET status = 'ACTIVE',
+               member_no = COALESCE(
+                   NULLIF(a.member_no, ''),
+                   (
+                       SELECT p.member_no
+                         FROM crm_member_profile p
+                        WHERE p.deleted = FALSE
+                          AND (
+                              (a.external_user_id IS NOT NULL AND a.external_user_id &lt;&gt; '' AND p.external_user_id = a.external_user_id)
+                              OR
+                              (a.holder_mobile IS NOT NULL AND a.holder_mobile &lt;&gt; '' AND p.phone = a.holder_mobile)
+                          )
+                        ORDER BY CASE
+                                     WHEN a.external_user_id IS NOT NULL
+                                          AND a.external_user_id &lt;&gt; ''
+                                          AND p.external_user_id = a.external_user_id
+                                         THEN 0
+                                     ELSE 1
+                                 END,
+                                 p.updated_at DESC,
+                                 p.id DESC
+                        LIMIT 1
+                   )
+               ),
                valid_from = #{validFrom},
                valid_to = #{validTo},
                activated_at = #{now},
                activated_by = #{activatedBy},
-               activation_store_id = #{activationStoreId},
-               activation_store_name = #{activationStoreName},
-               physical_card_no = #{physicalCardNo},
+               activation_store_id = #{activationStoreId,jdbcType=VARCHAR},
+               activation_store_name = #{activationStoreName,jdbcType=VARCHAR},
+               physical_card_no = #{physicalCardNo,jdbcType=VARCHAR},
                updated_by = #{activatedBy},
                updated_at = #{now},
-               activation_logs = activation_logs || jsonb_build_array(jsonb_build_object(
+               activation_logs = a.activation_logs || jsonb_build_array(jsonb_build_object(
                    'action', 'activate',
-                   'operator', #{activatedBy},
+                   'operator', CAST(#{activatedBy,jdbcType=VARCHAR} AS text),
                    'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
-                   'physicalCardNo', #{physicalCardNo},
-                   'activationStoreId', #{activationStoreId},
-                   'activationStoreName', #{activationStoreName},
-                   'remark', #{remark}
+                   'physicalCardNo', CAST(#{physicalCardNo,jdbcType=VARCHAR} AS text),
+                   'activationStoreId', CAST(#{activationStoreId,jdbcType=VARCHAR} AS text),
+                   'activationStoreName', CAST(#{activationStoreName,jdbcType=VARCHAR} AS text),
+                   'remark', CAST(#{remark,jdbcType=VARCHAR} AS text)
                )),
-               status_logs = status_logs || jsonb_build_array(jsonb_build_object(
+               status_logs = a.status_logs || jsonb_build_array(jsonb_build_object(
                    'fromStatus', 'PENDING_ACTIVATION',
                    'toStatus', 'ACTIVE',
-                   'operator', #{activatedBy},
+                   'operator', CAST(#{activatedBy,jdbcType=VARCHAR} AS text),
                    'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
-                   'remark', #{remark}
+                   'remark', CAST(#{remark,jdbcType=VARCHAR} AS text)
                )),
-               version = version + 1
-         WHERE (card_id = #{cardId} OR card_no = #{cardId})
-           AND status = 'PENDING_ACTIVATION'
-           AND deleted = FALSE
+               version = a.version + 1
+         WHERE (a.card_id = #{cardId} OR a.card_no = #{cardId})
+           AND a.status = 'PENDING_ACTIVATION'
+           AND a.deleted = FALSE
+    </update>
+
+    <update id="updateAnnualCardFulfillmentActivated">
+        UPDATE park_order_fulfillment f
+           SET voucher_payload = jsonb_set(
+                   COALESCE(f.voucher_payload, '{}'::jsonb),
+                   '{status}',
+                   to_jsonb('ACTIVE'::text),
+                   TRUE
+               ),
+               updated_at = #{now},
+               version = f.version + 1
+          FROM member_annual_card a
+         WHERE (a.card_id = #{cardId} OR a.card_no = #{cardId})
+           AND a.deleted = FALSE
+           AND f.order_no = a.order_no
+           AND (
+               f.line_no = a.order_item_no
+               OR f.vendor_order_no = a.card_no
+               OR f.voucher_code = a.card_no
+           )
+           AND f.fulfillment_type = 'ANNUAL_CARD_ASSET'
     </update>
 
     <update id="updateLocalFulfillmentAfterVerify">
