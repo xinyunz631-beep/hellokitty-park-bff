@@ -57,7 +57,8 @@ class BffTicketControllerTest {
                         List.of(" TICKET_001 ", "TICKET_001", "TICKET_002"),
                         "2026-06-21",
                         "2026-06-22",
-                        "2026-06-21"
+                        "2026-06-21",
+                        true
                 )
         );
 
@@ -68,6 +69,7 @@ class BffTicketControllerTest {
                         && request.safeProductCodes().equals(List.of("TICKET_001", "TICKET_002"))
                         && "2026-06-21".equals(request.startDate())
                         && "2026-06-22".equals(request.endDate())
+                        && Boolean.TRUE.equals(request.includeSkuInventory())
         ));
     }
 

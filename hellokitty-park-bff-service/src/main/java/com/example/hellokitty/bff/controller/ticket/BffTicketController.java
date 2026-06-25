@@ -314,7 +314,8 @@ public class BffTicketController {
                 normalizedProductCodes,
                 startDate.toString(),
                 endDate.toString(),
-                firstText(request.visitDate(), startDate.toString())
+                firstText(request.visitDate(), startDate.toString()),
+                Boolean.TRUE.equals(request.includeSkuInventory()) ? Boolean.TRUE : null
         );
     }
 

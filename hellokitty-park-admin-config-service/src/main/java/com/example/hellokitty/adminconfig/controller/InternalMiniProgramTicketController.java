@@ -22,6 +22,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /**
@@ -42,10 +47,25 @@ public class InternalMiniProgramTicketController {
 
     private static final List<String> MINI_PROGRAM_DISPLAY_STATUSES = List.of("draft", "pendingReview", PUBLISHED);
 
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
+
     private final TicketAdminService ticketAdminService;
 
+    private final Clock clock;
+
     public InternalMiniProgramTicketController(TicketAdminService ticketAdminService) {
+        this(ticketAdminService, Clock.system(DEFAULT_ZONE));
+    }
+
+    InternalMiniProgramTicketController(TicketAdminService ticketAdminService, Clock clock) {
         this.ticketAdminService = ticketAdminService;
+        this.clock = clock;
     }
 
     @GetMapping("/products")
@@ -60,7 +80,7 @@ public class InternalMiniProgramTicketController {
     ) {
         log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} page={} size={}",
                 keyword, productType, categorySection, page, size);
-        return ApiResponse.ok(ticketAdminService.products(
+        PageResult<TicketProductView> result = ticketAdminService.products(
                 keyword,
                 MINI_PROGRAM_DISPLAY_STATUSES,
                 productType,
@@ -68,6 +88,17 @@ public class InternalMiniProgramTicketController {
                 MINI_PROGRAM_CHANNEL,
                 page,
                 size
+        );
+        List<TicketProductView> visibleProducts = (result.list() == null ? List.<TicketProductView>of() : result.list())
+                .stream()
+                .filter(this::currentlyInDailySaleWindow)
+                .toList();
+        return ApiResponse.ok(new PageResult<>(
+                visibleProducts.size(),
+                visibleProducts,
+                result.page(),
+                result.current(),
+                result.pageSize()
         ));
     }
 
@@ -76,7 +107,11 @@ public class InternalMiniProgramTicketController {
     @RateLimited(resource = "admin-config-http-mini-program-ticket-product-detail")
     public ApiResponse<TicketProductView> product(@PathVariable String productCode) {
         log.info("内部查询小程序票务商品详情 productCode={}", productCode);
-        return ApiResponse.ok(requireDisplayableProduct(productCode));
+        TicketProductView product = requireDisplayableProduct(productCode);
+        if (!currentlyInDailySaleWindow(product)) {
+            throw new BizException("BFF_TICKET_PRODUCT_DAILY_SALE_CLOSED", dailySaleClosedMessage(product));
+        }
+        return ApiResponse.ok(product);
     }
 
     @GetMapping("/products/{productCode}/calendar")
@@ -93,7 +128,7 @@ public class InternalMiniProgramTicketController {
         log.info("内部查询小程序票务日历 productCode={} skuId={} startDate={} endDate={} page={} size={}",
                 productCode, skuId, startDate, endDate, page, size);
         TicketProductView product = requireDisplayableProduct(productCode);
-        if (!PUBLISHED.equals(product.publishStatus())) {
+        if (!PUBLISHED.equals(product.publishStatus()) || !currentlyInDailySaleWindow(product)) {
             return ApiResponse.ok(new PageResult<>(0, List.of()));
         }
         return ApiResponse.ok(ticketAdminService.inventoryDays(
@@ -114,12 +149,13 @@ public class InternalMiniProgramTicketController {
     public ApiResponse<TicketCalendarBatchResponse> calendarBatch(
             @Valid @RequestBody TicketCalendarBatchRequest request
     ) {
-        log.info("内部批量查询小程序票务日历 productCount={} startDate={} endDate={} visitDate={}",
+        log.info("内部批量查询小程序票务日历 productCount={} startDate={} endDate={} visitDate={} includeSkuInventory={}",
                 request == null ? 0 : request.safeProductCodes().size(),
                 request == null ? null : request.startDate(),
                 request == null ? null : request.endDate(),
-                request == null ? null : request.visitDate());
-        return ApiResponse.ok(ticketAdminService.inventoryCalendarBatch(request));
+                request == null ? null : request.visitDate(),
+                request == null ? null : request.includeSkuInventory());
+        return ApiResponse.ok(applyDailySaleWindow(ticketAdminService.inventoryCalendarBatch(request)));
     }
 
     private TicketProductView requireDisplayableProduct(String productCode) {
@@ -130,15 +166,61 @@ public class InternalMiniProgramTicketController {
         return product;
     }
 
-    private TicketProductView requirePublishedProduct(String productCode) {
-        TicketProductView product = ticketAdminService.product(productCode);
-        if (!PUBLISHED.equals(product.publishStatus()) || !visibleInMiniProgram(product)) {
-            throw new BizException("BFF_TICKET_PRODUCT_NOT_AVAILABLE", "票务商品未发布或不可见");
-        }
-        return product;
-    }
-
     private boolean visibleInMiniProgram(TicketProductView product) {
         return product.channels() != null && product.channels().contains(MINI_PROGRAM_CHANNEL);
+    }
+
+    private TicketCalendarBatchResponse applyDailySaleWindow(TicketCalendarBatchResponse response) {
+        if (response == null || response.calendars() == null || response.calendars().isEmpty()) {
+            return response;
+        }
+        List<TicketCalendarBatchResponse.ProductCalendarView> calendars = response.calendars().stream()
+                .map(calendar -> {
+                    TicketProductView product = ticketAdminService.product(calendar.productCode());
+                    if (currentlyInDailySaleWindow(product)) {
+                        return calendar;
+                    }
+                    return new TicketCalendarBatchResponse.ProductCalendarView(
+                            calendar.productCode(),
+                            "NOT_SALEABLE",
+                            dailySaleClosedMessage(product),
+                            List.of()
+                    );
+                })
+                .toList();
+        return new TicketCalendarBatchResponse(response.traceId(), calendars);
+    }
+
+    private boolean currentlyInDailySaleWindow(TicketProductView product) {
+        LocalTime now = LocalTime.now(clock);
+        LocalTime start = parseDailySaleTime(product.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime end = parseDailySaleTime(product.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        if (start.equals(end)) {
+            return true;
+        }
+        if (start.isBefore(end)) {
+            return !now.isBefore(start) && now.isBefore(end);
+        }
+        return !now.isBefore(start) || now.isBefore(end);
+    }
+
+    private String dailySaleClosedMessage(TicketProductView product) {
+        return "当前不在每日售卖时间段内："
+                + formatDailySaleTime(product.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME)
+                + "-"
+                + formatDailySaleTime(product.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+    }
+
+    private LocalTime parseDailySaleTime(String value, String defaultValue) {
+        try {
+            return LocalTime.parse(formatDailySaleTime(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            return LocalTime.parse(defaultValue, DAILY_SALE_TIME_FORMATTER);
+        }
+    }
+
+    private String formatDailySaleTime(String value, String defaultValue) {
+        String text = value == null || value.isBlank() ? defaultValue : value.trim();
+        return text.length() >= 5 ? text.substring(0, 5) : defaultValue;
     }
 }

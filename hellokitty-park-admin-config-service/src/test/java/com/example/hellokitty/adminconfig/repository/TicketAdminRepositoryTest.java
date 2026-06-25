@@ -19,6 +19,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -198,7 +199,8 @@ class TicketAdminRepositoryTest {
                 List.of(" TICKET_001 ", "TICKET_002"),
                 "2026-06-21",
                 "2026-06-21",
-                "2026-06-21"
+                "2026-06-21",
+                true
         ));
 
         assertThat(response.traceId()).startsWith("ticket-calendar-batch-");
@@ -209,6 +211,13 @@ class TicketAdminRepositoryTest {
                     assertThat(day.saleStatus()).isEqualTo("ON_SALE");
                     assertThat(day.availableStock()).isEqualTo(100);
                     assertThat(day.minPriceCent()).isEqualTo(6800L);
+                    assertThat(day.skuInventories()).hasSize(2);
+                    assertThat(day.skuInventories())
+                            .extracting("skuId", "variantCode", "priceCent", "availableStock", "saleStatus")
+                            .containsExactly(
+                                    tuple("adult", "adult", 6800L, 100, "onSale"),
+                                    tuple("child", "child", 5800L, 0, "onSale")
+                            );
                 });
         assertThat(response.calendars().get(1).days()).singleElement()
                 .satisfies(day -> {

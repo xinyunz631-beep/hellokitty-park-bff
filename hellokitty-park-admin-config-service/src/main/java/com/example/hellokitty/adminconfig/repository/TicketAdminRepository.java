@@ -481,6 +481,7 @@ public class TicketAdminRepository {
         LocalDate start = resolveCalendarBatchStartDate(request);
         LocalDate end = resolveCalendarBatchEndDate(request, start);
         validateCalendarBatchDateRange(start, end);
+        boolean includeSkuInventory = request != null && request.includeSkuInventoryEnabled();
 
         List<TicketProductRow> productRows = ticketAdminMapper.findProductsForInventoryBatch(productCodes);
         Map<String, TicketProductRow> productMap = new LinkedHashMap<>();
@@ -503,7 +504,14 @@ public class TicketAdminRepository {
 
         List<TicketCalendarBatchResponse.ProductCalendarView> calendars = new ArrayList<>();
         for (String productCode : productCodes) {
-            calendars.add(buildCalendarBatchProduct(productCode, productMap.get(productCode), start, end, persisted));
+            calendars.add(buildCalendarBatchProduct(
+                    productCode,
+                    productMap.get(productCode),
+                    start,
+                    end,
+                    persisted,
+                    includeSkuInventory
+            ));
         }
         return new TicketCalendarBatchResponse(nextCalendarBatchTraceId(), calendars);
     }
@@ -1343,7 +1351,8 @@ public class TicketAdminRepository {
             TicketProductRow product,
             LocalDate startDate,
             LocalDate endDate,
-            Map<String, TicketInventoryDayView> persisted
+            Map<String, TicketInventoryDayView> persisted,
+            boolean includeSkuInventory
     ) {
         if (product == null) {
             return new TicketCalendarBatchResponse.ProductCalendarView(
@@ -1382,6 +1391,10 @@ public class TicketAdminRepository {
                     List.of()
             );
         }
+        Map<String, String> variantCodesBySkuId = new LinkedHashMap<>();
+        for (TicketProductView.SkuRule skuRule : skuRules) {
+            variantCodesBySkuId.put(skuRule.id(), skuRule.variantCode());
+        }
         List<String> blackoutDates = readList(product.blackoutDates(), STRING_LIST_TYPE, List.of());
         List<TicketCalendarBatchResponse.CalendarDayView> days = new ArrayList<>();
         LocalDate cursor = startDate;
@@ -1395,7 +1408,7 @@ public class TicketAdminRepository {
                 );
                 skuDays.add(dayView);
             }
-            days.add(summarizeCalendarBatchDay(cursor, skuDays));
+            days.add(summarizeCalendarBatchDay(cursor, skuDays, variantCodesBySkuId, includeSkuInventory));
             cursor = cursor.plusDays(1);
         }
         return new TicketCalendarBatchResponse.ProductCalendarView(productCode, "SUCCESS", "", days);
@@ -1403,8 +1416,12 @@ public class TicketAdminRepository {
 
     private TicketCalendarBatchResponse.CalendarDayView summarizeCalendarBatchDay(
             LocalDate date,
-            List<TicketInventoryDayView> skuDays
+            List<TicketInventoryDayView> skuDays,
+            Map<String, String> variantCodesBySkuId,
+            boolean includeSkuInventory
     ) {
+        List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories =
+                buildSkuInventories(skuDays, variantCodesBySkuId, includeSkuInventory);
         long minAvailablePrice = 0L;
         long minOnSalePrice = 0L;
         int availableStock = 0;
@@ -1435,7 +1452,8 @@ public class TicketAdminRepository {
                     minAvailablePrice,
                     availableStock,
                     "ON_SALE",
-                    ""
+                    "",
+                    skuInventories
             );
         }
         if (hasOnSale) {
@@ -1444,7 +1462,8 @@ public class TicketAdminRepository {
                     minOnSalePrice,
                     0,
                     "SOLD_OUT",
-                    defaultText(restrictionReason, "当前日期库存不足")
+                    defaultText(restrictionReason, "当前日期库存不足"),
+                    skuInventories
             );
         }
         return new TicketCalendarBatchResponse.CalendarDayView(
@@ -1452,8 +1471,36 @@ public class TicketAdminRepository {
                 0L,
                 0,
                 "NOT_SALEABLE",
-                defaultText(restrictionReason, "当前日期不可售")
+                defaultText(restrictionReason, "当前日期不可售"),
+                skuInventories
         );
+    }
+
+    private List<TicketCalendarBatchResponse.SkuInventoryView> buildSkuInventories(
+            List<TicketInventoryDayView> skuDays,
+            Map<String, String> variantCodesBySkuId,
+            boolean includeSkuInventory
+    ) {
+        if (!includeSkuInventory) {
+            return null;
+        }
+        List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories = new ArrayList<>();
+        for (TicketInventoryDayView skuDay : skuDays) {
+            skuInventories.add(new TicketCalendarBatchResponse.SkuInventoryView(
+                    skuDay.skuId(),
+                    variantCodesBySkuId.get(skuDay.skuId()),
+                    skuDay.price(),
+                    skuDay.totalStock(),
+                    skuDay.soldStock(),
+                    skuDay.lockedStock(),
+                    skuDay.availableStock(),
+                    skuDay.publishStatus(),
+                    skuDay.saleStatus(),
+                    skuDay.restrictionReason(),
+                    skuDay.timeSlot()
+            ));
+        }
+        return skuInventories;
     }
 
     private boolean matchesInventory(TicketInventoryDayView view, String publishStatus, String saleStatus) {

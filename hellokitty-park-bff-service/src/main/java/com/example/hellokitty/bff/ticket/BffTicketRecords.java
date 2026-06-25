@@ -1,5 +1,7 @@
 package com.example.hellokitty.bff.ticket;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 import java.util.Map;
 
@@ -138,13 +140,25 @@ public final class BffTicketRecords {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CalendarBatchRequest(
             String channel,
             List<String> productCodes,
             String startDate,
             String endDate,
-            String visitDate
+            String visitDate,
+            Boolean includeSkuInventory
     ) {
+        public CalendarBatchRequest(
+                String channel,
+                List<String> productCodes,
+                String startDate,
+                String endDate,
+                String visitDate
+        ) {
+            this(channel, productCodes, startDate, endDate, visitDate, null);
+        }
+
         public List<String> safeProductCodes() {
             return productCodes == null ? List.of() : productCodes;
         }
@@ -164,12 +178,38 @@ public final class BffTicketRecords {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CalendarDay(
             String date,
             long minPriceCent,
             int availableStock,
             String saleStatus,
-            String restrictionReason
+            String restrictionReason,
+            List<SkuInventory> skuInventories
+    ) {
+        public CalendarDay(
+                String date,
+                long minPriceCent,
+                int availableStock,
+                String saleStatus,
+                String restrictionReason
+        ) {
+            this(date, minPriceCent, availableStock, saleStatus, restrictionReason, null);
+        }
+    }
+
+    public record SkuInventory(
+            String skuId,
+            String variantCode,
+            long priceCent,
+            int totalStock,
+            int soldStock,
+            int lockedStock,
+            int availableStock,
+            String publishStatus,
+            String saleStatus,
+            String restrictionReason,
+            String timeSlot
     ) {
     }
 
