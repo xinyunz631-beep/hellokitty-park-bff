@@ -1135,8 +1135,20 @@ public class TicketAdminRepository {
                         || rule.certificateRequired()
         );
         checks.add(check("traveler", "实名核验", realNameReady, "实名或免实名规则已配置", "缺少实名或免实名规则"));
-        boolean zhiyoubaoReady = skuRules.stream().allMatch(rule -> StringUtils.hasText(rule.zhiyoubaoGoodsCode()));
-        checks.add(check("zhiyoubao", "智游宝商品编码", zhiyoubaoReady, "智游宝商品编码已配置", "存在票种缺少智游宝商品编码"));
+        boolean requiresZhiyoubao = requiresZhiyoubaoGoodsCode(
+                row.productType(),
+                row.categorySection(),
+                row.fulfillmentType()
+        );
+        boolean zhiyoubaoReady = !requiresZhiyoubao
+                || skuRules.stream().allMatch(rule -> StringUtils.hasText(rule.zhiyoubaoGoodsCode()));
+        checks.add(check(
+                "zhiyoubao",
+                "智游宝商品编码",
+                zhiyoubaoReady,
+                requiresZhiyoubao ? "智游宝商品编码已配置" : "当前履约类型无需智游宝商品编码",
+                "存在票种缺少智游宝商品编码"
+        ));
         List<TicketInventoryRow> inventoryRows = ticketAdminMapper.findInventoryRows(
                 row.productCode(),
                 null,
@@ -1650,7 +1662,15 @@ public class TicketAdminRepository {
     }
 
     private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
-        return "TICKET_VOUCHER".equals(fulfillmentType) && !isFastPass(productType, categorySection);
+        return "TICKET_VOUCHER".equals(fulfillmentType)
+                && !isAnnualPass(productType, categorySection)
+                && !isFastPass(productType, categorySection);
+    }
+
+    private boolean isAnnualPass(String productType, String categorySection) {
+        return "annualPass".equals(productType)
+                || "annualPass".equals(categorySection)
+                || "annualCard".equals(categorySection);
     }
 
     private boolean isFastPass(String productType, String categorySection) {
