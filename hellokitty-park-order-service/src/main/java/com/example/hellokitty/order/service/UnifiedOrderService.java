@@ -3611,10 +3611,98 @@ public class UnifiedOrderService {
             try {
                 return new LinkedHashMap<>(objectMapper.readValue(text, OBJECT_MAP_TYPE));
             } catch (JacksonException exception) {
-                throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+                return looseObjectMapValue(text);
             }
         }
         return Map.of();
+    }
+
+    private Map<String, Object> looseObjectMapValue(String text) {
+        String normalized = text == null ? "" : text.trim();
+        if (!normalized.startsWith("{") || !normalized.endsWith("}")) {
+            return Map.of("raw", normalized);
+        }
+        String body = normalized.substring(1, normalized.length() - 1).trim();
+        if (!StringUtils.hasText(body)) {
+            return Map.of();
+        }
+        Map<String, Object> converted = new LinkedHashMap<>();
+        for (String entry : splitLooseEntries(body)) {
+            int separator = looseKeyValueSeparator(entry);
+            if (separator <= 0) {
+                continue;
+            }
+            String key = entry.substring(0, separator).trim();
+            String rawValue = entry.substring(separator + 1).trim();
+            if (StringUtils.hasText(key)) {
+                converted.put(key, looseObjectValue(rawValue));
+            }
+        }
+        return converted.isEmpty() ? Map.of("raw", normalized) : converted;
+    }
+
+    private Object looseObjectValue(String value) {
+        String normalized = value == null ? "" : value.trim();
+        if (!StringUtils.hasText(normalized)) {
+            return "";
+        }
+        if (normalized.startsWith("{") && normalized.endsWith("}")) {
+            return looseObjectMapValue(normalized);
+        }
+        if (normalized.startsWith("[") && normalized.endsWith("]")) {
+            String body = normalized.substring(1, normalized.length() - 1).trim();
+            if (!StringUtils.hasText(body)) {
+                return List.of();
+            }
+            return splitLooseEntries(body).stream()
+                    .map(this::looseObjectValue)
+                    .toList();
+        }
+        if ("true".equalsIgnoreCase(normalized) || "false".equalsIgnoreCase(normalized)) {
+            return Boolean.parseBoolean(normalized);
+        }
+        try {
+            return Long.parseLong(normalized);
+        } catch (NumberFormatException ignored) {
+            return normalized;
+        }
+    }
+
+    private List<String> splitLooseEntries(String body) {
+        List<String> entries = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < body.length(); index++) {
+            char value = body.charAt(index);
+            if (value == '[' || value == '{') {
+                depth++;
+            } else if (value == ']' || value == '}') {
+                depth = Math.max(0, depth - 1);
+            } else if (value == ',' && depth == 0) {
+                String entry = body.substring(start, index).trim();
+                if (StringUtils.hasText(entry)) {
+                    entries.add(entry);
+                }
+                start = index + 1;
+            }
+        }
+        String entry = body.substring(start).trim();
+        if (StringUtils.hasText(entry)) {
+            entries.add(entry);
+        }
+        return entries;
+    }
+
+    private int looseKeyValueSeparator(String entry) {
+        int equals = entry.indexOf('=');
+        int colon = entry.indexOf(':');
+        if (equals < 0) {
+            return colon;
+        }
+        if (colon < 0) {
+            return equals;
+        }
+        return Math.min(equals, colon);
     }
 
     private List<String> stringListValue(Object value, List<String> defaultValue) {

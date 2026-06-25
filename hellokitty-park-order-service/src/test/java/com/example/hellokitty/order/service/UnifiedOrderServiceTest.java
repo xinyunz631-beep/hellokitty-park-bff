@@ -21,6 +21,7 @@ import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -663,6 +665,97 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any()
         );
+    }
+
+    @Test
+    void handlePaymentPaidShouldCreateAnnualCardAssetWhenCardRuleUsesLooseMapString() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 6, 25, 18, 14, 20, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", paidAt.minusMinutes(1));
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年单人年卡",
+                "annualPass",
+                "",
+                100L,
+                1,
+                100L,
+                "{\"skuId\":\"11060_standard\",\"skuName\":\"标准票\","
+                        + "\"cardRule\":\"{validMonths=12, entryMethods=[ID_CARD, PHYSICAL_CARD], "
+                        + "activationMode=OFFLINE_FACE_ACTIVATION, activationRequired=true}\","
+                        + "\"entryMethods\":\"[\\\"ID_CARD\\\",\\\"PHYSICAL_CARD\\\"]\","
+                        + "\"fulfillmentType\":\"ANNUAL_CARD_ASSET\","
+                        + "\"productType\":\"annualPass\","
+                        + "\"categorySection\":\"annualPass\","
+                        + "\"productCode\":\"11060\","
+                        + "\"usageInstructionHtml\":\"<p>按老后台门票策略购买和使用。</p>\","
+                        + "\"holderName\":\"微信用户\","
+                        + "\"holderMobile\":\"13451896732\","
+                        + "\"holderIdCard\":\"321181198911295615\"}"
+        );
+        ArgumentCaptor<String> cardRuleSnapshot = ArgumentCaptor.forClass(String.class);
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid("TKT202606220001", "PAYNO-1", "WECHAT", paidAt)).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).upsertAnnualCardAsset(
+                any(String.class),
+                any(String.class),
+                nullable(String.class),
+                eq("external-user-1"),
+                eq("openid-test"),
+                eq("11060"),
+                eq("十周年单人年卡"),
+                eq("11060_standard"),
+                eq("标准票"),
+                eq("微信用户"),
+                eq("13451896732"),
+                eq("321181198911295615"),
+                any(String.class),
+                eq("TKT202606220001"),
+                eq("LINE-1"),
+                eq("[\"ID_CARD\",\"PHYSICAL_CARD\"]"),
+                eq("<p>按老后台门票策略购买和使用。</p>"),
+                cardRuleSnapshot.capture(),
+                any(String.class),
+                any(String.class),
+                eq("order-service"),
+                any(OffsetDateTime.class)
+        );
+        assertThat(cardRuleSnapshot.getValue())
+                .contains("\"validMonths\":12")
+                .contains("\"entryMethods\":[\"ID_CARD\",\"PHYSICAL_CARD\"]")
+                .contains("\"activationRequired\":true");
+        verify(lifecycleMapper).insertFulfillment(
+                any(String.class),
+                eq("TKT202606220001"),
+                eq("LINE-1"),
+                eq("TICKET"),
+                eq("ANNUAL_CARD_ASSET"),
+                eq("PENDING_ACTIVATION"),
+                eq("MEMBER"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                eq(null)
+        );
+        verify(thirdPartyService, never()).sendZhiyoubaoCode(any());
     }
 
     @Test
