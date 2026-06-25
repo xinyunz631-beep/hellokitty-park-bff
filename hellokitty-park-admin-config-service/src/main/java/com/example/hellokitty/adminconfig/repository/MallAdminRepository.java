@@ -273,6 +273,9 @@ public class MallAdminRepository {
         String saleStatus = StringUtils.hasText(request.saleStatus())
                 ? normalizeSaleStatus(request.saleStatus())
                 : row.saleStatus();
+        if (requiresPublishCheck(row, publishStatus, saleStatus)) {
+            ensureProductPublishCheckPassed(row.spuId());
+        }
         List<MallAdminRecords.AuditRecord> audits = new ArrayList<>(readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of()));
         audits.add(buildProductStatusAuditRecord(row, publishStatus, saleStatus, operator, now, trimToNull(request.reasonText())));
         int affected = mallAdminMapper.updateProductStatus(
@@ -300,16 +303,7 @@ public class MallAdminRepository {
         switch (operation) {
             case "submitReview" -> publishStatus = "pendingReview";
             case "publish" -> {
-                MallAdminRecords.PublishCheckResult checkResult = checkProductPublish(row.spuId());
-                if (!checkResult.passed()) {
-                    String firstReason = checkResult.items().stream()
-                            .filter(item -> !item.passed())
-                            .map(MallAdminRecords.PublishCheckItem::reason)
-                            .filter(StringUtils::hasText)
-                            .findFirst()
-                            .orElse("商品发布检查未通过");
-                    throw new BizException("ADMIN_MALL_PRODUCT_PUBLISH_CHECK_FAILED", firstReason);
-                }
+                ensureProductPublishCheckPassed(row.spuId());
                 publishStatus = "published";
                 saleStatus = "onSale";
             }
@@ -342,6 +336,25 @@ public class MallAdminRepository {
             return MallRuntimeSanitizer.sanitizeProductView(toProductView(row));
         }
         return findProduct(row.spuId());
+    }
+
+    private boolean requiresPublishCheck(ProductRow row, String publishStatus, String saleStatus) {
+        boolean publishing = "published".equals(publishStatus) && !"published".equals(row.publishStatus());
+        boolean goingOnSale = "onSale".equals(saleStatus) && !"onSale".equals(row.saleStatus());
+        return publishing || goingOnSale;
+    }
+
+    private void ensureProductPublishCheckPassed(String productId) {
+        MallAdminRecords.PublishCheckResult checkResult = checkProductPublish(productId);
+        if (!checkResult.passed()) {
+            String firstReason = checkResult.items().stream()
+                    .filter(item -> !item.passed())
+                    .map(MallAdminRecords.PublishCheckItem::reason)
+                    .filter(StringUtils::hasText)
+                    .findFirst()
+                    .orElse("商品发布检查未通过");
+            throw new BizException("ADMIN_MALL_PRODUCT_PUBLISH_CHECK_FAILED", firstReason);
+        }
     }
 
     public MallAdminRecords.PublishCheckResult checkProductPublish(String identity) {

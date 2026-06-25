@@ -111,6 +111,14 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.updateProduct(id, request));
     }
 
+    @PutMapping("/products")
+    @Operation(summary = "保存商城商品", description = "兼容 collection PUT；按请求体 spuId/productCode 执行同一套商品 upsert。")
+    @RateLimited(resource = "admin-config-http-mall-product-update")
+    public ApiResponse<MallAdminRecords.ProductView> upsertProduct(@Valid @RequestBody MallAdminRecords.ProductUpsertRequest request) {
+        log.info("兼容保存商城商品 spuId={} productCode={}", request.spuId(), request.productCode());
+        return ApiResponse.ok(mallAdminService.createProduct(request));
+    }
+
     @PatchMapping("/products/{id}/status")
     @Operation(summary = "变更商城商品状态", description = "支持 publishStatus 和 saleStatus 局部变更。")
     @RateLimited(resource = "admin-config-http-mall-product-status")
@@ -131,6 +139,17 @@ public class MallAdminController {
             @RequestBody(required = false) MallAdminRecords.OperationRequest request
     ) {
         log.info("执行商城商品运营动作 id={} operation={}", id, request == null ? null : request.operationType());
+        return ApiResponse.ok(mallAdminService.operateProduct(id, request));
+    }
+
+    @PostMapping("/products/{id}/operation")
+    @Operation(summary = "执行商城商品运营动作", description = "兼容旧文档中的 POST operation 路径；业务语义与 PATCH 完全一致。")
+    @RateLimited(resource = "admin-config-http-mall-product-operation")
+    public ApiResponse<MallAdminRecords.ProductView> operateProductByPost(
+            @PathVariable String id,
+            @RequestBody(required = false) MallAdminRecords.OperationRequest request
+    ) {
+        log.info("兼容 POST 执行商城商品运营动作 id={} operation={}", id, request == null ? null : request.operationType());
         return ApiResponse.ok(mallAdminService.operateProduct(id, request));
     }
 
@@ -195,6 +214,14 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.upsertCategory(request));
     }
 
+    @PutMapping("/categories")
+    @Operation(summary = "保存商城分类", description = "兼容 collection PUT；按请求体 categoryId 执行同一套分类 upsert。")
+    @RateLimited(resource = "admin-config-http-mall-category-update")
+    public ApiResponse<MallAdminRecords.CategoryView> upsertCategory(@Valid @RequestBody MallAdminRecords.CategoryUpsertRequest request) {
+        log.info("兼容保存商城分类 categoryId={}", request.categoryId());
+        return ApiResponse.ok(mallAdminService.upsertCategory(request));
+    }
+
     @PatchMapping("/categories/{id}/operation")
     @Operation(summary = "执行商城分类运营动作", description = "支持 enable、disable、archive、deleteDraft。")
     @RateLimited(resource = "admin-config-http-mall-category-operation")
@@ -245,6 +272,16 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.upsertRecommendation(request));
     }
 
+    @PutMapping("/recommendations")
+    @Operation(summary = "保存商城推荐池", description = "兼容 collection PUT；按请求体 poolId 执行同一套推荐池 upsert。")
+    @RateLimited(resource = "admin-config-http-mall-recommendation-update")
+    public ApiResponse<MallAdminRecords.RecommendationView> upsertRecommendation(
+            @Valid @RequestBody MallAdminRecords.RecommendationUpsertRequest request
+    ) {
+        log.info("兼容保存商城推荐 poolId={}", request.poolId());
+        return ApiResponse.ok(mallAdminService.upsertRecommendation(request));
+    }
+
     @GetMapping("/gifts")
     @Operation(summary = "分页查询商城赠品规则", description = "返回满额赠、满件赠、指定商品赠和库存限制。")
     @RateLimited(resource = "admin-config-http-mall-gift-list")
@@ -281,6 +318,14 @@ public class MallAdminController {
             @Valid @RequestBody MallAdminRecords.GiftRuleUpsertRequest request
     ) {
         log.info("编辑商城赠品 pathId={} giftRuleId={}", id, request.giftRuleId());
+        return ApiResponse.ok(mallAdminService.upsertGiftRule(request));
+    }
+
+    @PutMapping("/gifts")
+    @Operation(summary = "保存商城赠品规则", description = "兼容 collection PUT；按请求体 giftRuleId 执行同一套赠品规则 upsert。")
+    @RateLimited(resource = "admin-config-http-mall-gift-update")
+    public ApiResponse<MallAdminRecords.GiftRuleView> upsertGiftRule(@Valid @RequestBody MallAdminRecords.GiftRuleUpsertRequest request) {
+        log.info("兼容保存商城赠品 giftRuleId={}", request.giftRuleId());
         return ApiResponse.ok(mallAdminService.upsertGiftRule(request));
     }
 
