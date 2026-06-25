@@ -23,3 +23,4 @@
 - UAT `GET https://hellokitty-uat.yoursite.xin/bff/actuator/health` 返回 `200 UP`，`traceId=fca8b9f5cea84d53b5face7efd13baee`。
 - UAT `GET https://hellokitty-uat.yoursite.xin/api/admin-config/status` 返回 `200 success=true`，`data.status=UP`，`traceId=c62066f432174df78f3563b3b41b42b4`。
 - UAT 匿名 `GET /api/admin-config/ticket/products?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，`traceId=c006a3c35fc64c8db2bb1d43dcdcf54d`；匿名 `GET /api/bff/tickets/products?page=1&size=1` 返回 `401 AUTH_TOKEN_MISSING`，`traceId=616ba55beba248b4af8dd72553132f37`。
+- 2026-06-25 发布补执行 UAT 数据库迁移 `V55__extend_admin_ticket_daily_sale_time.sql`，单事务成功，票务商品 `dailySaleStartTime/dailySaleEndTime/entryTimeText` 就绪行数 `38`。UAT `GET /api/admin-config/mini-program/tickets/products?size=1` 返回 `200 success=true`、`total=36`，`traceId=5ff5971e09c5470da97a3703d93ee293`；匿名 `GET /api/bff/tickets/products?size=100` 返回预期 `401 AUTH_TOKEN_MISSING`，`traceId=d7dedd50d1ed4e1aa9c1202c862a2bf3`。
