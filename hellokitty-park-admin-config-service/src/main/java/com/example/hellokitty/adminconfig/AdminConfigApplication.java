@@ -6,6 +6,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.cloud.openfeign.EnableFeignClients;
 
 /**
  * 后台配置服务的独立启动入口。
@@ -14,6 +15,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  * 不再作为 BFF 的本地 jar 依赖被注入。</p>
  */
 @SpringBootApplication(scanBasePackages = "com.example.hellokitty")
+@EnableFeignClients(basePackages = "com.example.hellokitty.adminconfig.client")
 @MapperScan("com.example.hellokitty.adminconfig.mapper")
 @EnableConfigurationProperties({
         AdminFileStorageProperties.class,
