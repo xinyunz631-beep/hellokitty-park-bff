@@ -149,11 +149,12 @@ public class InternalMiniProgramTicketController {
     public ApiResponse<TicketCalendarBatchResponse> calendarBatch(
             @Valid @RequestBody TicketCalendarBatchRequest request
     ) {
-        log.info("内部批量查询小程序票务日历 productCount={} startDate={} endDate={} visitDate={}",
+        log.info("内部批量查询小程序票务日历 productCount={} startDate={} endDate={} visitDate={} includeSkuInventory={}",
                 request == null ? 0 : request.safeProductCodes().size(),
                 request == null ? null : request.startDate(),
                 request == null ? null : request.endDate(),
-                request == null ? null : request.visitDate());
+                request == null ? null : request.visitDate(),
+                request == null ? null : request.includeSkuInventory());
         return ApiResponse.ok(applyDailySaleWindow(ticketAdminService.inventoryCalendarBatch(request)));
     }
 
