@@ -748,7 +748,7 @@ class UnifiedOrderServiceTest {
                 eq("LINE-1"),
                 eq("TICKET"),
                 eq("ANNUAL_CARD_ASSET"),
-                eq("PENDING_ACTIVATION"),
+                eq("WAIT_USE"),
                 eq("MEMBER"),
                 any(String.class),
                 any(String.class),
