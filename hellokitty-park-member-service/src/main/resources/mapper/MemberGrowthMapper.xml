@@ -74,6 +74,11 @@
          WHERE o.deleted = FALSE
            AND o.created_at &gt;= #{since}
            AND o.scene_type IN ('TICKET', 'MALL', 'HOTEL')
+           AND (
+                o.order_no LIKE 'TKT%'
+                OR o.order_no LIKE 'MAL%'
+                OR o.order_no LIKE 'HTL%'
+           )
            AND COALESCE(o.payable_amount_cent, 0) &gt;= 100
            AND NULLIF(o.app_id, '') IS NOT NULL
            AND NULLIF(o.external_user_id, '') IS NOT NULL

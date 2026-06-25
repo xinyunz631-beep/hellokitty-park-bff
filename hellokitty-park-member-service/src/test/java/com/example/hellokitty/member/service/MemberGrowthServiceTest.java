@@ -211,4 +211,25 @@ class MemberGrowthServiceTest {
         verify(mapper).insertProfileIfAbsent(any(String.class), eq("WECHAT"), eq("wx-app"), eq("openid-1"));
         verify(mapper).insertMemberStatIfAbsent("MBR_CREATED");
     }
+
+    @Test
+    void postPaymentGrowthShouldSkipNonProductionOrderNo() {
+        MemberGrowthMapper mapper = mock(MemberGrowthMapper.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        MemberGrowthService service = new MemberGrowthService(mapper, redisTemplate);
+
+        MemberGrowthService.GrowthPostingResult result = service.postPaymentGrowth(new MemberPaymentPaidMessage(
+                "PAY_1",
+                "TK-UAT-MOCK-20260609-001",
+                "WECHAT",
+                "4200001",
+                37800L,
+                OffsetDateTime.parse("2026-06-25T23:36:48+08:00"),
+                Map.of()
+        ));
+
+        assertThat(result.posted()).isFalse();
+        assertThat(result.reason()).isEqualTo("ORDER_NO_UNSUPPORTED");
+        verify(mapper, never()).findOrderByOrderNo(any(String.class));
+    }
 }
