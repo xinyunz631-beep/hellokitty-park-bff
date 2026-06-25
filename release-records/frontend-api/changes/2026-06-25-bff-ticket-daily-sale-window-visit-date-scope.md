@@ -22,6 +22,9 @@
 - `POST /api/bff/orders/confirm`、`POST /api/bff/orders`
   - 仅当票务 `visitDate` 等于服务端当天时校验每日售卖窗口。
   - 未来游玩日不返回 `ORDER_TICKET_DAILY_SALE_TIME_CLOSED`。
+- `POST /api/bff/orders/submit`
+  - 2026-06-25 追加修复：旧票务下单入口转入统一创建链路，复用同一套 `visitDate=服务端当天` 每日售卖窗口校验。
+  - 未来游玩日不返回 `ORDER_TICKET_DAILY_SALE_TIME_CLOSED`。
 
 ## 前端影响
 
@@ -39,5 +42,9 @@
 - 本地 `UnifiedOrderServiceTest` 覆盖：
   - 统一确认单未来日期在 `16:01` 后仍成功。
   - 统一确认单当天日期在 `16:01` 后返回 `ORDER_TICKET_DAILY_SALE_TIME_CLOSED`。
+- 2026-06-25 追加 `BffOrderControllerTest` 和 `UnifiedOrderServiceTest` 覆盖：
+  - 旧 `POST /api/bff/orders/submit` 票务场景转入统一创建链路，不再走 BFF 本地促销锁券和老订单落库。
+  - `POST /api/bff/orders` 当天日期在 `16:01` 后返回 `ORDER_TICKET_DAILY_SALE_TIME_CLOSED`，且不会进入促销锁券和订单落库。
 - 本地 Maven：
   - `mvn -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service,hellokitty-park-order-service -am -Dtest=InternalMiniProgramTicketControllerTest,BffTicketControllerTest,UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
+  - `mvn -pl hellokitty-park-bff-service,hellokitty-park-order-service -am -Dtest=BffOrderControllerTest,UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
