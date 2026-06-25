@@ -28,7 +28,7 @@ class InternalMiniProgramTicketControllerTest {
     );
 
     @Test
-    void productsShouldNotFilterDailySaleClosedItemsWithoutVisitDate() {
+    void productsShouldFilterCurrentDailySaleClosedItemsWithoutVisitDate() {
         TicketAdminService service = mock(TicketAdminService.class);
         InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
                 service,
@@ -56,6 +56,48 @@ class InternalMiniProgramTicketControllerTest {
                 null,
                 null,
                 null,
+                null,
+                1,
+                100
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().list())
+                .extracting(TicketProductView::productCode)
+                .containsExactly("OPEN");
+        assertThat(response.data().total()).isEqualTo(1L);
+    }
+
+    @Test
+    void productsShouldKeepFutureDailySaleClosedItemsWhenVisitDateIsFuture() {
+        TicketAdminService service = mock(TicketAdminService.class);
+        InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
+                service,
+                AFTER_DAILY_SALE_CLOCK
+        );
+        when(service.products(
+                eq(null),
+                eq(List.of("draft", "pendingReview", "published")),
+                eq(null),
+                eq(null),
+                eq("miniProgram"),
+                eq(1),
+                eq(100)
+        )).thenReturn(new PageResult<>(
+                2,
+                List.of(
+                        product("11060", "十周年单人年卡", "00:00", "16:00"),
+                        product("OPEN", "夜场票", "00:00", "23:59")
+                ),
+                1,
+                100
+        ));
+
+        ApiResponse<PageResult<TicketProductView>> response = controller.products(
+                null,
+                null,
+                null,
+                "2026-06-27",
                 1,
                 100
         );

@@ -84,7 +84,7 @@ public class BffPurchaseController {
 
     private ApiResponse<List<PurchaseMenuItemView>> ticketProductMenus() {
         ApiResponse<PageResult<BffTicketRecords.ProductView>> response =
-                adminConfigClient.miniProgramTicketProducts(null, null, null, 1, 200);
+                adminConfigClient.miniProgramTicketProducts(null, null, null, null, 1, 200);
         if (response == null || !response.success() || response.data() == null) {
             return ApiResponse.failure(
                     response == null ? "BFF_TICKET_PRODUCT_UNAVAILABLE" : response.code(),

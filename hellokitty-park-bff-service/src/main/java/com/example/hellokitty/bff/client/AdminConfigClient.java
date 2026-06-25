@@ -161,6 +161,7 @@ public interface AdminConfigClient extends ModuleStatusClient {
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "productType", required = false) String productType,
             @RequestParam(value = "categorySection", required = false) String categorySection,
+            @RequestParam(value = "visitDate", required = false) String visitDate,
             @RequestParam("page") int page,
             @RequestParam("size") int size
     );
