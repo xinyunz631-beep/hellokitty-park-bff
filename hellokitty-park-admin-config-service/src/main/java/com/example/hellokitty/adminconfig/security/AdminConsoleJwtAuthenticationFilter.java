@@ -66,6 +66,9 @@ public class AdminConsoleJwtAuthenticationFilter extends OncePerRequestFilter {
         if (AdminConsoleSecurityConfiguration.isPublicCrmEntryRead(request)) {
             return true;
         }
+        if (AdminConsoleSecurityConfiguration.isPublicMiniProgramAnnualCardRead(request)) {
+            return true;
+        }
         String path = request.getRequestURI();
         return properties.getPublicPaths().stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
     }

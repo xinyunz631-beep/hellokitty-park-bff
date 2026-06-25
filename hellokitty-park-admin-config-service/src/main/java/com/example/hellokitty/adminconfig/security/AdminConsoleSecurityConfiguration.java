@@ -33,6 +33,7 @@ public class AdminConsoleSecurityConfiguration {
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                     authorize.requestMatchers(AdminConsoleSecurityConfiguration::isPublicCrmEntryRead).permitAll();
+                    authorize.requestMatchers(AdminConsoleSecurityConfiguration::isPublicMiniProgramAnnualCardRead).permitAll();
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
                     authorize.anyRequest().authenticated();
                 })
@@ -63,5 +64,27 @@ public class AdminConsoleSecurityConfiguration {
         String permissionPath = AdminConsolePermissionService.normalizePermissionPath(path);
         return permissionPath.equals("/api/admin-config/crm/entries/items/active")
                 || permissionPath.startsWith("/api/admin-config/crm/entries/items/");
+    }
+
+    static boolean isPublicMiniProgramAnnualCardRead(HttpServletRequest request) {
+        if (!HttpMethod.GET.matches(request.getMethod())) {
+            return false;
+        }
+        String path = requestPath(request);
+        String permissionPath = AdminConsolePermissionService.normalizePermissionPath(path);
+        return permissionPath.equals("/api/admin-config/mini-program/members/annual-cards")
+                || permissionPath.startsWith("/api/admin-config/mini-program/members/annual-cards/");
+    }
+
+    private static String requestPath(HttpServletRequest request) {
+        String path = request.getServletPath();
+        if (path == null || path.isBlank()) {
+            path = request.getRequestURI();
+            String contextPath = request.getContextPath();
+            if (contextPath != null && !contextPath.isBlank() && path.startsWith(contextPath)) {
+                path = path.substring(contextPath.length());
+            }
+        }
+        return path;
     }
 }
