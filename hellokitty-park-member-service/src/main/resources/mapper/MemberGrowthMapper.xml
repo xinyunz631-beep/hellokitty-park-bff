@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.member.mapper.MemberGrowthMapper">
+
+    <resultMap id="PaymentOrderRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$PaymentOrderRow">
+        <constructor>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberProfileRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$MemberProfileRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+            <arg column="level_code" javaType="java.lang.String"/>
+            <arg column="member_scheme_id" javaType="java.lang.String"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_balance" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="GrowthSchemeRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$GrowthSchemeRow">
+        <constructor>
+            <arg column="scheme_id" javaType="java.lang.String"/>
+            <arg column="scheme_name" javaType="java.lang.String"/>
+            <arg column="settlement_base" javaType="java.lang.String"/>
+            <arg column="base_amount_cent" javaType="java.lang.Long"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_linked" javaType="_boolean"/>
+            <arg column="points_multiplier" javaType="java.lang.Double"/>
+            <arg column="expire_mode" javaType="java.lang.String"/>
+            <arg column="expire_after_days" javaType="java.lang.Integer"/>
+            <arg column="expire_at" javaType="java.time.LocalDate"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findOrderByOrderNo" resultMap="PaymentOrderRowMap">
+        SELECT order_no,
+               platform,
+               app_id,
+               external_user_id,
+               scene_type,
+               COALESCE(payable_amount_cent, 0) AS payable_amount_cent,
+               order_status,
+               payment_channel,
+               channel,
+               contact_name,
+               paid_at,
+               created_at
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <select id="findUnpostedPaidOrderNos" resultType="java.lang.String">
+        SELECT o.order_no
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND o.created_at &gt;= #{since}
+           AND o.scene_type IN ('TICKET', 'MALL', 'HOTEL')
+           AND COALESCE(o.payable_amount_cent, 0) &gt;= 100
+           AND NULLIF(o.app_id, '') IS NOT NULL
+           AND NULLIF(o.external_user_id, '') IS NOT NULL
+           AND o.app_id != 'LEGACY_IMPORT'
+           AND o.app_id NOT ILIKE 'uat%'
+           AND (
+                o.app_id LIKE 'wx%'
+                OR UPPER(COALESCE(o.platform, o.channel, o.payment_channel, '')) IN ('ALIPAY', 'ALI_PAY')
+           )
+           AND (
+                o.paid_at IS NOT NULL
+                OR o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+           )
+           AND o.order_status NOT IN ('CANCELED', 'CLOSED', 'REFUNDED')
+           AND NOT EXISTS (
+                SELECT 1
+                  FROM admin_member_growth_record r
+                 WHERE r.record_id = CONCAT('GROWTH_PAY_', o.order_no)
+                   AND r.deleted = FALSE
+           )
+         ORDER BY COALESCE(o.paid_at, o.updated_at, o.created_at) ASC, o.id ASC
+         LIMIT #{limit}
+    </select>
+
+    <select id="lockProfileByIdentity" resultMap="MemberProfileRowMap">
+        SELECT member_no,
+               platform,
+               app_id,
+               external_user_id,
+               level_code,
+               member_scheme_id,
+               COALESCE(growth_value, 0) AS growth_value,
+               COALESCE(points_balance, 0) AS points_balance
+          FROM crm_member_profile
+         WHERE platform = #{platform}
+           AND app_id = #{appId}
+           AND external_user_id = #{externalUserId}
+           AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <insert id="insertProfileIfAbsent">
+        INSERT INTO crm_member_profile (
+            member_no, platform, app_id, external_user_id, nick_name, avatar_url,
+            level_code, growth_value, points_balance, status, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{memberNo}, #{platform}, #{appId}, #{externalUserId}, '微信用户', '',
+            'L1', 0, 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0
+        )
+        ON CONFLICT (platform, app_id, external_user_id) DO NOTHING
+    </insert>
+
+    <insert id="insertMemberStatIfAbsent">
+        INSERT INTO crm_member_stat (member_no, favorite_count, coupon_count, distribution_amount_cent)
+        VALUES (#{memberNo}, 0, 5, 0)
+        ON CONFLICT (member_no) DO NOTHING
+    </insert>
+
+    <select id="findMatchingGrowthSchemes" resultMap="GrowthSchemeRowMap">
+        SELECT scheme_id,
+               scheme_name,
+               settlement_base,
+               base_amount_cent,
+               COALESCE(growth_value, 0) AS growth_value,
+               COALESCE(points_linked, FALSE) AS points_linked,
+               points_multiplier,
+               expire_mode,
+               expire_after_days,
+               expire_at
+          FROM admin_member_growth_scheme
+         WHERE deleted = FALSE
+           AND scheme_status = 'enabled'
+           AND publish_status = 'published'
+           AND (effective_at IS NULL OR effective_at &lt;= CURRENT_TIMESTAMP)
+           AND (expired_at IS NULL OR expired_at &gt; CURRENT_TIMESTAMP)
+           AND (
+                jsonb_array_length(COALESCE(transaction_types, '[]'::jsonb)) = 0
+                OR jsonb_exists(transaction_types, #{transactionType})
+           )
+           AND (
+                jsonb_array_length(COALESCE(level_codes, '[]'::jsonb)) = 0
+                OR jsonb_exists(level_codes, #{levelCode})
+           )
+           AND (
+                member_scheme_id IS NULL
+                OR member_scheme_id = ''
+                OR member_scheme_id = #{memberSchemeId}
+                OR scheme_id = (
+                    SELECT NULLIF(growth_policy -&gt;&gt; 'linkedGrowthSchemeId', '')
+                      FROM admin_member_scheme
+                     WHERE scheme_id = #{memberSchemeId}
+                       AND deleted = FALSE
+                     LIMIT 1
+                )
+           )
+         ORDER BY
+           CASE
+             WHEN member_scheme_id = #{memberSchemeId} THEN 0
+             WHEN scheme_id = (
+                    SELECT NULLIF(growth_policy -&gt;&gt; 'linkedGrowthSchemeId', '')
+                      FROM admin_member_scheme
+                     WHERE scheme_id = #{memberSchemeId}
+                       AND deleted = FALSE
+                     LIMIT 1
+                  ) THEN 1
+             ELSE 2
+           END,
+           updated_at DESC,
+           id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertGrowthRecord">
+        INSERT INTO admin_member_growth_record (
+            record_id, member_no, biz_type, biz_no, title,
+            growth_value, points_value, change_type, points_status, balance_after,
+            expire_at, operator_name, occurred_at, remark,
+            deleted, created_at, updated_at, version
+        ) VALUES (
+            #{record.recordId}, #{record.memberNo}, #{record.bizType}, #{record.bizNo}, #{record.title},
+            #{record.growthValue}, #{record.pointsValue}, #{record.changeType}, #{record.pointsStatus}, #{record.balanceAfter},
+            #{record.expireAt}, #{record.operatorName}, #{record.occurredAt}, #{record.remark},
+            FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+        ON CONFLICT (record_id) DO NOTHING
+    </insert>
+
+    <update id="updateProfileGrowth">
+        UPDATE crm_member_profile
+           SET growth_value = COALESCE(growth_value, 0) + #{change.growthDelta},
+               points_balance = COALESCE(points_balance, 0) + #{change.pointsDelta},
+               paid_amount_cent = COALESCE(paid_amount_cent, 0) + #{change.paidAmountCent},
+               order_count = COALESCE(order_count, 0) + 1,
+               last_order_at = GREATEST(COALESCE(last_order_at, #{change.occurredAt}), #{change.occurredAt}),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE member_no = #{change.memberNo}
+           AND deleted = FALSE
+    </update>
+</mapper>
