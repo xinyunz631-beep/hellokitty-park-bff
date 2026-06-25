@@ -19,6 +19,8 @@ import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
@@ -140,6 +142,9 @@ public class BffOrderController {
         String sceneType = normalizeUpperDefault(request.sceneType(), "TICKET");
         String channel = normalizeUpperDefault(request.channel(), user.platform().name());
         String paymentChannel = normalizeUpperDefault(request.paymentChannel(), "WECHAT");
+        if ("TICKET".equals(sceneType)) {
+            return submitTicketUnified(user, request, channel, paymentChannel);
+        }
 
         Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, request);
         String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
@@ -190,6 +195,61 @@ public class BffOrderController {
             prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
         }
         return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
+    }
+
+    private ApiResponse<BffOrderSubmitResponse> submitTicketUnified(
+            AuthenticatedUser user,
+            OrderSubmitRequest request,
+            String channel,
+            String paymentChannel
+    ) {
+        OrderUnifiedRequest unifiedRequest = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                request.memberLevel(),
+                channel,
+                paymentChannel,
+                request.items().stream().map(this::legacyTicketSelection).toList(),
+                request.freightAmountCent(),
+                request.selectedCouponNos(),
+                request.context(),
+                request.contactName(),
+                request.contactPhone(),
+                request.remark()
+        );
+        try {
+            OrderCreateResult result = requireOk(orderClient.createUnified(
+                    user.externalUserId(),
+                    user.platform().name(),
+                    user.appId(),
+                    user.externalUserId(),
+                    unifiedRequest
+            ), "ORDER_CREATE_FAILED");
+            Map<String, Object> prepay = null;
+            if (!Boolean.FALSE.equals(request.createPayment()) && result.order().payableAmountCent() > 0) {
+                prepay = requireOk(payClient.prepay(prepayRequest(result.order(), user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
+            }
+            return ApiResponse.ok(new BffOrderSubmitResponse(
+                    BffOrderViews.order(result.order()),
+                    result.confirmation().promotionQuote(),
+                    result.promotionLock(),
+                    prepay
+            ));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_CREATE_FAILED", "订单创建失败");
+        }
+    }
+
+    private OrderSelectionItem legacyTicketSelection(OrderSubmitItem item) {
+        Map<String, String> attributes = new LinkedHashMap<>(item.attributes() == null ? Map.of() : item.attributes());
+        String skuId = firstText(attributes.get("skuId"), attributes.get("variantCode"));
+        return new OrderSelectionItem(
+                item.lineNo(),
+                item.itemId(),
+                skuId,
+                item.itemType(),
+                item.quantity(),
+                attributes
+        );
     }
 
     @PostMapping("/confirm")

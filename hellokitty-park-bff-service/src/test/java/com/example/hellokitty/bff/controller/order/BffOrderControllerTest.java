@@ -10,8 +10,13 @@ import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
+import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
+import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSubmitItem;
+import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
@@ -30,10 +35,113 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BffOrderControllerTest {
+
+    @Test
+    void submitTicketShouldUseUnifiedCreateForDailySaleValidation() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-25T08:01:00Z")
+        );
+        OrderSubmitItem submitItem = new OrderSubmitItem(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年单人年卡",
+                "annualCard",
+                "brand",
+                100L,
+                1,
+                Map.of(
+                        "skuId", "11060_standard",
+                        "visitDate", "2026-06-27"
+                )
+        );
+        OrderView order = buildOrder(
+                "TKT20260625170100ABCDEF01",
+                "TICKET",
+                OffsetDateTime.parse("2026-06-25T17:01:00+08:00"),
+                OffsetDateTime.parse("2026-06-25T17:01:00+08:00")
+        );
+        OrderConfirmResponse confirmation = new OrderConfirmResponse(
+                "TICKET",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(submitItem),
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "QUOTE-1",
+                Map.of("quoteSnapshotNo", "QUOTE-1"),
+                Map.of("visitDate", "2026-06-27"),
+                List.of(),
+                OffsetDateTime.parse("2026-06-25T17:01:00+08:00")
+        );
+        when(orderClient.createUnified(
+                eq("external-user-1"),
+                eq("WECHAT"),
+                eq("wx72b9e08ce45d3e79"),
+                eq("external-user-1"),
+                argThat(request -> request.sceneType() == OrderSceneType.TICKET
+                        && "MINI_PROGRAM".equals(request.channel())
+                        && "WECHAT".equals(request.paymentChannel())
+                        && "11060".equals(request.items().get(0).itemId())
+                        && "11060_standard".equals(request.items().get(0).skuId())
+                        && "2026-06-27".equals(request.items().get(0).attributes().get("visitDate")))
+        )).thenReturn(ApiResponse.ok(new OrderCreateResult(
+                order,
+                confirmation,
+                Map.of("promotionSnapshotNo", "PROMO-LOCK-1")
+        )));
+        when(payClient.prepay(any())).thenReturn(ApiResponse.ok(Map.of("payNo", "PAY-1")));
+
+        ApiResponse<BffOrderController.BffOrderSubmitResponse> response = controller.submit(
+                user,
+                new OrderSubmitRequest(
+                        "TICKET",
+                        "L1",
+                        "MINI_PROGRAM",
+                        "WECHAT",
+                        List.of(submitItem),
+                        0L,
+                        List.of(),
+                        Map.of("visitDate", "2026-06-27"),
+                        "张三",
+                        "13800000000",
+                        "",
+                        true
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().order().orderNo()).isEqualTo("TKT20260625170100ABCDEF01");
+        verify(promotionClient, never()).quote(any());
+        verify(promotionClient, never()).lock(any());
+        verify(orderClient, never()).create(any());
+        verify(payClient).prepay(argThat(payload ->
+                "TKT20260625170100ABCDEF01".equals(payload.get("orderNo"))
+                        && "WECHAT".equals(payload.get("channel"))
+        ));
+    }
 
     @Test
     void payShouldKeepRuntimeAppIdCase() {

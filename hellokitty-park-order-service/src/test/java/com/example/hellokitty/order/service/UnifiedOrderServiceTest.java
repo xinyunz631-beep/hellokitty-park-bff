@@ -35,6 +35,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -121,6 +122,52 @@ class UnifiedOrderServiceTest {
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ORDER_TICKET_DAILY_SALE_TIME_CLOSED");
         verify(promotionClient, never()).quote(any());
+    }
+
+    @Test
+    void createShouldRejectTodayTicketVisitDateBeforePromotionLockAfterCurrentDailySaleWindow() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, AFTER_DAILY_SALE_CLOCK);
+        when(catalogMapper.findTicketItem("11060", "11060_standard", LocalDate.parse("2026-06-25")))
+                .thenReturn(ticketCatalogRow("11060", "11060_standard", "00:00", "16:00"));
+
+        assertThatThrownBy(() -> service.create(
+                "external-user-1",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "external-user-1",
+                ticketOrderRequest("2026-06-25")
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_TICKET_DAILY_SALE_TIME_CLOSED");
+        verify(promotionClient, never()).quote(any());
+        verify(promotionClient, never()).lock(any());
+        verify(lifecycleMapper, never()).insertOrder(
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                anyLong(),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class)
+        );
     }
 
 

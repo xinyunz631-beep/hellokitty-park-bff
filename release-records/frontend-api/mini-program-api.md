@@ -242,7 +242,7 @@ X-Body-Sha256
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，退款号优先使用本地子票号或智游宝回传的 `scenicThirdCode/subOrderCode`，最后才兜底父订单号；票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/confirm-receive` | 登录 | `OrderConfirmReceiveRequest?` | `OrderConfirmReceiveResponse` | 商城订单会员确认收货；该 `POST` 走登录态免签名白名单，成功后推进到 `COMPLETED/FULFILLED/PENDING_REVIEW` |
-| 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；新酒店/商城/票务订单建议使用统一订单接口 |
+| 订单 | POST | `/api/bff/orders/submit` | 登录+签名 | `OrderSubmitRequest` | `BffOrderSubmitResponse` | 旧兼容下单入口；票务场景会转入统一创建链路，按 `attributes.visitDate` 或 `context.visitDate` 做后台库存、价格、每日售卖窗口和履约配置校验；每日售卖窗口只在 `visitDate=服务端当天` 时阻断，未来游玩日不因当前时间段被拦截；新酒店、商城、票务订单建议使用统一订单接口 |
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
 | 订单 | GET | `/api/bff/orders/page` | 登录 | query `sceneType?=ALL`, `status?=all/pendingPay/pendingReceive/pendingReview/aftersale/订单状态`, `page/current?`, `size/pageSize?` | `BffOrderPageResponse` | 订单中心全量分页清单；响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`，其中 `tabs[]` 返回 `key/text/count`，便于前端直接渲染全部、待付款、待使用、待评价、退款/售后；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`status=aftersale` 覆盖退款中、部分退款、已退款、售后中、已取消、已关闭订单 |
 | 订单 | GET | `/api/bff/orders/status-counts` | 登录 | query `sceneType?=ALL` | `BffOrderStatusCountsResponse` | 订单中心轻量状态计数；响应包含 `total/statusCounts/tabCounts/sceneCounts/tabs`；计数复用订单列表同一数据源和超时未支付过滤口径，`tabCounts.aftersale` 与 `/page?status=aftersale` 同口径包含已取消/已关闭订单 |
@@ -568,7 +568,7 @@ X-Body-Sha256
 | `paymentChannel` | 否 | 不传时默认 `WECHAT` |
 | `appId` | 否 | 当前运行小程序 `appId`；多小程序运行时建议显式传入，BFF 会优先按原始大小写透传给 pay-service |
 
-旧下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。新酒店、商城、票务订单建议使用 `POST /api/bff/orders` + `POST /api/bff/orders/{orderNo}/pay`。
+旧下单接口 `POST /api/bff/orders/submit` 会在 `createPayment` 非 `false` 且应付金额大于 0 时自动创建预支付。票务场景已转入统一创建链路，校验口径与 `POST /api/bff/orders` 一致；新酒店、商城、票务订单建议使用 `POST /api/bff/orders` + `POST /api/bff/orders/{orderNo}/pay`。
 
 ## 主要响应对象
 
