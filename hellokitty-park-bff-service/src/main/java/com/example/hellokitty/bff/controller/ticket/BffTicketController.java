@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.ticket;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -63,17 +63,17 @@ public class BffTicketController {
 
     private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
     private final Clock clock;
 
     @Autowired
-    public BffTicketController(AdminConfigClient adminConfigClient) {
-        this(adminConfigClient, Clock.system(DEFAULT_ZONE_OFFSET));
+    public BffTicketController(OrderClient orderClient) {
+        this(orderClient, Clock.system(DEFAULT_ZONE_OFFSET));
     }
 
-    BffTicketController(AdminConfigClient adminConfigClient, Clock clock) {
-        this.adminConfigClient = adminConfigClient;
+    BffTicketController(OrderClient orderClient, Clock clock) {
+        this.orderClient = orderClient;
         this.clock = clock;
     }
 
@@ -94,7 +94,7 @@ public class BffTicketController {
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("bff.tickets.products keyword={} productType={} categorySection={} visitDate={} page={} size={}",
                 keyword, productType, categorySection, visitDate, resolvedPage, resolvedSize);
-        return adminConfigClient.miniProgramTicketProducts(
+        return orderClient.miniProgramTicketProducts(
                 keyword,
                 productType,
                 categorySection,
@@ -109,7 +109,7 @@ public class BffTicketController {
     @RateLimited(resource = "bff-ticket-product-detail")
     public ApiResponse<BffTicketRecords.ProductView> product(@PathVariable String productCode) {
         log.info("bff.tickets.product productCode={}", productCode);
-        return adminConfigClient.miniProgramTicketProduct(productCode);
+        return orderClient.miniProgramTicketProduct(productCode);
     }
 
     @GetMapping("/products/{productCode}/calendar")
@@ -130,13 +130,13 @@ public class BffTicketController {
         log.info("bff.tickets.calendar productCode={} skuId={} startDate={} endDate={} page={} size={}",
                 productCode, skuId, startDate, endDate, resolvedPage, resolvedSize);
         BffTicketRecords.ProductView product = requireOk(
-                adminConfigClient.miniProgramTicketProduct(productCode),
+                orderClient.miniProgramTicketProduct(productCode),
                 "BFF_TICKET_PRODUCT_UNAVAILABLE"
         );
         if (!PUBLISHED.equals(product.publishStatus())) {
             return ApiResponse.ok(new PageResult<>(0, List.of()));
         }
-        return adminConfigClient.miniProgramTicketCalendar(productCode, skuId, startDate, endDate, resolvedPage, resolvedSize);
+        return orderClient.miniProgramTicketCalendar(productCode, skuId, startDate, endDate, resolvedPage, resolvedSize);
     }
 
     @PostMapping("/products/calendar-batch")
@@ -154,7 +154,7 @@ public class BffTicketController {
                 normalized.endDate(),
                 normalized.visitDate());
         return ApiResponse.ok(requireOk(
-                adminConfigClient.miniProgramTicketCalendarBatch(normalized),
+                orderClient.miniProgramTicketCalendarBatch(normalized),
                 "BFF_TICKET_CALENDAR_BATCH_UNAVAILABLE"
         ));
     }
@@ -196,7 +196,7 @@ public class BffTicketController {
     ) {
         String productCode = requireText(item.productCode(), "productCode");
         BffTicketRecords.ProductView product = requireOk(
-                adminConfigClient.miniProgramTicketProduct(productCode),
+                orderClient.miniProgramTicketProduct(productCode),
                 "BFF_TICKET_PRODUCT_UNAVAILABLE"
         );
         if (!PUBLISHED.equals(product.publishStatus())) {
@@ -251,7 +251,7 @@ public class BffTicketController {
             int quantity
     ) {
         PageResult<BffTicketRecords.InventoryDayView> page = requireOk(
-                adminConfigClient.miniProgramTicketCalendar(productCode, skuId, visitDate, visitDate, 1, 50),
+                orderClient.miniProgramTicketCalendar(productCode, skuId, visitDate, visitDate, 1, 50),
                 "BFF_TICKET_CALENDAR_UNAVAILABLE"
         );
         return (page.list() == null ? List.<BffTicketRecords.InventoryDayView>of() : page.list())
@@ -292,7 +292,7 @@ public class BffTicketController {
 
     private <T> T requireOk(ApiResponse<T> response, String code) {
         if (response == null || !response.success()) {
-            throw new BizException(code, response == null ? "admin-config 服务无响应" : response.message());
+            throw new BizException(code, response == null ? "order runtime 服务无响应" : response.message());
         }
         return response.data();
     }

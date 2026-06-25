@@ -1,6 +1,9 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdView;
+import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import com.example.hellokitty.common.purchase.PurchaseMenuItemView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,4 +29,22 @@ public interface MenuClient extends ModuleStatusClient {
      */
     @GetMapping("/purchase/{menuNo}")
     ApiResponse<PurchaseMenuItemView> purchaseMenu(@PathVariable("menuNo") String menuNo);
+
+    @GetMapping("/runtime/cms/resources/active")
+    ApiResponse<List<CmsResourceSlotView>> activeCmsResources(
+            @RequestParam("sceneType") String sceneType,
+            @RequestParam("pageCode") String pageCode
+    );
+
+    @GetMapping("/runtime/cms/resources/{slotCode}")
+    ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
+
+    @GetMapping("/runtime/content/mini-program/ads")
+    ApiResponse<MiniProgramAdPageAdsResponse> miniProgramAds(@RequestParam("pagecode") String pagecode);
+
+    @GetMapping("/runtime/content/mini-program/slots/{slotCode}/ads")
+    ApiResponse<List<MiniProgramAdView>> miniProgramSlotAds(@PathVariable("slotCode") String slotCode);
+
+    @GetMapping("/runtime/content/mini-program/ads/{adNo}")
+    ApiResponse<MiniProgramAdView> miniProgramAd(@PathVariable("adNo") String adNo);
 }

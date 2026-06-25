@@ -4,6 +4,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -102,5 +103,20 @@ public interface PromotionClient extends ModuleStatusClient {
             @RequestParam(value = "visitDate", required = false) String visitDate,
             @RequestParam(value = "checkInDate", required = false) String checkInDate,
             @RequestParam(value = "checkOutDate", required = false) String checkOutDate
+    );
+
+    @GetMapping("/runtime/mini-program/marketing/claim-activities/{activityId}")
+    ApiResponse<Map<String, Object>> miniProgramClaimActivity(@PathVariable("activityId") String activityId);
+
+    @GetMapping("/runtime/mini-program/marketing/new-user-gift")
+    ApiResponse<Map<String, Object>> currentNewUserGift(@RequestParam("memberNo") String memberNo);
+
+    @PostMapping("/runtime/mini-program/marketing/new-user-gift/trigger")
+    ApiResponse<Map<String, Object>> triggerNewUserGift(@RequestBody Map<String, Object> payload);
+
+    @PostMapping("/runtime/mini-program/marketing/new-user-gift/{activityId}/confirm")
+    ApiResponse<Map<String, Object>> confirmNewUserGift(
+            @PathVariable("activityId") String activityId,
+            @RequestBody Map<String, Object> payload
     );
 }

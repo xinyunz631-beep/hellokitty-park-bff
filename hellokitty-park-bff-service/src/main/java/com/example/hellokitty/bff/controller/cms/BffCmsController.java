@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.cms;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -29,21 +29,21 @@ public class BffCmsController {
     private static final String DEFAULT_SCENE_TYPE = "TICKET";
     private static final String DEFAULT_PAGE_CODE = "PURCHASE_HOME";
 
-    private final AdminConfigClient adminConfigClient;
+    private final MenuClient menuClient;
 
-    public BffCmsController(AdminConfigClient adminConfigClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffCmsController(MenuClient menuClient) {
+        this.menuClient = menuClient;
     }
 
     @GetMapping("/resources")
-    @Operation(summary = "查询 CMS 资源位", description = "小程序前端使用，BFF 通过 admin-config-service 获取可见资源位。")
+    @Operation(summary = "查询 CMS 资源位", description = "小程序前端使用，BFF 通过 menu-service 获取可见资源位。")
     @RateLimited(resource = "bff-cms-resources")
     public ApiResponse<List<CmsResourceSlotView>> resources(
             @RequestParam(defaultValue = DEFAULT_SCENE_TYPE) String sceneType,
             @RequestParam(defaultValue = DEFAULT_PAGE_CODE) String pageCode
     ) {
         log.info("bff.cms.resources sceneType={} pageCode={}", sceneType, pageCode);
-        return adminConfigClient.activeCmsResources(sceneType, pageCode);
+        return menuClient.activeCmsResources(sceneType, pageCode);
     }
 
     @GetMapping("/resources/{slotCode}")
@@ -51,6 +51,6 @@ public class BffCmsController {
     @RateLimited(resource = "bff-cms-resource-detail")
     public ApiResponse<CmsResourceSlotView> resourceDetail(@PathVariable String slotCode) {
         log.info("bff.cms.resource-detail slotCode={}", slotCode);
-        return adminConfigClient.cmsResource(slotCode);
+        return menuClient.cmsResource(slotCode);
     }
 }

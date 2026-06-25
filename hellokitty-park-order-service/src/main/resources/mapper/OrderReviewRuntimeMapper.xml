@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.OrderReviewRuntimeMapper">
+
+    <resultMap id="ReviewRowMap" type="com.example.hellokitty.order.mapper.OrderReviewRuntimeMapper$ReviewRow">
+        <constructor>
+            <arg column="review_id" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="review_status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="MiniProgramReviewFilters">
+        WHERE deleted = FALSE
+        <if test="memberNo != null">
+            AND payload -&gt;&gt; 'memberNo' = #{memberNo}
+        </if>
+        <if test="orderNo != null">
+            AND order_no = #{orderNo}
+        </if>
+        <if test="itemId != null">
+            AND item_id = #{itemId}
+        </if>
+        <if test="businessType != null">
+            AND business_type = #{businessType}
+        </if>
+        <if test="reviewStatus != null">
+            AND review_status = #{reviewStatus}
+        </if>
+    </sql>
+
+    <select id="countMiniProgramReviews" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_order_review
+        <include refid="MiniProgramReviewFilters"/>
+    </select>
+
+    <select id="findMiniProgramReviews" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+        <include refid="MiniProgramReviewFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findReviewByOrderAndItem" resultMap="ReviewRowMap">
+        SELECT review_id,
+               order_no,
+               item_id,
+               business_type,
+               review_status,
+               payload::text AS payload,
+               operator_name AS operator,
+               updated_at
+          FROM admin_order_review
+         WHERE deleted = FALSE
+           AND order_no = #{orderNo}
+           AND item_id = #{itemId}
+        <if test="memberNo != null">
+           AND payload -&gt;&gt; 'memberNo' = #{memberNo}
+        </if>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertReview">
+        INSERT INTO admin_order_review (
+            review_id,
+            order_no,
+            item_id,
+            business_type,
+            review_status,
+            payload,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at
+        ) VALUES (
+            #{reviewId},
+            #{orderNo},
+            #{itemId},
+            #{businessType},
+            #{reviewStatus},
+            #{payload}::jsonb,
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now}
+        )
+    </insert>
+</mapper>

@@ -1,8 +1,7 @@
 package com.example.hellokitty.bff.order;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
-import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.order.BffOrderReviewRecords.CreateOrderReviewRequest;
 import com.example.hellokitty.bff.order.BffOrderReviewRecords.CreateOrderReviewResponse;
 import com.example.hellokitty.bff.order.BffOrderReviewRecords.ReviewDraftData;
@@ -42,16 +41,13 @@ public class BffOrderReviewService {
             "PARTIALLYUSED"
     );
 
-    private final OrderClient orderClient;
-
     private final MemberClient memberClient;
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffOrderReviewService(OrderClient orderClient, MemberClient memberClient, AdminConfigClient adminConfigClient) {
-        this.orderClient = orderClient;
+    public BffOrderReviewService(OrderClient orderClient, MemberClient memberClient) {
         this.memberClient = memberClient;
-        this.adminConfigClient = adminConfigClient;
+        this.orderClient = orderClient;
     }
 
     /**
@@ -112,7 +108,7 @@ public class BffOrderReviewService {
         payload.put("anonymous", Boolean.TRUE.equals(request == null ? null : request.anonymous()));
         payload.put("operator", firstText(profile.nickName(), profile.memberNo(), "小程序提交"));
         Map<String, Object> response = requireOk(
-                adminConfigClient.createMiniProgramOrderReview(payload),
+                orderClient.createMiniProgramOrderReview(payload),
                 "商城评价服务暂不可用",
                 "BFF_ORDER_REVIEW_CREATE_FAILED"
         );
@@ -177,7 +173,7 @@ public class BffOrderReviewService {
         }
         try {
             PageResult<Map<String, Object>> pageResult = requireOk(
-                    adminConfigClient.miniProgramOrderReviews(memberNo, orderNo, itemId, "mall", null, 1, 1),
+                    orderClient.miniProgramOrderReviews(memberNo, orderNo, itemId, "mall", null, 1, 1),
                     "商城评价服务暂不可用",
                     "BFF_ORDER_REVIEW_QUERY_FAILED"
             );

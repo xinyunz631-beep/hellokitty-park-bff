@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.mall;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -37,10 +37,10 @@ public class BffMallController {
 
     private static final int SOURCE_SIZE = 500;
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffMallController(AdminConfigClient adminConfigClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffMallController(OrderClient orderClient) {
+        this.orderClient = orderClient;
     }
 
     @GetMapping("/home")
@@ -50,19 +50,19 @@ public class BffMallController {
         log.info("bff.mall.home");
         List<Map<String, Object>> categories = visibleCategories(sourceList(
                 "mall.categories.tree",
-                adminConfigClient.miniProgramMallCategoryTree(null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallCategoryTree(null, 1, SOURCE_SIZE)
         ));
         List<Map<String, Object>> recommendations = visibleRecommendations(sourceList(
                 "mall.recommendations",
-                adminConfigClient.miniProgramMallRecommendations(null, null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallRecommendations(null, null, 1, SOURCE_SIZE)
         ), null);
         List<Map<String, Object>> products = visibleProducts(sourceList(
                 "mall.products",
-                adminConfigClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)
         ));
         List<Map<String, Object>> gifts = visibleGifts(sourceList(
                 "mall.gifts",
-                adminConfigClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
         ));
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("categories", categories);
@@ -89,7 +89,7 @@ public class BffMallController {
         log.info("bff.mall.categories keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
         List<Map<String, Object>> rows = visibleCategories(sourceList(
                 "mall.categories.tree",
-                adminConfigClient.miniProgramMallCategoryTree(keyword, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallCategoryTree(keyword, 1, SOURCE_SIZE)
         ));
         return ApiResponse.ok(page(rows, resolvedPage, resolvedSize));
     }
@@ -115,7 +115,7 @@ public class BffMallController {
         Set<String> recommendationProductIds = linkedProductIds(recommendationId);
         List<Map<String, Object>> rows = visibleProducts(sourceList(
                 "mall.products",
-                adminConfigClient.miniProgramMallProducts(keyword, categoryId, null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallProducts(keyword, categoryId, null, 1, SOURCE_SIZE)
         )).stream()
                 .filter(row -> matchesList(row.get("categoryIds"), categoryId))
                 .filter(row -> recommendationProductIds.isEmpty() || matchesProductIdentity(row, recommendationProductIds))
@@ -130,7 +130,7 @@ public class BffMallController {
     @RateLimited(resource = "bff-mall-product-detail")
     public ApiResponse<Map<String, Object>> product(@PathVariable String spuId) {
         log.info("bff.mall.product spuId={}", spuId);
-        Map<String, Object> data = requireOk(adminConfigClient.miniProgramMallProduct(spuId));
+        Map<String, Object> data = requireOk(orderClient.miniProgramMallProduct(spuId));
         if (!visibleProduct(data)) {
             throw new BizException("BFF_MALL_PRODUCT_NOT_AVAILABLE", "商城商品未发布、未在售或未开放小程序渠道");
         }
@@ -153,7 +153,7 @@ public class BffMallController {
         log.info("bff.mall.recommendations placement={} keyword={} page={} size={}", placement, keyword, resolvedPage, resolvedSize);
         List<Map<String, Object>> rows = visibleRecommendations(sourceList(
                 "mall.recommendations",
-                adminConfigClient.miniProgramMallRecommendations(keyword, placement, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallRecommendations(keyword, placement, 1, SOURCE_SIZE)
         ), placement);
         return ApiResponse.ok(page(rows, resolvedPage, resolvedSize));
     }
@@ -178,7 +178,7 @@ public class BffMallController {
         Set<String> productIds = mergeIds(itemIds, skuIds);
         List<Map<String, Object>> rows = visibleGifts(sourceList(
                 "mall.gifts",
-                adminConfigClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
         )).stream()
                 .filter(row -> matchesGift(row, orderAmountCent, quantity, productIds))
                 .toList();
@@ -196,7 +196,7 @@ public class BffMallController {
 
     private <T> T requireOk(ApiResponse<T> response) {
         if (response == null || !response.success()) {
-            throw new BizException("BFF_MALL_SOURCE_UNAVAILABLE", response == null ? "admin-config 服务无响应" : response.message());
+            throw new BizException("BFF_MALL_SOURCE_UNAVAILABLE", response == null ? "order runtime 服务无响应" : response.message());
         }
         return response.data();
     }
@@ -277,7 +277,7 @@ public class BffMallController {
         }
         List<Map<String, Object>> recommendations = sourceList(
                 "mall.recommendations",
-                adminConfigClient.miniProgramMallRecommendations(null, null, 1, SOURCE_SIZE)
+                orderClient.miniProgramMallRecommendations(null, null, 1, SOURCE_SIZE)
         );
         for (Map<String, Object> row : visibleRecommendations(recommendations, null)) {
             if (equalsAny(recommendationId, row.get("poolId"), row.get("id"))) {

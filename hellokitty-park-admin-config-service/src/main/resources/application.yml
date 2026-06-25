@@ -56,11 +56,6 @@ springdoc:
 
 hellokitty:
   admin:
-    verifier:
-      thirdparty:
-        base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
-        connect-timeout: ${THIRDPARTY_SERVICE_CONNECT_TIMEOUT:3s}
-        read-timeout: ${THIRDPARTY_SERVICE_READ_TIMEOUT:15s}
     file-storage:
       root-directory: ${ADMIN_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
       public-base-url: ${ADMIN_FILE_PUBLIC_BASE_URL:https://hellokitty-uat.yoursite.xin/ng}
@@ -71,39 +66,13 @@ hellokitty:
         - /api/admin-config/auth/login
         - /api/admin-config/auth/refresh
         - /api/admin-config/verifier/auth/login
-        - /api/admin-config/coupon-verifications
-        - /api/admin-config/coupon-verifications/**
-        - /api/admin-config/ticket-verifications
-        - /api/admin-config/ticket-verifications/**
         - /api/admin-config/status
         - /api/admin-config/defaults
-        - /api/admin-config/cms/resources/active
-        - /api/admin-config/cms/resources/**
         - /swagger-ui.html
         - /swagger-ui/**
         - /v3/api-docs/**
         - /actuator/health
         - /actuator/health/**
-        - /api/admin-config/content/mini-program/ads
-        - /api/admin-config/content/mini-program/ads/**
-        - /api/admin-config/content/mini-program/slots/**
-        - /api/admin-config/mini-program/hotels
-        - /api/admin-config/mini-program/hotels/**
-        - /api/admin-config/mini-program/mall/products
-        - /api/admin-config/mini-program/mall/products/**
-        - /api/admin-config/mini-program/mall/categories
-        - /api/admin-config/mini-program/mall/categories/**
-        - /api/admin-config/mini-program/mall/recommendations
-        - /api/admin-config/mini-program/mall/recommendations/**
-        - /api/admin-config/mini-program/mall/gifts
-        - /api/admin-config/mini-program/mall/gifts/**
-        - /api/admin-config/mini-program/orders/reviews
-        - /api/admin-config/mini-program/orders/reviews/**
-        - /api/admin-config/mini-program/tickets/products
-        - /api/admin-config/mini-program/tickets/products/**
-        - /api/admin-config/mini-program/marketing/claim-activities/**
-        - /api/admin-config/mini-program/marketing/new-user-gift
-        - /api/admin-config/mini-program/marketing/new-user-gift/**
         - /error
       jwt:
         issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}

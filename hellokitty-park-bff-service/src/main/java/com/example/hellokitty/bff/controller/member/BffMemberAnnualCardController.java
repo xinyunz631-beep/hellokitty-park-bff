@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.member;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -27,10 +27,10 @@ public class BffMemberAnnualCardController {
 
     private static final Logger log = LoggerFactory.getLogger(BffMemberAnnualCardController.class);
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffMemberAnnualCardController(AdminConfigClient adminConfigClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffMemberAnnualCardController(OrderClient orderClient) {
+        this.orderClient = orderClient;
     }
 
     @GetMapping
@@ -44,7 +44,7 @@ public class BffMemberAnnualCardController {
     ) {
         log.info("bff.members.annual-cards platform={} appId={} externalUserId={} status={} page={} size={}",
                 user.platform(), user.appId(), user.externalUserId(), status, page, size);
-        return adminConfigClient.miniProgramAnnualCards(null, user.externalUserId(), status, page, size);
+        return orderClient.miniProgramAnnualCards(null, user.externalUserId(), status, page, size);
     }
 
     @GetMapping("/{cardId}")
@@ -56,6 +56,6 @@ public class BffMemberAnnualCardController {
     ) {
         log.info("bff.members.annual-card.detail platform={} appId={} externalUserId={} cardId={}",
                 user.platform(), user.appId(), user.externalUserId(), cardId);
-        return adminConfigClient.miniProgramAnnualCard(cardId, user.externalUserId());
+        return orderClient.miniProgramAnnualCard(cardId, user.externalUserId());
     }
 }

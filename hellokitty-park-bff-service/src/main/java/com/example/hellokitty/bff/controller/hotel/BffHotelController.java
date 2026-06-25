@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.hotel;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.hotel.BffHotelDetailResponse;
 import com.example.hellokitty.bff.hotel.BffHotelInventoryDayView;
 import com.example.hellokitty.bff.hotel.BffHotelProfileView;
@@ -31,10 +31,10 @@ public class BffHotelController {
 
     private static final Logger log = LoggerFactory.getLogger(BffHotelController.class);
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffHotelController(AdminConfigClient adminConfigClient) {
-        this.adminConfigClient = adminConfigClient;
+    public BffHotelController(OrderClient orderClient) {
+        this.orderClient = orderClient;
     }
 
     @GetMapping
@@ -50,7 +50,7 @@ public class BffHotelController {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("bff.hotels.list keyword={} page={} size={}", keyword, resolvedPage, resolvedSize);
-        return adminConfigClient.miniProgramHotels(keyword, resolvedPage, resolvedSize);
+        return orderClient.miniProgramHotels(keyword, resolvedPage, resolvedSize);
     }
 
     @GetMapping("/{hotelId}")
@@ -58,8 +58,8 @@ public class BffHotelController {
     @RateLimited(resource = "bff-hotel-detail")
     public ApiResponse<BffHotelDetailResponse> hotel(@PathVariable String hotelId) {
         log.info("bff.hotels.detail hotelId={}", hotelId);
-        BffHotelProfileView profile = requireOk(adminConfigClient.miniProgramHotel(hotelId));
-        List<BffHotelRoomView> rooms = requireOk(adminConfigClient.miniProgramHotelRooms(hotelId, null, null));
+        BffHotelProfileView profile = requireOk(orderClient.miniProgramHotel(hotelId));
+        List<BffHotelRoomView> rooms = requireOk(orderClient.miniProgramHotelRooms(hotelId, null, null));
         return ApiResponse.ok(new BffHotelDetailResponse(profile, rooms));
     }
 
@@ -72,7 +72,7 @@ public class BffHotelController {
             @RequestParam(required = false) String checkOutDate
     ) {
         log.info("bff.hotels.rooms hotelId={} checkInDate={} checkOutDate={}", hotelId, checkInDate, checkOutDate);
-        return adminConfigClient.miniProgramHotelRooms(hotelId, checkInDate, checkOutDate);
+        return orderClient.miniProgramHotelRooms(hotelId, checkInDate, checkOutDate);
     }
 
     @GetMapping("/{hotelId}/inventory")
@@ -93,7 +93,7 @@ public class BffHotelController {
         int resolvedSize = pageSize == null ? size : pageSize;
         log.info("bff.hotels.inventory hotelId={} roomTypeId={} ratePlanId={} startDate={} endDate={} page={} size={}",
                 hotelId, roomTypeId, ratePlanId, startDate, endDate, resolvedPage, resolvedSize);
-        return adminConfigClient.miniProgramHotelInventory(
+        return orderClient.miniProgramHotelInventory(
                 hotelId,
                 roomTypeId,
                 ratePlanId,
@@ -106,7 +106,7 @@ public class BffHotelController {
 
     private <T> T requireOk(ApiResponse<T> response) {
         if (response == null || !response.success()) {
-            throw new BizException("BFF_HOTEL_SOURCE_UNAVAILABLE", response == null ? "admin-config 服务无响应" : response.message());
+            throw new BizException("BFF_HOTEL_SOURCE_UNAVAILABLE", response == null ? "order runtime 服务无响应" : response.message());
         }
         return response.data();
     }

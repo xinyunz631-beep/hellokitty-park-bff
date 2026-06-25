@@ -5,11 +5,11 @@ import com.example.hellokitty.bff.auth.LogoutRequest;
 import com.example.hellokitty.bff.auth.MiniProgramMemberInfoView;
 import com.example.hellokitty.bff.auth.MiniProgramMemberStatusResponse;
 import com.example.hellokitty.bff.auth.MiniProgramLoginRequest;
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
 import com.example.hellokitty.bff.auth.TokenRefreshRequest;
 import com.example.hellokitty.bff.client.MemberClient;
+import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.crm.BffCrmViews;
 import com.example.hellokitty.bff.miniprogram.MiniProgramIdentity;
 import com.example.hellokitty.bff.miniprogram.MiniProgramIdentityClient;
@@ -51,7 +51,7 @@ public class MiniProgramAuthService {
 
     private final MemberClient memberClient;
 
-    private final AdminConfigClient adminConfigClient;
+    private final PromotionClient promotionClient;
 
     private final MiniProgramSecurityProperties properties;
 
@@ -60,14 +60,14 @@ public class MiniProgramAuthService {
             JwtTokenService jwtTokenService,
             AuthTokenStore tokenStore,
             MemberClient memberClient,
-            AdminConfigClient adminConfigClient,
+            PromotionClient promotionClient,
             MiniProgramSecurityProperties properties
     ) {
         this.identityClient = identityClient;
         this.jwtTokenService = jwtTokenService;
         this.tokenStore = tokenStore;
         this.memberClient = memberClient;
-        this.adminConfigClient = adminConfigClient;
+        this.promotionClient = promotionClient;
         this.properties = properties;
     }
 
@@ -211,7 +211,7 @@ public class MiniProgramAuthService {
         Map<String, Object> request = payload == null ? new LinkedHashMap<>() : new LinkedHashMap<>(payload);
         request.put("memberNo", profile.memberNo());
         request.putIfAbsent("operator", "miniProgram");
-        ApiResponse<Map<String, Object>> response = adminConfigClient.confirmNewUserGift(activityId, request);
+        ApiResponse<Map<String, Object>> response = promotionClient.confirmNewUserGift(activityId, request);
         if (response == null || !response.success()) {
             throw new BizException(
                     response == null ? "BFF_NEW_USER_GIFT_CONFIRM_FAILED" : firstText(response.code(), "BFF_NEW_USER_GIFT_CONFIRM_FAILED"),
@@ -309,7 +309,7 @@ public class MiniProgramAuthService {
         if (profile == null || !StringUtils.hasText(profile.memberNo())) {
             return null;
         }
-        ApiResponse<Map<String, Object>> response = adminConfigClient.currentNewUserGift(profile.memberNo());
+        ApiResponse<Map<String, Object>> response = promotionClient.currentNewUserGift(profile.memberNo());
         if (response == null) {
             throw new BizException("BFF_NEW_USER_GIFT_UNAVAILABLE", "新人礼服务暂不可用");
         }
@@ -326,7 +326,7 @@ public class MiniProgramAuthService {
         if (profile == null || !StringUtils.hasText(profile.memberNo())) {
             return null;
         }
-        ApiResponse<Map<String, Object>> response = adminConfigClient.triggerNewUserGift(Map.of(
+        ApiResponse<Map<String, Object>> response = promotionClient.triggerNewUserGift(Map.of(
                 "memberNo", profile.memberNo(),
                 "triggerScene", "register",
                 "operator", "miniProgram"

@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.cms;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigDetailView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdViews;
@@ -38,11 +38,11 @@ public class BffMiniProgramAdController {
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
 
-    private final AdminConfigClient adminConfigClient;
+    private final MenuClient menuClient;
     private final ObjectMapper objectMapper;
 
-    public BffMiniProgramAdController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
-        this.adminConfigClient = adminConfigClient;
+    public BffMiniProgramAdController(MenuClient menuClient, ObjectMapper objectMapper) {
+        this.menuClient = menuClient;
         this.objectMapper = objectMapper;
     }
 
@@ -56,7 +56,7 @@ public class BffMiniProgramAdController {
         String resolvedPageCode = firstText(pagecode, pageCode);
         log.info("bff.content.mini-program.ads pagecode={}", resolvedPageCode);
         try {
-            ApiResponse<com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse> upstream = adminConfigClient.miniProgramAds(resolvedPageCode);
+            ApiResponse<com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse> upstream = menuClient.miniProgramAds(resolvedPageCode);
             if (upstream == null) {
                 return ApiResponse.failure("BFF_MINI_PROGRAM_ADS_UNAVAILABLE", "小程序广告服务暂不可用");
             }
@@ -81,7 +81,7 @@ public class BffMiniProgramAdController {
     public ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> slotAds(@PathVariable String slotCode) {
         log.info("bff.content.mini-program.slot-ads slotCode={}", slotCode);
         try {
-            ApiResponse<List<MiniProgramAdView>> upstream = adminConfigClient.miniProgramSlotAds(slotCode);
+            ApiResponse<List<MiniProgramAdView>> upstream = menuClient.miniProgramSlotAds(slotCode);
             if (upstream == null) {
                 return ApiResponse.failure("BFF_MINI_PROGRAM_SLOT_ADS_UNAVAILABLE", "小程序广告资源位服务暂不可用");
             }
@@ -106,7 +106,7 @@ public class BffMiniProgramAdController {
     public ApiResponse<BffMiniProgramAdConfigDetailView> ad(@PathVariable String id) {
         log.info("bff.content.mini-program.ad-detail adNo={}", id);
         try {
-            ApiResponse<MiniProgramAdView> upstream = adminConfigClient.miniProgramAd(id);
+            ApiResponse<MiniProgramAdView> upstream = menuClient.miniProgramAd(id);
             if (upstream == null) {
                 return ApiResponse.failure("BFF_MINI_PROGRAM_AD_UNAVAILABLE", "小程序广告详情服务暂不可用");
             }

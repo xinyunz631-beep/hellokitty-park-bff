@@ -1,7 +1,7 @@
 package com.example.hellokitty.bff.controller.purchase;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MenuClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -35,11 +35,11 @@ public class BffPurchaseController {
     private static final String DEFAULT_PAGE_CODE = "PURCHASE_HOME";
 
     private final MenuClient menuClient;
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
 
-    public BffPurchaseController(MenuClient menuClient, AdminConfigClient adminConfigClient) {
+    public BffPurchaseController(MenuClient menuClient, OrderClient orderClient) {
         this.menuClient = menuClient;
-        this.adminConfigClient = adminConfigClient;
+        this.orderClient = orderClient;
     }
 
     @GetMapping("/menus")
@@ -64,7 +64,7 @@ public class BffPurchaseController {
     @RateLimited(resource = "bff-purchase-menu-detail")
     public ApiResponse<PurchaseMenuItemView> menuDetail(@PathVariable String menuNo) {
         log.info("bff.purchase.menu-detail menuNo={}", menuNo);
-        ApiResponse<BffTicketRecords.ProductView> ticketProduct = adminConfigClient.miniProgramTicketProduct(menuNo);
+        ApiResponse<BffTicketRecords.ProductView> ticketProduct = orderClient.miniProgramTicketProduct(menuNo);
         if (ticketProduct != null && ticketProduct.success() && ticketProduct.data() != null) {
             return ApiResponse.ok(toPurchaseMenu(ticketProduct.data(), 100));
         }
@@ -72,19 +72,19 @@ public class BffPurchaseController {
     }
 
     @GetMapping("/resources")
-    @Operation(summary = "查询购票页资源位", description = "BFF 通过 admin-config-service 获取购票页资源位，底层先查 Redis，未命中再查数据库。")
+    @Operation(summary = "查询购票页资源位", description = "BFF 通过 menu-service 获取购票页资源位，底层先查 Redis，未命中再查数据库。")
     @RateLimited(resource = "bff-purchase-resources")
     public ApiResponse<List<CmsResourceSlotView>> resources(
             @RequestParam(defaultValue = DEFAULT_SCENE_TYPE) String sceneType,
             @RequestParam(defaultValue = DEFAULT_PAGE_CODE) String pageCode
     ) {
         log.info("bff.purchase.resources sceneType={} pageCode={}", sceneType, pageCode);
-        return adminConfigClient.activeCmsResources(sceneType, pageCode);
+        return menuClient.activeCmsResources(sceneType, pageCode);
     }
 
     private ApiResponse<List<PurchaseMenuItemView>> ticketProductMenus() {
         ApiResponse<PageResult<BffTicketRecords.ProductView>> response =
-                adminConfigClient.miniProgramTicketProducts(null, null, null, null, 1, 200);
+                orderClient.miniProgramTicketProducts(null, null, null, null, 1, 200);
         if (response == null || !response.success() || response.data() == null) {
             return ApiResponse.failure(
                     response == null ? "BFF_TICKET_PRODUCT_UNAVAILABLE" : response.code(),

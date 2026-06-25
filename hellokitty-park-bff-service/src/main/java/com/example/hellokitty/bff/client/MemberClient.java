@@ -3,6 +3,7 @@ package com.example.hellokitty.bff.client;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
@@ -18,8 +19,11 @@ import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 import java.util.Map;
@@ -83,4 +87,10 @@ public interface MemberClient extends ModuleStatusClient {
 
     @PostMapping("/crm/kcoin/exchanges")
     ApiResponse<Map<String, Object>> kcoinExchange(@RequestBody Map<String, Object> request);
+
+    @GetMapping("/runtime/crm/entries/items/active")
+    ApiResponse<List<CrmEntryConfigItemView>> activeCrmEntryItems(@RequestParam("itemType") String itemType);
+
+    @GetMapping("/runtime/crm/entries/items/{itemNo}")
+    ApiResponse<CrmEntryConfigItemView> crmEntryItem(@PathVariable("itemNo") String itemNo);
 }

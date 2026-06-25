@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.controller.promotion;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -47,12 +46,10 @@ public class BffPromotionController {
             "externalUserId"
     );
 
-    private final AdminConfigClient adminConfigClient;
     private final PromotionClient promotionClient;
     private final ObjectMapper objectMapper;
 
-    public BffPromotionController(AdminConfigClient adminConfigClient, PromotionClient promotionClient, ObjectMapper objectMapper) {
-        this.adminConfigClient = adminConfigClient;
+    public BffPromotionController(PromotionClient promotionClient, ObjectMapper objectMapper) {
         this.promotionClient = promotionClient;
         this.objectMapper = objectMapper;
     }
@@ -215,7 +212,7 @@ public class BffPromotionController {
         String activityId = text(payload.get("activityId"));
         log.info("bff.promotion.coupons.claim activityId={}", activityId);
         ApiResponse<Map<String, Object>> activityResponse = promotionResponse(
-                () -> adminConfigClient.miniProgramClaimActivity(activityId),
+                () -> promotionClient.miniProgramClaimActivity(activityId),
                 "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
                 "领券活动暂不可用"
         );

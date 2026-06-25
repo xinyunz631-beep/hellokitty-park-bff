@@ -36,7 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @Tag(name = "后台小程序广告配置")
 @RestController
-@RequestMapping("/api/content/mini-program")
+@RequestMapping("/api/admin-config/content/mini-program")
 public class MiniProgramAdController {
 
     private static final Logger log = LoggerFactory.getLogger(MiniProgramAdController.class);
