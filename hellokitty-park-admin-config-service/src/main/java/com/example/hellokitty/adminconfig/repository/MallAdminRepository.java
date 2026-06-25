@@ -296,6 +296,7 @@ public class MallAdminRepository {
         ProductRow row = resolveProduct(identity);
         String operation = normalizeOperation(request == null ? null : firstText(request.operationType(), request.operation(), request.action()), PRODUCT_OPERATIONS,
                 "ADMIN_MALL_PRODUCT_OPERATION_INVALID", "商品操作类型不合法");
+        validateProductOperation(row, operation);
         String operator = normalizeOperator(request == null ? null : request.operator());
         String reasonText = request == null ? null : firstText(request.reasonText(), request.reason(), request.remark());
         String publishStatus = row.publishStatus();
@@ -364,40 +365,53 @@ public class MallAdminRepository {
                 items,
                 "baseInfo",
                 "基础信息",
-                StringUtils.hasText(product.title()) && StringUtils.hasText(product.productCode()),
-                "商品名称和编码不能为空",
+                StringUtils.hasText(product.title())
+                        && StringUtils.hasText(product.productType())
+                        && StringUtils.hasText(product.merchantId())
+                        && StringUtils.hasText(product.merchantName()),
+                "商品名称、商品类型和商户上下文不能为空",
                 "basic",
-                "error",
-                "补齐商品名称和编码后再提交发布"
+                "blocker",
+                "去基础信息补齐商品名称、类型和商户信息"
         );
         addPublishCheck(
                 items,
                 "category",
                 "商城分类",
-                product.categoryIds() != null && !product.categoryIds().isEmpty(),
-                "至少需要绑定一个商城分类",
-                "category",
-                "error",
-                "在基础信息中选择至少一个已启用分类"
+                hasPublishedCategory(product),
+                "至少需要绑定一个已发布商城分类",
+                "basic.categoryIds",
+                "blocker",
+                "去基础信息选择已启用分类"
         );
         addPublishCheck(
                 items,
-                "images",
-                "商品图片",
+                "mainImage",
+                "商品主图",
                 StringUtils.hasText(product.mainImageUrl()),
                 "主图不能为空",
-                "media",
-                "error",
-                "上传商品主图并保存"
+                "media.mainImageUrl",
+                "blocker",
+                "去媒体详情补主图"
+        );
+        addPublishCheck(
+                items,
+                "detail",
+                "商品详情",
+                hasProductDetail(product),
+                "详情图文不能为空",
+                "media.detail",
+                "blocker",
+                "去媒体详情补详情图或详情文本"
         );
         addPublishCheck(
                 items,
                 "sku",
                 "SKU 配置",
-                product.skus() != null && !product.skus().isEmpty(),
+                hasValidSku(product),
                 "至少需要配置一个 SKU",
                 "sku",
-                "error",
+                "blocker",
                 "补齐规格和 SKU 后再发布"
         );
         addPublishCheck(
@@ -406,8 +420,8 @@ public class MallAdminRepository {
                 "可售库存",
                 hasAvailableStock(product),
                 "SKU 可售库存不足",
-                "inventory",
-                "error",
+                "sku.stock",
+                "blocker",
                 "补齐可售库存或调整 SKU 售卖状态"
         );
         addPublishCheck(
@@ -416,19 +430,39 @@ public class MallAdminRepository {
                 "配送配置",
                 hasDeliveryConfig(product),
                 "第三方配送模板配置不完整或当前商品不支持配送方式",
-                "delivery",
-                "error",
+                "trade.shippingRule.deliveryTemplateId",
+                "blocker",
                 "绑定可用第三方配送模板或将虚拟商品设为无需物流"
         );
         addPublishCheck(
                 items,
-                "ticketLink",
-                "票务关联",
-                hasValidTicketLink(product),
-                "票务联动商品必须绑定票务商品",
-                "ticket",
-                "error",
-                "绑定票务商品编码或调整商品类型"
+                "afterSale",
+                "售后规则",
+                hasAfterSaleRule(product),
+                "售后规则不能为空",
+                "trade.afterSaleRule",
+                "blocker",
+                "去交易配送补售后规则"
+        );
+        addPublishCheck(
+                items,
+                "channel",
+                "小程序渠道",
+                hasMiniProgramChannel(product),
+                "商品未开放小程序渠道",
+                "marketing.channels",
+                "blocker",
+                "去货架营销勾选小程序渠道"
+        );
+        addPublishCheck(
+                items,
+                "recommendGiftConflict",
+                "推荐赠品冲突",
+                true,
+                "推荐位或赠品规则存在冲突",
+                "marketing",
+                "blocker",
+                "去货架营销处理推荐位或赠品规则冲突"
         );
         boolean passed = items.stream().allMatch(MallAdminRecords.PublishCheckItem::passed);
         return new MallAdminRecords.PublishCheckResult(passed, items);
@@ -611,6 +645,7 @@ public class MallAdminRepository {
 
     public MallAdminRecords.CategoryView upsertCategory(MallAdminRecords.CategoryUpsertRequest request) {
         String categoryId = firstText(request.categoryId(), nextBusinessCode("MALL_CAT"));
+        validateCategoryParent(categoryId, request.parentId());
         int affected = mallAdminMapper.upsertCategory(
                 categoryId,
                 trimToNull(request.parentId()),
@@ -635,20 +670,23 @@ public class MallAdminRepository {
         CategoryRow row = resolveCategory(identity);
         String operation = normalizeOperation(request == null ? null : firstText(request.operationType(), request.operation(), request.action()), CATEGORY_OPERATIONS,
                 "ADMIN_MALL_CATEGORY_OPERATION_INVALID", "分类操作类型不合法");
+        validateCategoryOperation(row, operation);
         String publishStatus = switch (operation) {
             case "enable" -> "published";
             case "disable" -> "offline";
             case "archive", "deleteDraft" -> "archived";
             default -> throw new BizException("ADMIN_MALL_CATEGORY_OPERATION_INVALID", "分类操作类型不合法");
         };
-        int affected = mallAdminMapper.updateCategoryStatus(
-                row.categoryId(),
-                publishStatus,
-                normalizeOperator(request == null ? null : request.operator()),
-                OffsetDateTime.now()
-        );
+        String operator = normalizeOperator(request == null ? null : request.operator());
+        OffsetDateTime now = OffsetDateTime.now();
+        int affected = "deleteDraft".equals(operation)
+                ? mallAdminMapper.updateCategoryDeleted(row.categoryId(), publishStatus, operator, now)
+                : mallAdminMapper.updateCategoryStatus(row.categoryId(), publishStatus, operator, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_MALL_CATEGORY_NOT_FOUND", "商城分类不存在");
+        }
+        if ("deleteDraft".equals(operation)) {
+            return MallRuntimeSanitizer.sanitizeCategoryView(toCategoryView(row));
         }
         return toCategoryView(resolveCategory(row.categoryId()));
     }
@@ -882,6 +920,78 @@ public class MallAdminRepository {
         ));
     }
 
+    private void validateProductOperation(ProductRow row, String operation) {
+        switch (operation) {
+            case "submitReview" -> requireProductStatus(row.publishStatus(), operation, "draft", "offline");
+            case "publish" -> requireProductStatus(row.publishStatus(), operation, "draft", "pendingReview", "offline");
+            case "offline" -> requireProductStatus(row.publishStatus(), operation, "pendingReview", "published");
+            case "archive" -> requireProductStatus(row.publishStatus(), operation, "draft", "offline");
+            case "deleteDraft" -> requireProductStatus(row.publishStatus(), operation, "draft");
+            default -> throw new BizException("ADMIN_MALL_PRODUCT_OPERATION_INVALID", "商品操作类型不合法");
+        }
+        if (("archive".equals(operation) || "deleteDraft".equals(operation)) && hasProductReferences(row)) {
+            throw new BizException("ADMIN_MALL_PRODUCT_DELETE_DRAFT_REFERENCED", "商品存在库存、推荐或赠品引用，不能删除或归档");
+        }
+    }
+
+    private void requireProductStatus(String publishStatus, String operation, String... allowed) {
+        for (String status : allowed) {
+            if (sameText(status, publishStatus)) {
+                return;
+            }
+        }
+        throw new BizException("ADMIN_MALL_PRODUCT_STATUS_TRANSITION_INVALID", "当前商品状态不支持执行 " + operation);
+    }
+
+    private boolean hasProductReferences(ProductRow row) {
+        MallAdminRecords.ProductView product = toProductView(row);
+        if (product.skus() != null && product.skus().stream().anyMatch(sku -> sku.soldStock() > 0 || sku.lockedStock() > 0)) {
+            return true;
+        }
+        Set<String> productIds = businessIds(row.spuId(), row.productCode());
+        for (RecommendationRow recommendation : mallAdminMapper.findRecommendationRows(null, null, null, 10_000, 0)) {
+            if (containsAny(readList(recommendation.linkedProductIds(), STRING_LIST_TYPE, List.of()), productIds)
+                    || productIds.contains(trimToNull(recommendation.sourceRefId()))
+                    || containsAny(readList(recommendation.sourceRefIds(), STRING_LIST_TYPE, List.of()), productIds)) {
+                return true;
+            }
+        }
+        for (GiftRuleRow gift : mallAdminMapper.findGiftRuleRows(null, null, null, null, null, 10_000, 0)) {
+            if (containsAny(readList(gift.applicableProductIds(), STRING_LIST_TYPE, List.of()), productIds)
+                    || containsAny(readList(gift.giftProductIds(), STRING_LIST_TYPE, List.of()), productIds)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasPublishedCategory(MallAdminRecords.ProductView product) {
+        if (product.categoryIds() == null || product.categoryIds().isEmpty()) {
+            return false;
+        }
+        for (String categoryId : product.categoryIds()) {
+            String normalizedCategoryId = trimToNull(categoryId);
+            if (normalizedCategoryId == null) {
+                continue;
+            }
+            CategoryRow row = mallAdminMapper.findCategoryRowByIdentity(normalizedCategoryId);
+            if (row != null && "published".equals(row.publishStatus())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasProductDetail(MallAdminRecords.ProductView product) {
+        return StringUtils.hasText(product.detailHtml())
+                || (product.detailImages() != null && !product.detailImages().isEmpty());
+    }
+
+    private boolean hasValidSku(MallAdminRecords.ProductView product) {
+        return product.skus() != null
+                && product.skus().stream().anyMatch(sku -> StringUtils.hasText(sku.skuId()) && sku.price() >= 0);
+    }
+
     private boolean hasAvailableStock(MallAdminRecords.ProductView product) {
         if (product.skus() == null || product.skus().isEmpty()) {
             return false;
@@ -913,6 +1023,113 @@ public class MallAdminRepository {
             return true;
         }
         return product.ticketProductCodes() != null && !product.ticketProductCodes().isEmpty();
+    }
+
+    private boolean hasAfterSaleRule(MallAdminRecords.ProductView product) {
+        return !product.canAfterSale() || StringUtils.hasText(product.afterSaleRule());
+    }
+
+    private boolean hasMiniProgramChannel(MallAdminRecords.ProductView product) {
+        return product.channels() != null && product.channels().contains("miniProgram");
+    }
+
+    private void validateCategoryParent(String categoryId, String parentId) {
+        String normalizedParentId = trimToNull(parentId);
+        if (normalizedParentId == null) {
+            return;
+        }
+        if (sameText(categoryId, normalizedParentId)) {
+            throw new BizException("ADMIN_MALL_CATEGORY_PARENT_SELF_INVALID", "分类不能挂到自身");
+        }
+        CategoryRow parent = mallAdminMapper.findCategoryRowByIdentity(normalizedParentId);
+        if (parent == null || "archived".equals(parent.publishStatus())) {
+            throw new BizException("ADMIN_MALL_CATEGORY_PARENT_NOT_FOUND", "父分类不存在或已归档");
+        }
+        if (sameText(categoryId, parent.categoryId())) {
+            throw new BizException("ADMIN_MALL_CATEGORY_PARENT_SELF_INVALID", "分类不能挂到自身");
+        }
+        if (isCategoryDescendant(parent.categoryId(), categoryId)) {
+            throw new BizException("ADMIN_MALL_CATEGORY_PARENT_DESCENDANT_INVALID", "分类不能挂到自己的子孙节点");
+        }
+    }
+
+    private void validateCategoryOperation(CategoryRow row, String operation) {
+        switch (operation) {
+            case "enable" -> validateCategoryParent(row.categoryId(), row.parentId());
+            case "disable" -> {
+            }
+            case "archive" -> ensureCategoryNoReferences(row);
+            case "deleteDraft" -> {
+                if (!"draft".equals(row.publishStatus())) {
+                    throw new BizException("ADMIN_MALL_CATEGORY_OPERATION_INVALID", "只有草稿分类可以删除");
+                }
+                ensureCategoryNoReferences(row);
+            }
+            default -> throw new BizException("ADMIN_MALL_CATEGORY_OPERATION_INVALID", "分类操作类型不合法");
+        }
+    }
+
+    private void ensureCategoryNoReferences(CategoryRow row) {
+        if (hasCategoryChildren(row.categoryId()) || row.linkedProductCount() > 0 || hasCategoryRecommendationReferences(row.categoryId())) {
+            throw new BizException("ADMIN_MALL_CATEGORY_DELETE_DRAFT_REFERENCED", "分类存在子分类、商品或推荐引用，不能删除或归档");
+        }
+    }
+
+    private boolean hasCategoryChildren(String categoryId) {
+        for (CategoryRow row : mallAdminMapper.findCategoryRows(null, null, 10_000, 0)) {
+            if (sameText(categoryId, row.parentId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasCategoryRecommendationReferences(String categoryId) {
+        Set<String> categoryIds = businessIds(categoryId);
+        for (RecommendationRow recommendation : mallAdminMapper.findRecommendationRows(null, null, null, 10_000, 0)) {
+            if (categoryIds.contains(trimToNull(recommendation.sourceRefId()))
+                    || containsAny(readList(recommendation.sourceRefIds(), STRING_LIST_TYPE, List.of()), categoryIds)
+                    || ("category".equals(recommendation.sourceType()) && categoryIds.contains(trimToNull(recommendation.keyword())))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isCategoryDescendant(String candidateCategoryId, String ancestorCategoryId) {
+        Set<String> seen = new LinkedHashSet<>();
+        String current = trimToNull(candidateCategoryId);
+        while (current != null && seen.add(current)) {
+            if (sameText(current, ancestorCategoryId)) {
+                return true;
+            }
+            CategoryRow row = mallAdminMapper.findCategoryRowByIdentity(current);
+            current = row == null ? null : trimToNull(row.parentId());
+        }
+        return false;
+    }
+
+    private Set<String> businessIds(String... values) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String value : values) {
+            String normalized = trimToNull(value);
+            if (normalized != null) {
+                ids.add(normalized);
+            }
+        }
+        return ids;
+    }
+
+    private boolean containsAny(List<String> values, Set<String> expected) {
+        if (values == null || values.isEmpty() || expected.isEmpty()) {
+            return false;
+        }
+        for (String value : values) {
+            if (expected.contains(trimToNull(value))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isActiveRule(String publishStatus) {

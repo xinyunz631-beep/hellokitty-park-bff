@@ -208,6 +208,59 @@ public class TicketAdminService {
         return ticketAdminRepository.verifications(keyword, status, page, size);
     }
 
+    @RateLimited(resource = "admin-config-ticket-annual-card-list")
+    public PageResult<Map<String, Object>> annualCards(
+            String keyword,
+            String mobile,
+            String idCard,
+            String orderNo,
+            String memberNo,
+            String externalUserId,
+            String cardNo,
+            String status,
+            String productCode,
+            String createdAtStart,
+            String createdAtEnd,
+            String activatedAtStart,
+            String activatedAtEnd,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.annualCards(
+                keyword,
+                mobile,
+                idCard,
+                orderNo,
+                memberNo,
+                externalUserId,
+                cardNo,
+                status,
+                productCode,
+                createdAtStart,
+                createdAtEnd,
+                activatedAtStart,
+                activatedAtEnd,
+                page,
+                size
+        );
+    }
+
+    @RateLimited(resource = "admin-config-ticket-annual-card-detail")
+    public Map<String, Object> annualCard(String cardId) {
+        return ticketAdminRepository.annualCard(cardId);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-annual-card-activate")
+    public Map<String, Object> activateAnnualCard(String cardId, Map<String, Object> request) {
+        return ticketAdminRepository.activateAnnualCard(cardId, request);
+    }
+
+    @RateLimited(resource = "admin-config-mini-program-annual-card-list")
+    public Map<String, Object> miniProgramAnnualCards(String memberNo, String externalUserId, String status, int page, int size) {
+        return ticketAdminRepository.miniProgramAnnualCards(memberNo, externalUserId, status, page, size);
+    }
+
     @Transactional
     @RateLimited(resource = "admin-config-ticket-verification-manual")
     public Map<String, Object> manualVerify(Map<String, Object> request) {

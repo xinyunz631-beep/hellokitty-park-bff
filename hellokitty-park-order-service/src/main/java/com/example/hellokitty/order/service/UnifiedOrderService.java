@@ -613,6 +613,7 @@ public class UnifiedOrderService {
                 );
             }
         }
+        lifecycleMapper.updateAnnualCardsRefunded(row.orderNo(), "order-service", now);
     }
 
     @Transactional
@@ -1294,11 +1295,25 @@ public class UnifiedOrderService {
     private void fulfillTicket(String orderNo) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
-        if (useLocalFastPassFulfillmentRows(items)) {
-            fulfillLocalFastPassTicket(row, items);
+        List<OrderLifecycleMapper.OrderItemRow> annualCardItems = items.stream()
+                .filter(this::isAnnualCardItem)
+                .toList();
+        List<OrderLifecycleMapper.OrderItemRow> localFastPassItems = items.stream()
+                .filter(this::isLocalFastPassItem)
+                .toList();
+        List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
+                .filter(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item))
+                .toList();
+        if (!annualCardItems.isEmpty()) {
+            fulfillAnnualCardTicket(row, annualCardItems);
+        }
+        if (!localFastPassItems.isEmpty()) {
+            fulfillLocalFastPassTicket(row, localFastPassItems);
+        }
+        if (zhiyoubaoItems.isEmpty()) {
             return;
         }
-        List<ZhiyoubaoTicketIssueUnit> issueUnits = zhiyoubaoTicketIssueUnits(row, items);
+        List<ZhiyoubaoTicketIssueUnit> issueUnits = zhiyoubaoTicketIssueUnits(row, zhiyoubaoItems);
         for (ZhiyoubaoTicketIssueUnit unit : issueUnits) {
             lifecycleMapper.insertFulfillment(
                     unit.fulfillmentNo(),
@@ -1550,6 +1565,125 @@ public class UnifiedOrderService {
                 "SYSTEM",
                 "order-service",
                 toJson(Map.of("vendor", "LOCAL", "success", true, "issuedCount", issuedCount))
+        );
+    }
+
+    private void fulfillAnnualCardTicket(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int issuedCount = 0;
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            Map<String, Object> rawAttributes = payloadMapOf(item.attributes());
+            Map<String, String> attributes = attributesOf(item.attributes());
+            int quantity = positiveQuantity(item.quantity());
+            for (int index = 1; index <= quantity; index++) {
+                String sequenceLineNo = quantity <= 1 ? item.lineNo() : item.lineNo() + "-" + index;
+                String cardId = nextBusinessNo("AC");
+                String cardNo = nextBusinessNo("HKPYP");
+                Map<String, Object> cardRule = objectMapValue(rawAttributes.get("cardRule"));
+                List<String> entryMethods = stringListValue(rawAttributes.get("entryMethods"), List.of("ID_CARD", "PHYSICAL_CARD"));
+                String holderName = firstNonBlank(
+                        attributes.get("holderName"),
+                        attributes.get("travelerName"),
+                        valueFromContext(row, "holderName", null),
+                        row.contactName()
+                );
+                String holderMobile = firstNonBlank(
+                        attributes.get("holderMobile"),
+                        attributes.get("holderPhone"),
+                        attributes.get("travelerPhone"),
+                        valueFromContext(row, "holderMobile", null),
+                        valueFromContext(row, "holderPhone", null),
+                        row.contactPhone()
+                );
+                String holderIdCard = firstNonBlank(
+                        attributes.get("holderIdCard"),
+                        attributes.get("holderIdNo"),
+                        attributes.get("travelerIdCard"),
+                        attributes.get("certificateNo"),
+                        valueFromContext(row, "holderIdCard", null),
+                        valueFromContext(row, "certificateNo", null)
+                );
+                lifecycleMapper.upsertAnnualCardAsset(
+                        cardId,
+                        cardNo,
+                        valueFromContext(row, "memberNo", null),
+                        row.userId(),
+                        row.externalUserId(),
+                        firstNonBlank(attributes.get("productCode"), item.itemId()),
+                        item.itemName(),
+                        firstNonBlank(attributes.get("skuId"), ""),
+                        firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
+                        holderName,
+                        holderMobile,
+                        holderIdCard,
+                        maskedCertificateNo(holderIdCard),
+                        row.orderNo(),
+                        sequenceLineNo,
+                        toJson(entryMethods),
+                        firstNonBlank(attributes.get("usageInstructionHtml"), attributes.get("notice"), ""),
+                        toJson(cardRule),
+                        toJson(jsonPayload(
+                                "orderNo", row.orderNo(),
+                                "lineNo", item.lineNo(),
+                                "orderItemNo", sequenceLineNo,
+                                "payNo", row.payNo(),
+                                "paidAt", row.paidAt() == null ? null : row.paidAt().toString(),
+                                "quantity", item.quantity(),
+                                "unitPriceCent", item.unitPriceCent()
+                        )),
+                        toJson(jsonPayload(
+                                "memberNo", valueFromContext(row, "memberNo", null),
+                                "userId", row.userId(),
+                                "externalUserId", row.externalUserId(),
+                                "contactName", row.contactName(),
+                                "contactPhone", row.contactPhone()
+                        )),
+                        "order-service",
+                        now
+                );
+                String fulfillmentNo = nextBusinessNo("FF");
+                lifecycleMapper.insertFulfillment(
+                        fulfillmentNo,
+                        row.orderNo(),
+                        sequenceLineNo,
+                        "TICKET",
+                        "ANNUAL_CARD_ASSET",
+                        "PENDING_ACTIVATION",
+                        "MEMBER",
+                        cardNo,
+                        cardNo,
+                        toJson(jsonPayload(
+                                "cardId", cardId,
+                                "cardNo", cardNo,
+                                "status", "PENDING_ACTIVATION",
+                                "productCode", firstNonBlank(attributes.get("productCode"), item.itemId()),
+                                "skuId", firstNonBlank(attributes.get("skuId"), ""),
+                                "entryMethods", entryMethods
+                        )),
+                        null
+                );
+                issuedCount++;
+            }
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "FULFILLMENT",
+                "PAID",
+                "WAIT_USE",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("fulfillmentType", "ANNUAL_CARD_ASSET", "success", true, "issuedCount", issuedCount))
         );
     }
 
@@ -2188,14 +2322,17 @@ public class UnifiedOrderService {
         if (!"TICKET".equals(row.sceneType())) {
             return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
         }
-        if (useLocalFastPassFulfillmentRows(items)) {
+        List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
+                .filter(item -> !isLocalFastPassItem(item) && !isAnnualCardItem(item))
+                .toList();
+        if (zhiyoubaoItems.isEmpty()) {
             return jsonPayload(
                     "vendor", "LOCAL",
                     "status", "SKIPPED",
-                    "reason", "LOCAL_FAST_PASS"
+                    "reason", "NO_ZHIYOUBAO_TICKET"
             );
         }
-        int totalQuantity = items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
+        int totalQuantity = zhiyoubaoItems.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
         int expectedReturnNum = returnItems.stream().mapToInt(ZhiyoubaoReturnTicketItem::returnNum).sum();
         if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
@@ -3385,6 +3522,55 @@ public class UnifiedOrderService {
         }
     }
 
+    private Map<String, Object> objectMapValue(Object value) {
+        if (value instanceof Map<?, ?> raw) {
+            Map<String, Object> converted = new LinkedHashMap<>();
+            raw.forEach((key, entryValue) -> converted.put(String.valueOf(key), entryValue));
+            return converted;
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return new LinkedHashMap<>(objectMapper.readValue(text, OBJECT_MAP_TYPE));
+            } catch (JacksonException exception) {
+                throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+            }
+        }
+        return Map.of();
+    }
+
+    private List<String> stringListValue(Object value, List<String> defaultValue) {
+        if (value instanceof List<?> values) {
+            List<String> converted = values.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .map(String::trim)
+                    .filter(StringUtils::hasText)
+                    .toList();
+            return converted.isEmpty() ? defaultValue : converted;
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            String trimmed = text.trim();
+            if (trimmed.startsWith("[")) {
+                try {
+                    List<String> parsed = objectMapper.readValue(trimmed, STRING_LIST_TYPE);
+                    List<String> converted = parsed == null ? List.of() : parsed.stream()
+                            .filter(StringUtils::hasText)
+                            .map(String::trim)
+                            .toList();
+                    return converted.isEmpty() ? defaultValue : converted;
+                } catch (JacksonException exception) {
+                    throw new BizException("ORDER_JSON_INVALID", "订单 JSON 数组解析失败");
+                }
+            }
+            List<String> split = List.of(trimmed.split("[,，;；|\\s]+")).stream()
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .toList();
+            return split.isEmpty() ? defaultValue : split;
+        }
+        return defaultValue;
+    }
+
     private List<Map<String, Object>> objectListOf(String json) {
         if (!StringUtils.hasText(json)) {
             return List.of();
@@ -3912,10 +4098,10 @@ public class UnifiedOrderService {
         if (!"TICKET".equals(sceneType)) {
             return;
         }
-        if (useLocalFastPassFulfillmentItems(items)) {
-            return;
-        }
         for (OrderSubmitItem item : items) {
+            if (isLocalFastPassItem(item) || isAnnualCardItem(item)) {
+                continue;
+            }
             Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
             String goodsCode = firstNonBlank(
                     attributes.get("zhiyoubaoGoodsCode"),
@@ -3932,11 +4118,43 @@ public class UnifiedOrderService {
     }
 
     private boolean useLocalFastPassFulfillmentRows(List<OrderLifecycleMapper.OrderItemRow> items) {
-        return !items.isEmpty() && items.stream().allMatch(item -> isFastPassCategory(item.categoryId()));
+        return !items.isEmpty() && items.stream().allMatch(this::isLocalFastPassItem);
     }
 
     private boolean useLocalFastPassFulfillmentItems(List<OrderSubmitItem> items) {
-        return !items.isEmpty() && items.stream().allMatch(item -> isFastPassCategory(item.categoryId()));
+        return !items.isEmpty() && items.stream().allMatch(this::isLocalFastPassItem);
+    }
+
+    private boolean isLocalFastPassItem(OrderLifecycleMapper.OrderItemRow item) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        return "LOCAL_FAST_PASS_VOUCHER".equals(attributes.get("fulfillmentType"))
+                || isFastPassCategory(item.categoryId())
+                || isFastPassCategory(attributes.get("productType"))
+                || isFastPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isLocalFastPassItem(OrderSubmitItem item) {
+        Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+        return "LOCAL_FAST_PASS_VOUCHER".equals(attributes.get("fulfillmentType"))
+                || isFastPassCategory(item.categoryId())
+                || isFastPassCategory(attributes.get("productType"))
+                || isFastPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isAnnualCardItem(OrderLifecycleMapper.OrderItemRow item) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
+                || isAnnualPassCategory(attributes.get("productType"))
+                || isAnnualPassCategory(item.categoryId())
+                || isAnnualPassCategory(attributes.get("categorySection"));
+    }
+
+    private boolean isAnnualCardItem(OrderSubmitItem item) {
+        Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+        return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
+                || isAnnualPassCategory(attributes.get("productType"))
+                || isAnnualPassCategory(item.categoryId())
+                || isAnnualPassCategory(attributes.get("categorySection"));
     }
 
     private boolean isFastPassCategory(String categoryId) {
@@ -3946,6 +4164,15 @@ public class UnifiedOrderService {
         }
         String lower = normalized.toLowerCase(Locale.ROOT);
         return "fastpass".equals(lower) || "fast_pass".equals(lower) || "fast-pass".equals(lower);
+    }
+
+    private boolean isAnnualPassCategory(String categoryId) {
+        String normalized = normalizeBlank(categoryId);
+        if (normalized == null) {
+            return false;
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
     }
 
     private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {

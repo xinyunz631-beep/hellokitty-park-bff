@@ -193,6 +193,27 @@ public interface AdminConfigClient extends ModuleStatusClient {
     );
 
     /**
+     * 查询当前会员年卡列表。
+     */
+    @GetMapping("/mini-program/members/annual-cards")
+    ApiResponse<Map<String, Object>> miniProgramAnnualCards(
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "externalUserId", required = false) String externalUserId,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    /**
+     * 查询会员年卡详情。
+     */
+    @GetMapping("/mini-program/members/annual-cards/{cardId}")
+    ApiResponse<Map<String, Object>> miniProgramAnnualCard(
+            @PathVariable("cardId") String cardId,
+            @RequestParam(value = "externalUserId", required = false) String externalUserId
+    );
+
+    /**
      * 查询小程序可见商城商品列表。
      */
     @GetMapping("/mini-program/mall/products")

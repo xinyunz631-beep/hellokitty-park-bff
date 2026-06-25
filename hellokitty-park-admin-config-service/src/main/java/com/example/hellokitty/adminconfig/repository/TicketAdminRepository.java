@@ -109,6 +109,9 @@ public class TicketAdminRepository {
     private static final TypeReference<List<TicketProductView.SkuRule>> SKU_LIST_TYPE = new TypeReference<>() {
     };
 
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
+
     private final TicketAdminMapper ticketAdminMapper;
 
     private final ObjectMapper objectMapper;
@@ -246,6 +249,29 @@ public class TicketAdminRepository {
         String dailySaleStartTime = normalizeDailySaleTime(request.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
         String dailySaleEndTime = normalizeDailySaleTime(request.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
         validateDailySaleWindow(dailySaleStartTime, dailySaleEndTime);
+        String productType = normalizeProductType(request.productType());
+        String categorySection = defaultText(request.categorySection(), "ticket");
+        String fulfillmentType = normalizeFulfillmentType(request.fulfillmentType(), productType, categorySection);
+        boolean realNameRequired = request.realNameRequired() == null
+                ? defaultRealNameRequired(productType, categorySection, fulfillmentType)
+                : request.realNameRequired();
+        List<String> requiredFields = defaultList(
+                request.requiredFields(),
+                defaultRequiredFields(productType, categorySection, fulfillmentType)
+        );
+        String travelerSlotMode = defaultText(
+                request.travelerSlotMode(),
+                defaultTravelerSlotMode(productType, categorySection, fulfillmentType)
+        );
+        List<String> verificationMethods = defaultList(
+                request.verificationMethods(),
+                defaultVerificationMethods(productType, categorySection, fulfillmentType)
+        );
+        List<String> entryMethods = defaultList(
+                request.entryMethods(),
+                defaultEntryMethods(productType, categorySection, fulfillmentType)
+        );
+        Map<String, Object> cardRule = defaultCardRule(request.cardRule(), productType, fulfillmentType, entryMethods);
         List<TicketProductView.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
                 : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
@@ -260,10 +286,18 @@ public class TicketAdminRepository {
                 productCode,
                 requireText(request.title(), "title"),
                 trimToNull(request.subtitle()),
-                normalizeProductType(request.productType()),
-                defaultText(request.categorySection(), "ticket"),
+                productType,
+                categorySection,
                 defaultText(request.admissionMode(), "dateOnly"),
                 defaultText(request.capacityMode(), "limited"),
+                fulfillmentType,
+                realNameRequired,
+                writeJson(requiredFields, List.of()),
+                travelerSlotMode,
+                writeJson(verificationMethods, List.of()),
+                writeJson(entryMethods, List.of()),
+                defaultText(request.usageInstructionHtml(), request.notice()),
+                writeJson(cardRule, Map.of()),
                 writeJson(request.coverImages(), List.of()),
                 writeJson(request.tags(), List.of()),
                 trimToNull(request.badgeText()),
@@ -292,7 +326,7 @@ public class TicketAdminRepository {
                 request.manualFallbackEnabled() == null || request.manualFallbackEnabled(),
                 writeJson(request.addons(), List.of()),
                 writeJson(audits, List.of()),
-                writeJson(normalizeSkuRules(productCode, request.skuRules()), List.of()),
+                writeJson(normalizeSkuRules(productCode, request.skuRules(), productType, categorySection, fulfillmentType), List.of()),
                 normalizePublishStatus(request.publishStatus()),
                 writeJson(defaultList(request.channels(), List.of("miniProgram")), List.of("miniProgram")),
                 parseApiTime(firstText(request.effectiveAt(), request.saleStartAt())),
@@ -648,6 +682,130 @@ public class TicketAdminRepository {
         return new PageResult<>(total, list);
     }
 
+    public PageResult<Map<String, Object>> annualCards(
+            String keyword,
+            String mobile,
+            String idCard,
+            String orderNo,
+            String memberNo,
+            String externalUserId,
+            String cardNo,
+            String status,
+            String productCode,
+            String createdAtStart,
+            String createdAtEnd,
+            String activatedAtStart,
+            String activatedAtEnd,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedStatus = normalizeAnnualCardStatus(status);
+        OffsetDateTime createdStart = parseApiTime(createdAtStart);
+        OffsetDateTime createdEnd = parseApiTime(createdAtEnd);
+        OffsetDateTime activatedStart = parseApiTime(activatedAtStart);
+        OffsetDateTime activatedEnd = parseApiTime(activatedAtEnd);
+        long total = ticketAdminMapper.countAnnualCards(
+                trimToNull(keyword),
+                trimToNull(mobile),
+                trimToNull(idCard),
+                trimToNull(orderNo),
+                trimToNull(memberNo),
+                trimToNull(externalUserId),
+                trimToNull(cardNo),
+                normalizedStatus,
+                trimToNull(productCode),
+                createdStart,
+                createdEnd,
+                activatedStart,
+                activatedEnd
+        );
+        List<Map<String, Object>> list = ticketAdminMapper.findAnnualCards(
+                        trimToNull(keyword),
+                        trimToNull(mobile),
+                        trimToNull(idCard),
+                        trimToNull(orderNo),
+                        trimToNull(memberNo),
+                        trimToNull(externalUserId),
+                        trimToNull(cardNo),
+                        normalizedStatus,
+                        trimToNull(productCode),
+                        createdStart,
+                        createdEnd,
+                        activatedStart,
+                        activatedEnd,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toAnnualCardView)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> annualCard(String identity) {
+        Map<String, Object> row = ticketAdminMapper.findAnnualCardByIdentity(requireText(identity, "cardId"));
+        if (row == null) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_NOT_FOUND", "年卡资产不存在");
+        }
+        return toAnnualCardView(row);
+    }
+
+    public Map<String, Object> activateAnnualCard(String identity, Map<String, Object> request) {
+        Map<String, Object> payload = mutable(request);
+        if (!Boolean.TRUE.equals(payload.get("faceCaptureConfirmed"))) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_FACE_CONFIRM_REQUIRED", "请先确认线下录脸已完成");
+        }
+        Map<String, Object> before = annualCard(identity);
+        if (!"PENDING_ACTIVATION".equals(text(before.get("status")))) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "仅待激活年卡可以激活");
+        }
+        String operator = normalizeOperator(text(payload.get("operator")));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> cardRule = mapValue(before.get("cardRuleSnapshot"));
+        OffsetDateTime validTo = annualCardValidTo(now, cardRule);
+        int affected = ticketAdminMapper.activateAnnualCard(
+                identity,
+                trimToNull(text(payload.get("physicalCardNo"))),
+                trimToNull(text(payload.get("activationStoreId"))),
+                trimToNull(text(payload.get("activationStoreName"))),
+                operator,
+                now,
+                validTo,
+                trimToNull(text(payload.get("remark"))),
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "年卡已被激活或状态已变化，请刷新后重试");
+        }
+        return annualCard(identity);
+    }
+
+    public Map<String, Object> miniProgramAnnualCards(String memberNo, String externalUserId, String status, int page, int size) {
+        PageResult<Map<String, Object>> result = annualCards(
+                null,
+                null,
+                null,
+                null,
+                memberNo,
+                externalUserId,
+                null,
+                status,
+                null,
+                null,
+                null,
+                null,
+                null,
+                page,
+                size
+        );
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("list", result.list());
+        response.put("total", result.total());
+        response.put("statusCounts", annualCardStatusCounts(memberNo, externalUserId));
+        return response;
+    }
+
     public Map<String, Object> manualVerify(Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
         String ticketNo = requireText(firstText(text(payload.get("ticketNo")), text(payload.get("couponCode"))), "ticketNo");
@@ -864,6 +1022,15 @@ public class TicketAdminRepository {
                 row.categorySection(),
                 row.admissionMode(),
                 row.capacityMode(),
+                row.fulfillmentType(),
+                row.realNameRequired(),
+                readList(row.requiredFields(), STRING_LIST_TYPE, defaultRequiredFields(row.productType(), row.categorySection(), row.fulfillmentType())),
+                defaultText(row.travelerSlotMode(), defaultTravelerSlotMode(row.productType(), row.categorySection(), row.fulfillmentType())),
+                readList(row.verificationMethods(), STRING_LIST_TYPE, defaultVerificationMethods(row.productType(), row.categorySection(), row.fulfillmentType())),
+                readList(row.entryMethods(), STRING_LIST_TYPE, defaultEntryMethods(row.productType(), row.categorySection(), row.fulfillmentType())),
+                defaultText(row.usageInstructionHtml(), row.notice()),
+                readMap(row.cardRule(), defaultCardRule(null, row.productType(), row.fulfillmentType(),
+                        defaultEntryMethods(row.productType(), row.categorySection(), row.fulfillmentType()))),
                 readList(row.coverImages(), IMAGE_LIST_TYPE, List.of()),
                 readList(row.tags(), STRING_LIST_TYPE, List.of()),
                 row.badgeText(),
@@ -1090,6 +1257,43 @@ public class TicketAdminRepository {
         view.put("beforeStatus", row.beforeStatus());
         view.put("afterStatus", row.afterStatus());
         return view;
+    }
+
+    private Map<String, Object> toAnnualCardView(Map<String, Object> row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        row.forEach((key, value) -> {
+            if (!key.endsWith("Json")) {
+                view.put(key, value);
+            }
+        });
+        copyJsonValue(view, row, "entryMethodsJson", "entryMethods", List.of());
+        copyJsonValue(view, row, "cardRuleSnapshotJson", "cardRuleSnapshot", Map.of());
+        copyJsonValue(view, row, "sourceOrderSnapshotJson", "sourceOrderSnapshot", Map.of());
+        copyJsonValue(view, row, "memberSnapshotJson", "memberSnapshot", Map.of());
+        copyJsonValue(view, row, "activationLogsJson", "activationLogs", List.of());
+        copyJsonValue(view, row, "statusLogsJson", "statusLogs", List.of());
+        view.put("entryMethods", view.getOrDefault("entryMethods", List.of()));
+        view.put("usageInstructionSummary", defaultText(text(view.get("usageInstructionSummary")), "按年卡使用说明入园"));
+        return view;
+    }
+
+    private void copyJsonValue(
+            Map<String, Object> view,
+            Map<String, Object> row,
+            String sourceKey,
+            String targetKey,
+            Object defaultValue
+    ) {
+        Object raw = row.get(sourceKey);
+        if (raw == null) {
+            view.put(targetKey, defaultValue);
+            return;
+        }
+        try {
+            view.put(targetKey, objectMapper.readValue(String.valueOf(raw), Object.class));
+        } catch (Exception exception) {
+            view.put(targetKey, defaultValue);
+        }
     }
 
     private CouponVerificationResponse toDeviceVerificationRecord(TicketVerificationRow row) {
@@ -1324,10 +1528,100 @@ public class TicketAdminRepository {
                 .orElseThrow(() -> new BizException("ADMIN_TICKET_SKU_NOT_FOUND", "票种不存在"));
     }
 
-    private List<TicketProductView.SkuRule> normalizeSkuRules(String productCode, List<TicketProductView.SkuRule> skuRules) {
+    private String normalizeFulfillmentType(String requested, String productType, String categorySection) {
+        String normalized = trimToNull(requested);
+        if (normalized != null) {
+            return normalized;
+        }
+        if ("annualPass".equals(productType)) {
+            return "ANNUAL_CARD_ASSET";
+        }
+        if (isFastPass(productType, categorySection)) {
+            return "LOCAL_FAST_PASS_VOUCHER";
+        }
+        return "TICKET_VOUCHER";
+    }
+
+    private boolean defaultRealNameRequired(String productType, String categorySection, String fulfillmentType) {
+        return !"LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) && !isFastPass(productType, categorySection);
+    }
+
+    private List<String> defaultRequiredFields(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return List.of("holderName", "holderIdCard", "holderPhone");
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return List.of();
+        }
+        return List.of("travelerName", "travelerIdCard", "travelerPhone");
+    }
+
+    private String defaultTravelerSlotMode(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return "annualAdultHolder";
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return "noRealName";
+        }
+        return "singleTraveler";
+    }
+
+    private List<String> defaultVerificationMethods(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return List.of("ID_CARD", "PHYSICAL_CARD");
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return List.of("QR_CODE");
+        }
+        return List.of("ID_CARD", "QR_CODE");
+    }
+
+    private List<String> defaultEntryMethods(String productType, String categorySection, String fulfillmentType) {
+        return defaultVerificationMethods(productType, categorySection, fulfillmentType);
+    }
+
+    private Map<String, Object> defaultCardRule(
+            Map<String, Object> requested,
+            String productType,
+            String fulfillmentType,
+            List<String> entryMethods
+    ) {
+        Map<String, Object> rule = new LinkedHashMap<>();
+        if (requested != null) {
+            rule.putAll(requested);
+        }
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            rule.putIfAbsent("activationRequired", true);
+            rule.putIfAbsent("activationMode", "OFFLINE_FACE_ACTIVATION");
+            rule.putIfAbsent("validityStartMode", "ACTIVATED_AT");
+            rule.putIfAbsent("validMonths", 12);
+            rule.putIfAbsent("entryMethods", entryMethods);
+            rule.putIfAbsent("physicalCardSupported", true);
+            rule.putIfAbsent("faceActivationRequired", true);
+        }
+        return rule;
+    }
+
+    private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
+        return "TICKET_VOUCHER".equals(fulfillmentType) && !isFastPass(productType, categorySection);
+    }
+
+    private boolean isFastPass(String productType, String categorySection) {
+        return "fastPass".equals(productType) || "fastPass".equals(categorySection);
+    }
+
+    private List<TicketProductView.SkuRule> normalizeSkuRules(
+            String productCode,
+            List<TicketProductView.SkuRule> skuRules,
+            String productType,
+            String categorySection,
+            String fulfillmentType
+    ) {
         if (skuRules == null || skuRules.isEmpty()) {
             return defaultSkuRules(productCode, 0L);
         }
+        List<String> defaultRequiredFields = defaultRequiredFields(productType, categorySection, fulfillmentType);
+        String defaultTravelerSlotMode = defaultTravelerSlotMode(productType, categorySection, fulfillmentType);
         List<TicketProductView.SkuRule> normalized = new ArrayList<>();
         Set<String> skuIds = new HashSet<>();
         Set<String> variantCodes = new HashSet<>();
@@ -1356,9 +1650,9 @@ public class TicketAdminRepository {
                     rule.marketPrice(),
                     Math.max(rule.minQuantity(), 1),
                     Math.max(rule.maxQuantity(), Math.max(rule.minQuantity(), 1)),
-                    defaultText(rule.travelerSlotMode(), "singleTraveler"),
+                    defaultText(rule.travelerSlotMode(), defaultTravelerSlotMode),
                     defaultList(rule.travelerRoles(), List.of("adult")),
-                    defaultList(rule.requiredFields(), List.of("travelerName", "travelerPhone", "travelerIdCard")),
+                    defaultList(rule.requiredFields(), defaultRequiredFields),
                     rule.mobileRequired(),
                     rule.certificateRequired(),
                     defaultText(rule.qualificationRule(), "按票务规则购买"),
@@ -1374,6 +1668,9 @@ public class TicketAdminRepository {
 
     private void validateProductReadyForPublish(TicketProductRow product, String publishStatus) {
         if (!Set.of("pendingReview", "published").contains(publishStatus)) {
+            return;
+        }
+        if (!requiresZhiyoubaoGoodsCode(product.productType(), product.categorySection(), product.fulfillmentType())) {
             return;
         }
         List<String> missingSkuNames = readList(product.skuRules(), SKU_LIST_TYPE, defaultSkuRules(product.productCode(), product.minPrice()))
@@ -1570,6 +1867,19 @@ public class TicketAdminRepository {
         }
     }
 
+    private Map<String, Object> readMap(String value, Map<String, Object> defaultValue) {
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        try {
+            Map<String, Object> map = objectMapper.readValue(value, OBJECT_MAP_TYPE);
+            return map == null ? defaultValue : map;
+        } catch (Exception exception) {
+            log.warn("解析票务 JSON 对象字段失败 message={}", exception.getMessage());
+            return defaultValue;
+        }
+    }
+
     private String normalizeProductType(String value) {
         String normalized = defaultText(value, "singleDay");
         if (!PRODUCT_TYPES.contains(normalized)) {
@@ -1651,6 +1961,18 @@ public class TicketAdminRepository {
         };
     }
 
+    private String normalizeAnnualCardStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase();
+        return switch (normalized) {
+            case "PENDING", "PENDING_ACTIVATION" -> "PENDING_ACTIVATION";
+            case "ACTIVE", "EXPIRED", "VOID", "REFUNDED" -> normalized;
+            default -> throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "年卡状态不合法");
+        };
+    }
+
     private String toFrontendVerificationStatus(String value) {
         if (!StringUtils.hasText(value)) {
             return "SUCCESS";
@@ -1664,6 +1986,63 @@ public class TicketAdminRepository {
 
     private Map<String, Object> mutable(Map<String, Object> request) {
         return request == null ? Map.of() : request;
+    }
+
+    private Map<String, Object> annualCardStatusCounts(String memberNo, String externalUserId) {
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (String status : List.of("PENDING_ACTIVATION", "ACTIVE", "EXPIRED", "VOID", "REFUNDED")) {
+            counts.put(status, ticketAdminMapper.countAnnualCards(
+                    null,
+                    null,
+                    null,
+                    null,
+                    trimToNull(memberNo),
+                    trimToNull(externalUserId),
+                    null,
+                    status,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            ));
+        }
+        return counts;
+    }
+
+    private OffsetDateTime annualCardValidTo(OffsetDateTime validFrom, Map<String, Object> cardRule) {
+        int validDays = intValue(cardRule.get("validDays"));
+        if (validDays > 0) {
+            return validFrom.plusDays(validDays);
+        }
+        int validMonths = intValue(cardRule.get("validMonths"));
+        if (validMonths > 0) {
+            return validFrom.plusMonths(validMonths);
+        }
+        return validFrom.plusYears(1);
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (value instanceof Map<?, ?> source) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            source.forEach((key, item) -> map.put(String.valueOf(key), item));
+            return map;
+        }
+        return Map.of();
+    }
+
+    private int intValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return 0;
+        }
     }
 
     private String text(Object value) {

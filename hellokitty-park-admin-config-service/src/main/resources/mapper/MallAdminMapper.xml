@@ -766,6 +766,18 @@
            AND deleted = FALSE
     </update>
 
+    <update id="updateCategoryDeleted">
+        UPDATE admin_mall_category
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = TRUE,
+               version = version + 1
+         WHERE category_id = #{categoryId}
+           AND deleted = FALSE
+    </update>
+
     <sql id="RecommendationColumns">
         r.id::text AS id,
         r.pool_id,

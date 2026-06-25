@@ -1820,6 +1820,46 @@
            AND deleted = FALSE
     </select>
 
+    <select id="findAnnualCardRowsByMemberNo" resultType="map">
+        SELECT card_id AS "cardId",
+               card_no AS "cardNo",
+               product_code AS "productCode",
+               product_name AS "productName",
+               sku_id AS "skuId",
+               sku_name AS "skuName",
+               status AS "status",
+               CASE status
+                   WHEN 'PENDING_ACTIVATION' THEN '待激活'
+                   WHEN 'ACTIVE' THEN '已激活'
+                   WHEN 'EXPIRED' THEN '已过期'
+                   WHEN 'VOID' THEN '已作废'
+                   WHEN 'REFUNDED' THEN '已退款'
+                   ELSE status
+               END AS "statusText",
+               holder_name AS "holderName",
+               holder_mobile AS "holderMobile",
+               CASE
+                   WHEN holder_mobile IS NULL OR length(holder_mobile) &lt; 7 THEN holder_mobile
+                   ELSE concat(left(holder_mobile, 3), '****', right(holder_mobile, 4))
+               END AS "holderMobileMasked",
+               holder_id_card_masked AS "holderIdCardMasked",
+               order_no AS "orderNo",
+               order_item_no AS "orderItemNo",
+               to_char(valid_from AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validFrom",
+               to_char(valid_to AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validTo",
+               to_char(activated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "activatedAt",
+               activated_by AS "activatedBy",
+               physical_card_no AS "physicalCardNo",
+               entry_methods::text AS "entryMethodsJson",
+               usage_instruction_html AS "usageInstructionHtml",
+               left(regexp_replace(COALESCE(usage_instruction_html, ''), '&lt;[^&gt;]+&gt;', '', 'g'), 80) AS "usageInstructionSummary"
+          FROM member_annual_card
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit}
+    </select>
+
     <insert id="upsertEntry">
         INSERT INTO crm_entry_config_item (
             item_no, item_type, item_name, subtitle, image_url, share_image_url, link_type, link_target,

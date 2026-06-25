@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.OffsetDateTime;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 管理后台会员中心 Mapper。
@@ -84,6 +85,11 @@ public interface MemberAdminMapper {
     List<MemberProfileCouponHoldingRow> findProfileCouponHoldingRows(@Param("memberNo") String memberNo);
 
     List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(@Param("memberNo") String memberNo);
+
+    List<Map<String, Object>> findAnnualCardRowsByMemberNo(
+            @Param("memberNo") String memberNo,
+            @Param("limit") int limit
+    );
 
     List<MemberTransactionRow> findMemberTransactionRows(
             @Param("memberNo") String memberNo,
