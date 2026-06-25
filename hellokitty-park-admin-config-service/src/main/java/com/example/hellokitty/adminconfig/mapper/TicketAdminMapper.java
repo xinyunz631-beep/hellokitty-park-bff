@@ -274,6 +274,11 @@ public interface TicketAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateAnnualCardFulfillmentActivated(
+            @Param("cardId") String cardId,
+            @Param("now") OffsetDateTime now
+    );
+
     int updateLocalFulfillmentAfterVerify(
             @Param("ticketNo") String ticketNo,
             @Param("fulfillmentStatus") String fulfillmentStatus,

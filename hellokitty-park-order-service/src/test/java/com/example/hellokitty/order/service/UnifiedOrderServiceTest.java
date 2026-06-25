@@ -848,6 +848,7 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
         when(lifecycleMapper.updatePaid("TKT202606220001", "PAYNO-1", "WECHAT", paidAt)).thenReturn(1);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findMemberNo("openid-test", "13451896732")).thenReturn("MBR_A1330DA3B4AD4BF5");
 
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
                 "PAYNO-1",
@@ -862,7 +863,7 @@ class UnifiedOrderServiceTest {
         verify(lifecycleMapper).upsertAnnualCardAsset(
                 any(String.class),
                 any(String.class),
-                nullable(String.class),
+                eq("MBR_A1330DA3B4AD4BF5"),
                 eq("external-user-1"),
                 eq("openid-test"),
                 eq("11060"),

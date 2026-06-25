@@ -1640,10 +1640,14 @@ public class UnifiedOrderService {
                         valueFromContext(row, "holderIdCard", null),
                         valueFromContext(row, "certificateNo", null)
                 );
+                String memberNo = firstNonBlank(
+                        valueFromContext(row, "memberNo", null),
+                        lifecycleMapper.findMemberNo(row.externalUserId(), firstNonBlank(holderMobile, row.contactPhone()))
+                );
                 lifecycleMapper.upsertAnnualCardAsset(
                         cardId,
                         cardNo,
-                        valueFromContext(row, "memberNo", null),
+                        memberNo,
                         row.userId(),
                         row.externalUserId(),
                         firstNonBlank(attributes.get("productCode"), item.itemId()),
@@ -1669,7 +1673,7 @@ public class UnifiedOrderService {
                                 "unitPriceCent", item.unitPriceCent()
                         )),
                         toJson(jsonPayload(
-                                "memberNo", valueFromContext(row, "memberNo", null),
+                                "memberNo", memberNo,
                                 "userId", row.userId(),
                                 "externalUserId", row.externalUserId(),
                                 "contactName", row.contactName(),

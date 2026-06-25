@@ -786,6 +786,7 @@ public class TicketAdminRepository {
         if (affected <= 0) {
             throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "年卡已被激活或状态已变化，请刷新后重试");
         }
+        ticketAdminMapper.updateAnnualCardFulfillmentActivated(identity, now);
         return annualCard(identity);
     }
 
