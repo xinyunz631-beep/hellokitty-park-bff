@@ -31,7 +31,7 @@
 - 新增字段：退款售后响应可能回填 `backendRefundNo/refundNo/payRefundNo/orderRefundAmountCent/orderRefundResult/payRefundStatus`
 - 删除字段：无
 - 业务码/错误码：新增 `ADMIN_ORDER_REFUND_FAILED`
-- 数据行为：退款售后审核成功后，支付退款和券返还以后端订单服务事实为准；前端传入的 `refundStatus` 不再代表真实退款已发生
+- 数据行为：退款售后审核成功后，支付退款和券返还以后端订单服务事实为准；前端传入的 `refundStatus` 不再代表真实退款已发生；支付退款初次返回 `PROCESSING` 时，订单服务会短轮询支付服务，若确认 `SUCCESS` 会继续完成订单退款和券返还
 
 ## 前端改造
 
