@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -91,13 +92,9 @@ public class InternalMiniProgramTicketController {
                 page,
                 size
         );
-        List<TicketProductView> visibleProducts = (result.list() == null ? List.<TicketProductView>of() : result.list())
-                .stream()
-                .filter(this::currentlyInDailySaleWindow)
-                .toList();
         return ApiResponse.ok(new PageResult<>(
-                visibleProducts.size(),
-                visibleProducts,
+                result.total(),
+                result.list(),
                 result.page(),
                 result.current(),
                 result.pageSize()
@@ -110,9 +107,6 @@ public class InternalMiniProgramTicketController {
     public ApiResponse<TicketProductView> product(@PathVariable String productCode) {
         log.info("内部查询小程序票务商品详情 productCode={}", productCode);
         TicketProductView product = requireDisplayableProduct(productCode);
-        if (!currentlyInDailySaleWindow(product)) {
-            throw new BizException("BFF_TICKET_PRODUCT_DAILY_SALE_CLOSED", dailySaleClosedMessage(product));
-        }
         return ApiResponse.ok(product);
     }
 
@@ -130,10 +124,10 @@ public class InternalMiniProgramTicketController {
         log.info("内部查询小程序票务日历 productCode={} skuId={} startDate={} endDate={} page={} size={}",
                 productCode, skuId, startDate, endDate, page, size);
         TicketProductView product = requireDisplayableProduct(productCode);
-        if (!PUBLISHED.equals(product.publishStatus()) || !currentlyInDailySaleWindow(product)) {
+        if (!PUBLISHED.equals(product.publishStatus())) {
             return ApiResponse.ok(new PageResult<>(0, List.of()));
         }
-        return ApiResponse.ok(ticketAdminService.inventoryDays(
+        PageResult<TicketInventoryDayView> pageResult = ticketAdminService.inventoryDays(
                 product.productCode(),
                 skuId,
                 startDate,
@@ -142,7 +136,8 @@ public class InternalMiniProgramTicketController {
                 ON_SALE,
                 page,
                 size
-        ));
+        );
+        return ApiResponse.ok(applyDailySaleWindow(product, pageResult));
     }
 
     @PostMapping("/products/calendar-batch")
@@ -179,8 +174,21 @@ public class InternalMiniProgramTicketController {
         List<TicketCalendarBatchResponse.ProductCalendarView> calendars = response.calendars().stream()
                 .map(calendar -> {
                     TicketProductView product = ticketAdminService.product(calendar.productCode());
-                    if (currentlyInDailySaleWindow(product)) {
+                    if (currentlyInDailySaleWindow(product) || !containsToday(calendar.days())) {
                         return calendar;
+                    }
+                    List<TicketCalendarBatchResponse.CalendarDayView> visibleDays =
+                            (calendar.days() == null ? List.<TicketCalendarBatchResponse.CalendarDayView>of() : calendar.days())
+                                    .stream()
+                                    .filter(day -> !isToday(day.date()))
+                                    .toList();
+                    if (!visibleDays.isEmpty()) {
+                        return new TicketCalendarBatchResponse.ProductCalendarView(
+                                calendar.productCode(),
+                                calendar.status(),
+                                calendar.message(),
+                                visibleDays
+                        );
                     }
                     return new TicketCalendarBatchResponse.ProductCalendarView(
                             calendar.productCode(),
@@ -191,6 +199,44 @@ public class InternalMiniProgramTicketController {
                 })
                 .toList();
         return new TicketCalendarBatchResponse(response.traceId(), calendars);
+    }
+
+    private PageResult<TicketInventoryDayView> applyDailySaleWindow(
+            TicketProductView product,
+            PageResult<TicketInventoryDayView> pageResult
+    ) {
+        if (pageResult == null || currentlyInDailySaleWindow(product)) {
+            return pageResult;
+        }
+        List<TicketInventoryDayView> days = pageResult.list() == null ? List.of() : pageResult.list();
+        if (days.stream().noneMatch(day -> isToday(day.date()))) {
+            return pageResult;
+        }
+        List<TicketInventoryDayView> visibleDays = days.stream()
+                .filter(day -> !isToday(day.date()))
+                .toList();
+        return new PageResult<>(
+                visibleDays.size(),
+                visibleDays,
+                pageResult.page(),
+                pageResult.current(),
+                pageResult.pageSize()
+        );
+    }
+
+    private boolean containsToday(List<TicketCalendarBatchResponse.CalendarDayView> days) {
+        return days != null && days.stream().anyMatch(day -> isToday(day.date()));
+    }
+
+    private boolean isToday(String date) {
+        if (date == null || date.isBlank()) {
+            return false;
+        }
+        try {
+            return LocalDate.parse(date).isEqual(LocalDate.now(clock));
+        } catch (DateTimeParseException exception) {
+            return false;
+        }
     }
 
     private boolean currentlyInDailySaleWindow(TicketProductView product) {

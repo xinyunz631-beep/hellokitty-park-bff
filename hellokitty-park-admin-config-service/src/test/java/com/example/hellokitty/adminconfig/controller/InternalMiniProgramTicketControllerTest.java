@@ -2,11 +2,11 @@ package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchResponse;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
 import com.example.hellokitty.adminconfig.service.TicketAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
-import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -29,7 +28,7 @@ class InternalMiniProgramTicketControllerTest {
     );
 
     @Test
-    void productsShouldFilterOutCurrentDailySaleClosedItems() {
+    void productsShouldNotFilterDailySaleClosedItemsWithoutVisitDate() {
         TicketAdminService service = mock(TicketAdminService.class);
         InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
                 service,
@@ -64,12 +63,12 @@ class InternalMiniProgramTicketControllerTest {
         assertThat(response.success()).isTrue();
         assertThat(response.data().list())
                 .extracting(TicketProductView::productCode)
-                .containsExactly("OPEN");
-        assertThat(response.data().total()).isEqualTo(1L);
+                .containsExactly("11060", "OPEN");
+        assertThat(response.data().total()).isEqualTo(2L);
     }
 
     @Test
-    void productShouldRejectCurrentDailySaleClosedItem() {
+    void productShouldReturnDailySaleClosedItemWithoutVisitDate() {
         TicketAdminService service = mock(TicketAdminService.class);
         InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
                 service,
@@ -77,10 +76,10 @@ class InternalMiniProgramTicketControllerTest {
         );
         when(service.product("11060")).thenReturn(product("11060", "十周年单人年卡", "00:00", "16:00"));
 
-        assertThatThrownBy(() -> controller.product("11060"))
-                .isInstanceOf(BizException.class)
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("BFF_TICKET_PRODUCT_DAILY_SALE_CLOSED");
+        ApiResponse<TicketProductView> response = controller.product("11060");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().productCode()).isEqualTo("11060");
     }
 
     @Test
@@ -121,6 +120,126 @@ class InternalMiniProgramTicketControllerTest {
         assertThat(calendar.status()).isEqualTo("NOT_SALEABLE");
         assertThat(calendar.message()).isEqualTo("当前不在每日售卖时间段内：00:00-16:00");
         assertThat(calendar.days()).isEmpty();
+    }
+
+    @Test
+    void calendarBatchShouldKeepFutureDailySaleClosedItemSaleable() {
+        TicketAdminService service = mock(TicketAdminService.class);
+        InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
+                service,
+                AFTER_DAILY_SALE_CLOCK
+        );
+        TicketCalendarBatchRequest request = new TicketCalendarBatchRequest(
+                "MINI_PROGRAM",
+                List.of("11060"),
+                "2026-06-27",
+                "2026-06-27",
+                "2026-06-27"
+        );
+        when(service.inventoryCalendarBatch(request)).thenReturn(new TicketCalendarBatchResponse(
+                "ticket-calendar-batch-test",
+                List.of(new TicketCalendarBatchResponse.ProductCalendarView(
+                        "11060",
+                        "SUCCESS",
+                        "",
+                        List.of(new TicketCalendarBatchResponse.CalendarDayView(
+                                "2026-06-27",
+                                100L,
+                                1000,
+                                "ON_SALE",
+                                ""
+                        ))
+                ))
+        ));
+        when(service.product("11060")).thenReturn(product("11060", "十周年单人年卡", "00:00", "16:00"));
+
+        ApiResponse<TicketCalendarBatchResponse> response = controller.calendarBatch(request);
+
+        assertThat(response.success()).isTrue();
+        TicketCalendarBatchResponse.ProductCalendarView calendar = response.data().calendars().get(0);
+        assertThat(calendar.status()).isEqualTo("SUCCESS");
+        assertThat(calendar.days()).hasSize(1);
+        assertThat(calendar.days().get(0).date()).isEqualTo("2026-06-27");
+    }
+
+    @Test
+    void calendarShouldKeepFutureDailySaleClosedItemSaleable() {
+        TicketAdminService service = mock(TicketAdminService.class);
+        InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
+                service,
+                AFTER_DAILY_SALE_CLOCK
+        );
+        when(service.product("11060")).thenReturn(product("11060", "十周年单人年卡", "00:00", "16:00"));
+        when(service.inventoryDays("11060", "11060_standard", "2026-06-27", "2026-06-27", "published", "onSale", 1, 30))
+                .thenReturn(new PageResult<>(
+                        1,
+                        List.of(inventoryDay("2026-06-27")),
+                        1,
+                        30
+                ));
+
+        ApiResponse<PageResult<TicketInventoryDayView>> response = controller.calendar(
+                "11060",
+                "11060_standard",
+                "2026-06-27",
+                "2026-06-27",
+                1,
+                30
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().list()).hasSize(1);
+        assertThat(response.data().list().get(0).date()).isEqualTo("2026-06-27");
+    }
+
+    @Test
+    void calendarShouldFilterCurrentDailySaleClosedDay() {
+        TicketAdminService service = mock(TicketAdminService.class);
+        InternalMiniProgramTicketController controller = new InternalMiniProgramTicketController(
+                service,
+                AFTER_DAILY_SALE_CLOCK
+        );
+        when(service.product("11060")).thenReturn(product("11060", "十周年单人年卡", "00:00", "16:00"));
+        when(service.inventoryDays("11060", "11060_standard", "2026-06-25", "2026-06-25", "published", "onSale", 1, 30))
+                .thenReturn(new PageResult<>(
+                        1,
+                        List.of(inventoryDay("2026-06-25")),
+                        1,
+                        30
+                ));
+
+        ApiResponse<PageResult<TicketInventoryDayView>> response = controller.calendar(
+                "11060",
+                "11060_standard",
+                "2026-06-25",
+                "2026-06-25",
+                1,
+                30
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().list()).isEmpty();
+    }
+
+    private TicketInventoryDayView inventoryDay(String date) {
+        return new TicketInventoryDayView(
+                "INV-" + date,
+                "11060",
+                "11060_standard",
+                date,
+                100L,
+                1000,
+                0,
+                0,
+                1000,
+                0,
+                "published",
+                "",
+                "onSale",
+                "",
+                "tester",
+                "2026-06-25 15:59"
+        );
     }
 
     private TicketProductView product(String productCode, String title, String dailySaleStartTime, String dailySaleEndTime) {

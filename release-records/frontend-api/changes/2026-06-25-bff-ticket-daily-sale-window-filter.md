@@ -21,6 +21,13 @@
 - 若页面存在旧缓存或已发出的 `calendar-batch` 请求，应按 `NOT_SALEABLE` 和空 `days` 移除或禁用商品卡片。
 - 价格库存仍以日历和确认单为准；每日售卖窗口以服务端当前时间判断。
 
+## 后续纠偏
+
+- 2026-06-25 已通过 [小程序票务每日售卖窗口按游玩日收口](2026-06-25-bff-ticket-daily-sale-window-visit-date-scope.md) 修正过滤范围：
+  - 商品列表和详情无 `visitDate`，不再按每日售卖窗口过滤。
+  - 日历、报价、确认单和下单只在 `visitDate=服务端当天` 时校验每日售卖窗口。
+  - 明天及后续游玩日不受当前时间段影响。
+
 ## 验证
 
 - 本地 `InternalMiniProgramTicketControllerTest` 覆盖：

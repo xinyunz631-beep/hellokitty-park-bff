@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -63,8 +64,15 @@ public class BffTicketController {
 
     private final AdminConfigClient adminConfigClient;
 
+    private final Clock clock;
+
     public BffTicketController(AdminConfigClient adminConfigClient) {
+        this(adminConfigClient, Clock.system(DEFAULT_ZONE_OFFSET));
+    }
+
+    BffTicketController(AdminConfigClient adminConfigClient, Clock clock) {
         this.adminConfigClient = adminConfigClient;
+        this.clock = clock;
     }
 
     @GetMapping("/products")
@@ -184,9 +192,9 @@ public class BffTicketController {
         if (!PUBLISHED.equals(product.publishStatus())) {
             throw new BizException("BFF_TICKET_PRODUCT_NOT_ON_SALE", "票务商品未发布，暂不可购买");
         }
-        ensureDailySaleWindow(product);
         BffTicketRecords.SkuRule skuRule = resolveSku(product, item);
         String visitDate = requireText(firstText(item.visitDate(), request.visitDate()), "visitDate");
+        ensureDailySaleWindow(product, parseDate(visitDate, "visitDate"));
         int quantity = Math.max(item.quantity() == null ? 1 : item.quantity(), 1);
         BffTicketRecords.InventoryDayView inventoryDay = resolveInventory(product.productCode(), skuRule.id(), visitDate, quantity);
         long unitPrice = firstPositive(inventoryDay.price(), skuRule.basePrice(), product.minPrice());
@@ -244,7 +252,10 @@ public class BffTicketController {
                 .orElseThrow(() -> new BizException("BFF_TICKET_STOCK_UNAVAILABLE", "所选日期库存不足或不可售"));
     }
 
-    private void ensureDailySaleWindow(BffTicketRecords.ProductView product) {
+    private void ensureDailySaleWindow(BffTicketRecords.ProductView product, LocalDate visitDate) {
+        if (!visitDate.isEqual(LocalDate.now(clock))) {
+            return;
+        }
         String startText = defaultText(product.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
         String endText = defaultText(product.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
         LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
@@ -252,7 +263,7 @@ public class BffTicketController {
         if (!startTime.isBefore(endTime)) {
             throw new BizException("BFF_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
         }
-        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        LocalTime now = OffsetDateTime.now(clock).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
         if (now.isBefore(startTime) || !now.isBefore(endTime)) {
             throw new BizException(
                     "BFF_TICKET_DAILY_SALE_TIME_CLOSED",

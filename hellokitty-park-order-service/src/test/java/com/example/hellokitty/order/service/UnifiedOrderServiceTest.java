@@ -4,9 +4,13 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
@@ -19,7 +23,11 @@ import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +44,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UnifiedOrderServiceTest {
+
+    private static final Clock AFTER_DAILY_SALE_CLOCK = Clock.fixed(
+            Instant.parse("2026-06-25T08:01:00Z"),
+            ZoneId.of("Asia/Shanghai")
+    );
 
     @Test
     void detailShouldBackfillOrderItemImageWhenSnapshotMissingImageAttributes() {
@@ -69,6 +82,47 @@ class UnifiedOrderServiceTest {
         assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
         assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
     }
+
+    @Test
+    void confirmShouldAllowFutureTicketVisitDateAfterCurrentDailySaleWindow() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, AFTER_DAILY_SALE_CLOCK);
+        when(catalogMapper.findTicketItem("11060", "11060_standard", LocalDate.parse("2026-06-27")))
+                .thenReturn(ticketCatalogRow("11060", "11060_standard", "00:00", "16:00"));
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(Map.of(
+                "originalAmountCent", 100L,
+                "freightAmountCent", 0L,
+                "discountAmountCent", 0L,
+                "freightDiscountCent", 0L,
+                "payableAmountCent", 100L,
+                "quoteSnapshotNo", "QUOTE-1"
+        )));
+
+        OrderConfirmResponse response = service.confirm("external-user-1", ticketOrderRequest("2026-06-27"));
+
+        assertThat(response.payableAmountCent()).isEqualTo(100L);
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).attributes().get("visitDate")).isEqualTo("2026-06-27");
+    }
+
+    @Test
+    void confirmShouldRejectTodayTicketVisitDateAfterCurrentDailySaleWindow() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, AFTER_DAILY_SALE_CLOCK);
+        when(catalogMapper.findTicketItem("11060", "11060_standard", LocalDate.parse("2026-06-25")))
+                .thenReturn(ticketCatalogRow("11060", "11060_standard", "00:00", "16:00"));
+
+        assertThatThrownBy(() -> service.confirm("external-user-1", ticketOrderRequest("2026-06-25")))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_TICKET_DAILY_SALE_TIME_CLOSED");
+        verify(promotionClient, never()).quote(any());
+    }
+
 
     @Test
     void detailShouldFillOrderItemImageAliasesWhenSnapshotHasOneImageField() {
@@ -1200,6 +1254,72 @@ class UnifiedOrderServiceTest {
                 true,
                 "PARK",
                 "PARK"
+        );
+    }
+
+    private UnifiedOrderService service(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            Clock clock
+    ) {
+        return new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                mock(OrderPayClient.class),
+                mock(OrderThirdPartyService.class),
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK",
+                clock
+        );
+    }
+
+    private OrderUnifiedRequest ticketOrderRequest(String visitDate) {
+        return new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                "L1",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(new OrderSelectionItem(
+                        "LINE-1",
+                        "11060",
+                        "11060_standard",
+                        "TICKET",
+                        1,
+                        Map.of("visitDate", visitDate)
+                )),
+                0L,
+                List.of(),
+                Map.of(),
+                "张三",
+                "13800000000",
+                ""
+        );
+    }
+
+    private OrderCatalogMapper.CatalogItemRow ticketCatalogRow(
+            String productCode,
+            String skuId,
+            String dailySaleStartTime,
+            String dailySaleEndTime
+    ) {
+        return new OrderCatalogMapper.CatalogItemRow(
+                "INV-" + productCode + "-" + skuId,
+                productCode,
+                skuId,
+                "十周年单人年卡",
+                "TICKET",
+                "ticket",
+                "brand",
+                100L,
+                1000,
+                dailySaleStartTime,
+                dailySaleEndTime,
+                "{\"productCode\":\"" + productCode + "\",\"skuId\":\"" + skuId + "\",\"skuName\":\"标准票\"}"
         );
     }
 
