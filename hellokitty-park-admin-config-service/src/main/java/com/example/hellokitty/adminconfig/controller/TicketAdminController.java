@@ -224,6 +224,69 @@ public class TicketAdminController {
         return ApiResponse.ok(ticketAdminService.updateInventoryBatch(request));
     }
 
+    @GetMapping("/annual-cards")
+    @Operation(summary = "分页查询会员年卡资产", description = "用于年卡激活工作台，支持手机号、身份证、订单号、会员号和年卡号筛选。")
+    @RateLimited(resource = "admin-config-http-ticket-annual-card-list")
+    public ApiResponse<PageResult<Map<String, Object>>> annualCards(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String mobile,
+            @RequestParam(required = false) String idCard,
+            @RequestParam(required = false) String orderNo,
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String cardNo,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String productCode,
+            @RequestParam(required = false) String createdAtStart,
+            @RequestParam(required = false) String createdAtEnd,
+            @RequestParam(required = false) String activatedAtStart,
+            @RequestParam(required = false) String activatedAtEnd,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询会员年卡 keyword={} status={} productCode={} page={} size={}",
+                keyword, status, productCode, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.annualCards(
+                keyword,
+                mobile,
+                idCard,
+                orderNo,
+                memberNo,
+                null,
+                cardNo,
+                status,
+                productCode,
+                createdAtStart,
+                createdAtEnd,
+                activatedAtStart,
+                activatedAtEnd,
+                resolvedPage,
+                resolvedSize
+        ));
+    }
+
+    @GetMapping("/annual-cards/{cardId}")
+    @Operation(summary = "查询会员年卡详情", description = "返回年卡规则快照、来源订单快照、会员快照和状态日志。")
+    @RateLimited(resource = "admin-config-http-ticket-annual-card-detail")
+    public ApiResponse<Map<String, Object>> annualCard(@PathVariable String cardId) {
+        log.info("查询会员年卡详情 cardId={}", cardId);
+        return ApiResponse.ok(ticketAdminService.annualCard(cardId));
+    }
+
+    @PostMapping("/annual-cards/{cardId}/activate")
+    @Operation(summary = "激活会员年卡", description = "仅待激活年卡可激活，必须确认线下录脸已完成。")
+    @RateLimited(resource = "admin-config-http-ticket-annual-card-activate")
+    public ApiResponse<Map<String, Object>> activateAnnualCard(
+            @PathVariable String cardId,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("激活会员年卡 cardId={}", cardId);
+        return ApiResponse.ok(ticketAdminService.activateAnnualCard(cardId, request));
+    }
+
     @GetMapping("/instances")
     @Operation(summary = "分页查询票码实例", description = "读取 admin_ticket_instance，支持票码、订单、商品和状态筛选。")
     @RateLimited(resource = "admin-config-http-ticket-instance-list")

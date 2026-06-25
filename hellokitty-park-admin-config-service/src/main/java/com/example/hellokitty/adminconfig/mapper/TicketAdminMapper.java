@@ -47,6 +47,14 @@ public interface TicketAdminMapper {
             @Param("categorySection") String categorySection,
             @Param("admissionMode") String admissionMode,
             @Param("capacityMode") String capacityMode,
+            @Param("fulfillmentType") String fulfillmentType,
+            @Param("realNameRequired") boolean realNameRequired,
+            @Param("requiredFields") String requiredFields,
+            @Param("travelerSlotMode") String travelerSlotMode,
+            @Param("verificationMethods") String verificationMethods,
+            @Param("entryMethods") String entryMethods,
+            @Param("usageInstructionHtml") String usageInstructionHtml,
+            @Param("cardRule") String cardRule,
             @Param("coverImages") String coverImages,
             @Param("tags") String tags,
             @Param("badgeText") String badgeText,
@@ -218,6 +226,54 @@ public interface TicketAdminMapper {
             @Param("verifyPoint") String verifyPoint
     );
 
+    long countAnnualCards(
+            @Param("keyword") String keyword,
+            @Param("mobile") String mobile,
+            @Param("idCard") String idCard,
+            @Param("orderNo") String orderNo,
+            @Param("memberNo") String memberNo,
+            @Param("externalUserId") String externalUserId,
+            @Param("cardNo") String cardNo,
+            @Param("status") String status,
+            @Param("productCode") String productCode,
+            @Param("createdAtStart") OffsetDateTime createdAtStart,
+            @Param("createdAtEnd") OffsetDateTime createdAtEnd,
+            @Param("activatedAtStart") OffsetDateTime activatedAtStart,
+            @Param("activatedAtEnd") OffsetDateTime activatedAtEnd
+    );
+
+    List<java.util.Map<String, Object>> findAnnualCards(
+            @Param("keyword") String keyword,
+            @Param("mobile") String mobile,
+            @Param("idCard") String idCard,
+            @Param("orderNo") String orderNo,
+            @Param("memberNo") String memberNo,
+            @Param("externalUserId") String externalUserId,
+            @Param("cardNo") String cardNo,
+            @Param("status") String status,
+            @Param("productCode") String productCode,
+            @Param("createdAtStart") OffsetDateTime createdAtStart,
+            @Param("createdAtEnd") OffsetDateTime createdAtEnd,
+            @Param("activatedAtStart") OffsetDateTime activatedAtStart,
+            @Param("activatedAtEnd") OffsetDateTime activatedAtEnd,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    java.util.Map<String, Object> findAnnualCardByIdentity(@Param("identity") String identity);
+
+    int activateAnnualCard(
+            @Param("cardId") String cardId,
+            @Param("physicalCardNo") String physicalCardNo,
+            @Param("activationStoreId") String activationStoreId,
+            @Param("activationStoreName") String activationStoreName,
+            @Param("activatedBy") String activatedBy,
+            @Param("validFrom") OffsetDateTime validFrom,
+            @Param("validTo") OffsetDateTime validTo,
+            @Param("remark") String remark,
+            @Param("now") OffsetDateTime now
+    );
+
     int updateLocalFulfillmentAfterVerify(
             @Param("ticketNo") String ticketNo,
             @Param("fulfillmentStatus") String fulfillmentStatus,
@@ -243,6 +299,14 @@ public interface TicketAdminMapper {
             String categorySection,
             String admissionMode,
             String capacityMode,
+            String fulfillmentType,
+            boolean realNameRequired,
+            String requiredFields,
+            String travelerSlotMode,
+            String verificationMethods,
+            String entryMethods,
+            String usageInstructionHtml,
+            String cardRule,
             String coverImages,
             String tags,
             String badgeText,

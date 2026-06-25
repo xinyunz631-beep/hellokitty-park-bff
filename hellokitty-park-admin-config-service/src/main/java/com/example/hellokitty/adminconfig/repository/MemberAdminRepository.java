@@ -1615,6 +1615,7 @@ public class MemberAdminRepository {
         List<RiskRecord> riskRecords = includeDetail ? riskRecords(row) : List.of();
         List<Map<String, Object>> storedValueRecords = includeDetail ? storedValueRecords(row.memberNo()) : List.of();
         List<Map<String, Object>> cardStateRecords = includeDetail ? cardStateRecords(row.memberNo()) : List.of();
+        List<Map<String, Object>> annualCards = includeDetail ? annualCards(row.memberNo()) : List.of();
         return new ProfileView(
                 row.memberNo(),
                 defaultText(row.memberType(), "member"),
@@ -1690,9 +1691,37 @@ public class MemberAdminRepository {
                 riskRecords,
                 storedValueRecords,
                 cardStateRecords,
+                annualCards,
                 formatTime(row.createdAt()),
                 formatTime(row.updatedAt())
         );
+    }
+
+    private List<Map<String, Object>> annualCards(String memberNo) {
+        return memberAdminMapper.findAnnualCardRowsByMemberNo(memberNo, 100)
+                .stream()
+                .map(this::toAnnualCardView)
+                .toList();
+    }
+
+    private Map<String, Object> toAnnualCardView(Map<String, Object> row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        row.forEach((key, value) -> {
+            if (!key.endsWith("Json")) {
+                view.put(key, value);
+            }
+        });
+        Object entryMethods = row.get("entryMethodsJson");
+        if (entryMethods != null) {
+            try {
+                view.put("entryMethods", objectMapper.readValue(String.valueOf(entryMethods), OBJECT_LIST_TYPE));
+            } catch (Exception exception) {
+                view.put("entryMethods", List.of());
+            }
+        } else {
+            view.put("entryMethods", List.of());
+        }
+        return view;
     }
 
     private List<CouponHolding> couponHoldings(String memberNo) {

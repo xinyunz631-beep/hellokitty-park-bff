@@ -14,6 +14,14 @@
             <arg column="category_section" javaType="java.lang.String"/>
             <arg column="admission_mode" javaType="java.lang.String"/>
             <arg column="capacity_mode" javaType="java.lang.String"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="real_name_required" javaType="_boolean"/>
+            <arg column="required_fields" javaType="java.lang.String"/>
+            <arg column="traveler_slot_mode" javaType="java.lang.String"/>
+            <arg column="verification_methods" javaType="java.lang.String"/>
+            <arg column="entry_methods" javaType="java.lang.String"/>
+            <arg column="usage_instruction_html" javaType="java.lang.String"/>
+            <arg column="card_rule" javaType="java.lang.String"/>
             <arg column="cover_images" javaType="java.lang.String"/>
             <arg column="tags" javaType="java.lang.String"/>
             <arg column="badge_text" javaType="java.lang.String"/>
@@ -154,6 +162,37 @@
         p.category_section,
         p.admission_mode,
         p.capacity_mode,
+        COALESCE(p.fulfillment_type, CASE
+            WHEN p.product_type = 'annualPass' THEN 'ANNUAL_CARD_ASSET'
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'LOCAL_FAST_PASS_VOUCHER'
+            ELSE 'TICKET_VOUCHER'
+        END) AS fulfillment_type,
+        COALESCE(p.real_name_required, CASE
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN FALSE
+            ELSE TRUE
+        END) AS real_name_required,
+        COALESCE(p.required_fields, CASE
+            WHEN p.product_type = 'annualPass' THEN '["holderName","holderIdCard","holderPhone"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '[]'::jsonb
+            ELSE '["travelerName","travelerIdCard","travelerPhone"]'::jsonb
+        END)::text AS required_fields,
+        COALESCE(p.traveler_slot_mode, CASE
+            WHEN p.product_type = 'annualPass' THEN 'annualAdultHolder'
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'noRealName'
+            ELSE 'singleTraveler'
+        END) AS traveler_slot_mode,
+        COALESCE(p.verification_methods, CASE
+            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+        END)::text AS verification_methods,
+        COALESCE(p.entry_methods, CASE
+            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+        END)::text AS entry_methods,
+        p.usage_instruction_html,
+        COALESCE(p.card_rule, '{}'::jsonb)::text AS card_rule,
         p.cover_images::text AS cover_images,
         p.tags::text AS tags,
         p.badge_text,
@@ -269,6 +308,14 @@
             category_section,
             admission_mode,
             capacity_mode,
+            fulfillment_type,
+            real_name_required,
+            required_fields,
+            traveler_slot_mode,
+            verification_methods,
+            entry_methods,
+            usage_instruction_html,
+            card_rule,
             cover_images,
             tags,
             badge_text,
@@ -317,6 +364,14 @@
             #{categorySection},
             #{admissionMode},
             #{capacityMode},
+            #{fulfillmentType},
+            #{realNameRequired},
+            CAST(#{requiredFields} AS jsonb),
+            #{travelerSlotMode},
+            CAST(#{verificationMethods} AS jsonb),
+            CAST(#{entryMethods} AS jsonb),
+            #{usageInstructionHtml},
+            CAST(#{cardRule} AS jsonb),
             CAST(#{coverImages} AS jsonb),
             CAST(#{tags} AS jsonb),
             #{badgeText},
@@ -365,6 +420,14 @@
             category_section = EXCLUDED.category_section,
             admission_mode = EXCLUDED.admission_mode,
             capacity_mode = EXCLUDED.capacity_mode,
+            fulfillment_type = EXCLUDED.fulfillment_type,
+            real_name_required = EXCLUDED.real_name_required,
+            required_fields = EXCLUDED.required_fields,
+            traveler_slot_mode = EXCLUDED.traveler_slot_mode,
+            verification_methods = EXCLUDED.verification_methods,
+            entry_methods = EXCLUDED.entry_methods,
+            usage_instruction_html = EXCLUDED.usage_instruction_html,
+            card_rule = EXCLUDED.card_rule,
             cover_images = EXCLUDED.cover_images,
             tags = EXCLUDED.tags,
             badge_text = EXCLUDED.badge_text,
@@ -802,6 +865,158 @@
          ORDER BY l.operated_at DESC, l.id DESC
          LIMIT 1
     </select>
+
+    <sql id="AnnualCardColumns">
+        a.card_id AS "cardId",
+        a.card_no AS "cardNo",
+        a.member_no AS "memberNo",
+        a.user_id AS "userId",
+        a.external_user_id AS "externalUserId",
+        a.product_code AS "productCode",
+        a.product_name AS "productName",
+        a.sku_id AS "skuId",
+        a.sku_name AS "skuName",
+        a.status AS "status",
+        CASE a.status
+            WHEN 'PENDING_ACTIVATION' THEN '待激活'
+            WHEN 'ACTIVE' THEN '已激活'
+            WHEN 'EXPIRED' THEN '已过期'
+            WHEN 'VOID' THEN '已作废'
+            WHEN 'REFUNDED' THEN '已退款'
+            ELSE a.status
+        END AS "statusText",
+        a.holder_name AS "holderName",
+        a.holder_mobile AS "holderMobile",
+        CASE
+            WHEN a.holder_mobile IS NULL OR length(a.holder_mobile) &lt; 7 THEN a.holder_mobile
+            ELSE concat(left(a.holder_mobile, 3), '****', right(a.holder_mobile, 4))
+        END AS "holderMobileMasked",
+        a.holder_id_card_masked AS "holderIdCardMasked",
+        a.order_no AS "orderNo",
+        a.order_item_no AS "orderItemNo",
+        to_char(a.valid_from AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validFrom",
+        to_char(a.valid_to AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validTo",
+        to_char(a.activated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "activatedAt",
+        a.activated_by AS "activatedBy",
+        a.activation_store_id AS "activationStoreId",
+        a.activation_store_name AS "activationStoreName",
+        a.physical_card_no AS "physicalCardNo",
+        a.entry_methods::text AS "entryMethodsJson",
+        a.usage_instruction_html AS "usageInstructionHtml",
+        left(regexp_replace(COALESCE(a.usage_instruction_html, ''), '&lt;[^&gt;]+&gt;', '', 'g'), 80) AS "usageInstructionSummary",
+        a.card_rule_snapshot::text AS "cardRuleSnapshotJson",
+        a.source_order_snapshot::text AS "sourceOrderSnapshotJson",
+        a.member_snapshot::text AS "memberSnapshotJson",
+        a.activation_logs::text AS "activationLogsJson",
+        a.status_logs::text AS "statusLogsJson",
+        to_char(a.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "createdAt",
+        to_char(a.updated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "updatedAt"
+    </sql>
+
+    <sql id="AnnualCardFilters">
+        WHERE a.deleted = FALSE
+        <if test="keyword != null">
+           AND (a.card_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR a.card_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.member_no, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.order_no, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.holder_mobile, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.holder_id_card, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.product_name, '') ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="mobile != null">
+           AND a.holder_mobile = #{mobile}
+        </if>
+        <if test="idCard != null">
+           AND a.holder_id_card = #{idCard}
+        </if>
+        <if test="orderNo != null">
+           AND a.order_no = #{orderNo}
+        </if>
+        <if test="memberNo != null">
+           AND a.member_no = #{memberNo}
+        </if>
+        <if test="externalUserId != null">
+           AND a.external_user_id = #{externalUserId}
+        </if>
+        <if test="cardNo != null">
+           AND (a.card_no = #{cardNo} OR a.card_id = #{cardNo})
+        </if>
+        <if test="status != null">
+           AND a.status = #{status}
+        </if>
+        <if test="productCode != null">
+           AND a.product_code = #{productCode}
+        </if>
+        <if test="createdAtStart != null">
+           AND a.created_at &gt;= #{createdAtStart}
+        </if>
+        <if test="createdAtEnd != null">
+           AND a.created_at &lt;= #{createdAtEnd}
+        </if>
+        <if test="activatedAtStart != null">
+           AND a.activated_at &gt;= #{activatedAtStart}
+        </if>
+        <if test="activatedAtEnd != null">
+           AND a.activated_at &lt;= #{activatedAtEnd}
+        </if>
+    </sql>
+
+    <select id="countAnnualCards" resultType="long">
+        SELECT COUNT(1)
+          FROM member_annual_card a
+        <include refid="AnnualCardFilters"/>
+    </select>
+
+    <select id="findAnnualCards" resultType="map">
+        SELECT <include refid="AnnualCardColumns"/>
+          FROM member_annual_card a
+        <include refid="AnnualCardFilters"/>
+         ORDER BY a.created_at DESC, a.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAnnualCardByIdentity" resultType="map">
+        SELECT <include refid="AnnualCardColumns"/>
+          FROM member_annual_card a
+         WHERE (a.card_id = #{identity} OR a.card_no = #{identity})
+           AND a.deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <update id="activateAnnualCard">
+        UPDATE member_annual_card
+           SET status = 'ACTIVE',
+               valid_from = #{validFrom},
+               valid_to = #{validTo},
+               activated_at = #{now},
+               activated_by = #{activatedBy},
+               activation_store_id = #{activationStoreId},
+               activation_store_name = #{activationStoreName},
+               physical_card_no = #{physicalCardNo},
+               updated_by = #{activatedBy},
+               updated_at = #{now},
+               activation_logs = activation_logs || jsonb_build_array(jsonb_build_object(
+                   'action', 'activate',
+                   'operator', #{activatedBy},
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'physicalCardNo', #{physicalCardNo},
+                   'activationStoreId', #{activationStoreId},
+                   'activationStoreName', #{activationStoreName},
+                   'remark', #{remark}
+               )),
+               status_logs = status_logs || jsonb_build_array(jsonb_build_object(
+                   'fromStatus', 'PENDING_ACTIVATION',
+                   'toStatus', 'ACTIVE',
+                   'operator', #{activatedBy},
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'remark', #{remark}
+               )),
+               version = version + 1
+         WHERE (card_id = #{cardId} OR card_no = #{cardId})
+           AND status = 'PENDING_ACTIVATION'
+           AND deleted = FALSE
+    </update>
 
     <update id="updateLocalFulfillmentAfterVerify">
         UPDATE park_order_fulfillment

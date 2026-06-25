@@ -242,6 +242,13 @@ public interface MallAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateCategoryDeleted(
+            @Param("categoryId") String categoryId,
+            @Param("publishStatus") String publishStatus,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     long countRecommendations(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,

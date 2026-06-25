@@ -89,6 +89,7 @@ public final class MemberAdminRecords {
             List<RiskRecord> riskRecords,
             List<Map<String, Object>> storedValueRecords,
             List<Map<String, Object>> cardStateRecords,
+            List<Map<String, Object>> annualCards,
             String createdAt,
             String updatedAt
     ) {

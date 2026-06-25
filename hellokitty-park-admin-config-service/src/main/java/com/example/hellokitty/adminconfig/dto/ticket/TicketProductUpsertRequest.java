@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.dto.ticket;
 import jakarta.validation.constraints.NotBlank;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 票务商品新增或编辑请求。
@@ -20,6 +21,14 @@ public record TicketProductUpsertRequest(
         String admissionMode,
         @NotBlank(message = "capacityMode 不能为空")
         String capacityMode,
+        String fulfillmentType,
+        Boolean realNameRequired,
+        List<String> requiredFields,
+        String travelerSlotMode,
+        List<String> verificationMethods,
+        List<String> entryMethods,
+        String usageInstructionHtml,
+        Map<String, Object> cardRule,
         List<TicketProductView.ImageAsset> coverImages,
         List<String> tags,
         String badgeText,

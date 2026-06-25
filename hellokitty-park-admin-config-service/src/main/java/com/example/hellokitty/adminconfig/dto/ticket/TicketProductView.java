@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.dto.ticket;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 管理后台票务商品完整视图。
@@ -14,6 +15,14 @@ public record TicketProductView(
         String categorySection,
         String admissionMode,
         String capacityMode,
+        String fulfillmentType,
+        boolean realNameRequired,
+        List<String> requiredFields,
+        String travelerSlotMode,
+        List<String> verificationMethods,
+        List<String> entryMethods,
+        String usageInstructionHtml,
+        Map<String, Object> cardRule,
         List<ImageAsset> coverImages,
         List<String> tags,
         String badgeText,

@@ -54,7 +54,47 @@
                     COALESCE(p.daily_sale_end_time, '16:00') AS daily_sale_end_time,
                     jsonb_build_object(
                         'productCode', p.product_code,
+                        'productType', p.product_type,
+                        'categorySection', p.category_section,
+                        'fulfillmentType', COALESCE(p.fulfillment_type, CASE
+                            WHEN p.product_type = 'annualPass' THEN 'ANNUAL_CARD_ASSET'
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'LOCAL_FAST_PASS_VOUCHER'
+                            ELSE 'TICKET_VOUCHER'
+                        END),
+                        'realNameRequired', COALESCE(p.real_name_required, CASE
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN FALSE
+                            ELSE TRUE
+                        END),
+                        'requiredFields', COALESCE(p.required_fields, CASE
+                            WHEN p.product_type = 'annualPass' THEN '["holderName","holderIdCard","holderPhone"]'::jsonb
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '[]'::jsonb
+                            ELSE '["travelerName","travelerIdCard","travelerPhone"]'::jsonb
+                        END),
+                        'travelerSlotMode', COALESCE(p.traveler_slot_mode, CASE
+                            WHEN p.product_type = 'annualPass' THEN 'annualAdultHolder'
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'noRealName'
+                            ELSE 'singleTraveler'
+                        END),
+                        'verificationMethods', COALESCE(p.verification_methods, CASE
+                            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+                            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+                        END),
+                        'entryMethods', COALESCE(p.entry_methods, CASE
+                            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+                            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+                        END),
+                        'usageInstructionHtml', COALESCE(p.usage_instruction_html, p.notice, ''),
+                        'cardRule', COALESCE(p.card_rule, '{}'::jsonb),
                         'skuId', i.sku_id,
+                        'skuName', COALESCE((
+                            SELECT NULLIF(rule ->> 'name', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), i.sku_id),
                         'imageUrl', COALESCE((
                             SELECT NULLIF(image ->> 'url', '')
                               FROM jsonb_array_elements(p.cover_images) image

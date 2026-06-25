@@ -265,6 +265,37 @@ public interface OrderLifecycleMapper {
             @Param("operatedAt") OffsetDateTime operatedAt
     );
 
+    int upsertAnnualCardAsset(
+            @Param("cardId") String cardId,
+            @Param("cardNo") String cardNo,
+            @Param("memberNo") String memberNo,
+            @Param("userId") String userId,
+            @Param("externalUserId") String externalUserId,
+            @Param("productCode") String productCode,
+            @Param("productName") String productName,
+            @Param("skuId") String skuId,
+            @Param("skuName") String skuName,
+            @Param("holderName") String holderName,
+            @Param("holderMobile") String holderMobile,
+            @Param("holderIdCard") String holderIdCard,
+            @Param("holderIdCardMasked") String holderIdCardMasked,
+            @Param("orderNo") String orderNo,
+            @Param("orderItemNo") String orderItemNo,
+            @Param("entryMethods") String entryMethods,
+            @Param("usageInstructionHtml") String usageInstructionHtml,
+            @Param("cardRuleSnapshot") String cardRuleSnapshot,
+            @Param("sourceOrderSnapshot") String sourceOrderSnapshot,
+            @Param("memberSnapshot") String memberSnapshot,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateAnnualCardsRefunded(
+            @Param("orderNo") String orderNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertRefund(
             @Param("refundNo") String refundNo,
             @Param("orderNo") String orderNo,

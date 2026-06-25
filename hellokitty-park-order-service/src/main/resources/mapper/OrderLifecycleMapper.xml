@@ -597,6 +597,68 @@
         )
     </insert>
 
+    <insert id="upsertAnnualCardAsset">
+        INSERT INTO member_annual_card (
+            card_id, card_no, member_no, user_id, external_user_id,
+            product_code, product_name, sku_id, sku_name, status,
+            holder_name, holder_mobile, holder_id_card, holder_id_card_masked,
+            order_no, order_item_no, entry_methods, usage_instruction_html,
+            card_rule_snapshot, source_order_snapshot, member_snapshot,
+            status_logs, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{cardId}, #{cardNo}, #{memberNo}, #{userId}, #{externalUserId},
+            #{productCode}, #{productName}, #{skuId}, #{skuName}, 'PENDING_ACTIVATION',
+            #{holderName}, #{holderMobile}, #{holderIdCard}, #{holderIdCardMasked},
+            #{orderNo}, #{orderItemNo}, CAST(#{entryMethods} AS jsonb), #{usageInstructionHtml},
+            CAST(#{cardRuleSnapshot} AS jsonb), CAST(#{sourceOrderSnapshot} AS jsonb), CAST(#{memberSnapshot} AS jsonb),
+            jsonb_build_array(jsonb_build_object(
+                'fromStatus', NULL,
+                'toStatus', 'PENDING_ACTIVATION',
+                'operator', #{operator},
+                'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                'remark', '支付成功创建年卡资产'
+            )),
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (order_no, order_item_no) DO UPDATE SET
+            member_no = COALESCE(member_annual_card.member_no, EXCLUDED.member_no),
+            user_id = COALESCE(member_annual_card.user_id, EXCLUDED.user_id),
+            external_user_id = COALESCE(member_annual_card.external_user_id, EXCLUDED.external_user_id),
+            product_name = EXCLUDED.product_name,
+            sku_name = EXCLUDED.sku_name,
+            holder_name = COALESCE(member_annual_card.holder_name, EXCLUDED.holder_name),
+            holder_mobile = COALESCE(member_annual_card.holder_mobile, EXCLUDED.holder_mobile),
+            holder_id_card = COALESCE(member_annual_card.holder_id_card, EXCLUDED.holder_id_card),
+            holder_id_card_masked = COALESCE(member_annual_card.holder_id_card_masked, EXCLUDED.holder_id_card_masked),
+            entry_methods = EXCLUDED.entry_methods,
+            usage_instruction_html = EXCLUDED.usage_instruction_html,
+            card_rule_snapshot = EXCLUDED.card_rule_snapshot,
+            source_order_snapshot = EXCLUDED.source_order_snapshot,
+            member_snapshot = EXCLUDED.member_snapshot,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = member_annual_card.version + 1
+    </insert>
+
+    <update id="updateAnnualCardsRefunded">
+        UPDATE member_annual_card
+           SET status = 'REFUNDED',
+               updated_by = #{operator},
+               updated_at = #{now},
+               status_logs = status_logs || jsonb_build_array(jsonb_build_object(
+                   'fromStatus', status,
+                   'toStatus', 'REFUNDED',
+                   'operator', #{operator},
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'remark', '订单退款同步关闭年卡'
+               )),
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND status IN ('PENDING_ACTIVATION', 'ACTIVE')
+           AND deleted = FALSE
+    </update>
+
     <insert id="insertRefund">
         INSERT INTO park_order_refund (
             refund_no, order_no, pay_no, scene_type, refund_amount_cent, refund_status,
