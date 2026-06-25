@@ -12,6 +12,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -19,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 深大商城商品基础信息库存同步业务。
+ * 深大商城商品和酒店房态库存同步业务。
  */
 @Service
 public class ShendaMallInventorySyncService {
@@ -51,9 +53,31 @@ public class ShendaMallInventorySyncService {
 
     @Transactional
     public ShendaMallInventorySyncResult syncByJobParam(String jobParam) {
-        String methodName = StringUtils.hasText(jobParam) ? jobParam.trim() : properties.getMethodName();
+        SyncMethods methods = resolveMethods(jobParam);
+        SyncStats mallStats = syncMall(methods.mallMethodName());
+        SyncStats hotelStats = syncHotel(methods.hotelMethodName());
+        ShendaMallInventorySyncResult result = new ShendaMallInventorySyncResult(
+                methods.mallMethodName(),
+                methods.hotelMethodName(),
+                mallStats.fetchedCount(),
+                mallStats.matchedCount(),
+                mallStats.updatedCount(),
+                mallStats.skippedCount(),
+                hotelStats.fetchedCount(),
+                hotelStats.matchedCount(),
+                hotelStats.updatedCount(),
+                hotelStats.skippedCount()
+        );
+        log.info("shenda.inventory.sync.completed result={}", result);
+        return result;
+    }
+
+    private SyncStats syncMall(String methodName) {
+        if (disabledMethod(methodName)) {
+            return SyncStats.empty();
+        }
         Map<String, Object> fields = client.callMethod(methodName, Map.of());
-        List<ShendaMallInventoryItem> items = extractItems(fields);
+        List<ShendaMallInventoryItem> items = extractMallItems(fields);
         int matchedCount = 0;
         int updatedCount = 0;
         int skippedCount = 0;
@@ -65,15 +89,44 @@ public class ShendaMallInventorySyncService {
             matchedCount++;
             updatedCount += updateStockIfChanged(item);
         }
-        ShendaMallInventorySyncResult result = new ShendaMallInventorySyncResult(
-                methodName,
+        return new SyncStats(
                 items.size(),
                 matchedCount,
                 updatedCount,
                 skippedCount
         );
-        log.info("shenda.mall.inventory.sync.completed result={}", result);
-        return result;
+    }
+
+    private SyncStats syncHotel(String methodName) {
+        if (disabledMethod(methodName)) {
+            return SyncStats.empty();
+        }
+        Map<String, Object> fields = client.callMethod(methodName, Map.of());
+        List<ShendaMallInventoryItem> items = extractHotelItems(fields);
+        int matchedCount = 0;
+        int updatedCount = 0;
+        int skippedCount = 0;
+        for (ShendaMallInventoryItem item : items) {
+            LocalDate inventoryDate = parseDate(item.inventoryDate());
+            if (!matchesHotelInventory(item, inventoryDate)) {
+                skippedCount++;
+                continue;
+            }
+            matchedCount++;
+            updatedCount += mapper.updateHotelInventoryDay(
+                    text(item.hotelId()),
+                    text(item.roomTypeId()),
+                    text(item.ratePlanId()),
+                    inventoryDate,
+                    item.stock()
+            );
+        }
+        return new SyncStats(
+                items.size(),
+                matchedCount,
+                updatedCount,
+                skippedCount
+        );
     }
 
     private int updateStockIfChanged(ShendaMallInventoryItem item) {
@@ -105,7 +158,23 @@ public class ShendaMallInventorySyncService {
         return count > 0;
     }
 
-    private List<ShendaMallInventoryItem> extractItems(Map<String, Object> fields) {
+    private boolean matchesHotelInventory(ShendaMallInventoryItem item, LocalDate inventoryDate) {
+        if (inventoryDate == null
+                || !StringUtils.hasText(item.hotelId())
+                || !StringUtils.hasText(item.roomTypeId())
+                || !StringUtils.hasText(item.ratePlanId())) {
+            return false;
+        }
+        int count = mapper.countMatchingHotelInventoryDay(
+                text(item.hotelId()),
+                text(item.roomTypeId()),
+                text(item.ratePlanId()),
+                inventoryDate
+        );
+        return count > 0;
+    }
+
+    private List<ShendaMallInventoryItem> extractMallItems(Map<String, Object> fields) {
         Object payload = firstValue(fields, "data", "rows", "list", "items", "OUTPARAMS", "outParams");
         List<Map<String, Object>> rows = normalizeRows(payload);
         List<ShendaMallInventoryItem> items = new ArrayList<>();
@@ -117,7 +186,57 @@ public class ShendaMallInventorySyncService {
                     text(firstValue(row, "skuId", "sku_id", "skuCode", "skuNo")),
                     text(firstValue(row, "productCode", "goodsCode", "itemCode", "barcode")),
                     text(firstValue(row, "barcode", "barCode", "goodsBarcode")),
+                    "",
+                    "",
+                    "",
+                    "",
                     stock
+            ));
+        }
+        return items;
+    }
+
+    private List<ShendaMallInventoryItem> extractHotelItems(Map<String, Object> fields) {
+        Object payload = firstValue(fields, "hotelData", "hotelRows", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
+        List<Map<String, Object>> rows = normalizeRows(payload);
+        List<ShendaMallInventoryItem> items = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            String inventoryNo = text(firstValue(row, "inventoryNo", "inventory_no"));
+            String[] inventoryParts = inventoryNo.split("~");
+            int availableStock = nonNegativeInt(firstValue(
+                    row,
+                    "availableStock",
+                    "available_stock",
+                    "stock",
+                    "qty",
+                    "quantity",
+                    "inventory",
+                    "kcsl",
+                    "KCSL"
+            ));
+            items.add(new ShendaMallInventoryItem(
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    firstNonBlank(
+                            text(firstValue(row, "hotelId", "hotel_id", "hotelCode", "hotelNo")),
+                            inventoryPart(inventoryParts, 0)
+                    ),
+                    firstNonBlank(
+                            text(firstValue(row, "roomTypeId", "room_type_id", "roomId", "roomCode")),
+                            inventoryPart(inventoryParts, 1)
+                    ),
+                    firstNonBlank(
+                            text(firstValue(row, "ratePlanId", "rate_plan_id", "rateCode", "planCode")),
+                            inventoryPart(inventoryParts, 2)
+                    ),
+                    firstNonBlank(
+                            text(firstValue(row, "inventoryDate", "inventory_date", "date", "bizDate", "roomDate", "KCRQ", "kcrq")),
+                            inventoryPart(inventoryParts, 3)
+                    ),
+                    availableStock
             ));
         }
         return items;
@@ -177,6 +296,90 @@ public class ShendaMallInventorySyncService {
             return Math.max(0, Integer.parseInt(String.valueOf(value).trim()));
         } catch (NumberFormatException exception) {
             return 0;
+        }
+    }
+
+    private LocalDate parseDate(String value) {
+        String text = text(value);
+        if (!StringUtils.hasText(text)) {
+            return null;
+        }
+        String normalized = text;
+        int spaceIndex = normalized.indexOf(' ');
+        if (spaceIndex > 0) {
+            normalized = normalized.substring(0, spaceIndex);
+        }
+        int timeIndex = normalized.indexOf('T');
+        if (timeIndex > 0) {
+            normalized = normalized.substring(0, timeIndex);
+        }
+        if (normalized.length() == 8 && normalized.chars().allMatch(Character::isDigit)) {
+            normalized = normalized.substring(0, 4) + "-" + normalized.substring(4, 6) + "-" + normalized.substring(6, 8);
+        }
+        try {
+            return LocalDate.parse(normalized);
+        } catch (DateTimeParseException exception) {
+            return null;
+        }
+    }
+
+    private String inventoryPart(String[] parts, int index) {
+        if (parts == null || index >= parts.length) {
+            return "";
+        }
+        return text(parts[index]);
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private boolean disabledMethod(String methodName) {
+        return !StringUtils.hasText(methodName)
+                || "none".equalsIgnoreCase(methodName.trim())
+                || "disabled".equalsIgnoreCase(methodName.trim());
+    }
+
+    private SyncMethods resolveMethods(String jobParam) {
+        String mallMethodName = firstNonBlank(properties.getMallMethodName());
+        String hotelMethodName = firstNonBlank(properties.getHotelMethodName());
+        if (!StringUtils.hasText(jobParam)) {
+            return new SyncMethods(mallMethodName, hotelMethodName);
+        }
+        boolean keyed = false;
+        for (String token : jobParam.split("[,;\\n]")) {
+            String text = token.trim();
+            int index = text.indexOf('=');
+            if (index <= 0) {
+                continue;
+            }
+            keyed = true;
+            String key = text.substring(0, index).trim();
+            String value = text.substring(index + 1).trim();
+            if ("mall".equalsIgnoreCase(key) || "mallMethodName".equalsIgnoreCase(key)) {
+                mallMethodName = value;
+            } else if ("hotel".equalsIgnoreCase(key) || "hotelMethodName".equalsIgnoreCase(key)) {
+                hotelMethodName = value;
+            }
+        }
+        if (!keyed && StringUtils.hasText(jobParam)) {
+            mallMethodName = jobParam.trim();
+        }
+        return new SyncMethods(mallMethodName, hotelMethodName);
+    }
+
+    private record SyncMethods(String mallMethodName, String hotelMethodName) {
+    }
+
+    private record SyncStats(int fetchedCount, int matchedCount, int updatedCount, int skippedCount) {
+
+        private static SyncStats empty() {
+            return new SyncStats(0, 0, 0, 0);
         }
     }
 }

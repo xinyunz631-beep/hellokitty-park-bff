@@ -94,6 +94,7 @@
         <constructor>
             <arg column="refund_no" javaType="java.lang.String"/>
             <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
             <arg column="reason" javaType="java.lang.String"/>
             <arg column="error_message" javaType="java.lang.String"/>
             <arg column="thirdparty_payload" javaType="java.lang.String"/>
@@ -277,6 +278,12 @@
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
            AND deleted = FALSE
            AND NOT (
                order_status IN ('PENDING_PAYMENT', 'PAYING')
@@ -310,14 +317,68 @@
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
            AND deleted = FALSE
            AND NOT (
                order_status IN ('PENDING_PAYMENT', 'PAYING')
                AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
            )
          ORDER BY created_at DESC, id DESC
-         LIMIT #{limit}
+        LIMIT #{limit}
         OFFSET #{offset}
+    </select>
+
+    <select id="findAutoRefundableTicketOrderNos" resultType="java.lang.String">
+        SELECT DISTINCT o.order_no
+          FROM park_order o
+         WHERE o.scene_type = 'TICKET'
+           AND o.deleted = FALSE
+           AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED')
+           AND COALESCE(o.refund_status, 'NONE') NOT IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+           AND (
+               COALESCE(o.context_payload -&gt;&gt; 'sourceSceneType', '') &lt;&gt; 'HOTEL'
+               OR NULLIF(o.context_payload -&gt;&gt; 'sourceOrderNo', '') IS NULL
+           )
+           AND EXISTS (
+               SELECT 1
+                 FROM park_order_item vi
+                WHERE vi.order_no = o.order_no
+                  AND vi.attributes -&gt;&gt; 'visitDate' = #{visitDate}::text
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM park_order_item ai
+                WHERE ai.order_no = o.order_no
+                  AND (
+                      ai.attributes -&gt;&gt; 'fulfillmentType' = 'ANNUAL_CARD_ASSET'
+                      OR LOWER(COALESCE(ai.attributes -&gt;&gt; 'productType', '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                      OR LOWER(COALESCE(ai.attributes -&gt;&gt; 'categorySection', '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                      OR LOWER(COALESCE(ai.category_id, '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM admin_ticket_instance t
+                WHERE t.order_no = o.order_no
+                  AND t.deleted = FALSE
+                  AND (
+                      t.used_times &gt; 0
+                      OR LOWER(COALESCE(t.status, '')) IN ('used', 'partused', 'part_used', 'checked')
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM park_order_refund r
+                WHERE r.order_no = o.order_no
+                  AND r.refund_status IN ('REQUESTED', 'PROCESSING', 'SUCCESS')
+           )
+         ORDER BY o.order_no ASC
+         LIMIT #{limit}
     </select>
 
     <select id="findOrderItems" resultMap="OrderItemRowMap">
@@ -499,6 +560,7 @@
     <select id="findLatestRefund" resultMap="RefundRowMap">
         SELECT refund_no,
                refund_status,
+               refund_amount_cent,
                reason,
                error_message,
                thirdparty_payload::text AS thirdparty_payload

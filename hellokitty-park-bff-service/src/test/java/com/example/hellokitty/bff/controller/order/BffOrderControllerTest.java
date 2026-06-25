@@ -236,14 +236,14 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:06:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(ticketOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(mallOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(hotelOrder), 1, 100)));
 
-        ApiResponse<List<BffOrderView>> response = controller.list(user, "ALL");
+        ApiResponse<List<BffOrderView>> response = controller.list(user, "ALL", null, null);
 
         assertThat(response.success()).isTrue();
         assertThat(response.data()).extracting(BffOrderView::orderNo)
@@ -252,9 +252,55 @@ class BffOrderControllerTest {
                         "MAL20260620150000ABCDEF01",
                         "HTL20260620150000ABCDEF01"
                 );
-        verify(orderClient).list("external-user-1", "TICKET", 1, 100);
-        verify(orderClient).list("external-user-1", "MALL", 1, 100);
-        verify(orderClient).list("external-user-1", "HOTEL", 1, 100);
+        verify(orderClient).list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100));
+        verify(orderClient).list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100));
+        verify(orderClient).list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100));
+    }
+
+    @Test
+    void listShouldPassOneYearWindowToOrderService() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-26T10:00:00Z")
+        );
+        when(orderClient.list(
+                "external-user-1",
+                "TICKET",
+                "2025-06-26 00:00",
+                "2026-06-26 00:00",
+                1,
+                100
+        )).thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+
+        ApiResponse<List<BffOrderView>> response = controller.list(
+                user,
+                "TICKET",
+                "2025-06-26 00:00",
+                "2026-06-26 00:00"
+        );
+
+        assertThat(response.success()).isTrue();
+        verify(orderClient).list(
+                "external-user-1",
+                "TICKET",
+                "2025-06-26 00:00",
+                "2026-06-26 00:00",
+                1,
+                100
+        );
     }
 
     @Test
@@ -312,14 +358,14 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(pendingPayOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(pendingReceiveOrder, pendingReviewOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(aftersaleOrder, canceledOrder), 1, 100)));
 
-        ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL");
+        ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL", null, null);
 
         assertThat(response.success()).isTrue();
         assertThat(response.data().total()).isEqualTo(5);
@@ -364,17 +410,19 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:07:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(pendingReceiveOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(canceledOrder), 1, 100)));
 
         ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
                 user,
                 "ALL",
                 "pendingReceive",
+                null,
+                null,
                 1,
                 null,
                 null,
@@ -436,17 +484,19 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(refundedOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(2, List.of(closedOrder, pendingReceiveOrder), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
                 .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(canceledOrder), 1, 100)));
 
         ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
                 user,
                 "ALL",
                 "aftersale",
+                null,
+                null,
                 1,
                 null,
                 null,

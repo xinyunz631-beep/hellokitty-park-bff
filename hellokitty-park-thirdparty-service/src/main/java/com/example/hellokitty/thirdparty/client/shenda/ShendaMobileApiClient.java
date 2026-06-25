@@ -103,11 +103,12 @@ public class ShendaMobileApiClient {
                                      Map<String, Object> payload, MediaType contentType) {
         ensureEnabled();
         URI uri = endpoint(path);
+        String endpointForLog = uri.toString();
         Instant start = Instant.now();
         // 文件日志只记录字段和值的脱敏摘要，避免泄露账号、token、手机号、证件号和完整业务敏感数据。
-        log.info("thirdparty.shenda.http.start path={} jsonKeys={}", path, payload.keySet());
+        log.info("thirdparty.shenda.http.start endpoint={} jsonKeys={}", endpointForLog, payload.keySet());
         Map<String, Object> sanitizedRequestPayload = sanitizeMap(payload);
-        log.info("thirdparty.shenda.http.request path={} requestPayload={}", path, sanitizedRequestPayload);
+        log.info("thirdparty.shenda.http.request endpoint={} requestPayload={}", endpointForLog, sanitizedRequestPayload);
         try {
             String responseBody = restClient.post()
                     .uri(uri)
@@ -121,7 +122,7 @@ public class ShendaMobileApiClient {
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "SHENDA",
                     operation,
-                    path,
+                    endpointForLog,
                     "POST",
                     businessOrderNo,
                     sanitizedRequestPayload,
@@ -133,17 +134,17 @@ public class ShendaMobileApiClient {
                     null,
                     elapsedMs
             ));
-            log.info("thirdparty.shenda.http.success path={} elapsedMs={} responseKeys={}",
-                    path, elapsedMs, fields.keySet());
-            log.info("thirdparty.shenda.http.response path={} responsePayload={}",
-                    path, sanitizedResponsePayload);
+            log.info("thirdparty.shenda.http.success endpoint={} elapsedMs={} responseKeys={}",
+                    endpointForLog, elapsedMs, fields.keySet());
+            log.info("thirdparty.shenda.http.response endpoint={} responsePayload={}",
+                    endpointForLog, sanitizedResponsePayload);
             return fields;
         } catch (RuntimeException exception) {
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "SHENDA",
                     operation,
-                    path,
+                    endpointForLog,
                     "POST",
                     businessOrderNo,
                     sanitizedRequestPayload,
@@ -155,10 +156,10 @@ public class ShendaMobileApiClient {
                     exception.getMessage(),
                     elapsedMs
             ));
-            log.error("thirdparty.shenda.http.failed path={} elapsedMs={} error={}",
-                    path, elapsedMs, exception.getMessage(), exception);
-            log.info("thirdparty.shenda.http.failed.payload path={} requestPayload={}",
-                    path, sanitizedRequestPayload);
+            log.error("thirdparty.shenda.http.failed endpoint={} elapsedMs={} error={}",
+                    endpointForLog, elapsedMs, exception.getMessage(), exception);
+            log.info("thirdparty.shenda.http.failed.payload endpoint={} requestPayload={}",
+                    endpointForLog, sanitizedRequestPayload);
             throw exception;
         }
     }

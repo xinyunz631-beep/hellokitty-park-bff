@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,7 +56,8 @@ public class BffMemberCouponController {
     ) {
         log.info("bff.member.coupons platform={} appId={} sceneType={} status={} page={} size={}",
                 user.platform(), user.appId(), sceneType, status, page, size);
-        return hideCurrentUser(promotionClient.memberCoupons(user.externalUserId(), sceneType, status, page, size));
+        String effectiveStatus = StringUtils.hasText(status) ? status.trim() : "AVAILABLE";
+        return hideCurrentUser(promotionClient.memberCoupons(user.externalUserId(), sceneType, effectiveStatus, page, size));
     }
 
     /**

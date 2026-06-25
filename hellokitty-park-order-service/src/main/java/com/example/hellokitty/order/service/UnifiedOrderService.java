@@ -2,6 +2,8 @@ package com.example.hellokitty.order.service;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderAutoRefundFailure;
+import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
@@ -60,6 +62,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -98,6 +101,10 @@ public class UnifiedOrderService {
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
+    private static final DateTimeFormatter ORDER_LIST_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
 
@@ -223,18 +230,37 @@ public class UnifiedOrderService {
         }
     }
 
+    @Transactional
     public OrderView detail(String userId, String orderNo) {
         return loadOrder(userId, orderNo, true);
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
+        return list(userId, sceneType, null, null, page, size);
+    }
+
+    public OrderPageResult<OrderView> list(String userId, String sceneType, String startAt, String endAt, int page, int size) {
         String normalizedUserId = required(userId, "userId");
         String normalizedSceneType = normalizeListSceneType(sceneType);
+        OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         int resolvedPage = resolvePage(page);
         int resolvedSize = resolvePageSize(size);
         int offset = (resolvedPage - 1) * resolvedSize;
-        long total = lifecycleMapper.countUserOrders(normalizedUserId, normalizedSceneType);
-        List<OrderView> orders = lifecycleMapper.findUserOrderNos(normalizedUserId, normalizedSceneType, resolvedSize, offset).stream()
+        long total = lifecycleMapper.countUserOrders(
+                normalizedUserId,
+                normalizedSceneType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<OrderView> orders = lifecycleMapper.findUserOrderNos(
+                        normalizedUserId,
+                        normalizedSceneType,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        resolvedSize,
+                        offset
+                )
+                .stream()
                 .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
@@ -310,6 +336,7 @@ public class UnifiedOrderService {
     public OrderStatusSnapshotView statusSnapshot(String userId, String orderNo) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
         ensureOwned(row, userId);
+        row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.AuxiliaryStatusRow aftersale = lifecycleMapper.findLatestAftersaleStatus(row.orderNo());
         OrderLifecycleMapper.AuxiliaryStatusRow logistics = lifecycleMapper.findLatestLogisticsStatus(row.orderNo());
         OrderLifecycleMapper.AuxiliaryStatusRow review = lifecycleMapper.findLatestReviewStatus(row.orderNo());
@@ -476,11 +503,40 @@ public class UnifiedOrderService {
     public OrderOperationResponse refund(String userId, String orderNo, OrderRefundRequest request) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
         ensureOwned(row, userId);
+        return refundLockedOrder(
+                row,
+                request == null ? new OrderRefundRequest(null, null, null) : request,
+                "USER",
+                row.userId()
+        );
+    }
+
+    @Transactional
+    public OrderOperationResponse refundSystem(String orderNo, OrderRefundRequest request, String operatorId) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        return refundLockedOrder(
+                row,
+                request == null ? new OrderRefundRequest(null, null, null) : request,
+                "SYSTEM",
+                StringUtils.hasText(operatorId) ? operatorId : "xxl-job"
+        );
+    }
+
+    private OrderOperationResponse refundLockedOrder(
+            OrderLifecycleMapper.OrderRow row,
+            OrderRefundRequest request,
+            String operatorType,
+            String operatorId
+    ) {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
         if (!List.of("PAID", "WAIT_USE", "FULFILLING", "FULFILLED", "PART_USED", "USED").contains(row.orderStatus())) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
+        }
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
+        if (containsAnnualCardRefundBlockedItem(row, items)) {
+            throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
         OrderLifecycleMapper.OrderRow linkedTicketOrder = null;
         if ("HOTEL".equals(row.sceneType())) {
@@ -494,7 +550,6 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
         String refundNo = nextBusinessNo("RF");
-        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
         Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePay(row, items, refundNo);
         if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
             Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
@@ -545,8 +600,8 @@ public class UnifiedOrderService {
                     payRefundFailed(payRefundStatus) ? "PAY_REFUND_COMPENSATION_REQUIRED" : "REFUND_PROCESSING",
                     row.orderStatus(),
                     "REFUNDING",
-                    "USER",
-                    row.userId(),
+                    operatorType,
+                    operatorId,
                     toJson(Map.of(
                             "refundNo", refundNo,
                             "refundAmountCent", refundAmount,
@@ -596,8 +651,8 @@ public class UnifiedOrderService {
                 "REFUND",
                 row.orderStatus(),
                 refundStatus,
-                "USER",
-                row.userId(),
+                operatorType,
+                operatorId,
                 toJson(Map.of("refundNo", refundNo, "refundAmountCent", refundAmount))
         );
         return new OrderOperationResponse(
@@ -664,6 +719,126 @@ public class UnifiedOrderService {
             }
         }
         return latest;
+    }
+
+    private OrderLifecycleMapper.OrderRow syncProcessingRefundStatus(OrderLifecycleMapper.OrderRow row) {
+        if (!shouldSyncProcessingRefund(row)) {
+            return row;
+        }
+        OrderLifecycleMapper.RefundRow refund = lifecycleMapper.findLatestRefund(row.orderNo());
+        if (refund == null || !StringUtils.hasText(refund.refundNo())) {
+            return row;
+        }
+        if ("SUCCESS".equalsIgnoreCase(refund.refundStatus())) {
+            completeProcessingRefund(row, refund, null);
+            return reloadOrder(row);
+        }
+        if (!List.of("REQUESTED", "PROCESSING").contains(firstNonBlank(refund.refundStatus()).toUpperCase(Locale.ROOT))) {
+            return row;
+        }
+        try {
+            Map<String, Object> payRefund = requireOk(payClient.queryRefund(refund.refundNo()), "PAY_REFUND_QUERY_FAILED");
+            String payRefundStatus = payRefundStatus(payRefund);
+            if (!payRefundSucceeded(payRefundStatus)) {
+                if (payRefundFailed(payRefundStatus)) {
+                    Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
+                    payload.put("payQuery", payRefund);
+                    lifecycleMapper.updateRefund(
+                            refund.refundNo(),
+                            "FAILED",
+                            textOptional(payRefund, "payRefundNo").orElse(refund.refundNo()),
+                            toJson(payload),
+                            "支付退款失败"
+                    );
+                    lifecycleMapper.insertStatusEvent(
+                            row.orderNo(),
+                            "PAY_REFUND_COMPENSATION_REQUIRED",
+                            row.orderStatus(),
+                            row.orderStatus(),
+                            "SYSTEM",
+                            "pay-service",
+                            toJson(jsonPayload(
+                                    "refundNo", refund.refundNo(),
+                                    "payRefundStatus", payRefundStatus
+                            ))
+                    );
+                }
+                return row;
+            }
+            completeProcessingRefund(row, refund, payRefund);
+            return reloadOrder(row);
+        } catch (RuntimeException exception) {
+            log.warn("order.refund.status.sync.skipped orderNo={} refundNo={} error={}",
+                    row.orderNo(), refund.refundNo(), exception.getMessage());
+            return row;
+        }
+    }
+
+    private boolean shouldSyncProcessingRefund(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return false;
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        return List.of("REFUND_REQUESTED", "REFUNDING").contains(orderStatus)
+                || List.of("REQUESTED", "PROCESSING").contains(refundStatus);
+    }
+
+    private void completeProcessingRefund(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.RefundRow refund,
+            Map<String, Object> payRefund
+    ) {
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
+        String refundStatus = refund.refundAmountCent() >= row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
+        Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
+        payload.put("pay", payRefund == null ? Map.of() : payRefund);
+        if (!"TICKET".equals(row.sceneType())) {
+            payload.put("shenda", refundShendaAfterPay(row, items, refund.refundNo(), refund.refundAmountCent()));
+        }
+        lifecycleMapper.updateRefund(
+                refund.refundNo(),
+                "SUCCESS",
+                payRefund == null ? refund.refundNo() : textOptional(payRefund, "payRefundNo").orElse(refund.refundNo()),
+                toJson(payload),
+                null
+        );
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(refund.reason()));
+        if ("TICKET".equals(row.sceneType())) {
+            updateTicketFulfillmentsAfterRefund(row, payloadMapOf(refund.thirdpartyPayload()));
+        }
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                List.of(row.orderStatus()),
+                refundStatus,
+                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                refundStatus,
+                null
+        );
+        refundReturnPromotionQuietly(
+                row.userId(),
+                row.orderNo(),
+                refund.refundNo(),
+                refund.refundAmountCent(),
+                reason(refund.reason())
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "PAY_REFUND_STATUS_SYNCED",
+                row.orderStatus(),
+                refundStatus,
+                "SYSTEM",
+                "pay-service",
+                toJson(jsonPayload(
+                        "refundNo", refund.refundNo(),
+                        "refundAmountCent", refund.refundAmountCent()
+                ))
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow reloadOrder(OrderLifecycleMapper.OrderRow row) {
+        OrderLifecycleMapper.OrderRow refreshed = lifecycleMapper.findOrder(row.userId(), row.orderNo());
+        return refreshed == null ? row : refreshed;
     }
 
     private String payRefundStatus(Map<String, Object> payRefund) {
@@ -1460,7 +1635,7 @@ public class UnifiedOrderService {
             lifecycleMapper.insertFulfillment(
                     unit.fulfillmentNo(),
                     orderNo,
-                    unit.subOrderCode(),
+                    unit.item().lineNo(),
                     "TICKET",
                     "TICKET_CODE",
                     "PROCESSING",
@@ -2664,8 +2839,8 @@ public class UnifiedOrderService {
                     firstField(fields, "scenicThirdCode", "subOrderCode", "subOrderNo"),
                     firstField(fields, "ticketCode", "voucherCode", "couponCode"),
                     fulfillment.voucherCode(),
-                    fulfillment.lineNo(),
                     fulfillment.vendorOrderNo(),
+                    fulfillment.lineNo(),
                     firstField(fields, "orderCode", "orderNo")
             );
             if (StringUtils.hasText(orderCode)) {
@@ -4104,6 +4279,8 @@ public class UnifiedOrderService {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
+        row = syncProcessingRefundStatus(row);
+        OrderLifecycleMapper.OrderRow resolvedRow = row;
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(orderNo);
         List<OrderItemView> items = itemRows.stream()
                 .map(item -> new OrderItemView(
@@ -4116,7 +4293,7 @@ public class UnifiedOrderService {
                         item.unitPriceCent(),
                         item.quantity(),
                         item.amountCent(),
-                        enrichOrderItemImage(row.sceneType(), item, attributesOf(item.attributes()))
+                        enrichOrderItemImage(resolvedRow.sceneType(), item, attributesOf(item.attributes()))
                 ))
                 .toList();
         Map<String, String> context = enrichAftersaleFailureContext(
@@ -4593,6 +4770,20 @@ public class UnifiedOrderService {
                 || isFastPassCategory(attributes.get("categorySection"));
     }
 
+    private boolean containsAnnualCardRefundBlockedItem(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (row == null || !"TICKET".equalsIgnoreCase(row.sceneType())) {
+            return false;
+        }
+        if (items != null && items.stream().anyMatch(this::isAnnualCardItem)) {
+            return true;
+        }
+        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
+        return cards != null && !cards.isEmpty();
+    }
+
     private boolean isAnnualCardItem(OrderLifecycleMapper.OrderItemRow item) {
         Map<String, String> attributes = attributesOf(item.attributes());
         return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
@@ -4812,6 +5003,46 @@ public class UnifiedOrderService {
         return Math.max(1, Math.min(pageSize, 100));
     }
 
+    private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {
+        OffsetDateTime start = parseOrderListTime(startAt, "ORDER_TIME_RANGE_INVALID", "开始时间格式不合法");
+        OffsetDateTime end = parseOrderListTime(endAt, "ORDER_TIME_RANGE_INVALID", "结束时间格式不合法");
+        OffsetDateTime endExclusive = end == null ? null : end.plusMinutes(1);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withSecond(0).withNano(0);
+
+        if (start == null && endExclusive == null) {
+            endExclusive = now.plusMinutes(1);
+            start = now.minusYears(1);
+        } else if (start == null) {
+            start = end.minusYears(1);
+        } else if (endExclusive == null) {
+            endExclusive = start.plusYears(1).plusMinutes(1);
+        }
+        if (start == null || endExclusive == null || !start.isBefore(endExclusive)) {
+            throw new BizException("ORDER_TIME_RANGE_INVALID", "开始时间不能晚于结束时间");
+        }
+        if (endExclusive.isAfter(start.plusYears(1).plusMinutes(1))) {
+            throw new BizException("ORDER_TIME_RANGE_TOO_LARGE", "订单列表查询时间跨度不能超过 1 年");
+        }
+        return new OrderListTimeWindow(start, endExclusive);
+    }
+
+    private OffsetDateTime parseOrderListTime(String value, String code, String message) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        try {
+            LocalDateTime localDateTime = LocalDateTime.parse(normalized, ORDER_LIST_TIME_FORMATTER);
+            return localDateTime.atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException exception) {
+            try {
+                return OffsetDateTime.parse(normalized);
+            } catch (DateTimeParseException ignored) {
+                throw new BizException(code, message);
+            }
+        }
+    }
+
     private int toCount(long value) {
         return Math.toIntExact(Math.max(0L, value));
     }
@@ -4918,6 +5149,9 @@ public class UnifiedOrderService {
             LocalDate inventoryDate,
             int quantity
     ) {
+    }
+
+    private record OrderListTimeWindow(OffsetDateTime startAt, OffsetDateTime endExclusive) {
     }
 
     private record StatusTransition(

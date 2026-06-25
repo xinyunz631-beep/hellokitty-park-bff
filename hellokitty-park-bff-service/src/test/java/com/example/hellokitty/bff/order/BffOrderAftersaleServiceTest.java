@@ -4,19 +4,30 @@ import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleListData;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleProgressData;
+import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleSubmitRequest;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,7 +37,7 @@ class BffOrderAftersaleServiceTest {
     @Test
     void listShouldUseOrderCenterAftersaleStatusScopeAcrossScenes() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = new BffOrderAftersaleService(orderClient);
+        BffOrderAftersaleService service = service(orderClient);
         AuthenticatedUser user = new AuthenticatedUser(
                 "subject-1",
                 MiniProgramPlatform.WECHAT,
@@ -66,11 +77,11 @@ class BffOrderAftersaleServiceTest {
                 OffsetDateTime.parse("2026-06-22T15:56:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", 1, 100))
+        when(orderClient.list("external-user-1", "TICKET", null, null, 1, 100))
                 .thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(refundedTicket), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", 1, 100))
+        when(orderClient.list("external-user-1", "MALL", null, null, 1, 100))
                 .thenReturn(ApiResponse.ok(new OrderPageResult<>(3, List.of(closedMall, refundingMall, pendingReceiveMall), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", 1, 100))
+        when(orderClient.list("external-user-1", "HOTEL", null, null, 1, 100))
                 .thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(canceledHotel), 1, 100)));
 
         AftersaleListData data = service.list(user);
@@ -88,15 +99,15 @@ class BffOrderAftersaleServiceTest {
                 .containsExactly("all", "processing", "refund");
         assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::count)
                 .containsExactly(4, 1, 3);
-        verify(orderClient).list("external-user-1", "TICKET", 1, 100);
-        verify(orderClient).list("external-user-1", "MALL", 1, 100);
-        verify(orderClient).list("external-user-1", "HOTEL", 1, 100);
+        verify(orderClient).list("external-user-1", "TICKET", null, null, 1, 100);
+        verify(orderClient).list("external-user-1", "MALL", null, null, 1, 100);
+        verify(orderClient).list("external-user-1", "HOTEL", null, null, 1, 100);
     }
 
     @Test
     void progressShouldDisplayTerminalNonMallAftersaleOrder() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = new BffOrderAftersaleService(orderClient);
+        BffOrderAftersaleService service = service(orderClient);
         AuthenticatedUser user = authenticatedUser();
         OrderView canceledHotel = buildOrder(
                 "HTL20260622155900ABCDEF01",
@@ -118,7 +129,7 @@ class BffOrderAftersaleServiceTest {
     @Test
     void progressShouldPreferThirdPartyFailureReasonOverSubmitReason() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = new BffOrderAftersaleService(orderClient);
+        BffOrderAftersaleService service = service(orderClient);
         AuthenticatedUser user = authenticatedUser();
         OrderView failedTicketRefund = new OrderView(
                 "TKT20260624162713B9581520",
@@ -183,7 +194,7 @@ class BffOrderAftersaleServiceTest {
     @Test
     void progressShouldFallbackToTicketVoucherRawFailureReasonWhenContextMissing() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = new BffOrderAftersaleService(orderClient);
+        BffOrderAftersaleService service = service(orderClient);
         AuthenticatedUser user = authenticatedUser();
         OrderView failedTicketRefund = new OrderView(
                 "TKT2026062419294733697586",
@@ -249,6 +260,54 @@ class BffOrderAftersaleServiceTest {
         assertThat(data.progress().getFirst().detailText())
                 .isEqualTo("失败原因：下单失败：非法的身份证号:430281200103037882");
         verify(orderClient).detail("TKT2026062419294733697586", "external-user-1");
+    }
+
+    @Test
+    void submitShouldWrapOrderRefundFeignFailureAsBusinessError() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL2026062601003176B4B176",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-26T01:10:00+08:00")
+        );
+        when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+        when(orderClient.refund(eq("MAL2026062601003176B4B176"), eq("external-user-1"), any(OrderRefundRequest.class)))
+                .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
+
+        assertThatThrownBy(() -> service.submit(
+                user,
+                "MAL2026062601003176B4B176",
+                new AftersaleSubmitRequest("仅退款", "不想要了", "测试", List.of())
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("BFF_ORDER_AFTERSALE_SUBMIT_FAILED");
+    }
+
+    private BffOrderAftersaleService service(OrderClient orderClient) {
+        return new BffOrderAftersaleService(orderClient, JsonMapper.builder().findAndAddModules().build());
+    }
+
+    private FeignException feignError(int status, String body) {
+        Request request = Request.create(
+                Request.HttpMethod.POST,
+                "/api/order/orders/MAL2026062601003176B4B176/refunds",
+                Map.of(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response response = Response.builder()
+                .status(status)
+                .reason("error")
+                .request(request)
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        return FeignException.errorStatus("OrderClient#refund", response);
     }
 
     private AuthenticatedUser authenticatedUser() {

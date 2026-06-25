@@ -1,10 +1,12 @@
 package com.example.hellokitty.order.controller;
 
 import com.example.hellokitty.order.service.OrderService;
+import com.example.hellokitty.order.service.OrderAutoRefundService;
 import com.example.hellokitty.order.service.UnifiedOrderService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
@@ -32,6 +34,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+
 /**
  * 订单服务对 BFF 暴露的内部接口。
  */
@@ -46,9 +50,16 @@ public class OrderController {
 
     private final UnifiedOrderService unifiedOrderService;
 
-    public OrderController(OrderService orderService, UnifiedOrderService unifiedOrderService) {
+    private final OrderAutoRefundService orderAutoRefundService;
+
+    public OrderController(
+            OrderService orderService,
+            UnifiedOrderService unifiedOrderService,
+            OrderAutoRefundService orderAutoRefundService
+    ) {
         this.orderService = orderService;
         this.unifiedOrderService = unifiedOrderService;
+        this.orderAutoRefundService = orderAutoRefundService;
     }
 
     @GetMapping("/status")
@@ -134,6 +145,19 @@ public class OrderController {
         ));
     }
 
+    /**
+     * 自动退款指定游玩日未核销的门票和快速通订单。
+     */
+    @PostMapping("/jobs/tickets/no-show-refunds")
+    @Operation(summary = "自动退款未核销票务订单", description = "XXL-JOB 每天 02:00 调用，默认处理上一自然日未核销门票和快速通。")
+    public ApiResponse<OrderAutoRefundResult> autoRefundNoShowTickets(
+            @RequestParam(required = false) LocalDate targetDate,
+            @RequestParam(defaultValue = "200") int limit
+    ) {
+        log.info("order.job.ticket.no-show-refunds targetDate={} limit={}", targetDate, limit);
+        return ApiResponse.ok(orderAutoRefundService.autoRefundUnverifiedTickets(targetDate, limit));
+    }
+
     @PostMapping("/orders/{orderNo}/confirm-receive")
     @Operation(summary = "确认收货", description = "商城订单会员确认收货后进入完成/待评价状态。")
     public ApiResponse<OrderConfirmReceiveResponse> confirmReceive(
@@ -172,15 +196,17 @@ public class OrderController {
      * 查询当前用户订单列表。
      */
     @GetMapping("/orders")
-    @Operation(summary = "查询订单列表", description = "按用户和场景查询订单列表，支持 page/current 与 size/pageSize 分页。")
+    @Operation(summary = "查询订单列表", description = "按用户、场景和创建时间查询订单列表，支持 page/current 与 size/pageSize 分页；默认最近 1 年，最大跨度 1 年。")
     public ApiResponse<OrderPageResult<OrderView>> list(
             @RequestParam String userId,
             @RequestParam(required = false) String sceneType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("order.list sceneType={} page={} size={}", sceneType, page, size);
-        return ApiResponse.ok(unifiedOrderService.list(userId, sceneType, page, size));
+        log.info("order.list sceneType={} startAt={} endAt={} page={} size={}", sceneType, startAt, endAt, page, size);
+        return ApiResponse.ok(unifiedOrderService.list(userId, sceneType, startAt, endAt, page, size));
     }
 
     @GetMapping("/orders/status-counts")

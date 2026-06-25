@@ -88,6 +88,18 @@ public interface OrderAdminMapper {
 
     LogisticsRow findLogisticsByIdentity(@Param("identity") String identity);
 
+    int insertLogistics(
+            @Param("logisticsId") String logisticsId,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType,
+            @Param("trackingNumber") String trackingNumber,
+            @Param("logisticsStatus") String logisticsStatus,
+            @Param("statusText") String statusText,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int updateLogistics(
             @Param("logisticsId") String logisticsId,
             @Param("logisticsStatus") String logisticsStatus,

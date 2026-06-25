@@ -79,13 +79,22 @@ public interface OrderLifecycleMapper {
     List<String> findUserOrderNos(
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
 
+    List<String> findAutoRefundableTicketOrderNos(
+            @Param("visitDate") LocalDate visitDate,
+            @Param("limit") int limit
+    );
+
     long countUserOrders(
             @Param("userId") String userId,
-            @Param("sceneType") String sceneType
+            @Param("sceneType") String sceneType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     OrderStatusCountsRow countUserOrderStatusSummary(@Param("userId") String userId);
@@ -421,6 +430,7 @@ public interface OrderLifecycleMapper {
     record RefundRow(
             String refundNo,
             String refundStatus,
+            long refundAmountCent,
             String reason,
             String errorMessage,
             String thirdpartyPayload

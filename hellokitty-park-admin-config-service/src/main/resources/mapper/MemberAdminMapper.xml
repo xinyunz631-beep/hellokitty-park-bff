@@ -457,7 +457,7 @@
         p.pending_points,
         p.expiring_points,
         p.points_expire_at,
-        COALESCE(s.coupon_count, 0) AS coupon_count,
+        COALESCE(pc.available_coupon_count, 0) AS coupon_count,
         COALESCE(s.favorite_count, 0) AS favorite_count,
         p.order_count,
         p.paid_amount_cent,
@@ -495,6 +495,23 @@
                    AND next_level.level_no &gt; COALESCE(l.level_no, 1)
             )
         LEFT JOIN crm_member_stat s ON s.member_no = p.member_no
+        LEFT JOIN (
+            SELECT mc.user_id,
+                   COUNT(*)::int AS available_coupon_count
+              FROM promotion_member_coupon mc
+              INNER JOIN promotion_coupon_template ct
+                      ON ct.template_no = mc.template_no
+                     AND ct.deleted = FALSE
+             WHERE mc.coupon_status = 'AVAILABLE'
+               AND (
+                   CASE
+                       WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                       THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                       ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                   END
+               ) &gt;= CURRENT_TIMESTAMP
+             GROUP BY mc.user_id
+        ) pc ON pc.user_id = p.external_user_id
         LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
     </sql>
 

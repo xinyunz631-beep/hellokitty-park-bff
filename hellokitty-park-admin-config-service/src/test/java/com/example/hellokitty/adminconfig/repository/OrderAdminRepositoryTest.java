@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -88,11 +89,33 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void ordersDefaultsToRecentSevenDayWindow() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0))).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, null, null, 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture());
+        assertThat(Duration.between(startCaptor.getValue(), endCaptor.getValue()))
+                .isEqualTo(Duration.ofDays(7).plusMinutes(1));
+    }
+
+    @Test
     void ordersRejectsInvalidTimeRange() {
         assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-10 10:00", "2026-06-10 09:59", 1, 20))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_TIME_RANGE_INVALID");
+    }
+
+    @Test
+    void ordersRejectsTooLargeTimeRange() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-01 00:00", "2026-07-10 00:00", 1, 20))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_TIME_RANGE_TOO_LARGE");
     }
 
     @Test
@@ -153,6 +176,27 @@ class OrderAdminRepositoryTest {
         assertThat(payloadCaptor.getValue()).contains("\"trackingNumber\":\"SF202606090001\"");
         assertThat(payloadCaptor.getValue()).contains("\"statusText\":\"运输中\"");
         assertThat(response.get("statusText")).isEqualTo("运输中");
+    }
+
+    @Test
+    void updateLogisticsMaterializesDerivedMallFulfillment() {
+        when(mapper.findLogisticsByIdentity("FULFILLMENT_FF-1"))
+                .thenReturn(logisticsRow("FULFILLMENT_FF-1", "pendingShipment", "待发货", "{\"fulfillmentNo\":\"FF-1\"}"))
+                .thenReturn(logisticsRow("FULFILLMENT_FF-1", "collected", "已揽收", "{\"trackingNumber\":\"SF202606260001\"}"));
+        when(mapper.updateLogistics(eq("FULFILLMENT_FF-1"), eq("collected"), eq("已揽收"), eq("SF202606260001"),
+                anyString(), eq("当前用户"), any())).thenReturn(0).thenReturn(1);
+
+        Map<String, Object> response = repository.updateLogistics("FULFILLMENT_FF-1", Map.of(
+                "companyName", "顺丰速运",
+                "trackingNumber", "SF202606260001",
+                "logisticsStatus", "collected",
+                "remark", "已交给快递"
+        ));
+
+        verify(mapper).insertLogistics(eq("FULFILLMENT_FF-1"), eq("ORD-1"), eq("mall"), eq("SF202606260001"),
+                eq("collected"), eq("已揽收"), anyString(), eq("当前用户"), any());
+        assertThat(response.get("logisticsId")).isEqualTo("FULFILLMENT_FF-1");
+        assertThat(response.get("statusText")).isEqualTo("已揽收");
     }
 
     @Test
@@ -454,8 +498,12 @@ class OrderAdminRepositoryTest {
     }
 
     private LogisticsRow logisticsRow(String status, String statusText, String payload) {
+        return logisticsRow("LOG-1", status, statusText, payload);
+    }
+
+    private LogisticsRow logisticsRow(String logisticsId, String status, String statusText, String payload) {
         return new LogisticsRow(
-                "LOG-1",
+                logisticsId,
                 "ORD-1",
                 "mall",
                 status,

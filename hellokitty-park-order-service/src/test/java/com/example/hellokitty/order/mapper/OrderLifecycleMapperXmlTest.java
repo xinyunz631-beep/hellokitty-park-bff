@@ -17,6 +17,8 @@ class OrderLifecycleMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             assertThat(xml).contains("<select id=\"countUserOrders\"");
             assertThat(xml).contains("OFFSET #{offset}");
+            assertThat(xml).contains("AND created_at &gt;= #{startAt}");
+            assertThat(xml).contains("AND created_at &lt; #{endExclusive}");
             assertThat(xml).contains("selected_coupon_nos::text AS selected_coupon_nos");
             assertThat(xml).contains("<arg column=\"selected_coupon_nos\" javaType=\"java.lang.String\"/>");
             assertThat(xml).contains("paid_at,");

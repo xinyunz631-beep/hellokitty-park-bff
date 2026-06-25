@@ -46,4 +46,38 @@
                OR (#{barcode} &lt;&gt; '' AND s.barcode = #{barcode})
            )
     </select>
+
+    <update id="updateHotelInventoryDay">
+        UPDATE admin_hotel_inventory_day
+           SET total_stock = GREATEST(sold_stock + locked_stock + safety_stock + #{availableStock}, sold_stock + locked_stock),
+               sale_status = CASE
+                   WHEN stop_sell = TRUE THEN sale_status
+                   WHEN #{availableStock} &lt;= 0 AND sale_status = 'onSale' THEN 'soldOut'
+                   WHEN #{availableStock} &gt; 0 AND sale_status = 'soldOut' THEN 'onSale'
+                   ELSE sale_status
+               END,
+               updated_by = 'xxl-job',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE deleted = FALSE
+           AND hotel_id = #{hotelId}
+           AND room_type_id = #{roomTypeId}
+           AND rate_plan_id = #{ratePlanId}
+           AND inventory_date = #{inventoryDate}
+           AND (
+               total_stock &lt;&gt; GREATEST(sold_stock + locked_stock + safety_stock + #{availableStock}, sold_stock + locked_stock)
+               OR (#{availableStock} &lt;= 0 AND sale_status = 'onSale')
+               OR (#{availableStock} &gt; 0 AND sale_status = 'soldOut')
+           )
+    </update>
+
+    <select id="countMatchingHotelInventoryDay" resultType="_int">
+        SELECT COUNT(1)
+          FROM admin_hotel_inventory_day
+         WHERE deleted = FALSE
+           AND hotel_id = #{hotelId}
+           AND room_type_id = #{roomTypeId}
+           AND rate_plan_id = #{ratePlanId}
+           AND inventory_date = #{inventoryDate}
+    </select>
 </mapper>

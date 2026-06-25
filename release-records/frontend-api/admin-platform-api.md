@@ -259,7 +259,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单，订单主数据来自 `park_order` 和 `park_order_item`，时间按订单创建时间过滤 |
+| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单，订单主数据来自 `park_order` 和 `park_order_item`，时间按订单创建时间过滤；不传 `startAt/endAt` 默认最近 7 天，最大跨度 31 天，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
 | 订单列表 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord` | 查询订单详情 |
 | 订单工作台 | GET | `/api/admin-config/orders/workbench` | query `startAt?`, `endAt?`, `businessType?`, `channel?` | `summary`、`todoItems[]` | 聚合待支付、售后、履约、评价、风险待办和收退款汇总 |
 | 订单时间线 | GET | `/api/admin-config/orders/{id}/timeline` | path `id=orderNo/dbId` | `events[]` | 聚合订单、支付、退款、售后、物流、评价、履约和后台备注事件 |
@@ -271,10 +271,10 @@
 | 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason` | 业务错误 | 旧订单维度风险标签路径未接入 V32 风险记录表，仍返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`，不伪造成功 |
 | 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 读取 `admin_order_risk`，时间按风险关联订单时间或创建时间过滤 |
 | 订单风险 | PATCH | `/api/admin-config/orders/risks/{riskId}` | `riskStatus`, `handleRemark`, `operator?` | `OrderRiskRecord` | 更新 `admin_order_risk` 的处理状态、处理人和处理说明 |
-| 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后审核记录，时间按售后创建时间过滤 |
+| 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后记录，读取 `admin_order_aftersale` 并补充 `park_order_refund` 真实退款派生行，时间按售后/退款申请时间过滤 |
 | 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请；退款售后审核通过/完成时会触发订单退款链路 |
-| 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `logisticsStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录，时间按物流更新时间过滤 |
-| 物流处理 | PATCH | `/api/admin-config/orders/logistics/{id}` | `OrderLogisticsPayload` | `OrderLogisticsRecord` | 更新承运商、运单号、物流状态和异常备注 |
+| 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `logisticsStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录，读取 `admin_order_logistics` 并补充商城 `park_order_fulfillment(MALL_DELIVERY)` 待发货派生行，时间按物流/履约更新时间过滤 |
+| 物流处理 | PATCH | `/api/admin-config/orders/logistics/{id}` | `OrderLogisticsPayload` | `OrderLogisticsRecord` | 更新承运商、运单号、物流状态和异常备注；处理派生商城履约行时会先物化为 `admin_order_logistics` |
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录，时间按评价创建时间过滤 |
 | 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
 | 对账列表 | GET | `/api/admin-config/orders/reconciliation` | query `keyword?`, `businessType?`, `channel?`, `paymentStatus?`, `refundStatus?`, `reconciliationStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReconciliationRow>` | 基于 `park_order` 和 `park_order_refund` 返回收退款对账行 |
@@ -282,7 +282,7 @@
 | 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderExportTask>` | 读取 `admin_order_export_task`，时间按任务创建时间过滤 |
 | 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY` |
 | 票务履约 | GET | `/api/admin-config/orders/fulfillment/ticket-verifications` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<TicketVerificationRow>` | 基于 `park_order_fulfillment` 返回票务券码和履约状态；无数据返回空页 |
-| 酒店入住 | GET | `/api/admin-config/orders/fulfillment/hotel-stays` | query `keyword?`, `stayStatus?`, `checkInDate?`, `checkOutDate?`, `page=1`, `size=20` | `PageResult<HotelStayRow>` | 基于酒店订单明细属性返回住离店履约记录；无数据返回空页 |
+| 酒店入住 | GET | `/api/admin-config/orders/fulfillment/hotel-stays` | query `keyword?`, `stayStatus?`, `checkInDate?`, `checkOutDate?`, `page=1`, `size=20` | `PageResult<HotelStayRow>` | 基于酒店订单明细属性返回住离店履约记录，`checkInDate/checkOutDate` 按住离日期区间交叉过滤；无数据返回空页 |
 
 补充：`/api/admin-config/mini-program/orders/reviews` 是给 BFF 用的内部公开别名，不是 `hkp-admin` 直接调用入口。这组路径已加入 admin-config `publicPaths`，不要求控制台登录态，但仍只服务小程序订单评价草稿/提交链路。
 
@@ -294,7 +294,8 @@
 字段和行为：
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
-- 订单中心列表统一支持分钟级 `startAt/endAt`，格式 `yyyy-MM-dd HH:mm`；`endAt` 按分钟包含处理，仓储层转为 `< endAt + 1 minute`。时间口径：订单列表按 `park_order.created_at`，售后按 `admin_order_aftersale.created_at`，物流按 `admin_order_logistics.updated_at`，评价按 `admin_order_review.created_at`。
+- 订单中心列表统一支持分钟级 `startAt/endAt`，格式 `yyyy-MM-dd HH:mm`；`endAt` 按分钟包含处理，仓储层转为 `< endAt + 1 minute`。时间口径：订单列表按 `park_order.created_at`，售后按 `admin_order_aftersale.created_at/park_order_refund.requested_at`，物流按 `admin_order_logistics.updated_at/park_order_fulfillment.updated_at`，评价按 `admin_order_review.created_at`。
+- `GET /api/admin-config/orders` 针对千万级订单量做在线查询保护：不传 `startAt/endAt` 默认最近 7 天，只传一端时自动补齐 7 天窗口，任意请求最大跨度 31 天；精确查询更早历史订单应走 `/api/admin-config/orders/{id}`。
 - 工作台从订单、售后、物流、评价、退款表实时聚合；`todoItems[].routePath` 返回建议后台路由，当前不写入工作台快照表。
 - 统一时间线聚合 `park_order`、`park_order_status_event`、`park_order_refund`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review`、`park_order_fulfillment`、`admin_order_remark`。
 - 订单备注会同步更新 `park_order.remark` 最新展示值，并在 `admin_order_remark` 追加历史记录；`visibility` 支持 `internal/customer_service`，`tags` 为字符串数组。
@@ -304,7 +305,7 @@
 - 前端仍可提交 `refundMethod/refundStatus` 作为审核表单字段，但服务端退款事实以订单服务返回为准；如果订单服务退款失败，审核接口返回 `ADMIN_ORDER_REFUND_FAILED`，不会只把售后单伪标为退款成功。
 - 风险列表和风险处理读取/更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
 - 对账导出创建写入 `admin_order_export_task`，状态固定为 `queued`；`filters_snapshot` 保存原始 nested `filters`，`columns_snapshot` 保存 `columns`，`download_url/file_path` 初始为空，不会返回假文件。
-- 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性。没有对应记录时返回 `PageResult(total=0,list=[])`。
+- 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；商城物流待发货从 `park_order_fulfillment` 的 `MALL_DELIVERY` 派生，处理时物化到 `admin_order_logistics`；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性，并按住离日期区间交叉过滤。没有对应记录时返回 `PageResult(total=0,list=[])`。
 - 订单状态按真实生命周期映射为 `pendingPayment/paid/fulfilling/fulfilled/cancelled/refunding/refunded/closed`；`paymentStatus` 会根据 `refund_status` 返回 `refunding/refunded`，不再把退款中订单兜底成 `paid`。
 - `paymentSnapshot.paymentNo` 读取 `park_order.pay_no`；`amount.refundAmount`、`paymentSnapshot.refundNo/refundStatus` 读取 `park_order.refund_status` 和 `park_order_refund` 汇总，`refundStatus` 输出 `none/pending/processing/succeeded/failed`。
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
@@ -737,10 +738,10 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `memberSchemeId?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；`keyword` 对完整手机号/会员编号走精确匹配，对昵称走模糊匹配；黑名单页用 `riskFlag=blacklist`；传 `memberSchemeId` 时按会员方案真实过滤 |
+| 会员档案 | GET | `/api/admin-config/members/profiles` | query `keyword?`, `levelCode?`, `memberType?`, `memberSchemeId?`, `sourceChannel?`, `legacyBound?`, `riskFlag?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<ProfileView>` | 分页查询会员资料、等级积分、资产摘要、标签和运营状态；`keyword` 对完整手机号/会员编号走精确匹配，对昵称走模糊匹配；黑名单页用 `riskFlag=blacklist`；传 `memberSchemeId` 时按会员方案真实过滤；列表 `couponCount` 按当前会员 `externalUserId` 在 `promotion_member_coupon` 中的 `AVAILABLE` 且未过期券数统计，和小程序 `/api/bff/member/coupons` 默认列表口径一致 |
 | 会员档案 | GET | `/api/admin-config/members/profiles/lookup` | query `keyword?`, `memberNo?`, `phoneCountryCode?`, `phone?`, `cardNo?` | `ProfileLookupView` | 会员补录/线下开卡前置查询；至少传一个查询条件；命中返回 `exists/canCreate=false/suggestedAction/targetMemberNo/targetPhone/targetJoinStoreId/targetJoinStoreName/targetCards` 等目标会员信息，未命中返回 `exists=false/canCreate=true/suggestedAction=create` |
 | 会员档案 | POST | `/api/admin-config/members/profiles` | `ProfileCreateRequest`：`phone`, `phoneCountryCode?`, `cardNo?`, `memberNo?`, `memberSchemeId?`, `memberSchemeName?`, `levelCode?`, `joinStoreId?`, `joinStoreName?`, `sourceChannel=offlineManual?`, `supplementMode?`, `targetMemberNo?`, `openCard?`, `cardSchemeId?`, `cardSchemeName?`, `cardType?`, `autoGenerateCardNo?`, `operatorReason?`, `remark?`, `operator?` | `ProfileView` / 业务错误 | 会员补录/线下开卡真实写入 `crm_member_profile`；重复会员且 `supplementMode=supplementCard` 时可给目标会员补主卡，未传卡号且 `autoGenerateCardNo=true` 时后端生成卡号 |
-| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产、年卡资产、交易摘要、储值流水、卡状态流水、权益领取记录和风险标签；`annualCards[]` 返回年卡 `cardId/cardNo/product/status/holder/order/valid/activation` 摘要；`couponHoldings/transactionRecords/pointsRecords` 会额外补 `orderNoDisplay`，成长值记录列表会补 `bizNoDisplay` 供前端直接展示别名列；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
+| 会员档案 | GET | `/api/admin-config/members/profiles/{memberNo}` | path `memberNo` | `ProfileView` / 业务错误 | 查询会员档案详情；除列表字段外，详情读取已落库的券实例/券包、成长积分流水、等级变更、冻结、手机号变更、余额资产、年卡资产、交易摘要、储值流水、卡状态流水、权益领取记录和风险标签；`growthRecords[]` 返回当前会员的成长值流水，字段同成长值记录列表 `GrowthRecordView`，`pointsRecords[]` 返回同源积分/K 币流水视图；`annualCards[]` 返回年卡 `cardId/cardNo/product/status/holder/order/valid/activation` 摘要；`couponHoldings/transactionRecords/pointsRecords` 会额外补 `orderNoDisplay`，`growthRecords` 会补 `bizNoDisplay` 供前端直接展示别名列；会员不存在返回 `ADMIN_MEMBER_PROFILE_NOT_FOUND` |
 | 会员门店 | GET | `/api/admin-config/members/stores` | query `keyword?`, `storeType=memberJoin/mallPickup/mallWarehouse?`, `scene?`, `status?`, `memberSchemeId?`, `page/current=1`, `size/pageSize=20` | `PageResult<StoreOption>` | 从会员加入门店、商城自提门店和商城仓库枚举中汇总真实出现过的门店/仓库选项；支持分页和场景/状态过滤，没有真实数据时返回空分页，不返回 mock 门店 |
 | 会员档案导出 | POST | `/api/admin-config/members/profiles/export` | `{ exportFormat, filters?, columns?, operator? }`，`exportFormat=xlsx/csv` | `MemberExportTask` | 创建 `admin_member_export_task` 并同步生成 CSV/XLSX 文件；成功返回 `status/taskStatus=finished`、`downloadUrl`、`filePath`，失败返回 `failedReason` |
 | 会员档案导出任务 | GET | `/api/admin-config/members/profiles/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<MemberExportTask>` | 读取会员档案导出任务，时间按任务创建时间过滤 |
@@ -794,11 +795,11 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `GrowthSchemeView.schemeStatus` 支持 `enabled`、`disabled`。
 - `EntryItemView.itemType` 支持 `MALL`、`COUPON`、`EXCHANGE`、`HOTEL`、`SERVICE`。
 - `EntryItemView` 的金额、K 币、库存、限领等数值字段在当前入口不适用时会直接省略，不再返回 JSON `null`；前端按“字段缺失即无该能力”处理。
-- `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/channelUsers/cardAssets/transactionRecords/levelChangeRecords/benefitRecords/pointsRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords/storedValueRecords/cardStateRecords`。
+- `GET /members/profiles` 列表保持轻量，不加载 360 子表；`GET /members/profiles/{memberNo}` 详情额外返回 `couponHoldings/channelUsers/cardAssets/transactionRecords/growthRecords/levelChangeRecords/benefitRecords/pointsRecords/freezeRecords/phoneChangeRecords/couponPackages/riskRecords/storedValueRecords/cardStateRecords`。
 - `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
 - `couponHoldings/transactionRecords/pointsRecords` 现在会补 `orderNoDisplay`，成长值记录列表会补 `bizNoDisplay`；当前别名直接镜像既有 `businessNo/orderNo/bizNo` 事实字段，供 hkp-admin 会员 360 新列直接展示。
 - `GET /profiles/lookup` 和 `POST /profiles` 的手机号匹配口径现在会同时使用 `phoneCountryCode + phone`；当前端显式传区号时，跨区号同号会员不会再被误判成同一人。
-- `pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
+- `growthRecords/pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
 - `channelUsers` 来自 `crm_member_profile.platform/app_id/external_user_id`，只返回脱敏 `openId/externalUserId`，不作为运营主查询标识。
 - `transactionRecords` 来自 `park_order`，按 `memberNo` 和会员主表 `externalUserId` 匹配订单 `user_id/external_user_id`，返回 `transactionNo/type/source/storeName/occurredAt/amountCent/payMethod/orderNo`。
 - `benefitRecords` 来自 `crm_member_benefit.claim_records` 中匹配当前 `memberNo` 的真实领取记录；没有领取记录时返回空数组。

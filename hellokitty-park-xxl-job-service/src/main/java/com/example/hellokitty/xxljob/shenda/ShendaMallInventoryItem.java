@@ -1,7 +1,7 @@
 package com.example.hellokitty.xxljob.shenda;
 
 /**
- * 深大商城库存明细。
+ * 深大商城/酒店库存明细。
  */
 public record ShendaMallInventoryItem(
         String inventoryId,
@@ -9,6 +9,10 @@ public record ShendaMallInventoryItem(
         String skuId,
         String productCode,
         String barcode,
+        String hotelId,
+        String roomTypeId,
+        String ratePlanId,
+        String inventoryDate,
         int stock
 ) {
 }

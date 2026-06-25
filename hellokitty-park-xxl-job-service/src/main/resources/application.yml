@@ -84,9 +84,18 @@ holiday:
     request-timeout: 15s
 
 shenda:
-  mall-inventory-sync:
-    # XXL-JOB Admin 推荐 cron：0 10 3 * * ?，每天凌晨 03:10 同步深大商城库存。
+  inventory-sync:
+    # XXL-JOB Admin 推荐 cron：0 30 0 * * ?，每天 00:30 同步深大商城/酒店库存。
     thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
-    method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:HOTEL_ROOM_STOCK_QUERY}
     connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
     read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
+
+order:
+  auto-ticket-refund:
+    # XXL-JOB Admin 推荐 cron：0 0 2 * * ?，每天 02:00 自动退款上一自然日未核销门票/快速通。
+    order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
+    default-limit: ${ORDER_AUTO_TICKET_REFUND_LIMIT:200}
+    connect-timeout: ${ORDER_AUTO_TICKET_REFUND_CONNECT_TIMEOUT:3s}
+    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:60s}

@@ -74,6 +74,10 @@ public class BffOrderController {
 
     private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
 
+    private static final java.time.ZoneId DEFAULT_ZONE = java.time.ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter ORDER_LIST_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
     private static final List<String> ORDER_TAB_KEYS = List.of("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
 
     private static final Map<String, String> ORDER_TAB_TEXTS = Map.of(
@@ -402,37 +406,41 @@ public class BffOrderController {
     }
 
     @GetMapping
-    @Operation(summary = "查询订单列表", description = "小程序我的订单页使用，order-service 底层先查 Redis，未命中再查 PostgreSQL。")
+    @Operation(summary = "查询订单列表", description = "小程序我的订单页使用，按当前登录用户查询；不传 startAt/endAt 默认最近 1 年，最大跨度 1 年。")
     @RateLimited(resource = "bff-order-list")
     public ApiResponse<List<BffOrderView>> list(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestParam(defaultValue = "TICKET") String sceneType
+            @RequestParam(defaultValue = "TICKET") String sceneType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt
     ) {
-        log.info("bff.order.list sceneType={}", sceneType);
+        log.info("bff.order.list sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
             String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
-            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType)));
+            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType, startAt, endAt)));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
         }
     }
 
     @GetMapping("/page")
-    @Operation(summary = "分页查询订单中心全量列表", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回分页列表和状态计数。")
+    @Operation(summary = "分页查询订单中心全量列表", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回分页列表和状态计数；不传 startAt/endAt 默认最近 1 年，最大跨度 1 年。")
     @RateLimited(resource = "bff-order-page")
     public ApiResponse<BffOrderPageResponse> page(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(defaultValue = "ALL") String sceneType,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(required = false) Integer size,
             @RequestParam(required = false) Integer pageSize
     ) {
-        log.info("bff.order.page sceneType={} status={} page={} current={} size={} pageSize={}",
-                sceneType, status, page, current, size, pageSize);
+        log.info("bff.order.page sceneType={} status={} startAt={} endAt={} page={} current={} size={} pageSize={}",
+                sceneType, status, startAt, endAt, page, current, size, pageSize);
         try {
-            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType));
+            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
             List<BffOrderView> filteredOrders = allOrders.stream()
                     .filter(order -> matchesOrderStatus(order, status))
                     .toList();
@@ -460,15 +468,17 @@ public class BffOrderController {
     }
 
     @GetMapping("/status-counts")
-    @Operation(summary = "查询订单中心状态计数", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回状态、Tab 和业态计数。")
+    @Operation(summary = "查询订单中心状态计数", description = "聚合 TICKET/MALL/HOTEL 三业态订单，返回状态、Tab 和业态计数；不传 startAt/endAt 默认最近 1 年，最大跨度 1 年。")
     @RateLimited(resource = "bff-order-status-counts")
     public ApiResponse<BffOrderStatusCountsResponse> statusCounts(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestParam(defaultValue = "ALL") String sceneType
+            @RequestParam(defaultValue = "ALL") String sceneType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt
     ) {
-        log.info("bff.order.status-counts sceneType={}", sceneType);
+        log.info("bff.order.status-counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
-            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType));
+            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
             return ApiResponse.ok(new BffOrderStatusCountsResponse(
                     orders.size(),
                     statusCounts(orders),
@@ -612,13 +622,21 @@ public class BffOrderController {
         }
     }
 
-    private List<OrderView> loadOrders(String userId, String sceneType) {
+    private List<OrderView> loadOrders(String userId, String sceneType, String startAt, String endAt) {
+        OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         List<OrderView> orders = new ArrayList<>();
         for (String normalizedSceneType : orderScenes(sceneType)) {
             int page = 1;
             boolean hasMore;
             do {
-                ApiResponse<OrderPageResult<OrderView>> response = orderClient.list(userId, normalizedSceneType, page, 100);
+                ApiResponse<OrderPageResult<OrderView>> response = orderClient.list(
+                        userId,
+                        normalizedSceneType,
+                        formatOrderListTime(timeWindow.startAt()),
+                        formatOrderListTime(timeWindow.endAt()),
+                        page,
+                        100
+                );
                 if (response == null) {
                     throw new BizException("ORDER_LIST_UNAVAILABLE", "订单服务暂不可用");
                 }
@@ -642,6 +660,53 @@ public class BffOrderController {
                         .comparing(OrderView::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(OrderView::orderNo, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {
+        OffsetDateTime start = parseOrderListTime(startAt, "ORDER_TIME_RANGE_INVALID", "开始时间格式不合法");
+        OffsetDateTime end = parseOrderListTime(endAt, "ORDER_TIME_RANGE_INVALID", "结束时间格式不合法");
+        OffsetDateTime endExclusive = end == null ? null : end.plusMinutes(1);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withSecond(0).withNano(0);
+
+        if (start == null && endExclusive == null) {
+            end = now;
+            endExclusive = now.plusMinutes(1);
+            start = now.minusYears(1);
+        } else if (start == null) {
+            start = end.minusYears(1);
+        } else if (endExclusive == null) {
+            end = start.plusYears(1);
+            endExclusive = end.plusMinutes(1);
+        }
+        if (start == null || end == null || endExclusive == null || !start.isBefore(endExclusive)) {
+            throw new BizException("ORDER_TIME_RANGE_INVALID", "开始时间不能晚于结束时间");
+        }
+        if (endExclusive.isAfter(start.plusYears(1).plusMinutes(1))) {
+            throw new BizException("ORDER_TIME_RANGE_TOO_LARGE", "订单列表查询时间跨度不能超过 1 年");
+        }
+        return new OrderListTimeWindow(start, end);
+    }
+
+    private OffsetDateTime parseOrderListTime(String value, String code, String message) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        try {
+            return java.time.LocalDateTime.parse(normalized, ORDER_LIST_TIME_FORMATTER)
+                    .atZone(DEFAULT_ZONE)
+                    .toOffsetDateTime();
+        } catch (java.time.format.DateTimeParseException exception) {
+            try {
+                return OffsetDateTime.parse(normalized);
+            } catch (java.time.format.DateTimeParseException ignored) {
+                throw new BizException(code, message);
+            }
+        }
+    }
+
+    private String formatOrderListTime(OffsetDateTime value) {
+        return value == null ? null : value.atZoneSameInstant(DEFAULT_ZONE).format(ORDER_LIST_TIME_FORMATTER);
     }
 
     private List<String> orderScenes(String sceneType) {
@@ -833,5 +898,8 @@ public class BffOrderController {
             String text,
             long count
     ) {
+    }
+
+    private record OrderListTimeWindow(OffsetDateTime startAt, OffsetDateTime endAt) {
     }
 }
