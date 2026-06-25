@@ -2912,7 +2912,8 @@ public class UnifiedOrderService {
 
     private List<Map<String, Object>> ticketVouchers(
             OrderLifecycleMapper.OrderRow row,
-            boolean requireTicketVoucherImage
+            boolean requireTicketVoucherImage,
+            List<OrderLifecycleMapper.OrderItemRow> items
     ) {
         if (!"TICKET".equals(row.sceneType())) {
             return List.of();
@@ -2923,29 +2924,56 @@ public class UnifiedOrderService {
                 null
         );
         if (fulfillments.isEmpty()) {
-            if (requireTicketVoucherImage && ticketVoucherShouldBeAvailable(row.orderStatus())) {
+            if (requireTicketVoucherImage
+                    && ticketVoucherShouldBeAvailable(row.orderStatus())
+                    && requiresAnyTicketVoucherImage(items)) {
                 throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
             }
             return List.of();
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            if (isAnnualCardFulfillment(fulfillment)) {
+                continue;
+            }
+            boolean shouldRequireImage = requireTicketVoucherImage
+                    && ticketVoucherShouldBeAvailable(row.orderStatus())
+                    && requiresTicketVoucherImage(fulfillment);
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
-            if (requireTicketVoucherImage
-                    && ticketVoucherShouldBeAvailable(row.orderStatus())
+            if (shouldRequireImage
                     && !StringUtils.hasText(ticketVoucherImage(fields))
                     && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 fields = ensureTicketVoucherImage(fulfillment, payload, fields);
             }
-            if (requireTicketVoucherImage
-                    && ticketVoucherShouldBeAvailable(row.orderStatus())
-                    && !StringUtils.hasText(ticketVoucherImage(fields))) {
+            if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
             vouchers.add(ticketVoucher(fulfillment, fields));
         }
         return vouchers;
+    }
+
+    private boolean requiresAnyTicketVoucherImage(List<OrderLifecycleMapper.OrderItemRow> items) {
+        if (items == null || items.isEmpty()) {
+            return true;
+        }
+        return items.stream().anyMatch(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item));
+    }
+
+    private boolean requiresTicketVoucherImage(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        if (isAnnualCardFulfillment(fulfillment) || isLocalFastPassFulfillment(fulfillment)) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isAnnualCardFulfillment(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        return fulfillment != null && "ANNUAL_CARD_ASSET".equals(fulfillment.fulfillmentType());
+    }
+
+    private boolean isLocalFastPassFulfillment(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        return fulfillment != null && "LOCAL_FAST_PASS_VOUCHER".equals(fulfillment.fulfillmentType());
     }
 
     private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
@@ -3821,7 +3849,8 @@ public class UnifiedOrderService {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        List<OrderItemView> items = lifecycleMapper.findOrderItems(orderNo).stream()
+        List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(orderNo);
+        List<OrderItemView> items = itemRows.stream()
                 .map(item -> new OrderItemView(
                         item.lineNo(),
                         item.itemId(),
@@ -3861,7 +3890,7 @@ public class UnifiedOrderService {
                 row.remark(),
                 context,
                 items,
-                ticketVouchers(row, requireTicketVoucherImage),
+                ticketVouchers(row, requireTicketVoucherImage, itemRows),
                 annualCards(row),
                 row.paidAt(),
                 payExpireAt(row),
@@ -4181,7 +4210,7 @@ public class UnifiedOrderService {
         if (row == null || !"TICKET".equalsIgnoreCase(row.sceneType())) {
             return List.of();
         }
-        return ticketVouchers(row, false).stream()
+        return ticketVouchers(row, false, List.of()).stream()
                 .map(voucher -> new OrderStatusSnapshotView.TicketVoucherSummary(
                         firstNonBlank(textOptional(voucher, "ticketCode").orElse("")),
                         firstNonBlank(textOptional(voucher, "voucherCode").orElse("")),
