@@ -34,4 +34,5 @@ hkp-admin `cfe3ba3` 在 `docs/codex/admin-api-requirements/mp-bff-requirements/t
 ## 验证
 
 - 本地 BFF 订单详情测试已覆盖 `annualCards[]` 透出。
+- 已提交 `903de4e` 并合并到 `prod@2a96d89`。
 - 待发布 `order,bff` 后，用真实年卡订单补充 UAT 响应样本。

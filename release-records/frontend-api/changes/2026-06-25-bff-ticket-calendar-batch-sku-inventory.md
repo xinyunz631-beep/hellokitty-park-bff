@@ -171,5 +171,7 @@
   - `~/.local/bin/mvn -q -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service -am -Dcode.quality.skip=true -DskipTests clean package`
 - 结果：
   - 通过。覆盖 BFF `includeSkuInventory` 透传、admin-config 批量聚合、SKU 明细返回、每日售卖窗口过滤和模块打包。
+- 提交：
+  - 已提交 `a35ed7d` 并合并到 `prod@2a96d89`。
 - UAT：
   - 本次按规则只提交 `uat` 并合并 `prod`，不触发 Jenkins 发布；UAT traceId 和真实多 SKU 非最低价改价响应片段待发布后补充。
