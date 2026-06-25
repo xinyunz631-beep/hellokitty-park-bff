@@ -523,6 +523,45 @@ public class UnifiedOrderService {
                 "thirdparty", thirdpartyPayload,
                 "pay", payRefund
         );
+        String payRefundStatus = payRefundStatus(payRefund);
+        if (!payRefundSucceeded(payRefundStatus)) {
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(completedPayload),
+                    payRefundFailed(payRefundStatus) ? "支付退款失败" : null
+            );
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of(row.orderStatus()),
+                    "REFUNDING",
+                    null,
+                    "PROCESSING",
+                    null
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    payRefundFailed(payRefundStatus) ? "PAY_REFUND_COMPENSATION_REQUIRED" : "REFUND_PROCESSING",
+                    row.orderStatus(),
+                    "REFUNDING",
+                    "USER",
+                    row.userId(),
+                    toJson(Map.of(
+                            "refundNo", refundNo,
+                            "refundAmountCent", refundAmount,
+                            "payRefundStatus", payRefundStatus
+                    ))
+            );
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "REFUND",
+                    "REFUNDING",
+                    payRefundFailed(payRefundStatus) ? "支付退款失败，需人工补偿" : "退款处理中",
+                    Map.of("refundNo", refundNo, "refundAmountCent", refundAmount, "payRefund", payRefund),
+                    OffsetDateTime.now()
+            );
+        }
         if (!"TICKET".equals(row.sceneType())) {
             completedPayload.put("shenda", refundShendaAfterPay(row, items, refundNo, refundAmount));
         }
@@ -588,6 +627,38 @@ public class UnifiedOrderService {
                 "amountCent", refundAmount,
                 "reason", reason
         )), "PAY_REFUND_FAILED");
+    }
+
+    private String payRefundStatus(Map<String, Object> payRefund) {
+        if (payRefund == null) {
+            return "PROCESSING";
+        }
+        Optional<String> status = textOptional(payRefund, "refundStatus")
+                .or(() -> textOptional(payRefund, "status"));
+        if (status.isPresent()) {
+            return normalizeDefault(status.get(), "PROCESSING").toUpperCase(Locale.ROOT);
+        }
+        Object rawPayload = payRefund.get("rawPayload");
+        if (rawPayload instanceof Map<?, ?> rawPayloadMap) {
+            Optional<String> rawStatus = textOptional(rawPayloadMap, "refundStatus")
+                    .or(() -> textOptional(rawPayloadMap, "channelRefundStatus"))
+                    .or(() -> textOptional(rawPayloadMap, "status"));
+            if (rawStatus.isPresent()) {
+                return normalizeDefault(rawStatus.get(), "PROCESSING").toUpperCase(Locale.ROOT);
+            }
+        }
+        return "PROCESSING";
+    }
+
+    private boolean payRefundSucceeded(String refundStatus) {
+        return "SUCCESS".equalsIgnoreCase(refundStatus)
+                || "SUCCEEDED".equalsIgnoreCase(refundStatus)
+                || "SKIPPED".equalsIgnoreCase(refundStatus);
+    }
+
+    private boolean payRefundFailed(String refundStatus) {
+        String normalized = normalizeDefault(refundStatus, "PROCESSING").toUpperCase(Locale.ROOT);
+        return List.of("FAILED", "FAIL", "REJECTED", "CLOSED", "ABNORMAL").contains(normalized);
     }
 
     private void updateTicketFulfillmentsAfterRefund(
@@ -2083,11 +2154,51 @@ public class UnifiedOrderService {
                 0L,
                 reason
         );
+        Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
+        String payRefundStatus = payRefundStatus(payRefund);
+        if (!payRefundSucceeded(payRefundStatus)) {
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(refundPayload),
+                    payRefundFailed(payRefundStatus) ? "支付退款失败" : null
+            );
+            lifecycleMapper.updateStatus(
+                    childOrder.orderNo(),
+                    List.of(childOrder.orderStatus()),
+                    "REFUNDING",
+                    null,
+                    "PROCESSING",
+                    null
+            );
+            lifecycleMapper.insertStatusEvent(
+                    childOrder.orderNo(),
+                    payRefundFailed(payRefundStatus) ? "PAY_REFUND_COMPENSATION_REQUIRED" : "REFUND_PROCESSING",
+                    childOrder.orderStatus(),
+                    "REFUNDING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload(
+                            "refundNo", refundNo,
+                            "reason", reason,
+                            "payRefundStatus", payRefundStatus,
+                            "sourceOrderNo", valueFromContext(childOrder, "sourceOrderNo", "")
+                    ))
+            );
+            return jsonPayload(
+                    "status", payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                    "orderNo", childOrder.orderNo(),
+                    "refundNo", refundNo,
+                    "thirdparty", thirdpartyPayload,
+                    "pay", payRefund
+            );
+        }
         lifecycleMapper.updateRefund(
                 refundNo,
                 "SUCCESS",
                 textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                toJson(refundPayload),
                 null
         );
         lifecycleMapper.updateInventoryLocks(childOrder.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason);
@@ -2148,11 +2259,52 @@ public class UnifiedOrderService {
                     row.payableAmountCent(),
                     "HOTEL_PACKAGE_TICKET_ISSUE_FAILED"
             );
+            Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
+            String payRefundStatus = payRefundStatus(payRefund);
+            if (!payRefundSucceeded(payRefundStatus)) {
+                lifecycleMapper.updateRefund(
+                        refundNo,
+                        payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                        textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                        toJson(refundPayload),
+                        payRefundFailed(payRefundStatus) ? "支付退款失败" : null
+                );
+                if (!payRefundFailed(payRefundStatus)) {
+                    lifecycleMapper.updateStatus(
+                            row.orderNo(),
+                            List.of("PAID", "FULFILLING"),
+                            "REFUNDING",
+                            "FAILED",
+                            "PROCESSING",
+                            null
+                    );
+                }
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        payRefundFailed(payRefundStatus)
+                                ? "PAY_REFUND_COMPENSATION_REQUIRED"
+                                : "AUTO_REFUND_AFTER_HOTEL_PACKAGE_TICKET_ISSUE_PROCESSING",
+                        "FULFILLING",
+                        payRefundFailed(payRefundStatus) ? "FULFILLING" : "REFUNDING",
+                        "SYSTEM",
+                        "order-service",
+                        toJson(jsonPayload(
+                                "refundNo", refundNo,
+                                "issueError", firstNonBlank(issueError, ""),
+                                "payRefundStatus", payRefundStatus
+                        ))
+                );
+                if (payRefundFailed(payRefundStatus)) {
+                    log.error("order.hotel.package.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} payRefundStatus={}",
+                            row.orderNo(), refundNo, payRefundStatus);
+                }
+                return;
+            }
             lifecycleMapper.updateRefund(
                     refundNo,
                     "SUCCESS",
                     textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                    toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                    toJson(refundPayload),
                     null
             );
             lifecycleMapper.updateInventoryLocks(
@@ -2704,11 +2856,52 @@ public class UnifiedOrderService {
                     "amountCent", row.payableAmountCent(),
                     "reason", "ZHIYOUBAO_ISSUE_FAILED"
             )), "PAY_REFUND_FAILED");
+            Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
+            String payRefundStatus = payRefundStatus(payRefund);
+            if (!payRefundSucceeded(payRefundStatus)) {
+                lifecycleMapper.updateRefund(
+                        refundNo,
+                        payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                        textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                        toJson(refundPayload),
+                        payRefundFailed(payRefundStatus) ? "支付退款失败" : null
+                );
+                if (!payRefundFailed(payRefundStatus)) {
+                    lifecycleMapper.updateStatus(
+                            row.orderNo(),
+                            List.of("PAID", "FULFILLING"),
+                            "REFUNDING",
+                            "FAILED",
+                            "PROCESSING",
+                            null
+                    );
+                }
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        payRefundFailed(payRefundStatus)
+                                ? "PAY_REFUND_COMPENSATION_REQUIRED"
+                                : "AUTO_REFUND_AFTER_TICKET_ISSUE_PROCESSING",
+                        "FULFILLING",
+                        payRefundFailed(payRefundStatus) ? "FULFILLING" : "REFUNDING",
+                        "SYSTEM",
+                        "order-service",
+                        toJson(Map.of(
+                                "refundNo", refundNo,
+                                "issueError", firstNonBlank(issueError, ""),
+                                "payRefundStatus", payRefundStatus
+                        ))
+                );
+                if (payRefundFailed(payRefundStatus)) {
+                    log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} payRefundStatus={}",
+                            row.orderNo(), refundNo, payRefundStatus);
+                }
+                return;
+            }
             lifecycleMapper.updateRefund(
                     refundNo,
                     "SUCCESS",
                     textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                    toJson(Map.of("thirdparty", thirdpartyPayload, "pay", payRefund)),
+                    toJson(refundPayload),
                     null
             );
             lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
@@ -4623,11 +4816,12 @@ public class UnifiedOrderService {
                 .orElseThrow(() -> new BizException("ORDER_PROMOTION_RESPONSE_INVALID", "响应缺少字段：" + key));
     }
 
-    private Optional<String> textOptional(Map<String, Object> data, String key) {
+    private Optional<String> textOptional(Map<?, ?> data, String key) {
         Object value = data == null ? null : data.get(key);
-        return value == null || !StringUtils.hasText(String.valueOf(value))
+        String text = value == null ? null : String.valueOf(value).trim();
+        return !StringUtils.hasText(text)
                 ? Optional.empty()
-                : Optional.of(String.valueOf(value));
+                : Optional.of(text);
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {

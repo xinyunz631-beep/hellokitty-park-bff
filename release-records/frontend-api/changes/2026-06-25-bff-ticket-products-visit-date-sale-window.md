@@ -24,5 +24,8 @@
 - 本地 `InternalMiniProgramTicketControllerTest` 覆盖：
   - `16:01` 未传 `visitDate` 时过滤 `00:00-16:00` 年卡商品。
   - `visitDate=2026-06-27` 时保留同一个年卡商品。
+- 已提交 `uat@c871347` 并合并到 `prod`；本轮复核 `origin/prod..origin/uat` 为空。
+- 2026-06-25 定向复测通过：
+  - `mvn -pl hellokitty-park-admin-config-service,hellokitty-park-bff-service,hellokitty-park-order-service -am -Dtest=InternalMiniProgramTicketControllerTest,AdminConsoleSecurityPropertiesTest,TicketAdminMapperXmlTest,BffTicketControllerTest,BffOrderControllerTest,UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
 
-待本次提交、合并 `prod` 并发布 `admin-config,bff` 后补充 UAT 验证。
+待发布 `admin-config,bff` 后补充 UAT 运行态验证。

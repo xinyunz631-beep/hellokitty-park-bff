@@ -123,6 +123,20 @@ public class AlipayPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public ChannelRefundResult queryRefund(PaymentRecord record, String refundNo) {
+        if (useMock()) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            String refundId = "dev_alipay_refund_" + refundNo;
+            payload.put("refundId", refundId);
+            payload.put("outRefundNo", refundNo);
+            payload.put("status", "SUCCESS");
+            payload.put("mock", true);
+            return new ChannelRefundResult(refundId, refundNo, "SUCCESS", OffsetDateTime.now(), payload, true);
+        }
+        throw new BizException("ALIPAY_REFUND_UNSUPPORTED", "支付宝退款暂未接入");
+    }
+
+    @Override
     public PaymentCallbackResult parseCallback(
             HttpServletRequest request,
             String rawBody,
