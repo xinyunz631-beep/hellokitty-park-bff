@@ -584,6 +584,13 @@ public class UnifiedOrderService {
                 refundStatus,
                 null
         );
+        refundReturnPromotionQuietly(
+                row.userId(),
+                row.orderNo(),
+                refundNo,
+                refundAmount,
+                reason(request.reason())
+        );
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
                 "REFUND",

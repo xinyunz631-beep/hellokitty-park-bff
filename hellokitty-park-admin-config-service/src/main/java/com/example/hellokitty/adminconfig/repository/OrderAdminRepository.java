@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
@@ -21,8 +22,10 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketVerifica
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TimelineEventRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
+import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
@@ -43,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -98,10 +102,17 @@ public class OrderAdminRepository {
 
     private final OrderAdminMapper orderAdminMapper;
 
+    private final AdminOrderClient orderClient;
+
     private final ObjectMapper objectMapper;
 
-    public OrderAdminRepository(OrderAdminMapper orderAdminMapper, ObjectMapper objectMapper) {
+    public OrderAdminRepository(
+            OrderAdminMapper orderAdminMapper,
+            AdminOrderClient orderClient,
+            ObjectMapper objectMapper
+    ) {
         this.orderAdminMapper = orderAdminMapper;
+        this.orderClient = orderClient;
         this.objectMapper = objectMapper;
     }
 
@@ -208,11 +219,110 @@ public class OrderAdminRepository {
         payload.put("processor", operator);
         payload.put("updatedAt", formatTime(now));
         appendLog(payload, "progress", statusAction(status), operator, remark, now);
+        applyAftersaleRefund(row, payload, status, remark);
         int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_AFTERSALE_NOT_FOUND", "售后记录不存在");
         }
         return toAftersale(resolveAftersale(row.recordId()));
+    }
+
+    private void applyAftersaleRefund(
+            AftersaleRow row,
+            Map<String, Object> payload,
+            String aftersaleStatus,
+            String remark
+    ) {
+        if (!"refund".equals(row.aftersaleType()) || !Set.of("approved", "completed").contains(aftersaleStatus)) {
+            return;
+        }
+        OrderRow order = resolveOrder(row.orderNo());
+        if (payload.get("orderRefundResult") instanceof Map<?, ?> || StringUtils.hasText(text(payload.get("backendRefundNo")))) {
+            hydrateAftersaleRefundPayload(payload, order, null, null);
+            return;
+        }
+        long refundableAmount = Math.max(order.payableAmountCent() - order.refundAmountCent(), 0);
+        long amountCent = refundAmountCent(payload, refundableAmount);
+        if (amountCent <= 0) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "退款金额必须大于 0");
+        }
+        if (amountCent > refundableAmount) {
+            throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "退款金额不能大于可退金额");
+        }
+        payload.put("approvedAmount", amountCent);
+        payload.put("amountCent", amountCent);
+
+        ApiResponse<Map<String, Object>> response = orderClient.refund(
+                order.orderNo(),
+                order.userId(),
+                new OrderRefundRequest(amountCent, null, firstText(remark, text(payload.get("reason")), "ADMIN_AFTERSALE_APPROVED"))
+        );
+        Map<String, Object> orderRefundResult = requireOk(response, "ADMIN_ORDER_REFUND_FAILED");
+        OrderRow refreshed = resolveOrder(row.orderNo());
+        hydrateAftersaleRefundPayload(payload, refreshed, orderRefundResult, amountCent);
+    }
+
+    private long refundAmountCent(Map<String, Object> payload, long refundableAmount) {
+        Long approvedAmount = optionalNonNegativeLong(
+                payload.get("approvedAmount"),
+                "ADMIN_ORDER_AMOUNT_INVALID",
+                "核准金额不合法"
+        );
+        if (approvedAmount != null && approvedAmount > 0) {
+            return approvedAmount;
+        }
+        Long amountCent = optionalNonNegativeLong(
+                payload.get("amountCent"),
+                "ADMIN_ORDER_AMOUNT_INVALID",
+                "退款金额不合法"
+        );
+        if (amountCent != null && amountCent > 0) {
+            return amountCent;
+        }
+        Long requestedAmount = optionalNonNegativeLong(
+                payload.get("requestedAmount"),
+                "ADMIN_ORDER_AMOUNT_INVALID",
+                "申请金额不合法"
+        );
+        return requestedAmount != null && requestedAmount > 0 ? requestedAmount : refundableAmount;
+    }
+
+    private void hydrateAftersaleRefundPayload(
+            Map<String, Object> payload,
+            OrderRow order,
+            Map<String, Object> orderRefundResult,
+            Long currentRefundAmountCent
+    ) {
+        if (currentRefundAmountCent != null) {
+            payload.put("approvedAmount", currentRefundAmountCent);
+            payload.put("amountCent", currentRefundAmountCent);
+        }
+        payload.put("orderRefundAmountCent", order.refundAmountCent());
+        payload.put("refundStatus", refundStatus(order.refundStatus(), order.orderStatus(), order.refundAmountCent()));
+        payload.put("orderRefundStatus", order.orderStatus());
+        if (StringUtils.hasText(order.refundNo())) {
+            payload.put("backendRefundNo", order.refundNo());
+            payload.put("refundNo", order.refundNo());
+        }
+        if (StringUtils.hasText(order.payRefundNo())) {
+            payload.put("payRefundNo", order.payRefundNo());
+        }
+        if (orderRefundResult != null) {
+            payload.put("orderRefundResult", orderRefundResult);
+            Object details = orderRefundResult.get("details");
+            if (details instanceof Map<?, ?> detailMap) {
+                textOptional(detailMap, "refundNo").ifPresent(value -> {
+                    payload.put("backendRefundNo", value);
+                    payload.put("refundNo", value);
+                });
+                textOptional(detailMap, "payRefundNo").ifPresent(value -> payload.put("payRefundNo", value));
+                Object payRefund = detailMap.get("payRefund");
+                if (payRefund instanceof Map<?, ?> payRefundMap) {
+                    textOptional(payRefundMap, "payRefundNo").ifPresent(value -> payload.put("payRefundNo", value));
+                    textOptional(payRefundMap, "refundStatus").ifPresent(value -> payload.put("payRefundStatus", value));
+                }
+            }
+        }
     }
 
     public PageResult<Map<String, Object>> logistics(
@@ -1718,6 +1828,19 @@ public class OrderAdminRepository {
 
     private Map<String, Object> mutable(Map<String, Object> request) {
         return request == null ? Map.of() : request;
+    }
+
+    private <T> T requireOk(ApiResponse<T> response, String code) {
+        if (response == null || !response.success()) {
+            throw new BizException(code, response == null ? "内部服务调用失败" : response.message());
+        }
+        return response.data();
+    }
+
+    private Optional<String> textOptional(Map<?, ?> data, String key) {
+        Object value = data == null ? null : data.get(key);
+        String text = value == null ? null : String.valueOf(value).trim();
+        return StringUtils.hasText(text) ? Optional.of(text) : Optional.empty();
     }
 
     private Map<String, Object> nestedMap(Object value, String code, String message) {
