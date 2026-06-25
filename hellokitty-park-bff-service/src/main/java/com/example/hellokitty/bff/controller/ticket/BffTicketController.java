@@ -82,6 +82,7 @@ public class BffTicketController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String productType,
             @RequestParam(required = false) String categorySection,
+            @RequestParam(required = false) String visitDate,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -89,9 +90,16 @@ public class BffTicketController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("bff.tickets.products keyword={} productType={} categorySection={} page={} size={}",
-                keyword, productType, categorySection, resolvedPage, resolvedSize);
-        return adminConfigClient.miniProgramTicketProducts(keyword, productType, categorySection, resolvedPage, resolvedSize);
+        log.info("bff.tickets.products keyword={} productType={} categorySection={} visitDate={} page={} size={}",
+                keyword, productType, categorySection, visitDate, resolvedPage, resolvedSize);
+        return adminConfigClient.miniProgramTicketProducts(
+                keyword,
+                productType,
+                categorySection,
+                visitDate,
+                resolvedPage,
+                resolvedSize
+        );
     }
 
     @GetMapping("/products/{productCode}")

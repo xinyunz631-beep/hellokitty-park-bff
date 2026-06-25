@@ -25,7 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -53,6 +55,8 @@ public class InternalMiniProgramTicketController {
 
     private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
     private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
 
     private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
@@ -78,11 +82,12 @@ public class InternalMiniProgramTicketController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String productType,
             @RequestParam(required = false) String categorySection,
+            @RequestParam(required = false) String visitDate,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} page={} size={}",
-                keyword, productType, categorySection, page, size);
+        log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} visitDate={} page={} size={}",
+                keyword, productType, categorySection, visitDate, page, size);
         PageResult<TicketProductView> result = ticketAdminService.products(
                 keyword,
                 MINI_PROGRAM_DISPLAY_STATUSES,
@@ -92,12 +97,13 @@ public class InternalMiniProgramTicketController {
                 page,
                 size
         );
+        PageResult<TicketProductView> filteredResult = filterProductsBySaleWindow(result, visitDate);
         return ApiResponse.ok(new PageResult<>(
-                result.total(),
-                result.list(),
-                result.page(),
-                result.current(),
-                result.pageSize()
+                filteredResult.total(),
+                filteredResult.list(),
+                filteredResult.page(),
+                filteredResult.current(),
+                filteredResult.pageSize()
         ));
     }
 
@@ -165,6 +171,63 @@ public class InternalMiniProgramTicketController {
 
     private boolean visibleInMiniProgram(TicketProductView product) {
         return product.channels() != null && product.channels().contains(MINI_PROGRAM_CHANNEL);
+    }
+
+    private PageResult<TicketProductView> filterProductsBySaleWindow(
+            PageResult<TicketProductView> result,
+            String visitDate
+    ) {
+        if (result == null || result.list() == null || result.list().isEmpty()) {
+            return result;
+        }
+        LocalDate targetDate = parseVisitDateOrToday(visitDate);
+        boolean currentDay = targetDate.isEqual(LocalDate.now(clock));
+        List<TicketProductView> visibleProducts = result.list().stream()
+                .filter(this::currentlyInProductSalePeriod)
+                .filter(product -> !currentDay || currentlyInDailySaleWindow(product))
+                .toList();
+        return new PageResult<>(
+                visibleProducts.size(),
+                visibleProducts,
+                result.page(),
+                result.current(),
+                result.pageSize()
+        );
+    }
+
+    private LocalDate parseVisitDateOrToday(String value) {
+        if (value == null || value.isBlank()) {
+            return LocalDate.now(clock);
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException exception) {
+            return LocalDate.now(clock);
+        }
+    }
+
+    private boolean currentlyInProductSalePeriod(TicketProductView product) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime start = parseApiTime(product.saleStartAt());
+        LocalDateTime end = parseApiTime(product.saleEndAt());
+        return (start == null || !now.isBefore(start))
+                && (end == null || now.isBefore(end) || now.isEqual(end));
+    }
+
+    private LocalDateTime parseApiTime(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String text = value.trim();
+        try {
+            return LocalDateTime.parse(text, API_TIME_FORMATTER);
+        } catch (DateTimeParseException ignored) {
+            try {
+                return OffsetDateTime.parse(text).atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime();
+            } catch (DateTimeParseException ignoredAgain) {
+                return null;
+            }
+        }
     }
 
     private TicketCalendarBatchResponse applyDailySaleWindow(TicketCalendarBatchResponse response) {
