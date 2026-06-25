@@ -234,6 +234,8 @@ public class MiniProgramSecurityProperties {
 
         private String appSecret = "";
 
+        private String activeApp = "";
+
         private List<AppCredential> apps = new ArrayList<>();
 
         private Map<String, String> credentials = new LinkedHashMap<>();
@@ -258,6 +260,14 @@ public class MiniProgramSecurityProperties {
 
         public void setAppSecret(String appSecret) {
             this.appSecret = appSecret;
+        }
+
+        public String getActiveApp() {
+            return activeApp;
+        }
+
+        public void setActiveApp(String activeApp) {
+            this.activeApp = activeApp;
         }
 
         public List<AppCredential> getApps() {
@@ -302,9 +312,19 @@ public class MiniProgramSecurityProperties {
 
         public static class AppCredential {
 
+            private String name = "";
+
             private String appId = "";
 
             private String appSecret = "";
+
+            public String getName() {
+                return name;
+            }
+
+            public void setName(String name) {
+                this.name = name;
+            }
 
             public String getAppId() {
                 return appId;

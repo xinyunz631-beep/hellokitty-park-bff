@@ -280,12 +280,39 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
             return credential;
         }
 
+        String activeApp = firstText(wechat.getActiveApp());
+        if (StringUtils.hasText(activeApp)) {
+            WechatCredential credential = findWechatCredentialByAliasOrAppId(wechat, activeApp);
+            if (credential == null) {
+                throw new BizException(
+                        "MINI_PROGRAM_WECHAT_ACTIVE_APP_NOT_CONFIGURED",
+                        "微信小程序默认配置未找到: " + activeApp
+                );
+            }
+            return credential;
+        }
+
         String defaultAppId = firstText(wechat.getAppId());
         if (!StringUtils.hasText(defaultAppId)) {
             return new WechatCredential("", "");
         }
         WechatCredential credential = findWechatCredential(wechat, defaultAppId);
         return credential == null ? new WechatCredential(defaultAppId, firstText(wechat.getAppSecret())) : credential;
+    }
+
+    private WechatCredential findWechatCredentialByAliasOrAppId(MiniProgramSecurityProperties.Wechat wechat, String aliasOrAppId) {
+        if (!StringUtils.hasText(aliasOrAppId)) {
+            return null;
+        }
+        for (MiniProgramSecurityProperties.Wechat.AppCredential credential : wechat.getApps()) {
+            if (credential == null) {
+                continue;
+            }
+            if (aliasOrAppId.equals(credential.getName()) || aliasOrAppId.equals(credential.getAppId())) {
+                return new WechatCredential(firstText(credential.getAppId()), firstText(credential.getAppSecret()));
+            }
+        }
+        return findWechatCredential(wechat, aliasOrAppId);
     }
 
     private WechatCredential findWechatCredential(MiniProgramSecurityProperties.Wechat wechat, String appId) {

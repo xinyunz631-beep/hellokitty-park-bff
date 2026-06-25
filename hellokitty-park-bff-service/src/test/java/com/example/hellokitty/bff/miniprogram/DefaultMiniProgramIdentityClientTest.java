@@ -59,6 +59,74 @@ class DefaultMiniProgramIdentityClientTest {
     }
 
     @Test
+    void wechatLoginUsesActiveUatCredentialWhenRequestAppIdMissing() {
+        server.createContext("/session", exchange -> respond(exchange, 200,
+                "{\"openid\":\"OPENID-ACTIVE-UAT\",\"session_key\":\"SESSION-ACTIVE-UAT\"}"));
+        MiniProgramSecurityProperties properties = properties();
+        properties.getMiniProgram().getWechat().setAppId("wx-prod");
+        properties.getMiniProgram().getWechat().setAppSecret("prod-legacy-secret");
+        properties.getMiniProgram().getWechat().setActiveApp("uat");
+        addWechatApp(properties, "uat", "wx-uat", "uat-secret");
+        addWechatApp(properties, "prod", "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        MiniProgramIdentity identity = client.exchangeCode(MiniProgramPlatform.WECHAT, null, "uat-code");
+
+        assertThat(identity.appId()).isEqualTo("wx-uat");
+        assertThat(identity.externalUserId()).isEqualTo("OPENID-ACTIVE-UAT");
+        assertThat(capturedRequests).hasSize(1);
+        assertThat(capturedRequests.get(0).query())
+                .contains("appid=wx-uat")
+                .contains("secret=uat-secret")
+                .contains("js_code=uat-code");
+    }
+
+    @Test
+    void wechatLoginUsesActiveProductionCredentialWhenRequestAppIdMissing() {
+        server.createContext("/session", exchange -> respond(exchange, 200,
+                "{\"openid\":\"OPENID-ACTIVE-PROD\",\"session_key\":\"SESSION-ACTIVE-PROD\"}"));
+        MiniProgramSecurityProperties properties = properties();
+        properties.getMiniProgram().getWechat().setActiveApp("prod");
+        addWechatApp(properties, "uat", "wx-uat", "uat-secret");
+        addWechatApp(properties, "prod", "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        MiniProgramIdentity identity = client.exchangeCode(MiniProgramPlatform.WECHAT, null, "prod-code");
+
+        assertThat(identity.appId()).isEqualTo("wx-prod");
+        assertThat(identity.externalUserId()).isEqualTo("OPENID-ACTIVE-PROD");
+        assertThat(capturedRequests).hasSize(1);
+        assertThat(capturedRequests.get(0).query())
+                .contains("appid=wx-prod")
+                .contains("secret=prod-secret")
+                .contains("js_code=prod-code");
+    }
+
+    @Test
+    void wechatLoginRejectsUnknownActiveApp() {
+        MiniProgramSecurityProperties properties = properties();
+        properties.getMiniProgram().getWechat().setActiveApp("qa");
+        addWechatApp(properties, "uat", "wx-uat", "uat-secret");
+        addWechatApp(properties, "prod", "wx-prod", "prod-secret");
+        DefaultMiniProgramIdentityClient client = new DefaultMiniProgramIdentityClient(
+                properties,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        assertThatThrownBy(() -> client.exchangeCode(MiniProgramPlatform.WECHAT, null, "login-code"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("MINI_PROGRAM_WECHAT_ACTIVE_APP_NOT_CONFIGURED");
+        assertThat(capturedRequests).isEmpty();
+    }
+
+    @Test
     void wechatLoginSelectsUatCredentialByRequestAppId() {
         server.createContext("/session", exchange -> respond(exchange, 200,
                 "{\"openid\":\"OPENID-UAT\",\"session_key\":\"SESSION-UAT\"}"));
@@ -230,8 +298,13 @@ class DefaultMiniProgramIdentityClientTest {
     }
 
     private void addWechatApp(MiniProgramSecurityProperties properties, String appId, String appSecret) {
+        addWechatApp(properties, "", appId, appSecret);
+    }
+
+    private void addWechatApp(MiniProgramSecurityProperties properties, String name, String appId, String appSecret) {
         MiniProgramSecurityProperties.Wechat.AppCredential credential =
                 new MiniProgramSecurityProperties.Wechat.AppCredential();
+        credential.setName(name);
         credential.setAppId(appId);
         credential.setAppSecret(appSecret);
         properties.getMiniProgram().getWechat().getApps().add(credential);
