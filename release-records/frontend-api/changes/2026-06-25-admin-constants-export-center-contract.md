@@ -25,10 +25,10 @@
 
 ## 前端影响
 
-- `/system/settings/constants` 后续可以切真实全局常量接口，不再依赖旧 `/api/admin-config/system/configs?kind=exports` 或 mock 快照。
+- `/system/settings/constants` 后续可以切真实全局常量接口，不再依赖系统设置 mock 快照。
 - 常量项默认只返回启用项；历史业务快照需要展示禁用项时传 `includeDisabled=true` 或使用 `resolve-references`。
 - 系统内置或已被业务引用的常量项不允许删除，且 `itemCode/value` 不允许修改；前端应展示后端稳定业务错误。
-- `/data/exports` 后续可切 `export-center` service，统一读取会员、营销券和三方券导出任务；订单财务对账导出继续留在订单中心。
+- `/system/settings/exports` 是当前下载中心入口；旧 `/data/exports` 只保留兼容跳转。后续可切 `export-center` service，统一读取会员、营销券、发券失败行和三方券导出任务；订单财务对账导出继续留在订单中心。
 - 下载中心对 queued/processing/failed/expired 返回稳定业务错误码，不再把未生成文件伪装成可下载记录。
 
 ## 稳定错误码

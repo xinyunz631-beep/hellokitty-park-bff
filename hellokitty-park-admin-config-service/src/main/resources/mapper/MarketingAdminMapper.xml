@@ -1136,6 +1136,62 @@
         )
     </insert>
 
+    <insert id="insertIssueFailureExportTask">
+        INSERT INTO admin_marketing_coupon_export_task (
+            task_id,
+            task_name,
+            export_type,
+            export_format,
+            status,
+            total_count,
+            filters_snapshot,
+            columns_snapshot,
+            operator_name,
+            download_url,
+            file_path,
+            started_at,
+            finished_at,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            'issue_failure',
+            'csv',
+            'finished',
+            #{totalCount},
+            CAST(#{filters} AS jsonb),
+            '[]'::jsonb,
+            #{operator},
+            #{downloadUrl},
+            #{filePath},
+            #{now},
+            #{now},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (task_id) DO UPDATE
+           SET status = EXCLUDED.status,
+               total_count = EXCLUDED.total_count,
+               filters_snapshot = EXCLUDED.filters_snapshot,
+               download_url = EXCLUDED.download_url,
+               file_path = EXCLUDED.file_path,
+               started_at = EXCLUDED.started_at,
+               finished_at = EXCLUDED.finished_at,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = EXCLUDED.updated_at,
+               deleted = FALSE,
+               version = admin_marketing_coupon_export_task.version + 1
+    </insert>
+
     <select id="findCouponInstanceExportTaskById" resultMap="CouponInstanceExportTaskRowMap">
         SELECT task_id,
                task_name,

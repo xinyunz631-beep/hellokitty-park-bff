@@ -412,6 +412,7 @@ public class MarketingAdminRepository {
 
     public MarketingAdminRecords.MarketingRecord createIssueTaskFailureExport(String identity, Map<String, Object> payload) {
         MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
+        Map<String, Object> safePayload = mutablePayload(payload);
         PageResult<MarketingAdminRecords.MarketingRecord> failures = issueTaskFailures(
                 row.recordId(),
                 Map.of("page", "1", "pageSize", "200")
@@ -434,9 +435,20 @@ public class MarketingAdminRepository {
         record.put("filePath", storedExport.filePath());
         record.put("objectKey", storedExport.objectKey());
         record.put("fileName", "issue-task-failures-" + row.recordId() + ".csv");
-        record.put("filtersSnapshot", mutablePayload(payload));
+        record.put("filtersSnapshot", safePayload);
         record.put("createdAt", formatTime(now));
         record.put("finishedAt", formatTime(now));
+        String operator = normalizeOperator(text(safePayload.get("operator")));
+        marketingAdminMapper.insertIssueFailureExportTask(
+                exportId,
+                "发券失败行导出-" + row.recordId(),
+                failures.total(),
+                writeCrmJson(safePayload),
+                operator,
+                storedExport.downloadUrl(),
+                storedExport.filePath(),
+                now
+        );
         marketingAdminMapper.insertIssueFlowLog(
                 newFlowNo(),
                 row.recordId(),
@@ -446,7 +458,7 @@ public class MarketingAdminRepository {
                 "SUCCESS",
                 "发券失败行导出任务已创建",
                 writeCrmJson(record),
-                normalizeOperator(text(mutablePayload(payload).get("operator"))),
+                operator,
                 now
         );
         return new MarketingAdminRecords.MarketingRecord(record);

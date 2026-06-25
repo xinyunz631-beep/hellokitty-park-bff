@@ -11,6 +11,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -18,6 +19,7 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 
 /**
  * 管理后台导出下载中心仓库。
@@ -27,7 +29,9 @@ public class AdminExportCenterRepository {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static final DateTimeFormatter API_TIME_MINUTE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
@@ -55,9 +59,10 @@ public class AdminExportCenterRepository {
         String normalizedStatus = lower(trimToNull(status));
         OffsetDateTime startAt = parseTime(createdStartAt, false);
         OffsetDateTime endAt = parseTime(createdEndAt, true);
+        String normalizedBizDomain = normalizeBizDomain(bizDomain);
         long total = adminExportCenterMapper.countTasks(
                 trimToNull(keyword),
-                upper(trimToNull(bizDomain)),
+                normalizedBizDomain,
                 trimToNull(exportObject),
                 normalizedStatus,
                 startAt,
@@ -67,7 +72,7 @@ public class AdminExportCenterRepository {
                 total,
                 adminExportCenterMapper.findTasks(
                         trimToNull(keyword),
-                        upper(trimToNull(bizDomain)),
+                        normalizedBizDomain,
                         trimToNull(exportObject),
                         normalizedStatus,
                         startAt,
@@ -136,13 +141,13 @@ public class AdminExportCenterRepository {
         data.put("sourceModule", row.sourceModule());
         data.put("exportObject", row.exportObject());
         data.put("exportFormat", row.exportFormat());
-        data.put("status", row.status());
+        data.put("status", derivedStatus(row));
         data.put("totalCount", row.totalCount());
         data.put("fileName", row.fileName());
         data.put("operatorName", row.operatorName());
         data.put("downloadUrl", row.downloadUrl());
         data.put("failureReason", row.failureReason());
-        data.put("filtersSummary", parseFilters(row.filtersSnapshot()));
+        data.put("filtersSummary", filtersSummary(row.filtersSnapshot()));
         data.put("startedAt", formatTime(row.startedAt()));
         data.put("finishedAt", formatTime(row.finishedAt()));
         data.put("expiresAt", formatTime(row.expiresAt()));
@@ -151,12 +156,18 @@ public class AdminExportCenterRepository {
         return data;
     }
 
-    private Object parseFilters(String json) {
+    private String filtersSummary(String json) {
         if (!StringUtils.hasText(json)) {
-            return Map.of();
+            return "全部";
         }
         try {
-            return objectMapper.readValue(json, OBJECT_MAP_TYPE);
+            Map<String, Object> filters = objectMapper.readValue(json, OBJECT_MAP_TYPE);
+            if (filters.isEmpty()) {
+                return "全部";
+            }
+            StringJoiner joiner = new StringJoiner("; ");
+            filters.forEach((key, value) -> joiner.add(key + "=" + value));
+            return joiner.toString();
         } catch (JacksonException ex) {
             return json;
         }
@@ -174,9 +185,25 @@ public class AdminExportCenterRepository {
                         .atStartOfDay(DEFAULT_ZONE)
                         .toOffsetDateTime();
             }
-            return OffsetDateTime.parse(text);
+            try {
+                return OffsetDateTime.parse(text);
+            } catch (DateTimeParseException ignored) {
+                return parseLocalDateTime(text);
+            }
         } catch (DateTimeParseException ex) {
             throw new BizException("ADMIN_EXPORT_TASK_QUERY_TIME_INVALID", "导出任务时间筛选不合法");
+        }
+    }
+
+    private OffsetDateTime parseLocalDateTime(String text) {
+        try {
+            return LocalDateTime.parse(text, API_TIME_FORMATTER)
+                    .atZone(DEFAULT_ZONE)
+                    .toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            return LocalDateTime.parse(text, API_TIME_MINUTE_FORMATTER)
+                    .atZone(DEFAULT_ZONE)
+                    .toOffsetDateTime();
         }
     }
 
@@ -201,8 +228,26 @@ public class AdminExportCenterRepository {
         return value == null ? null : value.toLowerCase(Locale.ROOT);
     }
 
-    private String upper(String value) {
-        return value == null ? null : value.toUpperCase(Locale.ROOT);
+    private String normalizeBizDomain(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        String key = normalized.replace("-", "").replace("_", "").toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "member", "membercenter" -> "member";
+            case "marketing" -> "marketing";
+            case "coupon", "marketingcoupon" -> "coupon";
+            case "thirdpartycoupon" -> "thirdPartyCoupon";
+            default -> normalized;
+        };
+    }
+
+    private String derivedStatus(ExportTaskRow row) {
+        if ("finished".equals(row.status()) && row.expiresAt() != null && row.expiresAt().isBefore(now())) {
+            return "expired";
+        }
+        return row.status();
     }
 
     private String trimToNull(String value) {
