@@ -39,6 +39,9 @@ public class MemberGrowthService {
             return GrowthPostingResult.skipped(null, "ORDER_NO_EMPTY");
         }
         String orderNo = message.orderNo().trim();
+        if (!isProductionOrderNo(orderNo)) {
+            return GrowthPostingResult.skipped(orderNo, "ORDER_NO_UNSUPPORTED");
+        }
         MemberGrowthMapper.PaymentOrderRow order = memberGrowthMapper.findOrderByOrderNo(orderNo);
         if (order == null) {
             return GrowthPostingResult.skipped(orderNo, "ORDER_NOT_FOUND");
@@ -222,6 +225,10 @@ public class MemberGrowthService {
 
     private String growthRecordId(String orderNo) {
         return "GROWTH_PAY_" + orderNo;
+    }
+
+    private boolean isProductionOrderNo(String orderNo) {
+        return orderNo.startsWith("TKT") || orderNo.startsWith("MAL") || orderNo.startsWith("HTL");
     }
 
     private String blankToNull(String value) {
