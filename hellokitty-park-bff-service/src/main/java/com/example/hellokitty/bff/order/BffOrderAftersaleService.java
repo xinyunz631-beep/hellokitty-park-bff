@@ -23,8 +23,12 @@ import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderView;
+import feign.FeignException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
@@ -38,6 +42,9 @@ import java.util.Set;
  */
 @Service
 public class BffOrderAftersaleService {
+
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -61,9 +68,11 @@ public class BffOrderAftersaleService {
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
 
     private final OrderClient orderClient;
+    private final ObjectMapper objectMapper;
 
-    public BffOrderAftersaleService(OrderClient orderClient) {
+    public BffOrderAftersaleService(OrderClient orderClient, ObjectMapper objectMapper) {
         this.orderClient = orderClient;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -122,11 +131,18 @@ public class BffOrderAftersaleService {
         String resolvedRemarkText = firstText(request == null ? null : request.remarkText());
         List<String> imageUrls = stringList(request == null ? null : request.imageUrls());
         String reasonPayload = buildReasonPayload(resolvedTypeText, resolvedReasonText, resolvedRemarkText, imageUrls);
-        return requireOk(
-                orderClient.refund(order.orderNo(), user.externalUserId(), new OrderRefundRequest(null, null, reasonPayload)),
-                "订单售后提交失败",
-                "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
-        );
+        try {
+            return requireOk(
+                    orderClient.refund(order.orderNo(), user.externalUserId(), new OrderRefundRequest(null, null, reasonPayload)),
+                    "订单售后提交失败",
+                    "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
+            );
+        } catch (FeignException exception) {
+            throw new BizException(
+                    "BFF_ORDER_AFTERSALE_SUBMIT_FAILED",
+                    firstText(extractUpstreamMessage(exception.contentUTF8()), "订单售后提交失败")
+            );
+        }
     }
 
     /**
@@ -158,7 +174,7 @@ public class BffOrderAftersaleService {
             boolean hasMore;
             do {
                 OrderPageResult<OrderView> result = requireOk(
-                        orderClient.list(userId, sceneType, page, 100),
+                        orderClient.list(userId, sceneType, null, null, page, 100),
                         "订单服务暂不可用",
                         "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
                 );
@@ -288,6 +304,9 @@ public class BffOrderAftersaleService {
 
     private OrderView loadMallOrder(AuthenticatedUser user, String orderNo) {
         OrderView order = loadOrder(user, orderNo);
+        if (isAnnualCardOrder(order)) {
+            throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
+        }
         if (!"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
             throw new BizException("BFF_ORDER_AFTERSALE_SCENE_INVALID", "当前订单不是商城订单");
         }
@@ -317,6 +336,39 @@ public class BffOrderAftersaleService {
             return false;
         }
         return MALL_REFUNDABLE_STATUSES.contains(firstText(order.orderStatus()).toUpperCase(Locale.ROOT));
+    }
+
+    private boolean isAnnualCardOrder(OrderView order) {
+        if (order == null || !"TICKET".equalsIgnoreCase(firstText(order.sceneType()))) {
+            return false;
+        }
+        if (order.annualCards() != null && !order.annualCards().isEmpty()) {
+            return true;
+        }
+        if (order.items() == null) {
+            return false;
+        }
+        return order.items().stream().anyMatch(this::isAnnualCardItem);
+    }
+
+    private boolean isAnnualCardItem(OrderItemView item) {
+        if (item == null) {
+            return false;
+        }
+        Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+        return "ANNUAL_CARD_ASSET".equals(attributes.get("fulfillmentType"))
+                || isAnnualPassCategory(attributes.get("productType"))
+                || isAnnualPassCategory(attributes.get("categorySection"))
+                || isAnnualPassCategory(item.categoryId());
+    }
+
+    private boolean isAnnualPassCategory(String categoryId) {
+        String normalized = firstText(categoryId);
+        if (!StringUtils.hasText(normalized)) {
+            return false;
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
     }
 
     private String resolveMallOrderStatusText(OrderView order) {
@@ -631,6 +683,18 @@ public class BffOrderAftersaleService {
             throw new BizException(fallbackCode, response == null ? fallbackMessage : firstText(response.message(), fallbackMessage));
         }
         return response.data();
+    }
+
+    private String extractUpstreamMessage(String body) {
+        if (!StringUtils.hasText(body)) {
+            return "";
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            return text(response.get("message"));
+        } catch (JacksonException exception) {
+            return "";
+        }
     }
 
     private String text(Object value) {

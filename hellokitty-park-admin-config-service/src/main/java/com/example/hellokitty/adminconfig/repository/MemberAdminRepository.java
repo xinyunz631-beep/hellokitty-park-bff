@@ -1606,6 +1606,7 @@ public class MemberAdminRepository {
         List<CardAsset> cardAssets = includeDetail ? cardAssets(row) : List.of();
         List<RightsCard> rightsCards = includeDetail ? rightsCards(row) : List.of();
         List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row) : List.of();
+        List<GrowthRecordView> growthRecords = includeDetail ? growthRecords(row.memberNo()) : List.of();
         List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo()) : List.of();
         List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row.memberNo()) : List.of();
         List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row.memberNo()) : List.of();
@@ -1682,6 +1683,7 @@ public class MemberAdminRepository {
                 cardAssets,
                 rightsCards,
                 transactionRecords,
+                growthRecords,
                 levelChangeRecords,
                 benefitRecords,
                 pointsRecords,
@@ -1983,6 +1985,13 @@ public class MemberAdminRepository {
                             row.remark()
                     );
                 })
+                .toList();
+    }
+
+    private List<GrowthRecordView> growthRecords(String memberNo) {
+        return memberAdminMapper.findGrowthRecordRowsByMemberNo(memberNo, 20)
+                .stream()
+                .map(this::toGrowthRecordView)
                 .toList();
     }
 

@@ -3,8 +3,10 @@ package com.example.hellokitty.xxljob.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDate;
+
 /**
- * 深大商城库存增量同步持久化接口。
+ * 深大商城/酒店库存增量同步持久化接口。
  */
 @Mapper
 public interface ShendaMallInventorySyncMapper {
@@ -29,5 +31,20 @@ public interface ShendaMallInventorySyncMapper {
             @Param("skuId") String skuId,
             @Param("productCode") String productCode,
             @Param("barcode") String barcode
+    );
+
+    int updateHotelInventoryDay(
+            @Param("hotelId") String hotelId,
+            @Param("roomTypeId") String roomTypeId,
+            @Param("ratePlanId") String ratePlanId,
+            @Param("inventoryDate") LocalDate inventoryDate,
+            @Param("availableStock") int availableStock
+    );
+
+    int countMatchingHotelInventoryDay(
+            @Param("hotelId") String hotelId,
+            @Param("roomTypeId") String roomTypeId,
+            @Param("ratePlanId") String ratePlanId,
+            @Param("inventoryDate") LocalDate inventoryDate
     );
 }

@@ -421,8 +421,8 @@ class UnifiedOrderServiceTest {
                 updatedAt
         );
 
-        when(lifecycleMapper.countUserOrders("external-user-1", "HOTEL")).thenReturn(1L);
-        when(lifecycleMapper.findUserOrderNos("external-user-1", "HOTEL", 20, 0))
+        when(lifecycleMapper.countUserOrders(eq("external-user-1"), eq("HOTEL"), any(), any())).thenReturn(1L);
+        when(lifecycleMapper.findUserOrderNos(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(20), eq(0)))
                 .thenReturn(List.of("HTL202606220001"));
         when(lifecycleMapper.findOrder("external-user-1", "HTL202606220001")).thenReturn(row);
         when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of());
@@ -431,6 +431,24 @@ class UnifiedOrderServiceTest {
                 .singleElement()
                 .extracting(order -> order.selectedCouponNos())
                 .isEqualTo(List.of("CP001"));
+    }
+
+    @Test
+    void listShouldRejectTimeRangeOverOneYear() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+
+        assertThatThrownBy(() -> service.list(
+                "external-user-1",
+                "TICKET",
+                "2025-06-25 00:00",
+                "2026-06-26 00:00",
+                1,
+                20
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_TIME_RANGE_TOO_LARGE");
     }
 
     @Test
@@ -626,6 +644,60 @@ class UnifiedOrderServiceTest {
 
         verify(lifecycleMapper, never()).updatePaid(any(), any(), any(), any());
         verify(lifecycleMapper, never()).updateInventoryLocks(any(), any(), any(), any());
+    }
+
+    @Test
+    void statusSnapshotShouldSyncProcessingRefundWhenPayRefundSucceeded() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 26, 1, 15, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow processing = ticketOrderRow("REFUNDING", "PENDING", "PROCESSING", updatedAt);
+        OrderLifecycleMapper.OrderRow refunded = ticketOrderRow("REFUNDED", "REFUNDED", "REFUNDED", updatedAt.plusMinutes(1));
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001"))
+                .thenReturn(processing)
+                .thenReturn(refunded);
+        when(lifecycleMapper.findLatestRefund("TKT202606220001")).thenReturn(new OrderLifecycleMapper.RefundRow(
+                "RF20260626011508CCEE1FA8",
+                "PROCESSING",
+                13600L,
+                "用户申请退款",
+                null,
+                "{\"vendor\":\"ZHIYOUBAO\",\"status\":\"SUCCESS\"}"
+        ));
+        when(payClient.queryRefund("RF20260626011508CCEE1FA8")).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260626011509ABCDEF01",
+                "refundStatus", "SUCCESS"
+        )));
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202606220001")).thenReturn(List.of());
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+
+        OrderStatusSnapshotView snapshot = service.statusSnapshot("external-user-1", "TKT202606220001");
+
+        assertThat(snapshot.orderStatus()).isEqualTo("REFUNDED");
+        assertThat(snapshot.paymentStatus()).isEqualTo("refunded");
+        assertThat(snapshot.refundStatus()).isEqualTo("REFUNDED");
+        verify(payClient).queryRefund("RF20260626011508CCEE1FA8");
+        verify(lifecycleMapper).updateRefund(
+                eq("RF20260626011508CCEE1FA8"),
+                eq("SUCCESS"),
+                eq("PFR20260626011509ABCDEF01"),
+                any(String.class),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                eq(List.of("REFUNDING")),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
     }
 
     @Test
@@ -1219,6 +1291,19 @@ class UnifiedOrderServiceTest {
         verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
                 "310123199001015678".equals(request.certificateNo())
         ));
+        verify(lifecycleMapper).insertFulfillment(
+                any(String.class),
+                eq("TKT20260622181219480269A3"),
+                eq("LINE-1"),
+                eq("TICKET"),
+                eq("TICKET_CODE"),
+                eq("PROCESSING"),
+                eq("ZHIYOUBAO"),
+                eq("TKT20260622181219480269A3-LINE-1"),
+                eq(null),
+                any(String.class),
+                eq(null)
+        );
     }
 
     @Test

@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * XXL-JOB 深大商城库存同步任务。
+ * XXL-JOB 深大商城/酒店库存同步任务。
  */
 @Component
 public class ShendaMallInventorySyncJobHandler {
@@ -23,28 +23,33 @@ public class ShendaMallInventorySyncJobHandler {
     }
 
     /**
-     * 每天凌晨执行，默认使用配置中的深大 METHOD 名称。
+     * 每天 00:30 执行，默认使用配置中的深大商城/酒店 METHOD 名称。
      *
      * <p>XXL-JOB Admin 推荐配置：
      * JobHandler = shendaMallInventorySyncJobHandler
-     * Cron = 0 10 3 * * ?
+     * Cron = 0 30 0 * * ?
      * 路由策略 = 第一个
      * 阻塞处理 = 单机串行</p>
      */
     @XxlJob("shendaMallInventorySyncJobHandler")
     public void shendaMallInventorySyncJobHandler() {
         String jobParam = XxlJobHelper.getJobParam();
-        log.info("开始执行深大商城库存同步任务 jobParam={}", jobParam);
-        XxlJobHelper.log("开始执行深大商城库存同步任务，参数：{}", jobParam);
+        log.info("开始执行深大商城/酒店库存同步任务 jobParam={}", jobParam);
+        XxlJobHelper.log("开始执行深大商城/酒店库存同步任务，参数：{}", jobParam);
         ShendaMallInventorySyncResult result = syncService.syncByJobParam(jobParam);
         XxlJobHelper.log(
-                "深大商城库存同步完成，methodName={} fetchedCount={} matchedCount={} updatedCount={} skippedCount={}",
-                result.methodName(),
-                result.fetchedCount(),
-                result.matchedCount(),
-                result.updatedCount(),
-                result.skippedCount()
+                "深大商城/酒店库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallUpdated={} mallSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
+                result.mallMethodName(),
+                result.mallFetchedCount(),
+                result.mallMatchedCount(),
+                result.mallUpdatedCount(),
+                result.mallSkippedCount(),
+                result.hotelMethodName(),
+                result.hotelFetchedCount(),
+                result.hotelMatchedCount(),
+                result.hotelUpdatedCount(),
+                result.hotelSkippedCount()
         );
-        log.info("深大商城库存同步任务完成 result={}", result);
+        log.info("深大商城/酒店库存同步任务完成 result={}", result);
     }
 }

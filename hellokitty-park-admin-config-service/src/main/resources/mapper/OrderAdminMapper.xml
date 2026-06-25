@@ -550,8 +550,118 @@
          ORDER BY id ASC
     </select>
 
-    <sql id="AftersaleFilters">
-        WHERE deleted = FALSE
+    <sql id="AftersaleRowsCte">
+        WITH rows AS (
+            SELECT record_id,
+                   order_no,
+                   business_type,
+                   aftersale_type,
+                   aftersale_status,
+                   payload,
+                   operator_name AS operator,
+                   created_at,
+                   updated_at,
+                   0 AS source_rank
+              FROM admin_order_aftersale
+             WHERE deleted = FALSE
+            UNION ALL
+            SELECT CONCAT('REFUND_', r.refund_no) AS record_id,
+                   r.order_no,
+                   CASE o.scene_type
+                       WHEN 'MALL' THEN 'mall'
+                       WHEN 'HOTEL' THEN 'hotel'
+                       WHEN 'DINING' THEN 'dining'
+                       ELSE 'ticket'
+                   END AS business_type,
+                   'refund' AS aftersale_type,
+                   CASE
+                       WHEN r.refund_status IN ('SUCCESS', 'REFUNDED') THEN 'completed'
+                       WHEN r.refund_status IN ('FAILED', 'REJECTED') THEN 'rejected'
+                       ELSE 'approved'
+                   END AS aftersale_status,
+                   jsonb_build_object(
+                       'id', CONCAT('REFUND_', r.refund_no),
+                       'orderId', r.order_no,
+                       'aftersaleNo', CONCAT('REFUND_', r.refund_no),
+                       'orderNo', r.order_no,
+                       'businessType', CASE o.scene_type
+                           WHEN 'MALL' THEN 'mall'
+                           WHEN 'HOTEL' THEN 'hotel'
+                           WHEN 'DINING' THEN 'dining'
+                           ELSE 'ticket'
+                       END,
+                       'aftersaleType', 'refund',
+                       'aftersaleStatus', CASE
+                           WHEN r.refund_status IN ('SUCCESS', 'REFUNDED') THEN 'completed'
+                           WHEN r.refund_status IN ('FAILED', 'REJECTED') THEN 'rejected'
+                           ELSE 'approved'
+                       END,
+                       'memberName', COALESCE(o.contact_name, ''),
+                       'memberPhone', COALESCE(o.contact_phone, ''),
+                       'itemTitle', COALESCE(item_summary.item_title, ''),
+                       'requestedAmount', COALESCE(r.refund_amount_cent, 0),
+                       'approvedAmount', COALESCE(r.refund_amount_cent, 0),
+                       'requestedQuantity', COALESCE(item_summary.quantity, 0),
+                       'approvedQuantity', COALESCE(item_summary.quantity, 0),
+                       'reason', COALESCE(r.reason, ''),
+                       'evidenceCount', 0,
+                       'refundMethod', 'originalRoute',
+                       'refundStatus', CASE
+                           WHEN r.refund_status IN ('SUCCESS', 'REFUNDED') THEN 'succeeded'
+                           WHEN r.refund_status IN ('FAILED', 'REJECTED') THEN 'failed'
+                           WHEN r.refund_status IN ('REQUESTED', 'PROCESSING') THEN 'processing'
+                           ELSE 'processing'
+                       END,
+                       'processor', 'order-service',
+                       'appliedAt', to_char(r.requested_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                       'progress', jsonb_build_array(
+                           jsonb_build_object(
+                               'action', '提交退款申请',
+                               'operator', 'USER',
+                               'remark', COALESCE(r.reason, '用户提交退款申请'),
+                               'operatedAt', to_char(r.requested_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI')
+                           ),
+                           jsonb_build_object(
+                               'action', CASE
+                                   WHEN r.refund_status IN ('SUCCESS', 'REFUNDED') THEN '退款完成'
+                                   WHEN r.refund_status IN ('FAILED', 'REJECTED') THEN '退款失败'
+                                   ELSE '退款处理中'
+                               END,
+                               'operator', 'order-service',
+                               'remark', COALESCE(r.error_message, r.refund_status),
+                               'operatedAt', to_char(r.updated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI')
+                           )
+                       )
+                   ) AS payload,
+                   'order-service' AS operator,
+                   r.requested_at AS created_at,
+                   r.updated_at,
+                   1 AS source_rank
+              FROM park_order_refund r
+              JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
+              LEFT JOIN LATERAL (
+                  SELECT STRING_AGG(i.item_name, ' / ' ORDER BY i.id) AS item_title,
+                         COALESCE(SUM(i.quantity), 0) AS quantity
+                    FROM park_order_item i
+                   WHERE i.order_no = r.order_no
+              ) item_summary ON TRUE
+             WHERE NOT EXISTS (
+                   SELECT 1
+                     FROM admin_order_aftersale a
+                    WHERE a.deleted = FALSE
+                      AND a.order_no = r.order_no
+                      AND (
+                          a.record_id = CONCAT('REFUND_', r.refund_no)
+                          OR a.payload-&gt;&gt;'refundNo' = r.refund_no
+                          OR a.payload-&gt;&gt;'backendRefundNo' = r.refund_no
+                          OR a.payload-&gt;&gt;'orderRefundNo' = r.refund_no
+                      )
+             )
+        )
+    </sql>
+
+    <sql id="AftersaleRowsFilters">
+        WHERE 1 = 1
         <if test="keyword != null">
             AND (record_id ILIKE CONCAT('%', #{keyword}, '%')
                  OR order_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -575,23 +685,25 @@
     </sql>
 
     <select id="countAftersales" resultType="long">
+        <include refid="AftersaleRowsCte"/>
         SELECT COUNT(1)
-          FROM admin_order_aftersale
-        <include refid="AftersaleFilters"/>
+          FROM rows
+        <include refid="AftersaleRowsFilters"/>
     </select>
 
     <select id="findAftersales" resultMap="AftersaleRowMap">
+        <include refid="AftersaleRowsCte"/>
         SELECT record_id,
                order_no,
                business_type,
                aftersale_type,
                aftersale_status,
                payload::text AS payload,
-               operator_name AS operator,
+               operator AS operator,
                updated_at
-          FROM admin_order_aftersale
-        <include refid="AftersaleFilters"/>
-         ORDER BY updated_at DESC, id DESC
+          FROM rows
+        <include refid="AftersaleRowsFilters"/>
+         ORDER BY updated_at DESC, source_rank ASC, record_id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -622,8 +734,89 @@
            AND deleted = FALSE
     </update>
 
-    <sql id="LogisticsFilters">
-        WHERE deleted = FALSE
+    <sql id="LogisticsRowsCte">
+        WITH rows AS (
+            SELECT logistics_id,
+                   order_no,
+                   business_type,
+                   logistics_status,
+                   status_text,
+                   payload,
+                   operator_name AS operator,
+                   updated_at,
+                   0 AS source_rank
+              FROM admin_order_logistics
+             WHERE deleted = FALSE
+            UNION ALL
+            SELECT CONCAT('FULFILLMENT_', f.fulfillment_no) AS logistics_id,
+                   f.order_no,
+                   'mall' AS business_type,
+                   CASE
+                       WHEN f.fulfillment_status IN ('SUCCESS', 'FULFILLED', 'SIGNED', 'RECEIVED') THEN 'signed'
+                       WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN 'exception'
+                       ELSE 'pendingShipment'
+                   END AS logistics_status,
+                   CASE
+                       WHEN f.fulfillment_status IN ('SUCCESS', 'FULFILLED', 'SIGNED', 'RECEIVED') THEN '已签收'
+                       WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN '异常'
+                       ELSE '待发货'
+                   END AS status_text,
+                   jsonb_build_object(
+                       'logisticsId', CONCAT('FULFILLMENT_', f.fulfillment_no),
+                       'fulfillmentNo', f.fulfillment_no,
+                       'orderNo', f.order_no,
+                       'businessType', 'mall',
+                       'logisticsStatus', CASE
+                           WHEN f.fulfillment_status IN ('SUCCESS', 'FULFILLED', 'SIGNED', 'RECEIVED') THEN 'signed'
+                           WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN 'exception'
+                           ELSE 'pendingShipment'
+                       END,
+                       'statusText', CASE
+                           WHEN f.fulfillment_status IN ('SUCCESS', 'FULFILLED', 'SIGNED', 'RECEIVED') THEN '已签收'
+                           WHEN f.fulfillment_status IN ('FAILED', 'CANCELED') THEN '异常'
+                           ELSE '待发货'
+                       END,
+                       'memberName', COALESCE(o.contact_name, ''),
+                       'receiverName', COALESCE(o.contact_name, ''),
+                       'receiverMobile', COALESCE(o.contact_phone, ''),
+                       'receiverAddress', COALESCE(
+                           NULLIF(o.context_payload-&gt;&gt;'addressText', ''),
+                           NULLIF(o.context_payload-&gt;&gt;'deliveryAddress', ''),
+                           NULLIF(o.context_payload-&gt;&gt;'shippingAddress', ''),
+                           NULLIF(o.context_payload-&gt;&gt;'receiverAddress', ''),
+                           ''
+                       ),
+                       'companyName', '',
+                       'trackingNumber', '',
+                       'operator', 'order-service',
+                       'traces', jsonb_build_array(jsonb_build_object(
+                           'action', '待发货',
+                           'operator', 'order-service',
+                           'remark', '商城订单支付后进入待发货',
+                           'operatedAt', to_char(f.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI')
+                       ))
+                   ) AS payload,
+                   'order-service' AS operator,
+                   COALESCE(f.updated_at, f.created_at) AS updated_at,
+                   1 AS source_rank
+              FROM park_order_fulfillment f
+              JOIN park_order o ON o.order_no = f.order_no AND o.deleted = FALSE
+             WHERE f.scene_type = 'MALL'
+               AND f.fulfillment_type = 'MALL_DELIVERY'
+               AND NOT EXISTS (
+                   SELECT 1
+                     FROM admin_order_logistics l
+                    WHERE l.deleted = FALSE
+                      AND (
+                          l.logistics_id = CONCAT('FULFILLMENT_', f.fulfillment_no)
+                          OR l.payload-&gt;&gt;'fulfillmentNo' = f.fulfillment_no
+                      )
+               )
+        )
+    </sql>
+
+    <sql id="LogisticsRowsFilters">
+        WHERE 1 = 1
         <if test="keyword != null">
             AND (logistics_id ILIKE CONCAT('%', #{keyword}, '%')
                  OR order_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -648,40 +841,53 @@
     </sql>
 
     <select id="countLogistics" resultType="long">
+        <include refid="LogisticsRowsCte"/>
         SELECT COUNT(1)
-          FROM admin_order_logistics
-        <include refid="LogisticsFilters"/>
+          FROM rows
+        <include refid="LogisticsRowsFilters"/>
     </select>
 
     <select id="findLogistics" resultMap="LogisticsRowMap">
+        <include refid="LogisticsRowsCte"/>
         SELECT logistics_id,
                order_no,
                business_type,
                logistics_status,
                status_text,
                payload::text AS payload,
-               operator_name AS operator,
+               operator AS operator,
                updated_at
-          FROM admin_order_logistics
-        <include refid="LogisticsFilters"/>
-         ORDER BY updated_at DESC, id DESC
+          FROM rows
+        <include refid="LogisticsRowsFilters"/>
+         ORDER BY updated_at DESC, source_rank ASC, logistics_id DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="findLogisticsByIdentity" resultMap="LogisticsRowMap">
+        <include refid="LogisticsRowsCte"/>
         SELECT logistics_id,
                order_no,
                business_type,
                logistics_status,
                status_text,
                payload::text AS payload,
-               operator_name AS operator,
+               operator AS operator,
                updated_at
-          FROM admin_order_logistics
-         WHERE deleted = FALSE
-           AND (logistics_id = #{identity} OR id::text = #{identity})
+          FROM rows
+         WHERE logistics_id = #{identity}
          LIMIT 1
     </select>
+
+    <insert id="insertLogistics">
+        INSERT INTO admin_order_logistics (
+            logistics_id, order_no, business_type, tracking_number, logistics_status, status_text, payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{logisticsId}, #{orderNo}, #{businessType}, #{trackingNumber}, #{logisticsStatus}, #{statusText}, CAST(#{payload} AS jsonb),
+            #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (logistics_id) DO NOTHING
+    </insert>
 
     <update id="updateLogistics">
         UPDATE admin_order_logistics
@@ -1907,10 +2113,10 @@
              AND stay_status = #{stayStatus}
            </if>
            <if test="checkInDate != null">
-             AND check_in_date = #{checkInDate}
+             AND (check_out_date IS NULL OR check_out_date::date &gt;= #{checkInDate}::date)
            </if>
            <if test="checkOutDate != null">
-             AND check_out_date = #{checkOutDate}
+             AND (check_in_date IS NULL OR check_in_date::date &lt;= #{checkOutDate}::date)
            </if>
     </select>
 
@@ -1933,10 +2139,10 @@
              AND stay_status = #{stayStatus}
            </if>
            <if test="checkInDate != null">
-             AND check_in_date = #{checkInDate}
+             AND (check_out_date IS NULL OR check_out_date::date &gt;= #{checkInDate}::date)
            </if>
            <if test="checkOutDate != null">
-             AND check_out_date = #{checkOutDate}
+             AND (check_in_date IS NULL OR check_in_date::date &lt;= #{checkOutDate}::date)
            </if>
          ORDER BY check_in_date DESC NULLS LAST, order_no DESC
          LIMIT #{limit} OFFSET #{offset}

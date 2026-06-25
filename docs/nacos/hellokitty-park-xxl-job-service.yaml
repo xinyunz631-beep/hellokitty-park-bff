@@ -1,0 +1,25 @@
+# Copy this block into Nacos Data ID: hellokitty-park-xxl-job-service.yaml
+# Keep environment-specific service addresses and vendor method names in Nacos or environment variables.
+
+shenda:
+  inventory-sync:
+    # XXL-JOB Admin:
+    # JobHandler = shendaMallInventorySyncJobHandler
+    # Cron = 0 30 0 * * ?
+    # 用 thirdparty-service 调深大基础数据 METHOD，thirdparty_api_call_log 会记录最终 URL（含主机和端口）。
+    thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:HOTEL_ROOM_STOCK_QUERY}
+    connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
+    read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
+
+order:
+  auto-ticket-refund:
+    # XXL-JOB Admin:
+    # JobHandler = ticketNoShowAutoRefundJobHandler
+    # Cron = 0 0 2 * * ?
+    # 默认退款上一自然日未核销门票/快速通；补跑参数支持 targetDate=yyyy-MM-dd,limit=200。
+    order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
+    default-limit: ${ORDER_AUTO_TICKET_REFUND_LIMIT:200}
+    connect-timeout: ${ORDER_AUTO_TICKET_REFUND_CONNECT_TIMEOUT:3s}
+    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:60s}

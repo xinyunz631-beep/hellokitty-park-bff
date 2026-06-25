@@ -1,6 +1,7 @@
 package com.example.hellokitty.xxljob;
 
 import com.example.hellokitty.xxljob.config.HolidaySyncProperties;
+import com.example.hellokitty.xxljob.config.OrderAutoTicketRefundProperties;
 import com.example.hellokitty.xxljob.config.ShendaMallInventorySyncProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -14,6 +15,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @MapperScan("com.example.hellokitty.xxljob.mapper")
 @EnableConfigurationProperties({
         HolidaySyncProperties.class,
+        OrderAutoTicketRefundProperties.class,
         ShendaMallInventorySyncProperties.class
 })
 public class XxlJobApplication {

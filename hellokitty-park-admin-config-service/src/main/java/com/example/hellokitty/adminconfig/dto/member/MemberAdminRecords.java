@@ -80,6 +80,7 @@ public final class MemberAdminRecords {
             List<CardAsset> cardAssets,
             List<RightsCard> rightsCards,
             List<TransactionRecord> transactionRecords,
+            List<GrowthRecordView> growthRecords,
             List<LevelChangeRecord> levelChangeRecords,
             List<BenefitUsageRecord> benefitRecords,
             List<PointLedgerRecord> pointsRecords,

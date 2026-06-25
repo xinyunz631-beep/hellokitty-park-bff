@@ -89,6 +89,8 @@ public interface OrderClient extends ModuleStatusClient {
     ApiResponse<OrderPageResult<OrderView>> list(
             @RequestParam("userId") String userId,
             @RequestParam(value = "sceneType", required = false) String sceneType,
+            @RequestParam(value = "startAt", required = false) String startAt,
+            @RequestParam(value = "endAt", required = false) String endAt,
             @RequestParam("page") int page,
             @RequestParam("size") int size
     );

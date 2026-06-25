@@ -62,6 +62,10 @@ public class OrderAdminRepository {
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+    private static final int ORDER_LIST_DEFAULT_DAYS = 7;
+
+    private static final int ORDER_LIST_MAX_DAYS = 31;
+
     private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
     private static final Set<String> ORDER_STATUSES = Set.of(
@@ -127,7 +131,7 @@ public class OrderAdminRepository {
             int size
     ) {
         PageWindow window = pageWindow(page, size);
-        TimeWindow timeWindow = timeWindow(startAt, endAt);
+        TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
@@ -390,6 +394,20 @@ public class OrderAdminRepository {
         payload.put("updatedAt", formatTime(now));
         appendLog(payload, "traces", statusText, operator, remark, now);
         int affected = orderAdminMapper.updateLogistics(row.logisticsId(), status, statusText, trackingNumber, writeJson(payload), operator, now);
+        if (affected <= 0) {
+            orderAdminMapper.insertLogistics(
+                    row.logisticsId(),
+                    row.orderNo(),
+                    row.businessType(),
+                    trackingNumber,
+                    status,
+                    statusText,
+                    writeJson(payload),
+                    operator,
+                    now
+            );
+            affected = orderAdminMapper.updateLogistics(row.logisticsId(), status, statusText, trackingNumber, writeJson(payload), operator, now);
+        }
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_LOGISTICS_NOT_FOUND", "物流记录不存在");
         }
@@ -2196,6 +2214,34 @@ public class OrderAdminRepository {
         OffsetDateTime endExclusive = end == null ? null : end.plusMinutes(1);
         if (start != null && endExclusive != null && !start.isBefore(endExclusive)) {
             throw new BizException("ADMIN_ORDER_TIME_RANGE_INVALID", "开始时间不能晚于结束时间");
+        }
+        return new TimeWindow(start, end, endExclusive);
+    }
+
+    private TimeWindow orderListTimeWindow(String startAt, String endAt) {
+        TimeWindow parsed = timeWindow(startAt, endAt);
+        OffsetDateTime start = parsed.startAt();
+        OffsetDateTime end = parsed.endAt();
+        OffsetDateTime endExclusive = parsed.endExclusive();
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE).withSecond(0).withNano(0);
+
+        if (start == null && endExclusive == null) {
+            end = now;
+            endExclusive = now.plusMinutes(1);
+            start = now.minusDays(ORDER_LIST_DEFAULT_DAYS);
+        } else if (start == null) {
+            start = end.minusDays(ORDER_LIST_DEFAULT_DAYS);
+        } else if (endExclusive == null) {
+            end = start.plusDays(ORDER_LIST_DEFAULT_DAYS);
+            endExclusive = end.plusMinutes(1);
+        }
+
+        OffsetDateTime maxEndExclusive = start.plusDays(ORDER_LIST_MAX_DAYS).plusMinutes(1);
+        if (endExclusive.isAfter(maxEndExclusive)) {
+            throw new BizException(
+                    "ADMIN_ORDER_TIME_RANGE_TOO_LARGE",
+                    "订单列表查询时间跨度不能超过 31 天；如需查询更早订单，请缩小时间范围或使用订单号详情查询"
+            );
         }
         return new TimeWindow(start, end, endExclusive);
     }
