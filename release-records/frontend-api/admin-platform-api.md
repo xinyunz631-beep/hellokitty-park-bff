@@ -135,7 +135,7 @@
 | 账号权限管理 | 角色管理 | `ACCESS_ROLE` | `ACCESS_ROLE_CREATE`、`ACCESS_ROLE_EDIT`、`ACCESS_ROLE_DELETE` | `API_ADMIN_ACCESS_ROLE_READ`、`API_ADMIN_ACCESS_ROLE_WRITE`、`API_ADMIN_ACCESS_ROLE_DELETE` |
 | 账号权限管理 | 权限资源 | `ACCESS_PERMISSION` | `ACCESS_PERMISSION_CREATE`、`ACCESS_PERMISSION_EDIT`、`ACCESS_PERMISSION_DELETE` | `API_ADMIN_ACCESS_PERMISSION_READ`、`API_ADMIN_ACCESS_PERMISSION_WRITE`、`API_ADMIN_ACCESS_PERMISSION_DELETE` |
 | 账号权限管理 | 后台治理 | `ACCESS_GOVERNANCE` | `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` | `API_ADMIN_ACCESS_GOVERNANCE_READ`、`API_ADMIN_ACCESS_AUDIT_READ` |
-| 系统设置 | 通用系统配置 | `SYSTEM_CONFIG` | `SYSTEM_CONFIG_EDIT` | `API_ADMIN_SYSTEM_CONFIG_READ`、`API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE` |
+| 系统设置 | 通用系统配置 | `SYSTEM_CONFIG` | `SYSTEM_CONFIG_EDIT` | `API_ADMIN_SYSTEM_CONFIG_READ`、`API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE`、`API_ADMIN_CONSTANT_READ`、`API_ADMIN_CONSTANT_CREATE`、`API_ADMIN_CONSTANT_UPDATE`、`API_ADMIN_CONSTANT_DELETE`、`API_ADMIN_EXPORT_CENTER_READ`、`API_ADMIN_EXPORT_CENTER_RETRY` |
 
 一级菜单编码：`DASHBOARD`、`CONTENT`、`TICKET`、`MALL`、`MARKETING`、`HOTEL`、`MEMBER`、`ORDER_CENTER`、`ANALYTICS`、`CRM`、`PROMOTION`、`ACCESS`。`SUPER_ADMIN` 默认拥有全部启用权限资源。
 
@@ -339,6 +339,20 @@
 | 系统设置 | GET | `/api/admin-config/system/configs` | query `keyword?`, `kind?`, `status?`, `page=1`, `size=20` | `AdminAccessPageResponse<SystemConfigRecord>` | 分页查询系统设置配置 |
 | 系统设置 | POST | `/api/admin-config/system/configs` | `SystemConfigPayload` | `SystemConfigRecord` | 新增系统设置配置，保存完整前端字段快照 |
 | 系统设置 | PUT | `/api/admin-config/system/configs/{id}` | `SystemConfigPayload` | `SystemConfigRecord` | 编辑系统设置配置，`id` 为 `configId` |
+| 全局常量 | GET | `/api/admin-config/constants/groups` | query `keyword?`, `bizDomain?`, `sceneCode?`, `configType?`, `status?`, `page=1`, `size=20` | `PageResult<AdminConstantGroup>` | 分页查询全局常量分组 |
+| 全局常量 | POST | `/api/admin-config/constants/groups` | `AdminConstantGroupPayload` | `AdminConstantGroup` | 新增全局常量分组，`groupCode` 全局唯一 |
+| 全局常量 | PUT | `/api/admin-config/constants/groups/{groupId}` | `AdminConstantGroupPayload` | `AdminConstantGroup` | 编辑全局常量分组 |
+| 全局常量 | DELETE | `/api/admin-config/constants/groups/{groupId}` | 无 | `{ groupId, deleted }` | 删除未被引用且允许删除的非系统内置分组 |
+| 全局常量 | GET | `/api/admin-config/constants/items` | query `groupId?`, `groupCode?`, `keyword?`, `status?`, `includeDisabled=false`, `page=1`, `size=20` | `PageResult<AdminConstantItem>` | 分页查询常量项，默认只返回启用项 |
+| 全局常量 | POST | `/api/admin-config/constants/items` | `AdminConstantItemPayload` | `AdminConstantItem` | 新增常量项，同一分组内 `itemCode` 唯一 |
+| 全局常量 | PUT | `/api/admin-config/constants/items/{itemId}` | `AdminConstantItemPayload` | `AdminConstantItem` | 编辑常量项；系统内置或已引用项限制编码和值变更 |
+| 全局常量 | DELETE | `/api/admin-config/constants/items/{itemId}` | 无 | `{ itemId, deleted }` | 删除未被引用且非系统内置的常量项 |
+| 全局常量 | GET | `/api/admin-config/constants/resolve` | query `groupCode?`, `groupCodes?`, `sceneCode?`, `includeDisabled=false` | `{ groups, groupMap, items?, resolvedAt }` | 按分组或场景解析业务可用常量项 |
+| 全局常量 | POST | `/api/admin-config/constants/resolve-references` | `{ references: AdminConstantReference[] }` | `{ references, resolvedAt }` | 批量解析业务常量引用；禁用或缺失时返回历史快照 |
+| 全局常量 | GET | `/api/admin-config/constants/items/{itemId}/references` | path `itemId` | `PageResult<AdminConstantReference>` | 查询常量项当前业务引用 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/tasks` | query `keyword?`, `bizDomain?`, `exportObject?`, `status?`, `createdStartAt?`, `createdEndAt?`, `page=1`, `size=20` | `PageResult<AdminExportTask>` | 聚合会员、营销券、三方券导出任务；订单财务导出不进入该中心 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/tasks/{taskId}/download` | path `taskId` | `{ taskId, downloadUrl, ... }` | 仅 finished 且文件存在时返回下载地址 |
+| 导出下载中心 | POST | `/api/admin-config/export-center/tasks/{taskId}/retry` | path `taskId` | `AdminExportTask` | 仅 failed 任务允许置回 queued |
 
 字段和行为：
 
@@ -346,6 +360,11 @@
 - 后端用索引列保存 `configId/configCode/title/kind/bizDomain/status/ownerTeam/ownerName/summary/sortOrder/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`，并用 JSONB 保存完整 `SystemConfigRecord` 差异字段。
 - `keyword` 支持匹配标题、编码、团队、负责人、摘要和完整 JSONB 快照。
 - 新增和编辑需要 `API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE`；查询需要 `API_ADMIN_SYSTEM_CONFIG_READ`。
+- 全局常量中心需要 `API_ADMIN_CONSTANT_READ/CREATE/UPDATE/DELETE`；系统内置分组和常量项默认不可删除，被业务引用的分组/常量项不可删除，系统内置或已引用常量项不可修改 `itemCode/value`。
+- 全局常量初始化种子包含 `ticket.productTag`、`ticket.entryAddress`、`ticket.servicePhone`、`ticket.posTerminal`、`ticket.gateDevice`，用于票务商品标签、入园地址、客服电话、POS 终端和闸机设备候选项。
+- 导出下载中心需要 `API_ADMIN_EXPORT_CENTER_READ/RETRY`；只聚合 `admin_member_export_task`、`admin_marketing_coupon_export_task`、`admin_third_party_coupon_export_task`，明确排除订单对账/财务导出任务。
+- 导出任务稳定业务错误码：`ADMIN_EXPORT_TASK_NOT_FOUND`、`ADMIN_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_EXPORT_TASK_FAILED`、`ADMIN_EXPORT_TASK_EXPIRED`、`ADMIN_EXPORT_TASK_RETRY_STATUS_INVALID`、`ADMIN_EXPORT_TASK_QUERY_TIME_INVALID`。
+- 全局常量稳定业务错误码：`ADMIN_CONSTANT_GROUP_CODE_DUPLICATED`、`ADMIN_CONSTANT_GROUP_NOT_FOUND`、`ADMIN_CONSTANT_GROUP_BUILT_IN_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_GROUP_REFERENCED_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_CODE_DUPLICATED`、`ADMIN_CONSTANT_ITEM_NOT_FOUND`、`ADMIN_CONSTANT_ITEM_BUILT_IN_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_REFERENCED_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_VALUE_CHANGE_FORBIDDEN`、`ADMIN_CONSTANT_RESOLVE_PARAM_REQUIRED`。
 - UAT 已发布 `admin-config`，`V21__create_admin_system_config.sql` 表和权限数据已补执行；匿名列表返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态列表返回 `200 OK`。本次只做无写入验证，验证后 `admin_system_config` 行数仍为 `0`。
 - 本次补入首批 11 类系统设置样例数据后，UAT 列表将不再全部为空：`notifications`、`dictionaries`、`messageTemplates`、`messageChannels`、`messageRecords`、`eventTopics`、`eventScenes`、`events`、`tasks`、`integrations`、`exports` 各 1 条。
 
