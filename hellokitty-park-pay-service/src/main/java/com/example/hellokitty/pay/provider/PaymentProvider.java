@@ -30,6 +30,11 @@ public interface PaymentProvider {
     ChannelRefundResult refund(PaymentRecord record, RefundRequest request);
 
     /**
+     * 主动向渠道查询退款状态。
+     */
+    ChannelRefundResult queryRefund(PaymentRecord record, String refundNo);
+
+    /**
      * 解析并验签支付渠道回调。
      */
     PaymentCallbackResult parseCallback(HttpServletRequest request, String rawBody, Map<String, String> formParams);

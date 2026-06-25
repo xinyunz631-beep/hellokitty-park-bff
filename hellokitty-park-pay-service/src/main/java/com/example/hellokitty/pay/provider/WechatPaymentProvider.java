@@ -22,6 +22,7 @@ import com.wechat.pay.java.service.payments.model.Transaction;
 import com.wechat.pay.java.service.refund.RefundService;
 import com.wechat.pay.java.service.refund.model.AmountReq;
 import com.wechat.pay.java.service.refund.model.CreateRequest;
+import com.wechat.pay.java.service.refund.model.QueryByOutRefundNoRequest;
 import com.wechat.pay.java.service.refund.model.Refund;
 import com.wechat.pay.java.service.refund.model.Status;
 import jakarta.servlet.http.HttpServletRequest;
@@ -137,6 +138,33 @@ public class WechatPaymentProvider implements PaymentProvider {
                 .config(wechatConfig(wechat))
                 .build()
                 .create(createRequest);
+        return new ChannelRefundResult(
+                response.getRefundId(),
+                response.getOutRefundNo(),
+                refundStatus(response.getStatus()),
+                parseWechatTime(response.getSuccessTime()),
+                refundPayload(response),
+                false
+        );
+    }
+
+    @Override
+    public ChannelRefundResult queryRefund(PaymentRecord record, String refundNo) {
+        if (useMock()) {
+            return mockRefund(new RefundRequest(refundNo, record.getOrderNo(), record.getPayNo(), record.getAmountCent(), "QUERY"));
+        }
+
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
+        assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
+        log.info("wechat.refund.query sceneType={} mchId={} payNo={} refundNo={}",
+                record.getSceneType(), wechat.getMchId(), record.getPayNo(), refundNo);
+
+        QueryByOutRefundNoRequest queryRequest = new QueryByOutRefundNoRequest();
+        queryRequest.setOutRefundNo(refundNo);
+        Refund response = new RefundService.Builder()
+                .config(wechatConfig(wechat))
+                .build()
+                .queryByOutRefundNo(queryRequest);
         return new ChannelRefundResult(
                 response.getRefundId(),
                 response.getOutRefundNo(),

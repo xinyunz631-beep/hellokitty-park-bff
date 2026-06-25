@@ -41,6 +41,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -149,9 +150,8 @@ public class PayService {
                 .eq(PaymentRefundRecord::getPayRefundNo, refund.getPayRefundNo())
                 .set(PaymentRefundRecord::getRefundStatus, refundStatus)
                 .setSql("response_payload = {0}::jsonb", toJson(responsePayload))
-                .set(PaymentRefundRecord::getRefundedAt, channelRefund.refundedAt() == null
-                        ? OffsetDateTime.now()
-                        : channelRefund.refundedAt())
+                .set(PaymentRefundRecord::getRefundedAt,
+                        refundSucceeded(refundStatus) ? firstTime(channelRefund.refundedAt(), OffsetDateTime.now()) : null)
                 .setSql("updated_at = CURRENT_TIMESTAMP")
                 .setSql("version = version + 1"));
         PaymentRefundRecord refreshed = findRefundByRefundNo(request.refundNo());
@@ -182,6 +182,95 @@ public class PayService {
                 refreshed.getRefundedAt(),
                 refundResponsePayload(refreshed, false, channelRefund)
         );
+    }
+
+    /**
+     * 主动查询渠道退款状态，并同步本地退款流水。
+     */
+    @Transactional
+    public RefundResponse queryRefund(String refundNo) {
+        long startedAtNanos = System.nanoTime();
+        PaymentRefundRecord refund = findRefundByRefundNo(refundNo);
+        if (refund == null) {
+            throw new BizException("PAY_REFUND_NOT_FOUND", "支付退款流水不存在");
+        }
+        if (refundTerminal(refund.getRefundStatus())) {
+            paymentOperationLogService.record(
+                    refund.getPayNo(),
+                    refund.getOrderNo(),
+                    refund.getChannel(),
+                    PaymentOperationType.REFUND,
+                    PaymentOperationStatus.IGNORED,
+                    PaymentStatus.PAID,
+                    refund.getPayRefundNo(),
+                    refund.getAmountCent(),
+                    null,
+                    toJson(refundResponsePayload(refund, true)),
+                    null,
+                    startedAtNanos
+            );
+            return toRefundResponse(refund, true);
+        }
+
+        PaymentRecord payment = findByPayNo(refund.getPayNo());
+        attachSceneType(payment);
+        ChannelRefundResult channelRefund = null;
+        try {
+            channelRefund = providerRouter.get(refund.getChannel()).queryRefund(payment, refund.getRefundNo());
+            String refundStatus = normalizeRefundStatus(channelRefund.refundStatus());
+            refund.setRefundStatus(refundStatus);
+            Map<String, Object> responsePayload = refundResponsePayload(refund, false, channelRefund);
+            paymentRefundMapper.update(null, new LambdaUpdateWrapper<PaymentRefundRecord>()
+                    .eq(PaymentRefundRecord::getPayRefundNo, refund.getPayRefundNo())
+                    .set(PaymentRefundRecord::getRefundStatus, refundStatus)
+                    .setSql("response_payload = {0}::jsonb", toJson(responsePayload))
+                    .set(PaymentRefundRecord::getRefundedAt,
+                            refundSucceeded(refundStatus) ? firstTime(channelRefund.refundedAt(), OffsetDateTime.now()) : null)
+                    .setSql("updated_at = CURRENT_TIMESTAMP")
+                    .setSql("version = version + 1"));
+            PaymentRefundRecord refreshed = findRefundByRefundNo(refundNo);
+            paymentOperationLogService.record(
+                    refreshed.getPayNo(),
+                    refreshed.getOrderNo(),
+                    refreshed.getChannel(),
+                    PaymentOperationType.REFUND,
+                    PaymentOperationStatus.SUCCESS,
+                    PaymentStatus.PAID,
+                    firstText(channelRefund.channelRefundNo(), refreshed.getPayRefundNo()),
+                    refreshed.getAmountCent(),
+                    null,
+                    toJson(refundResponsePayload(refreshed, false, channelRefund)),
+                    null,
+                    startedAtNanos
+            );
+            return new RefundResponse(
+                    refreshed.getPayRefundNo(),
+                    refreshed.getRefundNo(),
+                    refreshed.getOrderNo(),
+                    refreshed.getPayNo(),
+                    refreshed.getChannel(),
+                    refreshed.getAmountCent(),
+                    refreshed.getRefundStatus(),
+                    refreshed.getRefundedAt(),
+                    refundResponsePayload(refreshed, false, channelRefund)
+            );
+        } catch (RuntimeException exception) {
+            paymentOperationLogService.record(
+                    refund.getPayNo(),
+                    refund.getOrderNo(),
+                    refund.getChannel(),
+                    PaymentOperationType.REFUND,
+                    PaymentOperationStatus.FAILED,
+                    PaymentStatus.PAID,
+                    channelRefund == null ? refund.getPayRefundNo() : channelRefund.channelRefundNo(),
+                    refund.getAmountCent(),
+                    null,
+                    channelRefund == null ? toJson(errorPayload(exception)) : toJson(refundResponsePayload(refund, false, channelRefund)),
+                    exception,
+                    startedAtNanos
+            );
+            throw exception;
+        }
     }
 
     /**
@@ -835,6 +924,19 @@ public class PayService {
             return "PROCESSING";
         }
         return refundStatus.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private boolean refundSucceeded(String refundStatus) {
+        return "SUCCESS".equalsIgnoreCase(refundStatus) || "SUCCEEDED".equalsIgnoreCase(refundStatus);
+    }
+
+    private boolean refundTerminal(String refundStatus) {
+        String normalized = normalizeRefundStatus(refundStatus);
+        return refundSucceeded(normalized) || List.of("FAILED", "REJECTED", "CLOSED", "ABNORMAL").contains(normalized);
+    }
+
+    private OffsetDateTime firstTime(OffsetDateTime candidate, OffsetDateTime fallback) {
+        return candidate == null ? fallback : candidate;
     }
 
     private String firstText(String candidate, String fallback) {

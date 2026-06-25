@@ -77,6 +77,13 @@ public class PayController {
         return ApiResponse.ok(payService.refund(request));
     }
 
+    @GetMapping("/refunds/{refundNo}")
+    @Operation(summary = "查询支付退款", description = "主动查询渠道退款状态，并同步本地支付退款流水。")
+    public ApiResponse<RefundResponse> queryRefund(@PathVariable String refundNo) {
+        log.info("pay.refund.query refundNo={}", refundNo);
+        return ApiResponse.ok(payService.queryRefund(refundNo));
+    }
+
     /**
      * 主动查询支付状态，必要时同步渠道已支付结果。
      */
