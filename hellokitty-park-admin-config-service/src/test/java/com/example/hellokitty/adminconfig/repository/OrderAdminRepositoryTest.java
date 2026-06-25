@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.repository;
 
+import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
@@ -32,8 +33,11 @@ class OrderAdminRepositoryTest {
 
     private final OrderAdminMapper mapper = mock(OrderAdminMapper.class);
 
+    private final AdminOrderClient orderClient = mock(AdminOrderClient.class);
+
     private final OrderAdminRepository repository = new OrderAdminRepository(
             mapper,
+            orderClient,
             new ObjectMapper()
     );
 
