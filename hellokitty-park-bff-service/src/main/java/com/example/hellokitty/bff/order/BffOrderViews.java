@@ -52,6 +52,7 @@ public final class BffOrderViews {
                 sanitizedView.context(),
                 sanitizedView.items(),
                 sanitizedView.ticketVouchers(),
+                sanitizedView.annualCards(),
                 sanitizedView.paidAt(),
                 sanitizedView.payExpireAt(),
                 sanitizedView.createdAt(),

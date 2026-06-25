@@ -36,6 +36,7 @@ public record BffOrderView(
         Map<String, String> context,
         List<OrderItemView> items,
         List<Map<String, Object>> ticketVouchers,
+        List<Map<String, Object>> annualCards,
         OffsetDateTime paidAt,
         OffsetDateTime payExpireAt,
         OffsetDateTime createdAt,

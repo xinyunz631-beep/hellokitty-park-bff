@@ -206,6 +206,8 @@ public interface OrderLifecycleMapper {
             @Param("vendor") String vendor
     );
 
+    List<AnnualCardAssetRow> findAnnualCardsByOrder(@Param("orderNo") String orderNo);
+
     RefundRow findLatestRefund(@Param("orderNo") String orderNo);
 
     StatusEventRow findLatestRelevantStatusEvent(@Param("orderNo") String orderNo);
@@ -387,6 +389,27 @@ public interface OrderLifecycleMapper {
             String voucherCode,
             String voucherPayload,
             String errorMessage
+    ) {
+    }
+
+    record AnnualCardAssetRow(
+            String cardId,
+            String cardNo,
+            String orderNo,
+            String orderItemNo,
+            String productCode,
+            String productName,
+            String skuId,
+            String skuName,
+            String status,
+            String holderName,
+            String holderMobile,
+            String holderIdCardMasked,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            OffsetDateTime activatedAt,
+            String entryMethods,
+            String usageInstructionHtml
     ) {
     }
 

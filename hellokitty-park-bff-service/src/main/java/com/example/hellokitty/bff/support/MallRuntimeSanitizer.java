@@ -167,6 +167,7 @@ public final class MallRuntimeSanitizer {
                 sanitizeStringMap(view.context()),
                 sanitizeOrderItems(view.items()),
                 view.ticketVouchers(),
+                view.annualCards(),
                 view.paidAt(),
                 view.payExpireAt(),
                 view.createdAt(),

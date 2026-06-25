@@ -236,9 +236,9 @@ X-Body-Sha256
 | K 币 | GET | `/api/bff/member/kcoin/balance` | 登录 | 无 | `Map<String,Object>` | 查询当前 token 用户 K 币余额；响应不返回 `memberNo/memberId/openId/externalUserId/phone` |
 | K 币 | GET | `/api/bff/member/kcoin/ledgers` | 登录 | query `page?`, `pageSize?`, `bizType?` | `PageResult<Map<String,Object>>` | 查询当前 token 用户 K 币流水 |
 | K 币 | POST | `/api/bff/member/kcoin/exchanges` | 登录+签名 | `{ "itemNo": "...", "quantity": 1, "idempotencyKey": "..." }` | `Map<String,Object>` | K 币兑换成功后扣减余额并返回 `couponNos`；同一 `couponNo` 同步进入 `/api/bff/member/coupons`；下游 member-service 业务错误会透传稳定 `code/message`，不再统一包装成 BFF `INTERNAL_ERROR`；2026-06-19 起该接口只锁定 `itemType=EXCHANGE` 的兑换商品，`COUPON` 域入口不再被误当成 K 币兑换商品消费 |
-| 订单 | POST | `/api/bff/orders/confirm` | 登录 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算，并通过 promotion quote 按商品/SKU/日期目标规则校验已选券 |
-| 订单 | POST | `/api/bff/orders` | 登录 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
-| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，BFF 会保留原始大小写透传给 pay-service，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
+| 订单 | POST | `/api/bff/orders/confirm` | 登录+签名 | `OrderUnifiedRequest` | `OrderConfirmResponse` | 统一确认单；酒店、商城、票务基于后台库存/价格重新试算，并通过 promotion quote 按商品/SKU/日期目标规则校验已选券 |
+| 订单 | POST | `/api/bff/orders` | 登录+签名 | `OrderUnifiedRequest` | `BffOrderCreateResponse` | 统一创建订单；订单号按业务前缀 `TKT/MAL/HTL` 区分；门票订单创建后保持待支付，前端需继续调用 `/pay` |
+| 订单 | POST | `/api/bff/orders/{orderNo}/pay` | 登录+签名 | `OrderPaymentRequest?` | `BffOrderPaymentResponse` | 为已创建订单发起预支付；门票、商城、酒店均走 pay-service；支持显式传当前运行小程序 `appId`，BFF 会保留原始大小写透传给 pay-service，避免微信 JSAPI 预下单串到错误主体；订单非 `PENDING_PAYMENT/PAYING` 时返回 `ORDER_PAYMENT_NOT_ALLOWED` |
 | 订单 | POST | `/api/bff/orders/{orderNo}/cancel` | 登录+签名 | `OrderCancelRequest?` | `OrderOperationResponse` | 取消未支付订单，释放库存锁和优惠券锁 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/refunds` | 登录+签名 | `OrderRefundRequest?` | `OrderOperationResponse` | 发起订单退款；票务订单同步智游宝退票，退款号优先使用本地子票号或智游宝回传的 `scenicThirdCode/subOrderCode`，最后才兜底父订单号；票务退款不调用深大；优惠券不由前端核销 |
 | 订单 | POST | `/api/bff/orders/{orderNo}/confirm-receive` | 登录 | `OrderConfirmReceiveRequest?` | `OrderConfirmReceiveResponse` | 商城订单会员确认收货；该 `POST` 走登录态免签名白名单，成功后推进到 `COMPLETED/FULFILLED/PENDING_REVIEW` |
@@ -246,7 +246,7 @@ X-Body-Sha256
 | 订单 | GET | `/api/bff/orders` | 登录 | query `sceneType=TICKET/MALL/HOTEL/ALL` | `List<BffOrderView>` | 我的订单列表；响应不返回 `userId`；`sceneType=ALL` 聚合票务、商城、酒店三业态并按创建时间倒序；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`PENDING_PAYMENT/PAYING` 且创建超过 30 分钟的未支付订单不再返回，小程序待付款 Tab 无需额外展示这些超时单 |
 | 订单 | GET | `/api/bff/orders/page` | 登录 | query `sceneType?=ALL`, `status?=all/pendingPay/pendingReceive/pendingReview/aftersale/订单状态`, `page/current?`, `size/pageSize?` | `BffOrderPageResponse` | 订单中心全量分页清单；响应包含 `list/items/total/page/current/size/pageSize/statusCounts/tabCounts/sceneCounts/tabs`，其中 `tabs[]` 返回 `key/text/count`，便于前端直接渲染全部、待付款、待使用、待评价、退款/售后；`items[].attributes` 会带 `imageUrl/imageSrc/mainImageUrl`；`status=aftersale` 覆盖退款中、部分退款、已退款、售后中、已取消、已关闭订单 |
 | 订单 | GET | `/api/bff/orders/status-counts` | 登录 | query `sceneType?=ALL` | `BffOrderStatusCountsResponse` | 订单中心轻量状态计数；响应包含 `total/statusCounts/tabCounts/sceneCounts/tabs`；计数复用订单列表同一数据源和超时未支付过滤口径，`tabCounts.aftersale` 与 `/page?status=aftersale` 同口径包含已取消/已关闭订单 |
-| 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；智游宝票务订单按购买数量返回 `ticketVouchers[]`，数量 2 会返回 2 条独立票码/二维码；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码 |
+| 订单 | GET | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 登录 | path `orderNo` | `BffOrderView` | 订单详情；`/detail` 为前端兼容别名，响应不返回 `userId`；智游宝票务订单按购买数量返回 `ticketVouchers[]`，数量 2 会返回 2 条独立票码/二维码；快速通自产码订单支付成功后直接从本地履约返回 `ticketVouchers[].ticketCode/voucherCode/qrCodePayload/codeImage`，不调用智游宝取码；年卡票务订单返回已创建的 `annualCards[]` 年卡资产摘要 |
 | 订单 | GET | `/api/bff/orders/{orderNo}/status-snapshot` | 登录 | path `orderNo` | `OrderStatusSnapshotView` | 订单详情页轻量轮询快照；返回支付、履约、售后、物流、评价状态和 `version`，前端据此判断是否需要重刷完整详情 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/types` | 登录 | path `orderNo` | `AftersaleTypeData` | 返回商城订单售后类型页需要的结构化数据 |
 | 订单售后 | GET | `/api/bff/orders/{orderNo}/aftersales/draft` | 登录 | path `orderNo`, query `typeText?` | `AftersaleDraftData` | 返回商城订单售后申请页草稿数据 |
@@ -256,7 +256,7 @@ X-Body-Sha256
 | 订单物流 | GET | `/api/bff/orders/{orderNo}/logistics` | 登录 | path `orderNo` | `LogisticsData` | 返回商城订单物流详情页所需的结构化数据 |
 | 订单评价 | GET | `/api/bff/orders/reviews/draft` | 登录 | query `orderNo`, `itemId?` | `ReviewDraftData` | 返回商城订单评价草稿，只包含当前 token 用户可评价的真实订单商品 |
 | 订单评价 | POST | `/api/bff/orders/reviews` | 登录+签名 | `CreateOrderReviewRequest` | `CreateOrderReviewResponse` | 提交商城订单评价，写入后台审核表并进入待审核状态 |
-| 支付 | POST | `/api/bff/pay/prepay` | 登录 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识 |
+| 支付 | POST | `/api/bff/pay/prepay` | 登录+签名 | JSON Map，不传 `userUuid/channelOpenId/payerId` | `Map<String,Object>` | 创建预支付单；BFF 内部注入渠道用户标识；新订单链路优先使用 `/api/bff/orders/{orderNo}/pay` |
 | 支付 | GET | `/api/bff/pay/payments/{payNo}` | 登录 | path `payNo` | `Map<String,Object>` | 主动查询支付状态；pay-service 校验支付流水属于当前 token 用户 |
 
 ### 调度触发
@@ -595,9 +595,10 @@ X-Body-Sha256
 | `BffHotelRoomView` | `roomTypeId`、`hotelId`、`kind`、`inventoryType`、`titleTemplate`、`subtitleTemplate`、`imageUrl`、`galleryImages`、`floorText`、`areaText`、`bedText`、`breakfastText`、`baseAdultCount`、`baseChildCount`、`maxAdultCount`、`maxChildCount`、`capacityText`、`includeText`、`facilityTags`、`filterKeys`、`sortOrder`、`ratePlans` |
 | `BffHotelInventoryDayView` | `inventoryId`、`hotelId`、`hotelName`、`roomTypeId`、`roomTypeTitle`、`ratePlanId`、`ratePlanTitle`、`date`、`price`、`marketPrice`、`totalStock`、`soldStock`、`lockedStock`、`availableStock`、`safetyStock`、`saleStatus`、`stopSell`、`closedToArrival`、`closedToDeparture`、`minLos`、`maxLos`、`restrictionReason` |
 | `BffHotelDetailResponse` | `profile` 为 `BffHotelProfileView`；`rooms` 为 `List<BffHotelRoomView>` |
-| `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`payNo`、`paymentStatus`、`selectedCouponNos`、`appliedCouponNos`、`lockedCouponNos`、`releasedCouponNos`、`refundReturnedCouponNos`、`rejectedCoupons[]`、`items`、`ticketVouchers`、`paidAt`、`payExpireAt`、`createdAt`；不包含 `userId` |
+| `BffOrderView` | `orderNo`、`sceneType`、`orderStatus`、`paymentChannel`、`channel`、`originalAmountCent`、`discountAmountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionSnapshotNo`、`payNo`、`paymentStatus`、`selectedCouponNos`、`appliedCouponNos`、`lockedCouponNos`、`releasedCouponNos`、`refundReturnedCouponNos`、`rejectedCoupons[]`、`items`、`ticketVouchers`、`annualCards`、`paidAt`、`payExpireAt`、`createdAt`；不包含 `userId` |
 | `BffOrderView.items[]` | 每项包含 `lineNo/itemId/itemType/itemName/categoryId/brandId/unitPriceCent/quantity/amountCent/attributes`；`attributes.imageUrl`、`attributes.imageSrc`、`attributes.mainImageUrl` 均为订单商品展示图，票务取票种首张封面，商城取 SKU 图优先再取商品主图，酒店取房型图优先再取房型图库首图；历史订单快照缺图时后端会按当前后台配置动态回填 |
 | `ticketVouchers[]` | 仅票务订单有值；智游宝票按单张票返回数组项，购买数量 2 时返回 2 条；字段含 `source=ZHIYOUBAO`、`orderCode`、`subOrderCode`、`ticketCode`、`voucherCode`、`codeImage`、`qrImage`、`qrCodeUrl`、`ticketStatus`、`usedNum`、`totalNum`、`rawFields`。二维码/票码只来自智游宝出票、二维码查询或订单状态回调；智游宝二维码查询字段 `img` 会映射到既有 `codeImage/qrImage`，`rawFields.img` 仅用于排查 |
+| `annualCards[]` | 仅年卡票务订单有值；字段含 `cardId`、`cardNo`、`orderNo`、`orderItemNo`、`productCode`、`productName`、`skuId`、`skuName`、`status`、`statusText`、`holderName`、`holderMobileMasked`、`holderIdCardMasked`、`validFrom`、`validTo`、`activatedAt`、`entryMethods`、`usageInstructionHtml`；手机号和证件号只返回脱敏展示值 |
 | `OrderStatusSnapshotView` | `orderNo`、`sceneType`、`orderStatus`、`paymentStatus`、`fulfillmentStatus`、`refundStatus`、`aftersaleStatus`、`logisticsStatus`、`reviewStatus`、`payNo`、`version`、`updatedAt`、`ticketVoucherVersion`、`ticketVouchersSummary[]` |
 | `OrderSceneType` | 枚举值：`TICKET` 票务订单、`MALL` 商城订单、`HOTEL` 酒店订单 |
 | `OrderConfirmResponse` | `sceneType`、`channel`、`paymentChannel`、`items`、`originalAmountCent`、`freightAmountCent`、`discountAmountCent`、`freightDiscountCent`、`payableAmountCent`、`quoteSnapshotNo`、`promotionQuote`、`context`、`warnings`、`confirmedAt` |
@@ -618,7 +619,7 @@ X-Body-Sha256
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
 
-除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 默认同时需要签名。当前免签名例外是 `POST /api/bff/files/images`、`POST /api/bff/orders/confirm`、`POST /api/bff/orders`、`POST /api/bff/orders/{orderNo}/pay`、`POST /api/bff/orders/{orderNo}/confirm-receive` 和 `POST /api/bff/tickets/products/calendar-batch`。
+除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 默认同时需要签名。当前免签名例外是 `POST /api/bff/files/images`、`POST /api/bff/orders/{orderNo}/confirm-receive` 和 `POST /api/bff/tickets/products/calendar-batch`。
 
 小程序酒店读取规则：
 

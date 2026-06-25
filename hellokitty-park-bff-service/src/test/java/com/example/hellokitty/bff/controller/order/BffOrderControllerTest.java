@@ -468,9 +468,9 @@ class BffOrderControllerTest {
                 Instant.parse("2026-06-20T15:00:00Z")
         );
         OrderView order = new OrderView(
-                "MAL20260620150000ABCDEF01",
+                "TKT20260620150000ABCDEF01",
                 "external-user-1",
-                "MALL",
+                "TICKET",
                 "REFUNDING",
                 "WECHAT",
                 "WECHAT",
@@ -490,6 +490,10 @@ class BffOrderControllerTest {
                 Map.of(),
                 List.of(),
                 List.of(),
+                List.of(Map.<String, Object>of(
+                        "cardId", "AC202606250001",
+                        "status", "PENDING_ACTIVATION"
+                )),
                 OffsetDateTime.parse("2026-06-20T15:05:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:30:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
@@ -502,12 +506,12 @@ class BffOrderControllerTest {
                 List.of("CP-RET-001"),
                 List.of(new OrderRejectedCouponView("CP-PEND-001", "退款返还待人工审核", "退款返还待人工审核", "pendingReview"))
         );
-        when(orderClient.detail("MAL20260620150000ABCDEF01", "external-user-1"))
+        when(orderClient.detail("TKT20260620150000ABCDEF01", "external-user-1"))
                 .thenReturn(ApiResponse.ok(order));
-        when(promotionClient.orderCouponFacts("external-user-1", "MAL20260620150000ABCDEF01", "promotion-1"))
+        when(promotionClient.orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1"))
                 .thenReturn(ApiResponse.ok(facts));
 
-        ApiResponse<BffOrderView> response = controller.detail(user, "MAL20260620150000ABCDEF01");
+        ApiResponse<BffOrderView> response = controller.detail(user, "TKT20260620150000ABCDEF01");
 
         assertThat(response.success()).isTrue();
         assertThat(response.data().appliedCouponNos()).containsExactly("CP-SEL-001");
@@ -515,7 +519,10 @@ class BffOrderControllerTest {
         assertThat(response.data().rejectedCoupons())
                 .extracting(BffOrderRejectedCouponView::couponNo, BffOrderRejectedCouponView::status)
                 .containsExactly(tuple("CP-PEND-001", "pendingReview"));
-        verify(promotionClient).orderCouponFacts("external-user-1", "MAL20260620150000ABCDEF01", "promotion-1");
+        assertThat(response.data().annualCards())
+                .extracting(card -> card.get("cardId"))
+                .containsExactly("AC202606250001");
+        verify(promotionClient).orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1");
     }
 
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
@@ -550,6 +557,7 @@ class BffOrderControllerTest {
                 "13800000000",
                 null,
                 Map.of(),
+                List.of(),
                 List.of(),
                 List.of(),
                 null,

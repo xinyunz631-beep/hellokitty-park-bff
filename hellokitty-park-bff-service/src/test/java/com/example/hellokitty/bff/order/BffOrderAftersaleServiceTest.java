@@ -158,6 +158,7 @@ class BffOrderAftersaleServiceTest {
                         Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
                 )),
                 List.of(),
+                List.of(),
                 OffsetDateTime.parse("2026-06-24T16:27:13+08:00"),
                 OffsetDateTime.parse("2026-06-24T16:57:13+08:00"),
                 OffsetDateTime.parse("2026-06-24T16:27:13+08:00"),
@@ -228,6 +229,7 @@ class BffOrderAftersaleServiceTest {
                                 "transactionName", "SEND_CODE_RES"
                         )
                 )),
+                List.of(),
                 OffsetDateTime.parse("2026-06-24T19:29:58+08:00"),
                 OffsetDateTime.parse("2026-06-24T19:59:47+08:00"),
                 OffsetDateTime.parse("2026-06-24T19:29:47+08:00"),
@@ -294,6 +296,7 @@ class BffOrderAftersaleServiceTest {
                         100L,
                         Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
                 )),
+                List.of(),
                 List.of(),
                 time.minusMinutes(5),
                 time.plusMinutes(25),

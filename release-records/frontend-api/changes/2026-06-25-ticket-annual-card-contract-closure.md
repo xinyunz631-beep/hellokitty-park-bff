@@ -23,6 +23,8 @@ hkp-admin `bf372415` 补充票务年卡闭环接口契约，要求后端补齐�
 - `GET /api/bff/members/annual-cards`
 - `GET /api/bff/members/annual-cards/{cardId}`
   - 当前会员身份由 BFF token 注入，前端不得传 `memberNo/openId/externalUserId`。
+- `GET /api/bff/orders/{orderNo}`、`GET /api/bff/orders/{orderNo}/detail`
+  - 年卡票务订单详情新增 `annualCards[]`，返回已创建的年卡资产摘要。
 
 ## 运行时行为
 
