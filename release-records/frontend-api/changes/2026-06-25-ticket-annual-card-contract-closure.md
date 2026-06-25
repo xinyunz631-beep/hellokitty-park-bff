@@ -42,4 +42,6 @@ hkp-admin `bf372415` 补充票务年卡闭环接口契约，要求后端补齐�
 
 ## 发布/验证
 
-本轮按规则只提交 UAT 并合并 prod，不执行 Jenkins 发布；待发布 `admin-config`、`bff`、`order` 后补充 UAT 验证结果。
+2026-06-25 已先在 UAT 和生产执行 `V57__create_member_annual_card_contract.sql`。两库回读一致：`admin_ticket_product` 新增字段 8/8，`ticket_product_nulls=0`，`member_annual_card` 已存在，年卡约束 2 个、索引 4 个；履约类型分布为 `ANNUAL_CARD_ASSET=3`、`LOCAL_FAST_PASS_VOUCHER=8`、`TICKET_VOUCHER=27`。
+
+Jenkins 发布尚未执行；待发布 `admin-config`、`bff`、`order` 后补充接口级验证结果。
