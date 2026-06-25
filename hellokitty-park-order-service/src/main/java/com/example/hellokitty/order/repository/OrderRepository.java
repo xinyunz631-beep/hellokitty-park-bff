@@ -228,6 +228,7 @@ public class OrderRepository {
                     readMap(row.contextPayload()),
                     items,
                     List.of(),
+                    List.of(),
                     row.paidAt(),
                     row.createdAt() == null ? null : row.createdAt().plusMinutes(30),
                     row.createdAt(),

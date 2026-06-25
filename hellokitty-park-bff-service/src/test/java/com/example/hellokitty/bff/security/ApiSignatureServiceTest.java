@@ -24,23 +24,25 @@ class ApiSignatureServiceTest {
     }
 
     @Test
-    void shouldSkipUnifiedOrderAndPrepaySignature() {
+    void shouldVerifyUnifiedOrderWriteSignatureAndSkipExplicitExceptions() {
         properties.getSignature().setExcludedPaths(List.of(
                 "/api/bff/files/images",
-                "/api/bff/orders/confirm",
-                "/api/bff/orders",
-                "/api/bff/orders/*/pay",
-                "/api/bff/pay/prepay"
+                "/api/bff/orders/*/confirm-receive",
+                "/api/bff/tickets/products/calendar-batch"
         ));
 
         assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/confirm")))
-                .isFalse();
+                .isTrue();
         assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders")))
-                .isFalse();
+                .isTrue();
         assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/TKT202606130001/pay")))
+                .isTrue();
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/TKT202606130001/confirm-receive")))
+                .isFalse();
+        assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/tickets/products/calendar-batch")))
                 .isFalse();
         assertThat(service.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/pay/prepay")))
-                .isFalse();
+                .isTrue();
     }
 
     @Test

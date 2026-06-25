@@ -68,6 +68,28 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="AnnualCardAssetRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AnnualCardAssetRow">
+        <constructor>
+            <arg column="card_id" javaType="java.lang.String"/>
+            <arg column="card_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="order_item_no" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="sku_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="holder_name" javaType="java.lang.String"/>
+            <arg column="holder_mobile" javaType="java.lang.String"/>
+            <arg column="holder_id_card_masked" javaType="java.lang.String"/>
+            <arg column="valid_from" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_to" javaType="java.time.OffsetDateTime"/>
+            <arg column="activated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="entry_methods" javaType="java.lang.String"/>
+            <arg column="usage_instruction_html" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="RefundRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$RefundRow">
         <constructor>
             <arg column="refund_no" javaType="java.lang.String"/>
@@ -428,6 +450,30 @@
            <if test="vendor != null and vendor != ''">
              AND vendor = #{vendor}
            </if>
+         ORDER BY id ASC
+    </select>
+
+    <select id="findAnnualCardsByOrder" resultMap="AnnualCardAssetRowMap">
+        SELECT card_id,
+               card_no,
+               order_no,
+               order_item_no,
+               product_code,
+               product_name,
+               sku_id,
+               sku_name,
+               status,
+               holder_name,
+               holder_mobile,
+               holder_id_card_masked,
+               valid_from,
+               valid_to,
+               activated_at,
+               entry_methods::text AS entry_methods,
+               usage_instruction_html
+          FROM member_annual_card
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
          ORDER BY id ASC
     </select>
 

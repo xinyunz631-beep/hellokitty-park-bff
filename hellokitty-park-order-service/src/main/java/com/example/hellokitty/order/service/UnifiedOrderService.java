@@ -2914,6 +2914,51 @@ public class UnifiedOrderService {
         return vouchers;
     }
 
+    private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
+        if (!"TICKET".equals(row.sceneType())) {
+            return List.of();
+        }
+        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
+        if (cards == null || cards.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> views = new ArrayList<>();
+        for (OrderLifecycleMapper.AnnualCardAssetRow card : cards) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("cardId", card.cardId());
+            view.put("cardNo", card.cardNo());
+            view.put("orderNo", card.orderNo());
+            view.put("orderItemNo", card.orderItemNo());
+            view.put("productCode", card.productCode());
+            view.put("productName", card.productName());
+            view.put("skuId", card.skuId());
+            view.put("skuName", card.skuName());
+            view.put("status", card.status());
+            view.put("statusText", annualCardStatusText(card.status()));
+            view.put("holderName", card.holderName());
+            view.put("holderMobileMasked", maskedMobile(card.holderMobile()));
+            view.put("holderIdCardMasked", firstNonBlank(card.holderIdCardMasked()));
+            view.put("validFrom", card.validFrom());
+            view.put("validTo", card.validTo());
+            view.put("activatedAt", card.activatedAt());
+            view.put("entryMethods", stringListValue(card.entryMethods(), List.of()));
+            view.put("usageInstructionHtml", firstNonBlank(card.usageInstructionHtml()));
+            views.add(view);
+        }
+        return views;
+    }
+
+    private String annualCardStatusText(String status) {
+        return switch (firstNonBlank(status).toUpperCase(Locale.ROOT)) {
+            case "PENDING_ACTIVATION" -> "待激活";
+            case "ACTIVE" -> "已激活";
+            case "EXPIRED" -> "已过期";
+            case "REFUNDED" -> "已退款";
+            case "VOIDED" -> "已作废";
+            default -> firstNonBlank(status);
+        };
+    }
+
     private boolean ticketVoucherShouldBeAvailable(String orderStatus) {
         return List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED").contains(orderStatus);
     }
@@ -3695,6 +3740,7 @@ public class UnifiedOrderService {
                 context,
                 items,
                 ticketVouchers(row, requireTicketVoucherImage),
+                annualCards(row),
                 row.paidAt(),
                 payExpireAt(row),
                 row.createdAt(),

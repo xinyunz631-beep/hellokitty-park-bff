@@ -140,11 +140,7 @@ public class MiniProgramSecurityProperties {
 
         private List<String> excludedPaths = new ArrayList<>(List.of(
                 "/api/bff/files/images",
-                "/api/bff/orders/confirm",
-                "/api/bff/orders",
-                "/api/bff/orders/*/pay",
                 "/api/bff/orders/*/confirm-receive",
-                "/api/bff/pay/prepay",
                 "/api/bff/tickets/products/calendar-batch"
         ));
 
