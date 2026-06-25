@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminExportCenterMapper">
+
+    <resultMap id="ExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminExportCenterMapper$ExportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="task_name" javaType="java.lang.String"/>
+            <arg column="biz_domain" javaType="java.lang.String"/>
+            <arg column="source_module" javaType="java.lang.String"/>
+            <arg column="export_object" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="file_name" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="failure_reason" javaType="java.lang.String"/>
+            <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expires_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="TaskUnion">
+        SELECT t.task_id,
+               t.task_name,
+               'MEMBER' AS biz_domain,
+               'member-center' AS source_module,
+               CASE
+                   WHEN t.export_type IN ('profile', 'profiles') THEN 'member_profile'
+                   ELSE CONCAT('member_', t.export_type)
+               END AS export_object,
+               t.export_format,
+               t.status,
+               0::bigint AS total_count,
+               COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
+               t.operator_name,
+               t.download_url,
+               t.failure_reason,
+               t.filters_snapshot::text AS filters_snapshot,
+               t.started_at,
+               t.finished_at,
+               t.expires_at,
+               t.created_at,
+               t.updated_at
+          FROM admin_member_export_task t
+         WHERE t.deleted = FALSE
+           AND t.task_id NOT ILIKE 'MEX-MOCK%'
+           AND t.task_name NOT ILIKE '%sample%'
+           AND t.task_name NOT ILIKE '%样例%'
+        UNION ALL
+        SELECT t.task_id,
+               t.task_name,
+               'MARKETING' AS biz_domain,
+               'marketing-coupon' AS source_module,
+               'coupon_instance' AS export_object,
+               t.export_format,
+               t.status,
+               t.total_count,
+               COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
+               t.operator_name,
+               t.download_url,
+               t.failure_reason,
+               t.filters_snapshot::text AS filters_snapshot,
+               t.started_at,
+               t.finished_at,
+               t.expires_at,
+               t.created_at,
+               t.updated_at
+          FROM admin_marketing_coupon_export_task t
+         WHERE t.deleted = FALSE
+        UNION ALL
+        SELECT t.export_id AS task_id,
+               CASE t.export_type
+                   WHEN 'failures' THEN '三方券失败明细导出'
+                   WHEN 'codes' THEN '三方券码清单导出'
+                   ELSE '三方券导出'
+               END AS task_name,
+               'MARKETING' AS biz_domain,
+               'third-party-coupon' AS source_module,
+               CASE t.export_type
+                   WHEN 'failures' THEN 'third_party_coupon_failures'
+                   WHEN 'codes' THEN 'third_party_coupon_codes'
+                   ELSE CONCAT('third_party_coupon_', t.export_type)
+               END AS export_object,
+               t.export_format,
+               t.status,
+               0::bigint AS total_count,
+               COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.export_id, '.', t.export_format)) AS file_name,
+               t.operator_name,
+               t.download_url,
+               t.failure_reason,
+               t.filters_snapshot::text AS filters_snapshot,
+               NULL::timestamptz AS started_at,
+               t.finished_at,
+               NULL::timestamptz AS expires_at,
+               t.created_at,
+               t.updated_at
+          FROM admin_third_party_coupon_export_task t
+         WHERE t.deleted = FALSE
+    </sql>
+
+    <sql id="TaskFilters">
+        <where>
+            <if test="keyword != null">
+              AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                   OR task_name ILIKE CONCAT('%', #{keyword}, '%')
+                   OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+                   OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="bizDomain != null">
+              AND biz_domain = #{bizDomain}
+            </if>
+            <if test="exportObject != null">
+              AND export_object = #{exportObject}
+            </if>
+            <if test="status != null">
+              AND status = #{status}
+            </if>
+            <if test="createdStartAt != null">
+              AND created_at &gt;= #{createdStartAt}
+            </if>
+            <if test="createdEndAt != null">
+              AND created_at &lt; #{createdEndAt}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM (
+            <include refid="TaskUnion"/>
+          ) export_tasks
+        <include refid="TaskFilters"/>
+    </select>
+
+    <select id="findTasks" resultMap="ExportTaskRowMap">
+        SELECT *
+          FROM (
+            <include refid="TaskUnion"/>
+          ) export_tasks
+        <include refid="TaskFilters"/>
+         ORDER BY created_at DESC, task_id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findTaskByIdentity" resultMap="ExportTaskRowMap">
+        SELECT *
+          FROM (
+            <include refid="TaskUnion"/>
+          ) export_tasks
+         WHERE task_id = #{taskId}
+    </select>
+
+    <update id="retryMemberTask">
+        UPDATE admin_member_export_task
+           SET status = 'queued',
+               download_url = NULL,
+               file_path = NULL,
+               failure_reason = NULL,
+               started_at = NULL,
+               finished_at = NULL,
+               expires_at = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status = 'failed'
+           AND deleted = FALSE
+    </update>
+
+    <update id="retryMarketingTask">
+        UPDATE admin_marketing_coupon_export_task
+           SET status = 'queued',
+               download_url = NULL,
+               file_path = NULL,
+               failure_reason = NULL,
+               started_at = NULL,
+               finished_at = NULL,
+               expires_at = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status = 'failed'
+           AND deleted = FALSE
+    </update>
+
+    <update id="retryThirdPartyTask">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = 'queued',
+               download_url = NULL,
+               file_path = NULL,
+               failure_reason = NULL,
+               finished_at = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE export_id = #{taskId}
+           AND status = 'failed'
+           AND deleted = FALSE
+    </update>
+</mapper>
