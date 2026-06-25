@@ -60,6 +60,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -70,6 +71,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -93,9 +95,15 @@ public class UnifiedOrderService {
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
 
     private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
     private final OrderCatalogMapper catalogMapper;
 
@@ -294,6 +302,21 @@ public class UnifiedOrderService {
 
     @Transactional
     public OrderView markPaymentStarted(String userId, String orderNo, OrderPaymentStartedRequest request) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        if (request.amountCent() != row.payableAmountCent()) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
+        if ("PAYING".equals(row.orderStatus())) {
+            if (Objects.equals(row.payNo(), required(request.payNo(), "payNo"))) {
+                log.info("order.payment.started.idempotent orderNo={} payNo={}", row.orderNo(), row.payNo());
+                return loadOrder(userId, orderNo, false);
+            }
+            throw new BizException("ORDER_PAYMENT_ALREADY_STARTED", "订单已有支付流水，请刷新后继续支付");
+        }
+        if (!"PENDING_PAYMENT".equals(row.orderStatus())) {
+            throw new BizException("ORDER_PAYMENT_START_FAILED", "订单状态或支付金额不匹配");
+        }
         int updated = lifecycleMapper.updatePaymentStarted(
                 required(orderNo, "orderNo"),
                 required(userId, "userId"),
@@ -329,8 +352,32 @@ public class UnifiedOrderService {
             log.info("order.payment.paid.idempotent orderNo={} status={}", row.orderNo(), row.orderStatus());
             return;
         }
+        if (isRefundingOrRefunded(row)) {
+            log.info(
+                    "order.payment.paid.ignored.refund orderNo={} payNo={} status={} refundStatus={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    row.refundStatus()
+            );
+            return;
+        }
         if (message.amountCent() != row.payableAmountCent()) {
             throw new BizException("ORDER_PAYMENT_AMOUNT_NOT_MATCH", "支付金额与订单应付金额不一致");
+        }
+        boolean latePaidBeforeClose = isLatePaidBeforeClose(row, message);
+        if (!List.of("PENDING_PAYMENT", "PAYING", "PAID").contains(row.orderStatus()) && !latePaidBeforeClose) {
+            throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
+        }
+        if (latePaidBeforeClose) {
+            log.warn(
+                    "order.payment.paid.recover.closed orderNo={} payNo={} currentStatus={} paidAt={} closedAt={}",
+                    row.orderNo(),
+                    message.payNo(),
+                    row.orderStatus(),
+                    message.paidAt(),
+                    row.updatedAt()
+            );
         }
         int paid = lifecycleMapper.updatePaid(
                 row.orderNo(),
@@ -342,7 +389,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_PAYMENT_STATUS_INVALID", "订单状态不允许确认支付");
         }
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED"), "CONFIRMED", "PAYMENT_PAID");
-        confirmPromotion(row, message);
+        confirmPromotion(row, message, latePaidBeforeClose);
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
                 "PAYMENT_PAID",
@@ -925,6 +972,7 @@ public class UnifiedOrderService {
             if (row == null) {
                 throw new BizException("ORDER_TICKET_NOT_AVAILABLE", "票项不可售或库存不存在");
             }
+            ensureTicketDailySaleWindow(row);
             ensureStock(row, quantity);
             Map<String, String> attributes = attributesOf(row.attributes());
             attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
@@ -1081,16 +1129,34 @@ public class UnifiedOrderService {
         )), "PROMOTION_LOCK_FAILED");
     }
 
-    private void confirmPromotion(OrderLifecycleMapper.OrderRow row, OrderPaymentPaidMessage message) {
+    private void confirmPromotion(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message,
+            boolean tolerateFailure
+    ) {
         if (!StringUtils.hasText(row.promotionSnapshotNo())) {
             return;
         }
-        requireOk(promotionClient.confirm(Map.of(
-                "userId", row.userId(),
-                "promotionSnapshotNo", row.promotionSnapshotNo(),
-                "orderNo", row.orderNo(),
-                "payNo", message.payNo()
-        )), "PROMOTION_CONFIRM_FAILED");
+        try {
+            requireOk(promotionClient.confirm(Map.of(
+                    "userId", row.userId(),
+                    "promotionSnapshotNo", row.promotionSnapshotNo(),
+                    "orderNo", row.orderNo(),
+                    "payNo", message.payNo()
+            )), "PROMOTION_CONFIRM_FAILED");
+        } catch (RuntimeException exception) {
+            if (!tolerateFailure) {
+                throw exception;
+            }
+            log.error(
+                    "order.promotion.confirm.latePaid.failed orderNo={} snapshotNo={} payNo={} error={}",
+                    row.orderNo(),
+                    row.promotionSnapshotNo(),
+                    message.payNo(),
+                    exception.getMessage(),
+                    exception
+            );
+        }
     }
 
     private void releasePromotionQuietly(String userId, String promotionSnapshotNo, String orderNo, String reason) {
@@ -1740,6 +1806,7 @@ public class UnifiedOrderService {
             if (ticketRow == null) {
                 throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_NOT_AVAILABLE", "酒店套票门票不可售或库存不存在：" + firstNonBlank(benefitFields.get("title"), linkedObjectId));
             }
+            ensureTicketDailySaleWindow(ticketRow);
             ensureStock(ticketRow, quantity);
             Map<String, String> itemAttributes = attributesOf(ticketRow.attributes());
             itemAttributes.put("visitDate", visitDate.toString());
@@ -3415,6 +3482,10 @@ public class UnifiedOrderService {
                         enrichOrderItemImage(row.sceneType(), item, attributesOf(item.attributes()))
                 ))
                 .toList();
+        Map<String, String> context = enrichAftersaleFailureContext(
+                row,
+                new LinkedHashMap<>(attributesOf(row.contextPayload()))
+        );
         return new OrderView(
                 row.orderNo(),
                 row.userId(),
@@ -3435,7 +3506,7 @@ public class UnifiedOrderService {
                 row.contactName(),
                 row.contactPhone(),
                 row.remark(),
-                attributesOf(row.contextPayload()),
+                context,
                 items,
                 ticketVouchers(row, requireTicketVoucherImage),
                 row.paidAt(),
@@ -3443,6 +3514,125 @@ public class UnifiedOrderService {
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private Map<String, String> enrichAftersaleFailureContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context
+    ) {
+        Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
+        putIfText(enriched, "aftersaleFailureReason", resolveLatestAftersaleFailureReason(row));
+        return enriched;
+    }
+
+    private String resolveLatestAftersaleFailureReason(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return "";
+        }
+        return firstNonBlank(
+                resolveFulfillmentFailureReason(row.orderNo()),
+                resolveStatusEventFailureReason(row.orderNo()),
+                resolveRefundFailureReason(row.orderNo())
+        );
+    }
+
+    private String resolveFulfillmentFailureReason(String orderNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(orderNo, null, null);
+        for (int index = fulfillments.size() - 1; index >= 0; index--) {
+            OrderLifecycleMapper.FulfillmentRow fulfillment = fulfillments.get(index);
+            Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> fields = voucherFields(payload);
+            String failureReason = readableFailureText(
+                    fulfillment.errorMessage(),
+                    textValue(payload.get("description")),
+                    textValue(payload.get("message")),
+                    textValue(payload.get("error")),
+                    textValue(payload.get("detail")),
+                    firstField(fields, "description", "message", "error", "detail", "reason", "msg")
+            );
+            if (StringUtils.hasText(failureReason)) {
+                return failureReason;
+            }
+        }
+        return "";
+    }
+
+    private String resolveStatusEventFailureReason(String orderNo) {
+        OrderLifecycleMapper.StatusEventRow event = lifecycleMapper.findLatestRelevantStatusEvent(orderNo);
+        if (event == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(event.eventPayload());
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        return readableFailureText(
+                textValue(payload.get("error")),
+                textValue(payload.get("issueError")),
+                textValue(payload.get("detail")),
+                textValue(payload.get("message")),
+                textValue(payload.get("remark")),
+                textValue(payload.get("description")),
+                textValue(payload.get("reason")),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(thirdparty, "error", "message", "detail", "reason")
+        );
+    }
+
+    private String resolveRefundFailureReason(String orderNo) {
+        OrderLifecycleMapper.RefundRow refund = lifecycleMapper.findLatestRefund(orderNo);
+        if (refund == null) {
+            return "";
+        }
+        Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
+        Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        Map<String, String> fields = toTextMap(payload.get("fields"));
+        Map<String, String> pay = toTextMap(payload.get("pay"));
+        return readableFailureText(
+                refund.errorMessage(),
+                textValue(payload.get("error")),
+                textValue(payload.get("message")),
+                textValue(payload.get("detail")),
+                firstField(thirdparty, "error", "message", "detail", "reason"),
+                firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
+                firstField(pay, "errorMessage", "message", "detail"),
+                refund.reason()
+        );
+    }
+
+    private String readableFailureText(String... candidates) {
+        for (String candidate : candidates) {
+            String normalized = normalizeFailureReason(candidate);
+            if (isReadableFailureReason(normalized)) {
+                return normalized;
+            }
+        }
+        return "";
+    }
+
+    private boolean isReadableFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim();
+        return normalized.length() >= 2 && !normalized.matches("^[A-Z0-9_\\-]+$");
+    }
+
+    private String normalizeFailureReason(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String normalized = value.trim();
+        for (String prefix : Set.of("下单失败：", "退款失败：")) {
+            String repeated = prefix + prefix;
+            while (normalized.startsWith(repeated)) {
+                normalized = normalized.substring(prefix.length());
+            }
+        }
+        return normalized;
+    }
+
+    private String textValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     private String paymentStatus(OrderLifecycleMapper.OrderRow row) {
@@ -3758,6 +3948,30 @@ public class UnifiedOrderService {
         return "fastpass".equals(lower) || "fast_pass".equals(lower) || "fast-pass".equals(lower);
     }
 
+    private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
+        String orderStatus = normalizeBlank(row.orderStatus());
+        String refundStatus = normalizeBlank(row.refundStatus());
+        return (orderStatus != null
+                && List.of("REFUND_REQUESTED", "REFUNDING", "PART_REFUNDED", "REFUNDED", "AFTER_SALE")
+                .contains(orderStatus))
+                || (refundStatus != null
+                && List.of("REQUESTED", "PROCESSING", "PART_REFUNDED", "REFUNDED")
+                .contains(refundStatus));
+    }
+
+    private boolean isLatePaidBeforeClose(
+            OrderLifecycleMapper.OrderRow row,
+            OrderPaymentPaidMessage message
+    ) {
+        if (!List.of("CLOSED", "CANCELED").contains(row.orderStatus())) {
+            return false;
+        }
+        if (message.paidAt() == null || row.updatedAt() == null) {
+            return false;
+        }
+        return !message.paidAt().isAfter(row.updatedAt());
+    }
+
     private void ensureOwned(OrderLifecycleMapper.OrderRow row, String userId) {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
@@ -3770,6 +3984,31 @@ public class UnifiedOrderService {
     private void ensureStock(OrderCatalogMapper.CatalogItemRow row, int quantity) {
         if (row.availableStock() < quantity) {
             throw new BizException("ORDER_STOCK_NOT_ENOUGH", "库存不足：" + row.itemName());
+        }
+    }
+
+    private void ensureTicketDailySaleWindow(OrderCatalogMapper.CatalogItemRow row) {
+        String startText = firstNonBlank(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String endText = firstNonBlank(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime endTime = parseDailySaleTime(endText, DEFAULT_DAILY_SALE_END_TIME);
+        if (!startTime.isBefore(endTime)) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
+        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        if (now.isBefore(startTime) || !now.isBefore(endTime)) {
+            throw new BizException(
+                    "ORDER_TICKET_DAILY_SALE_TIME_CLOSED",
+                    "当前不在每日售卖时间段内：" + startText + "-" + endText
+            );
+        }
+    }
+
+    private LocalTime parseDailySaleTime(String value, String defaultValue) {
+        try {
+            return LocalTime.parse(firstNonBlank(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
         }
     }
 

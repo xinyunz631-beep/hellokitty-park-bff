@@ -177,7 +177,8 @@ public class BffOrderAftersaleService {
      */
     public AftersaleProgressData progress(AuthenticatedUser user, String orderNo, String typeText, String reasonText) {
         OrderView order = loadOrder(user, orderNo);
-        String resolvedReasonText = firstText(reasonText, resolveMallAftersaleReason(order), "用户在小程序提交退款申请");
+        String failureReasonText = resolveMallAftersaleFailureReason(order);
+        String resolvedReasonText = firstText(failureReasonText, reasonText, resolveMallAftersaleReason(order), "用户在小程序提交退款申请");
         String trackingNumber = firstText(text(order.context() == null ? null : order.context().get("trackingNumber")),
                 text(order.context() == null ? null : order.context().get("waybillNo")),
                 text(order.context() == null ? null : order.context().get("logisticsNo")),
@@ -201,7 +202,7 @@ public class BffOrderAftersaleService {
                         ).stream()
                         .filter(field -> StringUtils.hasText(field.value()) && !"-".equals(field.value()))
                         .toList(),
-                buildMallAftersaleProgress(order, resolvedReasonText),
+                buildMallAftersaleProgress(order, resolvedReasonText, StringUtils.hasText(failureReasonText)),
                 "查看售后列表",
                 null
         );
@@ -227,13 +228,15 @@ public class BffOrderAftersaleService {
         return new AftersaleFieldData(label, firstText(value));
     }
 
-    private List<AftersaleProgressStepData> buildMallAftersaleProgress(OrderView order, String reasonText) {
+    private List<AftersaleProgressStepData> buildMallAftersaleProgress(OrderView order, String reasonText, boolean failureReason) {
         String appliedAt = resolveMallAftersaleDateText(order);
         List<AftersaleProgressStepData> steps = new java.util.ArrayList<>(List.of(new AftersaleProgressStepData(
                 "submit",
                 "提交退款申请",
                 appliedAt,
-                StringUtils.hasText(reasonText) ? "申请原因：" + reasonText : "小程序已发起退款申请，等待平台处理。"
+                StringUtils.hasText(reasonText)
+                        ? (failureReason ? "失败原因：" : "申请原因：") + reasonText
+                        : "小程序已发起退款申请，等待平台处理。"
         )));
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
         if (AFTERSALE_FINISHED_STATUSES.contains(status)) {
@@ -398,6 +401,63 @@ public class BffOrderAftersaleService {
                 text(context == null ? null : context.get("refundReason")),
                 firstText(order == null ? null : order.remark())
         );
+    }
+
+    private String resolveMallAftersaleFailureReason(OrderView order) {
+        Map<String, String> context = order == null ? null : order.context();
+        return firstText(
+                text(context == null ? null : context.get("aftersaleFailureReason")),
+                text(context == null ? null : context.get("thirdPartyFailureReason")),
+                resolveTicketVoucherFailureReason(order)
+        );
+    }
+
+    private String resolveTicketVoucherFailureReason(OrderView order) {
+        if (order == null || order.ticketVouchers() == null || order.ticketVouchers().isEmpty()) {
+            return "";
+        }
+        for (Map<String, Object> voucher : order.ticketVouchers()) {
+            if (voucher == null || voucher.isEmpty()) {
+                continue;
+            }
+            String failureReason = normalizeFailureReasonText(firstText(
+                    text(voucher.get("description")),
+                    text(voucher.get("message")),
+                    text(voucher.get("error")),
+                    text(voucher.get("detail")),
+                    text(voucher.get("reason")),
+                    resolveTicketVoucherRawFieldText(voucher, "description"),
+                    resolveTicketVoucherRawFieldText(voucher, "message"),
+                    resolveTicketVoucherRawFieldText(voucher, "error"),
+                    resolveTicketVoucherRawFieldText(voucher, "detail"),
+                    resolveTicketVoucherRawFieldText(voucher, "reason"),
+                    resolveTicketVoucherRawFieldText(voucher, "msg")
+            ));
+            if (StringUtils.hasText(failureReason)) {
+                return failureReason;
+            }
+        }
+        return "";
+    }
+
+    private String resolveTicketVoucherRawFieldText(Map<String, Object> voucher, String key) {
+        Object rawFields = voucher == null ? null : voucher.get("rawFields");
+        if (!(rawFields instanceof Map<?, ?> fields)) {
+            return "";
+        }
+        Object value = fields.get(key);
+        return text(value);
+    }
+
+    private String normalizeFailureReasonText(String value) {
+        String normalized = firstText(value);
+        if (!StringUtils.hasText(normalized)) {
+            return "";
+        }
+        return normalized
+                .replace("下单失败：下单失败：", "下单失败：")
+                .replace("出票失败：出票失败：", "出票失败：")
+                .trim();
     }
 
     private String resolveMallAftersaleServiceNo(OrderView order) {

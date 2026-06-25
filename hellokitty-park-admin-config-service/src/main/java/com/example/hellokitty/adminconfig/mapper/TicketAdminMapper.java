@@ -55,9 +55,12 @@ public interface TicketAdminMapper {
             @Param("stockMode") String stockMode,
             @Param("saleStartAt") OffsetDateTime saleStartAt,
             @Param("saleEndAt") OffsetDateTime saleEndAt,
+            @Param("dailySaleStartTime") String dailySaleStartTime,
+            @Param("dailySaleEndTime") String dailySaleEndTime,
             @Param("visitStartAt") LocalDate visitStartAt,
             @Param("visitEndAt") LocalDate visitEndAt,
             @Param("blackoutDates") String blackoutDates,
+            @Param("entryTimeText") String entryTimeText,
             @Param("entryAddress") String entryAddress,
             @Param("servicePhone") String servicePhone,
             @Param("notice") String notice,
@@ -84,6 +87,7 @@ public interface TicketAdminMapper {
     int updateProductStatus(
             @Param("productCode") String productCode,
             @Param("publishStatus") String publishStatus,
+            @Param("auditRecords") String auditRecords,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
     );
@@ -247,9 +251,12 @@ public interface TicketAdminMapper {
             String stockMode,
             OffsetDateTime saleStartAt,
             OffsetDateTime saleEndAt,
+            String dailySaleStartTime,
+            String dailySaleEndTime,
             LocalDate visitStartAt,
             LocalDate visitEndAt,
             String blackoutDates,
+            String entryTimeText,
             String entryAddress,
             String servicePhone,
             String notice,

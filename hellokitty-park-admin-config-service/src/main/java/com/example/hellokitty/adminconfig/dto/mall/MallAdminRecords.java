@@ -107,6 +107,15 @@ public final class MallAdminRecords {
             String merchantId,
             String merchantName,
             String productType,
+            String businessScope,
+            String linkedBizId,
+            String linkedBizTitle,
+            String linkedBizRuleText,
+            List<String> memberLevelCodes,
+            Long pointsPrice,
+            String shelfStatus,
+            List<String> healthFlags,
+            List<String> fulfillmentMethods,
             List<String> tags,
             String salesText,
             long minPrice,
@@ -162,6 +171,15 @@ public final class MallAdminRecords {
             String merchantName,
             @NotBlank(message = "productType 不能为空")
             String productType,
+            String businessScope,
+            String linkedBizId,
+            String linkedBizTitle,
+            String linkedBizRuleText,
+            List<String> memberLevelCodes,
+            Long pointsPrice,
+            String shelfStatus,
+            List<String> healthFlags,
+            List<String> fulfillmentMethods,
             List<String> tags,
             String salesText,
             Long minPrice,
@@ -171,7 +189,6 @@ public final class MallAdminRecords {
             String saleStatus,
             String saleStartAt,
             String saleEndAt,
-            @NotBlank(message = "mainImageUrl 不能为空")
             String mainImageUrl,
             List<ImageAsset> galleryImages,
             List<ImageAsset> detailImages,
@@ -201,6 +218,17 @@ public final class MallAdminRecords {
     ) {
     }
 
+    public record OperationRequest(
+            String operation,
+            String operationType,
+            String action,
+            String reason,
+            String reasonText,
+            String remark,
+            String operator
+    ) {
+    }
+
     public record ProductStatusUpdateRequest(
             String publishStatus,
             String saleStatus,
@@ -214,7 +242,9 @@ public final class MallAdminRecords {
             String checkName,
             boolean passed,
             String reason,
-            String targetPath
+            String targetPath,
+            String severity,
+            String actionHint
     ) {
     }
 
@@ -227,7 +257,12 @@ public final class MallAdminRecords {
     public record DeliveryOption(
             String value,
             String label,
-            Boolean disabled
+            Boolean disabled,
+            String providerCode,
+            String providerName,
+            String billingRuleText,
+            String regionRuleText,
+            Boolean enabled
     ) {
     }
 
@@ -299,6 +334,10 @@ public final class MallAdminRecords {
             String placement,
             String keyword,
             String sourceType,
+            String sourceRefType,
+            String sourceRefId,
+            List<String> sourceRefIds,
+            String sourceRefLabel,
             List<String> linkedProductIds,
             int sortOrder,
             String startAt,
@@ -321,6 +360,10 @@ public final class MallAdminRecords {
             String keyword,
             @NotBlank(message = "sourceType 不能为空")
             String sourceType,
+            String sourceRefType,
+            String sourceRefId,
+            List<String> sourceRefIds,
+            String sourceRefLabel,
             List<String> linkedProductIds,
             Integer sortOrder,
             String startAt,
@@ -341,8 +384,13 @@ public final class MallAdminRecords {
             Integer thresholdQuantity,
             List<String> applicableProductIds,
             List<String> giftProductIds,
+            List<String> couponTemplateIds,
             int giftQuantity,
             int stockLimit,
+            int issuedCount,
+            int lockedCount,
+            int remainingCount,
+            String unavailableReason,
             String startAt,
             String endAt,
             String publishStatus,
@@ -364,6 +412,7 @@ public final class MallAdminRecords {
             Integer thresholdQuantity,
             List<String> applicableProductIds,
             List<String> giftProductIds,
+            List<String> couponTemplateIds,
             Integer giftQuantity,
             Integer stockLimit,
             String startAt,

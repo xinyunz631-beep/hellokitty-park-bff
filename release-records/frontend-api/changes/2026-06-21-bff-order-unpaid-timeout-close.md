@@ -8,7 +8,7 @@
 
 - `GET /api/bff/orders`：订单列表不再返回 `PENDING_PAYMENT/PAYING` 且 `created_at <= 当前时间 - 30 分钟` 的订单。
 - 新增 XXL-JOB Handler：`orderUnpaidTimeoutCloseJobHandler`。
-- 推荐 XXL-JOB 配置：`Cron = 0 0/5 * * * ?`，`JobParam = 30`，阻塞处理使用单机串行。
+- 推荐 XXL-JOB 配置：`Cron = 0 0 1 * * ?`，每天凌晨 01:00 执行；`JobParam = 30`，阻塞处理使用单机串行。
 - 定时任务只处理当天创建且超过支付窗口的未支付订单，避免误关刚创建、仍在支付窗口内的订单。
 - 定时任务会写入 `PAYMENT_TIMEOUT_CLOSE` 状态事件，释放库存锁，释放促销券锁和促销快照，最后把订单状态置为 `CLOSED`、履约状态置为 `CANCELED`。
 
@@ -27,6 +27,6 @@
 
 - 本地编译通过：`~/.local/bin/mvn -q -DskipTests -Dcode.quality.skip=true -pl hellokitty-park-order-service,hellokitty-park-xxl-job-service -am compile`。
 - UAT 已发布 `order`、`xxl-job`，外部 `GET /bff/actuator/health` 返回 `200 UP`，服务端 `order:8081`、`xxl-job:8087` Actuator 均返回 `UP`。
-- UAT XXL-JOB 已配置并启用任务 `orderUnpaidTimeoutCloseJobHandler`：`Cron = 0 0/5 * * * ?`，`JobParam = 30`，阻塞策略 `SERIAL_EXECUTION`。
-- UAT 自动调度验证：`2026-06-21 21:45:00` 调度日志 `trigger_code=200`、`handle_code=200`，下一次触发时间推进到 `2026-06-21 21:50:00`。
+- UAT XXL-JOB 已配置并启用任务 `orderUnpaidTimeoutCloseJobHandler`：`Cron = 0 0 1 * * ?`，`JobParam = 30`，阻塞策略 `SERIAL_EXECUTION`。
+- UAT 自动调度验证：`2026-06-21 21:45:00` 曾按旧配置验证 `trigger_code=200`、`handle_code=200`；当前推荐配置调整为每天凌晨 01:00 执行，降低高频扫描开销。
 - UAT 数据验证：调度前当天超过 30 分钟未支付订单 4 单；调度后剩余 0 单，4 单均置为 `CLOSED/CANCELED`，并写入 `PAYMENT_TIMEOUT_CLOSE` 状态事件。

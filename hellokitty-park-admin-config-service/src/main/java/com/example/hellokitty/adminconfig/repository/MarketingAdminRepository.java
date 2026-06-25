@@ -298,6 +298,20 @@ public class MarketingAdminRepository {
         return persist(type, recordId, next, now, true);
     }
 
+    public MarketingAdminRecords.MarketingRecord operateCouponPackageWithInstanceCompatibility(String identity, Map<String, Object> payload) {
+        if (isCouponPackageInstanceOnlyOperation(payload)) {
+            return operateCouponPackageInstance(identity, payload);
+        }
+        try {
+            return operateCouponPackage(identity, payload);
+        } catch (BizException exception) {
+            if ("ADMIN_MARKETING_RECORD_NOT_FOUND".equals(exception.code()) && isCouponPackageInstanceCompatibleOperation(payload)) {
+                return operateCouponPackageInstance(identity, payload);
+            }
+            throw exception;
+        }
+    }
+
     public MarketingAdminRecords.MarketingRecord operateCouponPackage(String identity, Map<String, Object> payload) {
         RecordType type = RecordType.COUPON_PACKAGE;
         MarketingRow row = resolve(type, identity);
@@ -4769,6 +4783,49 @@ public class MarketingAdminRepository {
             case "archive", "archived" -> "archive";
             default -> throw new BizException("ADMIN_MARKETING_COUPON_PACKAGE_OPERATION_INVALID", "券包模板动作不支持：" + value);
         };
+    }
+
+    private boolean isCouponPackageInstanceOnlyOperation(Map<String, Object> payload) {
+        String normalized = normalizedCouponPackageOperationToken(payload);
+        if (!StringUtils.hasText(normalized)) {
+            return false;
+        }
+        return switch (normalized) {
+            case "expire", "expired", "unlock", "release", "released", "extend", "extension", "delay", "postpone",
+                    "freeze", "frozen", "lockmanual", "unfreeze", "thaw", "unfrozen", "refundreturn", "returnrefund",
+                    "refundreturned" -> true;
+            default -> false;
+        };
+    }
+
+    private boolean isCouponPackageInstanceCompatibleOperation(Map<String, Object> payload) {
+        String normalized = normalizedCouponPackageOperationToken(payload);
+        if (!StringUtils.hasText(normalized)) {
+            return false;
+        }
+        return switch (normalized) {
+            case "void", "voided", "cancel", "canceled", "cancelled", "disable", "disabled",
+                    "expire", "expired", "unlock", "release", "released", "extend", "extension", "delay", "postpone",
+                    "freeze", "frozen", "lockmanual", "unfreeze", "thaw", "unfrozen", "refundreturn", "returnrefund",
+                    "refundreturned" -> true;
+            default -> false;
+        };
+    }
+
+    private String normalizedCouponPackageOperationToken(Map<String, Object> payload) {
+        Map<String, Object> safePayload = payload == null ? Map.of() : payload;
+        String value = firstNonBlank(
+                text(safePayload.get("operationType")),
+                text(safePayload.get("operation")),
+                text(safePayload.get("action")),
+                text(safePayload.get("operateType")),
+                text(safePayload.get("targetStatus")),
+                text(safePayload.get("packageStatus")),
+                text(safePayload.get("status"))
+        );
+        return StringUtils.hasText(value)
+                ? value.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "")
+                : null;
     }
 
     private String normalizeCouponInstanceOperation(Map<String, Object> payload) {

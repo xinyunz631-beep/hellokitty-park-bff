@@ -48,8 +48,15 @@ public class MallAdminController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(required = false) String saleStatus,
+            @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String businessScope,
+            @RequestParam(required = false) String shelfStatus,
+            @RequestParam(required = false) String healthFlag,
             @RequestParam(required = false) String categoryId,
             @RequestParam(required = false) String merchantId,
+            @RequestParam(required = false) String channel,
+            @RequestParam(required = false) String updatedStartAt,
+            @RequestParam(required = false) String updatedEndAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -63,8 +70,15 @@ public class MallAdminController {
                 keyword,
                 publishStatus,
                 saleStatus,
+                productType,
+                businessScope,
+                shelfStatus,
+                healthFlag,
                 categoryId,
                 merchantId,
+                channel,
+                updatedStartAt,
+                updatedEndAt,
                 resolvedPage,
                 resolvedSize
         ));
@@ -107,6 +121,17 @@ public class MallAdminController {
         log.info("变更商城商品状态 id={} publishStatus={} saleStatus={} reasonText={}",
                 id, request.publishStatus(), request.saleStatus(), request.reasonText());
         return ApiResponse.ok(mallAdminService.updateProductStatus(id, request));
+    }
+
+    @PatchMapping("/products/{id}/operation")
+    @Operation(summary = "执行商城商品运营动作", description = "支持 submitReview、publish、offline、archive、deleteDraft。")
+    @RateLimited(resource = "admin-config-http-mall-product-operation")
+    public ApiResponse<MallAdminRecords.ProductView> operateProduct(
+            @PathVariable String id,
+            @RequestBody(required = false) MallAdminRecords.OperationRequest request
+    ) {
+        log.info("执行商城商品运营动作 id={} operation={}", id, request == null ? null : request.operationType());
+        return ApiResponse.ok(mallAdminService.operateProduct(id, request));
     }
 
     @PostMapping("/products/{id}/publish-check")
@@ -170,12 +195,24 @@ public class MallAdminController {
         return ApiResponse.ok(mallAdminService.upsertCategory(request));
     }
 
+    @PatchMapping("/categories/{id}/operation")
+    @Operation(summary = "执行商城分类运营动作", description = "支持 enable、disable、archive、deleteDraft。")
+    @RateLimited(resource = "admin-config-http-mall-category-operation")
+    public ApiResponse<MallAdminRecords.CategoryView> operateCategory(
+            @PathVariable String id,
+            @RequestBody(required = false) MallAdminRecords.OperationRequest request
+    ) {
+        log.info("执行商城分类运营动作 id={} operation={}", id, request == null ? null : request.operationType());
+        return ApiResponse.ok(mallAdminService.operateCategory(id, request));
+    }
+
     @GetMapping("/recommendations")
     @Operation(summary = "分页查询商城推荐池", description = "返回首页推荐、搜索热词、分类货架和购物车推荐配置。")
     @RateLimited(resource = "admin-config-http-mall-recommendation-list")
     public ApiResponse<PageResult<MallAdminRecords.RecommendationView>> recommendations(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String placement,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -183,8 +220,8 @@ public class MallAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询商城推荐 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
-        return ApiResponse.ok(mallAdminService.recommendations(keyword, publishStatus, resolvedPage, resolvedSize));
+        log.info("查询商城推荐 keyword={} publishStatus={} placement={} page={} size={}", keyword, publishStatus, placement, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.recommendations(keyword, publishStatus, placement, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/recommendations")
@@ -214,6 +251,9 @@ public class MallAdminController {
     public ApiResponse<PageResult<MallAdminRecords.GiftRuleView>> giftRules(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String publishStatus,
+            @RequestParam(required = false) String conditionType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -221,8 +261,8 @@ public class MallAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询商城赠品 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, resolvedPage, resolvedSize);
-        return ApiResponse.ok(mallAdminService.giftRules(keyword, publishStatus, resolvedPage, resolvedSize));
+        log.info("查询商城赠品 keyword={} publishStatus={} conditionType={} page={} size={}", keyword, publishStatus, conditionType, resolvedPage, resolvedSize);
+        return ApiResponse.ok(mallAdminService.giftRules(keyword, publishStatus, conditionType, startAt, endAt, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/gifts")

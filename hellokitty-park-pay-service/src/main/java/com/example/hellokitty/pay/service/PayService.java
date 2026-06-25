@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,6 +52,9 @@ import java.util.UUID;
 public class PayService {
 
     private static final Logger log = LoggerFactory.getLogger(PayService.class);
+
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
 
     private final PaymentRecordMapper paymentRecordMapper;
 
@@ -194,8 +198,42 @@ public class PayService {
     @Transactional
     public PrepayResponse prepay(PrepayRequest request) {
         long startedAtNanos = System.nanoTime();
-        String payNo = nextPayNo();
         String sceneType = resolveSceneType(request.sceneType(), request.orderNo(), null);
+        PaymentRecord reusableRecord = findReusablePrepayRecord(request);
+        if (reusableRecord != null) {
+            attachSceneType(reusableRecord);
+            paymentOperationLogService.record(
+                    reusableRecord.getPayNo(),
+                    request.orderNo(),
+                    request.channel(),
+                    PaymentOperationType.PREPAY,
+                    PaymentOperationStatus.IGNORED,
+                    reusableRecord.getStatus(),
+                    reusableRecord.getChannelTradeNo(),
+                    request.amountCent(),
+                    toJson(prepayRequestPayload(reusableRecord.getPayNo(), request, sceneType)),
+                    toJson(prepayResponsePayload(reusableRecord)),
+                    null,
+                    startedAtNanos
+            );
+            log.info(
+                    "复用预支付单 payNo={} orderNo={} channel={} status={}",
+                    reusableRecord.getPayNo(),
+                    request.orderNo(),
+                    request.channel(),
+                    reusableRecord.getStatus()
+            );
+            return new PrepayResponse(
+                    reusableRecord.getPayNo(),
+                    request.orderNo(),
+                    request.channel(),
+                    reusableRecord.getAmountCent(),
+                    reusableRecord.getStatus(),
+                    paymentParams(reusableRecord)
+            );
+        }
+
+        String payNo = nextPayNo();
         String requestPayload = toJson(prepayRequestPayload(payNo, request, sceneType));
         log.info(
                 "创建预支付单 payNo={} orderNo={} sceneType={} channel={} amountCent={}",
@@ -536,6 +574,27 @@ public class PayService {
                 .last("LIMIT 1"));
     }
 
+    private PaymentRecord findReusablePrepayRecord(PrepayRequest request) {
+        PaymentRecord record = paymentRecordMapper.selectOne(new LambdaQueryWrapper<PaymentRecord>()
+                .eq(PaymentRecord::getOrderNo, request.orderNo())
+                .eq(PaymentRecord::getAmountCent, request.amountCent())
+                .eq(PaymentRecord::getChannel, request.channel())
+                .eq(StringUtils.hasText(request.userUuid()), PaymentRecord::getUserUuid, request.userUuid())
+                .in(PaymentRecord::getStatus, PaymentStatus.PAYING, PaymentStatus.PAID)
+                .orderByDesc(PaymentRecord::getId)
+                .last("LIMIT 1"));
+        if (record == null) {
+            return null;
+        }
+        if (record.getStatus() == PaymentStatus.PAID) {
+            return record;
+        }
+        if (StringUtils.hasText(record.getChannelPrepayId()) && StringUtils.hasText(record.getPaymentParams())) {
+            return record;
+        }
+        return null;
+    }
+
     private void markPrepay(String payNo, String channelTradeNo, String channelPrepayId, String paymentParams) {
         paymentRecordMapper.update(null, new LambdaUpdateWrapper<PaymentRecord>()
                 .eq(PaymentRecord::getPayNo, payNo)
@@ -652,6 +711,28 @@ public class PayService {
         payload.put("paymentParams", result.paymentParams());
         payload.put("rawResponse", result.rawResponse());
         return payload;
+    }
+
+    private Map<String, Object> prepayResponsePayload(PaymentRecord record) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("payNo", record.getPayNo());
+        payload.put("channelTradeNo", record.getChannelTradeNo());
+        payload.put("channelPrepayId", record.getChannelPrepayId());
+        payload.put("status", record.getStatus());
+        payload.put("paymentParams", paymentParams(record));
+        return payload;
+    }
+
+    private Map<String, Object> paymentParams(PaymentRecord record) {
+        if (record == null || !StringUtils.hasText(record.getPaymentParams())) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(record.getPaymentParams(), OBJECT_MAP_TYPE);
+        } catch (JacksonException exception) {
+            log.warn("支付参数解析失败 payNo={}", record.getPayNo(), exception);
+            return Map.of();
+        }
     }
 
     private Map<String, Object> queryRequestPayload(PaymentRecord record) {

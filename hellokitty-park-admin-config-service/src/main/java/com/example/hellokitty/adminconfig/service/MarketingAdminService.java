@@ -84,7 +84,7 @@ public class MarketingAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-marketing-package-operation")
     public MarketingAdminRecords.MarketingRecord operateCouponPackage(String id, Map<String, Object> payload) {
-        return marketingAdminRepository.operateCouponPackage(id, payload);
+        return marketingAdminRepository.operateCouponPackageWithInstanceCompatibility(id, payload);
     }
 
     @Transactional

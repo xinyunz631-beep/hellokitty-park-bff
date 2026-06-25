@@ -21,7 +21,7 @@
 
 RabbitMQ 使用 `infra/rabbitmq/Dockerfile` 构建本地镜像，已离线启用 `rabbitmq_delayed_message_exchange`，可以声明 `x-delayed-message` 交换机。
 Nacos 3 本地模式即使关闭 API 鉴权也需要提供一个 Base64 token，`docker-compose.yml` 已内置仅供本地开发使用的默认值。Nacos 控制台地址为 `http://localhost:18848`，账号密码为 `nacos` / `nacos`；`./scripts/start-local-infra.sh` 会在首次启动时自动初始化这个本地管理员账号。
-XXL-JOB Admin 使用独立 MySQL 容器保存调度元数据，初始化脚本在 `infra/xxl-job/mysql-init/01_xxl_job.sql`。默认已创建执行器 `HelloKitty Park Job Executor` 和任务 `holidaySyncJobHandler`，任务参数为 `2026,2027`，Cron 为 `0 30 2 * * ?`。本地执行器地址列表使用 `http://host.docker.internal:9997`，这是 Docker 容器访问宿主机 IntelliJ 进程的地址。
+XXL-JOB Admin 使用独立 MySQL 容器保存调度元数据，初始化脚本在 `infra/xxl-job/mysql-init/01_xxl_job.sql`。默认已创建执行器 `HelloKitty Park Job Executor`，并初始化 `holidaySyncJobHandler`（任务参数 `2026,2027`，Cron `0 30 2 * * ?`）和 `orderUnpaidTimeoutCloseJobHandler`（任务参数 `30`，Cron `0 0 1 * * ?`）。本地执行器地址列表使用 `http://host.docker.internal:9997`，这是 Docker 容器访问宿主机 IntelliJ 进程的地址。
 
 如果需要显式导出本地环境变量：
 

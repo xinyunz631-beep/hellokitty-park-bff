@@ -4,7 +4,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * BFF 小程序接口安全配置。
@@ -232,6 +234,10 @@ public class MiniProgramSecurityProperties {
 
         private String appSecret = "";
 
+        private List<AppCredential> apps = new ArrayList<>();
+
+        private Map<String, String> credentials = new LinkedHashMap<>();
+
         private String code2SessionUrl = "https://api.weixin.qq.com/sns/jscode2session";
 
         private String stableAccessTokenUrl = "https://api.weixin.qq.com/cgi-bin/stable_token";
@@ -252,6 +258,22 @@ public class MiniProgramSecurityProperties {
 
         public void setAppSecret(String appSecret) {
             this.appSecret = appSecret;
+        }
+
+        public List<AppCredential> getApps() {
+            return apps;
+        }
+
+        public void setApps(List<AppCredential> apps) {
+            this.apps = apps == null ? new ArrayList<>() : apps;
+        }
+
+        public Map<String, String> getCredentials() {
+            return credentials;
+        }
+
+        public void setCredentials(Map<String, String> credentials) {
+            this.credentials = credentials == null ? new LinkedHashMap<>() : credentials;
         }
 
         public String getCode2SessionUrl() {
@@ -276,6 +298,29 @@ public class MiniProgramSecurityProperties {
 
         public void setPhoneNumberUrl(String phoneNumberUrl) {
             this.phoneNumberUrl = phoneNumberUrl;
+        }
+
+        public static class AppCredential {
+
+            private String appId = "";
+
+            private String appSecret = "";
+
+            public String getAppId() {
+                return appId;
+            }
+
+            public void setAppId(String appId) {
+                this.appId = appId;
+            }
+
+            public String getAppSecret() {
+                return appSecret;
+            }
+
+            public void setAppSecret(String appSecret) {
+                this.appSecret = appSecret;
+            }
         }
     }
 

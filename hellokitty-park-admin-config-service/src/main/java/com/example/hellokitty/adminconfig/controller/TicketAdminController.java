@@ -4,6 +4,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateR
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -109,6 +111,65 @@ public class TicketAdminController {
     ) {
         log.info("变更票务商品状态 id={} publishStatus={}", id, request.publishStatus());
         return ApiResponse.ok(ticketAdminService.updateProductStatus(id, request));
+    }
+
+    @PostMapping("/products/{id}/submit-review")
+    @Operation(summary = "提交票务商品发布审核", description = "将商品推进到 pendingReview，并写入审核流水。")
+    @RateLimited(resource = "admin-config-http-ticket-product-submit-review")
+    public ApiResponse<TicketProductView> submitProductReview(
+            @PathVariable String id,
+            @RequestBody(required = false) TicketProductAuditActionRequest request
+    ) {
+        log.info("提交票务商品审核 id={}", id);
+        return ApiResponse.ok(ticketAdminService.submitProductReview(id, request));
+    }
+
+    @GetMapping("/audits")
+    @Operation(summary = "分页查询票务商品审核队列", description = "从商品发布状态和审核流水派生审核队列。")
+    @RateLimited(resource = "admin-config-http-ticket-audit-list")
+    public ApiResponse<PageResult<TicketProductAuditView>> audits(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String auditStatus,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        int resolvedPage = current == null ? page : current;
+        int resolvedSize = pageSize == null ? size : pageSize;
+        log.info("查询票务审核队列 keyword={} auditStatus={} page={} size={}",
+                keyword, auditStatus, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.audits(keyword, auditStatus, resolvedPage, resolvedSize));
+    }
+
+    @GetMapping("/audits/{auditId}")
+    @Operation(summary = "查询票务商品审核详情", description = "auditId 支持审核队列返回值，也兼容 productCode。")
+    @RateLimited(resource = "admin-config-http-ticket-audit-detail")
+    public ApiResponse<TicketProductAuditView> audit(@PathVariable String auditId) {
+        log.info("查询票务审核详情 auditId={}", auditId);
+        return ApiResponse.ok(ticketAdminService.audit(auditId));
+    }
+
+    @PostMapping("/audits/{auditId}/approve")
+    @Operation(summary = "通过票务商品发布审核", description = "审核通过后商品进入 published，并写入审核流水。")
+    @RateLimited(resource = "admin-config-http-ticket-audit-approve")
+    public ApiResponse<TicketProductView> approveAudit(
+            @PathVariable String auditId,
+            @RequestBody(required = false) TicketProductAuditActionRequest request
+    ) {
+        log.info("通过票务审核 auditId={}", auditId);
+        return ApiResponse.ok(ticketAdminService.approveAudit(auditId, request));
+    }
+
+    @PostMapping("/audits/{auditId}/reject")
+    @Operation(summary = "驳回票务商品发布审核", description = "审核驳回后商品回到 draft，并写入驳回原因。")
+    @RateLimited(resource = "admin-config-http-ticket-audit-reject")
+    public ApiResponse<TicketProductView> rejectAudit(
+            @PathVariable String auditId,
+            @RequestBody(required = false) TicketProductAuditActionRequest request
+    ) {
+        log.info("驳回票务审核 auditId={}", auditId);
+        return ApiResponse.ok(ticketAdminService.rejectAudit(auditId, request));
     }
 
     @GetMapping("/inventory")

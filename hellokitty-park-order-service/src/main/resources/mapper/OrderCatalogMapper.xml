@@ -15,6 +15,8 @@
             <arg column="brand_id" javaType="java.lang.String"/>
             <arg column="unit_price_cent" javaType="_long"/>
             <arg column="available_stock" javaType="_int"/>
+            <arg column="daily_sale_start_time" javaType="java.lang.String"/>
+            <arg column="daily_sale_end_time" javaType="java.lang.String"/>
             <arg column="attributes" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
@@ -48,6 +50,8 @@
                         ), 0),
                         0
                     )::int AS available_stock,
+                    COALESCE(p.daily_sale_start_time, '00:00') AS daily_sale_start_time,
+                    COALESCE(p.daily_sale_end_time, '16:00') AS daily_sale_end_time,
                     jsonb_build_object(
                         'productCode', p.product_code,
                         'skuId', i.sku_id,
@@ -81,6 +85,10 @@
                         ), ''),
                         'visitDate', i.inventory_date::text,
                         'inventoryNo', i.inventory_no,
+                        'dailySaleStartTime', COALESCE(p.daily_sale_start_time, '00:00'),
+                        'dailySaleEndTime', COALESCE(p.daily_sale_end_time, '16:00'),
+                        'entryTimeText', COALESCE(p.entry_time_text, '10:00-16:00'),
+                        'entryAddress', COALESCE(p.entry_address, ''),
                         'refundRule', COALESCE(p.refund_rule, ''),
                         'verificationChannels', p.verification_channels
                     )::text AS attributes
@@ -121,6 +129,8 @@
                 ), 0),
                 0
             )::int AS available_stock,
+            NULL AS daily_sale_start_time,
+            NULL AS daily_sale_end_time,
             jsonb_build_object(
                 'spuId', p.spu_id,
                 'productCode', p.product_code,
@@ -176,6 +186,8 @@
                 ), 0),
                 0
             )::int AS available_stock,
+            NULL AS daily_sale_start_time,
+            NULL AS daily_sale_end_time,
             jsonb_build_object(
                 'hotelId', p.hotel_id,
                 'hotelName', p.hotel_name,

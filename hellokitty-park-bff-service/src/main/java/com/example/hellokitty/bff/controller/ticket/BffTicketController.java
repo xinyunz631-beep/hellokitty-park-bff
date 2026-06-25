@@ -22,7 +22,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +52,14 @@ public class BffTicketController {
     private static final int MAX_CALENDAR_BATCH_PRODUCTS = 20;
 
     private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
+
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
+    private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
     private final AdminConfigClient adminConfigClient;
 
@@ -171,6 +184,7 @@ public class BffTicketController {
         if (!PUBLISHED.equals(product.publishStatus())) {
             throw new BizException("BFF_TICKET_PRODUCT_NOT_ON_SALE", "票务商品未发布，暂不可购买");
         }
+        ensureDailySaleWindow(product);
         BffTicketRecords.SkuRule skuRule = resolveSku(product, item);
         String visitDate = requireText(firstText(item.visitDate(), request.visitDate()), "visitDate");
         int quantity = Math.max(item.quantity() == null ? 1 : item.quantity(), 1);
@@ -228,6 +242,31 @@ public class BffTicketController {
                 .filter(day -> "onSale".equals(day.saleStatus()) && day.availableStock() >= quantity)
                 .findFirst()
                 .orElseThrow(() -> new BizException("BFF_TICKET_STOCK_UNAVAILABLE", "所选日期库存不足或不可售"));
+    }
+
+    private void ensureDailySaleWindow(BffTicketRecords.ProductView product) {
+        String startText = defaultText(product.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String endText = defaultText(product.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime endTime = parseDailySaleTime(endText, DEFAULT_DAILY_SALE_END_TIME);
+        if (!startTime.isBefore(endTime)) {
+            throw new BizException("BFF_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
+        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        if (now.isBefore(startTime) || !now.isBefore(endTime)) {
+            throw new BizException(
+                    "BFF_TICKET_DAILY_SALE_TIME_CLOSED",
+                    "当前不在每日售卖时间段内：" + startText + "-" + endText
+            );
+        }
+    }
+
+    private LocalTime parseDailySaleTime(String value, String defaultValue) {
+        try {
+            return LocalTime.parse(defaultText(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            throw new BizException("BFF_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        }
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {

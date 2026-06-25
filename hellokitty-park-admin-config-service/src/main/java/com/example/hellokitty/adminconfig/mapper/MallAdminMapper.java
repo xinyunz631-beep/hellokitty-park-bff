@@ -16,16 +16,30 @@ public interface MallAdminMapper {
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
             @Param("saleStatus") String saleStatus,
+            @Param("productType") String productType,
+            @Param("businessScope") String businessScope,
+            @Param("shelfStatus") String shelfStatus,
+            @Param("healthFlag") String healthFlag,
             @Param("categoryId") String categoryId,
-            @Param("merchantId") String merchantId
+            @Param("merchantId") String merchantId,
+            @Param("channel") String channel,
+            @Param("updatedStartAt") OffsetDateTime updatedStartAt,
+            @Param("updatedEndExclusive") OffsetDateTime updatedEndExclusive
     );
 
     List<ProductRow> findProductRows(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
             @Param("saleStatus") String saleStatus,
+            @Param("productType") String productType,
+            @Param("businessScope") String businessScope,
+            @Param("shelfStatus") String shelfStatus,
+            @Param("healthFlag") String healthFlag,
             @Param("categoryId") String categoryId,
             @Param("merchantId") String merchantId,
+            @Param("channel") String channel,
+            @Param("updatedStartAt") OffsetDateTime updatedStartAt,
+            @Param("updatedEndExclusive") OffsetDateTime updatedEndExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -43,6 +57,15 @@ public interface MallAdminMapper {
             @Param("merchantId") String merchantId,
             @Param("merchantName") String merchantName,
             @Param("productType") String productType,
+            @Param("businessScope") String businessScope,
+            @Param("linkedBizId") String linkedBizId,
+            @Param("linkedBizTitle") String linkedBizTitle,
+            @Param("linkedBizRuleText") String linkedBizRuleText,
+            @Param("memberLevelCodes") String memberLevelCodes,
+            @Param("pointsPrice") Long pointsPrice,
+            @Param("shelfStatus") String shelfStatus,
+            @Param("healthFlags") String healthFlags,
+            @Param("fulfillmentMethods") String fulfillmentMethods,
             @Param("tags") String tags,
             @Param("salesText") String salesText,
             @Param("minPrice") long minPrice,
@@ -78,6 +101,15 @@ public interface MallAdminMapper {
             @Param("channels") String channels,
             @Param("effectiveAt") OffsetDateTime effectiveAt,
             @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int updateProductDeleted(
+            @Param("spuId") String spuId,
+            @Param("publishStatus") String publishStatus,
+            @Param("saleStatus") String saleStatus,
+            @Param("auditRecords") String auditRecords,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now
     );
@@ -203,14 +235,23 @@ public interface MallAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateCategoryStatus(
+            @Param("categoryId") String categoryId,
+            @Param("publishStatus") String publishStatus,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     long countRecommendations(
             @Param("keyword") String keyword,
-            @Param("publishStatus") String publishStatus
+            @Param("publishStatus") String publishStatus,
+            @Param("placement") String placement
     );
 
     List<RecommendationRow> findRecommendationRows(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
+            @Param("placement") String placement,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -223,6 +264,10 @@ public interface MallAdminMapper {
             @Param("placement") String placement,
             @Param("keyword") String keyword,
             @Param("sourceType") String sourceType,
+            @Param("sourceRefType") String sourceRefType,
+            @Param("sourceRefId") String sourceRefId,
+            @Param("sourceRefIds") String sourceRefIds,
+            @Param("sourceRefLabel") String sourceRefLabel,
             @Param("linkedProductIds") String linkedProductIds,
             @Param("sortOrder") int sortOrder,
             @Param("startAt") OffsetDateTime startAt,
@@ -237,12 +282,18 @@ public interface MallAdminMapper {
 
     long countGiftRules(
             @Param("keyword") String keyword,
-            @Param("publishStatus") String publishStatus
+            @Param("publishStatus") String publishStatus,
+            @Param("conditionType") String conditionType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
     );
 
     List<GiftRuleRow> findGiftRuleRows(
             @Param("keyword") String keyword,
             @Param("publishStatus") String publishStatus,
+            @Param("conditionType") String conditionType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -257,6 +308,7 @@ public interface MallAdminMapper {
             @Param("thresholdQuantity") Integer thresholdQuantity,
             @Param("applicableProductIds") String applicableProductIds,
             @Param("giftProductIds") String giftProductIds,
+            @Param("couponTemplateIds") String couponTemplateIds,
             @Param("giftQuantity") int giftQuantity,
             @Param("stockLimit") int stockLimit,
             @Param("startAt") OffsetDateTime startAt,
@@ -295,6 +347,15 @@ public interface MallAdminMapper {
             String merchantId,
             String merchantName,
             String productType,
+            String businessScope,
+            String linkedBizId,
+            String linkedBizTitle,
+            String linkedBizRuleText,
+            String memberLevelCodes,
+            Long pointsPrice,
+            String shelfStatus,
+            String healthFlags,
+            String fulfillmentMethods,
             String tags,
             String salesText,
             long minPrice,
@@ -421,6 +482,10 @@ public interface MallAdminMapper {
             String placement,
             String keyword,
             String sourceType,
+            String sourceRefType,
+            String sourceRefId,
+            String sourceRefIds,
+            String sourceRefLabel,
             String linkedProductIds,
             int sortOrder,
             OffsetDateTime startAt,
@@ -443,8 +508,11 @@ public interface MallAdminMapper {
             Integer thresholdQuantity,
             String applicableProductIds,
             String giftProductIds,
+            String couponTemplateIds,
             int giftQuantity,
             int stockLimit,
+            int issuedCount,
+            int lockedCount,
             OffsetDateTime startAt,
             OffsetDateTime endAt,
             String publishStatus,

@@ -243,6 +243,18 @@ class TicketAdminRepositoryTest {
                 .isEqualTo("ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_LIMIT_EXCEEDED");
     }
 
+    @Test
+    void productShouldExposeDailySaleAndEntryTimeFields() {
+        when(mapper.findProductRowByIdentity("TICKET_001"))
+                .thenReturn(productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L)));
+
+        var response = repository.findProduct("TICKET_001");
+
+        assertThat(response.dailySaleStartTime()).isEqualTo("08:30");
+        assertThat(response.dailySaleEndTime()).isEqualTo("17:30");
+        assertThat(response.entryTimeText()).isEqualTo("08:30-17:30");
+    }
+
     private TicketInstanceRow ticketRow(String status) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
         return new TicketInstanceRow(
@@ -318,9 +330,12 @@ class TicketAdminRepositoryTest {
                 "daily",
                 now.minusDays(1),
                 now.plusDays(30),
+                "08:30",
+                "17:30",
                 LocalDate.parse("2026-06-01"),
                 LocalDate.parse("2026-07-31"),
                 "[]",
+                "08:30-17:30",
                 "上海",
                 "021-12345678",
                 "说明",

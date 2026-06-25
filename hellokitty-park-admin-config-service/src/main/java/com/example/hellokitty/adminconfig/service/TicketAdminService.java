@@ -8,6 +8,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateR
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -111,6 +113,34 @@ public class TicketAdminService {
     @RateLimited(resource = "admin-config-ticket-product-status")
     public TicketProductView updateProductStatus(String id, TicketProductStatusUpdateRequest request) {
         return ticketAdminRepository.updateProductStatus(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-product-submit-review")
+    public TicketProductView submitProductReview(String id, TicketProductAuditActionRequest request) {
+        return ticketAdminRepository.submitProductReview(id, request);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-audit-list")
+    public PageResult<TicketProductAuditView> audits(String keyword, String auditStatus, int page, int size) {
+        return ticketAdminRepository.audits(keyword, auditStatus, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-ticket-audit-detail")
+    public TicketProductAuditView audit(String auditId) {
+        return ticketAdminRepository.audit(auditId);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-audit-approve")
+    public TicketProductView approveAudit(String auditId, TicketProductAuditActionRequest request) {
+        return ticketAdminRepository.approveAudit(auditId, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-audit-reject")
+    public TicketProductView rejectAudit(String auditId, TicketProductAuditActionRequest request) {
+        return ticketAdminRepository.rejectAudit(auditId, request);
     }
 
     @RateLimited(resource = "admin-config-ticket-inventory-list")
