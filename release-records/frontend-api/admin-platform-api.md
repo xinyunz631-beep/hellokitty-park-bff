@@ -429,6 +429,8 @@
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards` | query `keyword?`, `mobile?`, `idCard?`, `orderNo?`, `memberNo?`, `cardNo?`, `status?`, `productCode?`, `createdAtStart?`, `createdAtEnd?`, `activatedAtStart?`, `activatedAtEnd?`, `page/current=1`, `size/pageSize=20` | `PageResult<AnnualCardAsset>` | 查询会员年卡资产，支持会员、手机号、证件、订单、卡号、状态和商品过滤 |
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards/{cardId}` | path `cardId/cardNo/orderItemNo` | `AnnualCardAsset` | 查询年卡详情，返回商品、持有人、有效期、激活、入园方式、订单和操作日志字段 |
 | 年卡资产 | POST | `/api/admin-config/ticket/annual-cards/{cardId}/activate` | `{ "faceCaptureConfirmed": true, "physicalCardNo?": "...", "activationStoreId?": "...", "activationStoreName?": "...", "remark?": "..." }` | `AnnualCardAsset` | 仅允许 `PENDING_ACTIVATION` 年卡线下人脸确认后激活；`activationStoreName` 可缺省或为空；后端按 `cardRule` 计算有效期、回填会员编号并同步年卡履约快照 |
+| 年卡资产内部只读 | GET | `/api/admin-config/mini-program/members/annual-cards` | query `externalUserId?`, `memberNo?`, `status?`, `page/current=1`, `size/pageSize=20` | `{ list[], total, statusCounts }` | 仅供 BFF 按小程序登录态转发读取当前会员年卡资产；GET 固定放行控制台登录鉴权，写方法不放行 |
+| 年卡资产内部只读 | GET | `/api/admin-config/mini-program/members/annual-cards/{cardId}` | path `cardId/cardNo/orderItemNo`，query `externalUserId?` | `AnnualCardAsset` | 仅供 BFF 转发年卡详情；GET 固定放行控制台登录鉴权，仍按会员身份限制非本人年卡 |
 
 字段和枚举：
 
