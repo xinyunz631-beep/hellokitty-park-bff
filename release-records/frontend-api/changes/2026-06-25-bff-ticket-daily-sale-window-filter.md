@@ -27,4 +27,5 @@
   - `16:01` 时 `00:00-16:00` 商品不再出现在商品列表。
   - 商品详情返回 `BFF_TICKET_PRODUCT_DAILY_SALE_CLOSED`。
   - 批量日历返回 `NOT_SALEABLE` 和空 `days`。
+- 已提交 `3a9d0a6` 并合并到 `prod@2a96d89`。
 - 待发布 `admin-config,bff` 后补充 UAT 接口验证。

@@ -36,4 +36,5 @@ hkp-admin `cfe3ba3` 在 `docs/codex/admin-api-requirements/mp-bff-requirements/t
 - 本地 `ApiSignatureServiceTest` 已覆盖：
   - `orders/confirm`、`orders`、`orders/{orderNo}/pay`、`pay/prepay` 需要签名。
   - `orders/{orderNo}/confirm-receive` 和 `tickets/products/calendar-batch` 继续免签。
+- 已提交 `903de4e` 并合并到 `prod@2a96d89`。
 - 待发布 `bff` 后补充 UAT 匿名/登录态接口级验证。
