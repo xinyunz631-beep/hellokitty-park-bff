@@ -33,9 +33,10 @@
 
 - 生产库已确认问题单支付后无 `park_order_fulfillment`、无 `member_annual_card`，订单状态为 `FULFILLING/FAILED`，失败事件为 `订单 JSON 字段解析失败`。
 - 本地新增 `UnifiedOrderServiceTest.handlePaymentPaidShouldCreateAnnualCardAssetWhenCardRuleUsesLooseMapString` 覆盖生产订单属性形态。
+- 已提交 `uat@668f7bf` 并合并 `prod@1c2edee`。
 - 已执行：
   - `mvn -pl hellokitty-park-order-service -am -Dtest=UnifiedOrderServiceTest -Dsurefire.failIfNoSpecifiedTests=false test`
 
 ## 发布说明
 
-待提交并合并 `prod` 后，需要发布 `order` 模块。已失败的生产订单不会仅靠代码发布自动生成资产，需要发布后执行履约补偿或按生产补数方案为该单创建年卡资产。
+需要发布 `order` 模块。已失败的生产订单不会仅靠代码发布自动生成资产，需要发布后执行履约补偿或按生产补数方案为该单创建年卡资产。
