@@ -253,6 +253,12 @@ class TicketAdminRepositoryTest {
         assertThat(response.dailySaleStartTime()).isEqualTo("08:30");
         assertThat(response.dailySaleEndTime()).isEqualTo("17:30");
         assertThat(response.entryTimeText()).isEqualTo("08:30-17:30");
+        assertThat(response.fulfillmentType()).isEqualTo("TICKET_VOUCHER");
+        assertThat(response.realNameRequired()).isTrue();
+        assertThat(response.requiredFields()).containsExactly("name", "mobile", "certificateNo");
+        assertThat(response.travelerSlotMode()).isEqualTo("perTicket");
+        assertThat(response.verificationMethods()).containsExactly("ticketCode", "idCard");
+        assertThat(response.entryMethods()).containsExactly("ticketCode", "idCard");
     }
 
     private TicketInstanceRow ticketRow(String status) {
@@ -322,6 +328,14 @@ class TicketAdminRepositoryTest {
                 "ticket",
                 "single",
                 "daily",
+                "TICKET_VOUCHER",
+                true,
+                "[\"name\",\"mobile\",\"certificateNo\"]",
+                "perTicket",
+                "[\"ticketCode\",\"idCard\"]",
+                "[\"ticketCode\",\"idCard\"]",
+                "说明",
+                "{}",
                 "[]",
                 "[]",
                 null,
