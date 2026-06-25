@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.pay.config.PayProperties;
 import com.example.hellokitty.pay.domain.PaymentChannel;
 import com.example.hellokitty.pay.domain.PaymentOperationStatus;
 import com.example.hellokitty.pay.domain.PaymentOperationType;
@@ -66,6 +67,8 @@ public class PayService {
 
     private final PaymentOperationLogService paymentOperationLogService;
 
+    private final PayProperties payProperties;
+
     private final ObjectMapper objectMapper;
 
     public PayService(
@@ -74,6 +77,7 @@ public class PayService {
             PaymentProviderRouter providerRouter,
             OrderPaymentPublisher orderPaymentPublisher,
             PaymentOperationLogService paymentOperationLogService,
+            PayProperties payProperties,
             ObjectMapper objectMapper
     ) {
         this.paymentRecordMapper = paymentRecordMapper;
@@ -81,6 +85,7 @@ public class PayService {
         this.providerRouter = providerRouter;
         this.orderPaymentPublisher = orderPaymentPublisher;
         this.paymentOperationLogService = paymentOperationLogService;
+        this.payProperties = payProperties;
         this.objectMapper = objectMapper;
     }
 
@@ -252,7 +257,7 @@ public class PayService {
         record.setDescription(request.description());
         record.setAmountCent(request.amountCent());
         record.setCurrency("CNY");
-        record.setAppId(request.appId());
+        record.setAppId(resolvePaymentAppId(request, sceneType));
         record.setUserUuid(request.userUuid());
         record.setChannelOpenId(resolveChannelOpenId(request));
         record.setPayerId(resolveChannelOpenId(request));
@@ -680,6 +685,13 @@ public class PayService {
             return request.payerId();
         }
         throw new BizException("PAY_PAYER_ID_MISSING", "支付渠道用户标识不能为空");
+    }
+
+    private String resolvePaymentAppId(PrepayRequest request, String sceneType) {
+        if (request.channel() == PaymentChannel.WECHAT) {
+            return payProperties.resolveWechat(sceneType).getAppId();
+        }
+        return request.appId();
     }
 
     private void assertPaymentUser(PaymentRecord record, String userUuid) {

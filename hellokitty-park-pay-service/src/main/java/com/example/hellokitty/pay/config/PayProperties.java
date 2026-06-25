@@ -68,18 +68,28 @@ public class PayProperties {
     }
 
     public Wechat resolveWechat(String sceneType) {
+        Wechat baseWechat = resolveWechatVariant(wechat, wechat.getActiveApp());
         String normalized = normalizeSceneType(sceneType);
         if (!normalized.isEmpty() && scenes != null && scenes.containsKey(normalized)) {
-            return wechat.merge(scenes.get(normalized));
+            Wechat sceneWechat = scenes.get(normalized);
+            String activeApp = firstText(sceneWechat.getActiveApp(), wechat.getActiveApp());
+            return baseWechat.merge(resolveWechatVariant(sceneWechat, activeApp));
         }
-        return wechat;
+        return baseWechat;
     }
 
     public List<Wechat> wechatCandidates() {
         List<Wechat> candidates = new ArrayList<>();
-        candidates.add(wechat);
+        candidates.add(resolveWechat(null));
+        addWechatVariants(candidates, wechat, wechat.getActiveApp());
         if (scenes != null) {
-            scenes.values().forEach(sceneWechat -> candidates.add(wechat.merge(sceneWechat)));
+            scenes.values().forEach(sceneWechat -> {
+                String activeApp = firstText(sceneWechat.getActiveApp(), wechat.getActiveApp());
+                candidates.add(resolveWechat(null).merge(resolveWechatVariant(sceneWechat, activeApp)));
+                for (Wechat sceneVariant : wechatVariants(sceneWechat)) {
+                    candidates.add(resolveWechat(null).merge(sceneVariant));
+                }
+            });
         }
         return candidates;
     }
@@ -88,10 +98,69 @@ public class PayProperties {
         return sceneType == null ? "" : sceneType.trim().toUpperCase(Locale.ROOT);
     }
 
+    private Wechat resolveWechatVariant(Wechat source, String activeApp) {
+        if (source == null) {
+            return new Wechat();
+        }
+        String normalizedActiveApp = firstText(activeApp, source.getActiveApp());
+        if (!normalizedActiveApp.isBlank()) {
+            Wechat variant = findWechatVariant(source, normalizedActiveApp);
+            if (variant != null) {
+                return source.merge(variant);
+            }
+            if (source.getApps() != null && !source.getApps().isEmpty()) {
+                return new Wechat();
+            }
+        }
+        return source;
+    }
+
+    private void addWechatVariants(List<Wechat> candidates, Wechat source, String activeApp) {
+        Wechat activeVariant = resolveWechatVariant(source, activeApp);
+        candidates.add(activeVariant);
+        candidates.addAll(wechatVariants(source));
+    }
+
+    private List<Wechat> wechatVariants(Wechat source) {
+        List<Wechat> variants = new ArrayList<>();
+        if (source == null || source.getApps() == null) {
+            return variants;
+        }
+        for (Wechat app : source.getApps()) {
+            if (app != null) {
+                variants.add(source.merge(app));
+            }
+        }
+        return variants;
+    }
+
+    private Wechat findWechatVariant(Wechat source, String aliasOrAppId) {
+        if (source == null || aliasOrAppId == null || aliasOrAppId.isBlank() || source.getApps() == null) {
+            return null;
+        }
+        for (Wechat app : source.getApps()) {
+            if (app == null) {
+                continue;
+            }
+            if (aliasOrAppId.equals(app.getName()) || aliasOrAppId.equals(app.getAppId())) {
+                return app;
+            }
+        }
+        return null;
+    }
+
+    private String firstText(String candidate, String fallback) {
+        return candidate == null || candidate.isBlank() ? fallback : candidate;
+    }
+
     /**
      * 微信支付配置。
      */
     public static class Wechat {
+
+        private String name = "";
+
+        private String activeApp = "";
 
         private String appId = "";
 
@@ -106,6 +175,24 @@ public class PayProperties {
         private String apiV3Key = "";
 
         private String notifyUrl = "";
+
+        private List<Wechat> apps = new ArrayList<>();
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getActiveApp() {
+            return activeApp;
+        }
+
+        public void setActiveApp(String activeApp) {
+            this.activeApp = activeApp;
+        }
 
         public String getAppId() {
             return appId;
@@ -163,11 +250,21 @@ public class PayProperties {
             this.notifyUrl = notifyUrl;
         }
 
+        public List<Wechat> getApps() {
+            return apps;
+        }
+
+        public void setApps(List<Wechat> apps) {
+            this.apps = apps == null ? new ArrayList<>() : apps;
+        }
+
         private Wechat merge(Wechat override) {
             if (override == null) {
                 return this;
             }
             Wechat merged = new Wechat();
+            merged.setName(firstText(override.getName(), name));
+            merged.setActiveApp(firstText(override.getActiveApp(), activeApp));
             merged.setAppId(firstText(override.getAppId(), appId));
             merged.setMchId(firstText(override.getMchId(), mchId));
             merged.setMerchantSerialNumber(firstText(override.getMerchantSerialNumber(), merchantSerialNumber));
@@ -175,6 +272,7 @@ public class PayProperties {
             merged.setPrivateKeyPath(firstText(override.getPrivateKeyPath(), privateKeyPath));
             merged.setApiV3Key(firstText(override.getApiV3Key(), apiV3Key));
             merged.setNotifyUrl(firstText(override.getNotifyUrl(), notifyUrl));
+            merged.setApps(override.getApps().isEmpty() ? apps : override.getApps());
             return merged;
         }
 

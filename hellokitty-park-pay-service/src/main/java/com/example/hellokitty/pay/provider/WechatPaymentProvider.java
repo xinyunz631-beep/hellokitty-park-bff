@@ -66,7 +66,7 @@ public class WechatPaymentProvider implements PaymentProvider {
         }
 
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
-        String appId = firstText(record.getAppId(), wechat.getAppId());
+        String appId = wechat.getAppId();
         assertConfigured(wechat, record.getSceneType(), appId);
         log.info("wechat.prepay sceneType={} mchId={} appId={}", record.getSceneType(), wechat.getMchId(), appId);
         JsapiServiceExtension service = new JsapiServiceExtension.Builder()
@@ -274,8 +274,9 @@ public class WechatPaymentProvider implements PaymentProvider {
     }
 
     private ChannelPrepayResult mockPrepay(PaymentRecord record) {
+        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("appId", firstText(record.getAppId(), "wx-dev-app"));
+        params.put("appId", firstText(wechat.getAppId(), "wx-dev-app"));
         params.put("timeStamp", String.valueOf(System.currentTimeMillis() / 1000));
         params.put("nonceStr", "dev-nonce-" + record.getPayNo());
         params.put("package", "prepay_id=dev_" + record.getPayNo());

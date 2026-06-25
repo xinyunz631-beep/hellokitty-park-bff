@@ -67,6 +67,7 @@ hellokitty:
   pay:
     mock-enabled: ${PAY_MOCK_ENABLED:true}
     wechat:
+      active-app: ${WECHAT_PAY_ACTIVE_APP:}
       app-id: ${WECHAT_PAY_APP_ID:}
       mch-id: ${WECHAT_PAY_MCH_ID:}
       merchant-serial-number: ${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}
@@ -74,6 +75,23 @@ hellokitty:
       private-key-path: ${WECHAT_PAY_PRIVATE_KEY_PATH:}
       api-v3-key: ${WECHAT_PAY_API_V3_KEY:}
       notify-url: ${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}
+      apps:
+        - name: uat
+          app-id: "${WECHAT_PAY_UAT_APP_ID:${WECHAT_PAY_APP_ID:}}"
+          mch-id: "${WECHAT_PAY_UAT_MCH_ID:${WECHAT_PAY_MCH_ID:}}"
+          merchant-serial-number: "${WECHAT_PAY_UAT_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}}"
+          private-key: "${WECHAT_PAY_UAT_PRIVATE_KEY:${WECHAT_PAY_PRIVATE_KEY:}}"
+          private-key-path: "${WECHAT_PAY_UAT_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}"
+          api-v3-key: "${WECHAT_PAY_UAT_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}"
+          notify-url: "${WECHAT_PAY_UAT_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}"
+        - name: prod
+          app-id: "${WECHAT_PAY_PROD_APP_ID:}"
+          mch-id: "${WECHAT_PAY_PROD_MCH_ID:${WECHAT_PAY_MCH_ID:}}"
+          merchant-serial-number: "${WECHAT_PAY_PROD_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}}"
+          private-key: "${WECHAT_PAY_PROD_PRIVATE_KEY:${WECHAT_PAY_PRIVATE_KEY:}}"
+          private-key-path: "${WECHAT_PAY_PROD_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}"
+          api-v3-key: "${WECHAT_PAY_PROD_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}"
+          notify-url: "${WECHAT_PAY_PROD_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}"
     scenes:
       TICKET:
         app-id: "${WECHAT_PAY_TICKET_APP_ID:${WECHAT_PAY_APP_ID:}}"
@@ -83,6 +101,23 @@ hellokitty:
         private-key-path: "${WECHAT_PAY_TICKET_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}"
         api-v3-key: "${WECHAT_PAY_TICKET_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}"
         notify-url: "${WECHAT_PAY_TICKET_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}"
+        apps:
+          - name: uat
+            app-id: "${WECHAT_PAY_TICKET_UAT_APP_ID:${WECHAT_PAY_TICKET_APP_ID:${WECHAT_PAY_APP_ID:}}}"
+            mch-id: "${WECHAT_PAY_TICKET_UAT_MCH_ID:${WECHAT_PAY_TICKET_MCH_ID:1483212702}}"
+            merchant-serial-number: "${WECHAT_PAY_TICKET_UAT_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_TICKET_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}}}"
+            private-key: "${WECHAT_PAY_TICKET_UAT_PRIVATE_KEY:${WECHAT_PAY_TICKET_PRIVATE_KEY:${WECHAT_PAY_PRIVATE_KEY:}}}"
+            private-key-path: "${WECHAT_PAY_TICKET_UAT_PRIVATE_KEY_PATH:${WECHAT_PAY_TICKET_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}}"
+            api-v3-key: "${WECHAT_PAY_TICKET_UAT_API_V3_KEY:${WECHAT_PAY_TICKET_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}}"
+            notify-url: "${WECHAT_PAY_TICKET_UAT_NOTIFY_URL:${WECHAT_PAY_TICKET_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}}"
+          - name: prod
+            app-id: "${WECHAT_PAY_TICKET_PROD_APP_ID:${WECHAT_PAY_PROD_APP_ID:}}"
+            mch-id: "${WECHAT_PAY_TICKET_PROD_MCH_ID:${WECHAT_PAY_TICKET_MCH_ID:1483212702}}"
+            merchant-serial-number: "${WECHAT_PAY_TICKET_PROD_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_TICKET_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_PROD_MERCHANT_SERIAL_NUMBER:${WECHAT_PAY_MERCHANT_SERIAL_NUMBER:}}}}"
+            private-key: "${WECHAT_PAY_TICKET_PROD_PRIVATE_KEY:${WECHAT_PAY_TICKET_PRIVATE_KEY:${WECHAT_PAY_PROD_PRIVATE_KEY:${WECHAT_PAY_PRIVATE_KEY:}}}}"
+            private-key-path: "${WECHAT_PAY_TICKET_PROD_PRIVATE_KEY_PATH:${WECHAT_PAY_TICKET_PRIVATE_KEY_PATH:${WECHAT_PAY_PROD_PRIVATE_KEY_PATH:${WECHAT_PAY_PRIVATE_KEY_PATH:}}}}"
+            api-v3-key: "${WECHAT_PAY_TICKET_PROD_API_V3_KEY:${WECHAT_PAY_TICKET_API_V3_KEY:${WECHAT_PAY_PROD_API_V3_KEY:${WECHAT_PAY_API_V3_KEY:}}}}"
+            notify-url: "${WECHAT_PAY_TICKET_PROD_NOTIFY_URL:${WECHAT_PAY_TICKET_NOTIFY_URL:${WECHAT_PAY_PROD_NOTIFY_URL:${WECHAT_PAY_NOTIFY_URL:http://localhost:8084/api/pay/callback/wechat}}}}"
     alipay:
       app-id: ${ALIPAY_PAY_APP_ID:}
       private-key: ${ALIPAY_PAY_PRIVATE_KEY:}
