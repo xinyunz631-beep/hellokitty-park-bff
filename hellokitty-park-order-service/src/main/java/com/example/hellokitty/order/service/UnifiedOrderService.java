@@ -54,6 +54,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -125,6 +126,8 @@ public class UnifiedOrderService {
 
     private final boolean hotelPackageTicketOrderEnabled;
 
+    private final Clock clock;
+
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
             OrderLifecycleMapper lifecycleMapper,
@@ -137,6 +140,34 @@ public class UnifiedOrderService {
             @Value("${hellokitty.order.shenda.default-location-code:PARK}") String shendaDefaultLocationCode,
             @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode
     ) {
+        this(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                objectMapper,
+                zhiyoubaoOrderStatusCallbackUrl,
+                hotelPackageTicketOrderEnabled,
+                shendaDefaultLocationCode,
+                shendaDefaultStorageCode,
+                Clock.system(DEFAULT_ZONE_OFFSET)
+        );
+    }
+
+    UnifiedOrderService(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService,
+            ObjectMapper objectMapper,
+            String zhiyoubaoOrderStatusCallbackUrl,
+            boolean hotelPackageTicketOrderEnabled,
+            String shendaDefaultLocationCode,
+            String shendaDefaultStorageCode,
+            Clock clock
+    ) {
         this.catalogMapper = catalogMapper;
         this.lifecycleMapper = lifecycleMapper;
         this.promotionClient = promotionClient;
@@ -147,6 +178,7 @@ public class UnifiedOrderService {
         this.hotelPackageTicketOrderEnabled = hotelPackageTicketOrderEnabled;
         this.shendaDefaultLocationCode = shendaDefaultLocationCode;
         this.shendaDefaultStorageCode = shendaDefaultStorageCode;
+        this.clock = clock;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -973,7 +1005,7 @@ public class UnifiedOrderService {
             if (row == null) {
                 throw new BizException("ORDER_TICKET_NOT_AVAILABLE", "票项不可售或库存不存在");
             }
-            ensureTicketDailySaleWindow(row);
+            ensureTicketDailySaleWindow(row, visitDate);
             ensureStock(row, quantity);
             Map<String, String> attributes = attributesOf(row.attributes());
             attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
@@ -1940,7 +1972,7 @@ public class UnifiedOrderService {
             if (ticketRow == null) {
                 throw new BizException("ORDER_HOTEL_PACKAGE_TICKET_NOT_AVAILABLE", "酒店套票门票不可售或库存不存在：" + firstNonBlank(benefitFields.get("title"), linkedObjectId));
             }
-            ensureTicketDailySaleWindow(ticketRow);
+            ensureTicketDailySaleWindow(ticketRow, visitDate);
             ensureStock(ticketRow, quantity);
             Map<String, String> itemAttributes = attributesOf(ticketRow.attributes());
             itemAttributes.put("visitDate", visitDate.toString());
@@ -4260,7 +4292,10 @@ public class UnifiedOrderService {
         }
     }
 
-    private void ensureTicketDailySaleWindow(OrderCatalogMapper.CatalogItemRow row) {
+    private void ensureTicketDailySaleWindow(OrderCatalogMapper.CatalogItemRow row, LocalDate visitDate) {
+        if (!visitDate.isEqual(LocalDate.now(clock))) {
+            return;
+        }
         String startText = firstNonBlank(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
         String endText = firstNonBlank(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
         LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
@@ -4268,7 +4303,7 @@ public class UnifiedOrderService {
         if (!startTime.isBefore(endTime)) {
             throw new BizException("ORDER_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
         }
-        LocalTime now = OffsetDateTime.now(DEFAULT_ZONE_OFFSET).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        LocalTime now = OffsetDateTime.now(clock).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
         if (now.isBefore(startTime) || !now.isBefore(endTime)) {
             throw new BizException(
                     "ORDER_TICKET_DAILY_SALE_TIME_CLOSED",
