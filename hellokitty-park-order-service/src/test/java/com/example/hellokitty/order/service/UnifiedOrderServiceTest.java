@@ -575,6 +575,37 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldStillRequireLocalFastPassFulfillment() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 25, 18, 44, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "FAST-001",
+                "TICKET",
+                "快速通",
+                "fastPass",
+                "",
+                8800L,
+                1,
+                8800L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.detail("external-user-1", "TKT202606220001"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_TICKET_VOUCHER_NOT_FOUND");
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void handlePaymentPaidShouldIgnoreRefundingOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);

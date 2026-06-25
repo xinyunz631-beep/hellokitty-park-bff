@@ -2926,10 +2926,15 @@ public class UnifiedOrderService {
         if (fulfillments.isEmpty()) {
             if (requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
-                    && requiresAnyTicketVoucherImage(items)) {
+                    && requiresAnyTicketVoucherFulfillment(items)) {
                 throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
             }
             return List.of();
+        }
+        if (requireTicketVoucherImage
+                && ticketVoucherShouldBeAvailable(row.orderStatus())
+                && missingRequiredTicketVoucherFulfillment(items, fulfillments)) {
+            throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
@@ -2954,11 +2959,27 @@ public class UnifiedOrderService {
         return vouchers;
     }
 
-    private boolean requiresAnyTicketVoucherImage(List<OrderLifecycleMapper.OrderItemRow> items) {
+    private boolean requiresAnyTicketVoucherFulfillment(List<OrderLifecycleMapper.OrderItemRow> items) {
         if (items == null || items.isEmpty()) {
             return true;
         }
-        return items.stream().anyMatch(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item));
+        return items.stream().anyMatch(item -> !isAnnualCardItem(item));
+    }
+
+    private boolean missingRequiredTicketVoucherFulfillment(
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            List<OrderLifecycleMapper.FulfillmentRow> fulfillments
+    ) {
+        if (items == null || items.isEmpty()) {
+            return false;
+        }
+        return items.stream()
+                .filter(item -> !isAnnualCardItem(item))
+                .map(OrderLifecycleMapper.OrderItemRow::lineNo)
+                .filter(StringUtils::hasText)
+                .anyMatch(lineNo -> fulfillments.stream()
+                        .noneMatch(fulfillment -> lineNo.equals(fulfillment.lineNo())
+                                && !isAnnualCardFulfillment(fulfillment)));
     }
 
     private boolean requiresTicketVoucherImage(OrderLifecycleMapper.FulfillmentRow fulfillment) {
