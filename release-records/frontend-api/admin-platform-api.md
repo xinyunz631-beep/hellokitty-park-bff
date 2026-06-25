@@ -436,7 +436,7 @@
 - `dailySaleStartTime` 和 `dailySaleEndTime` 为每日售卖时间，格式 `HH:mm`，新增/编辑时为空默认 `00:00` 和 `16:00`，后端校验开始时间必须早于截止时间；`entryTimeText` 为空默认 `10:00-16:00`。
 - 新增/编辑商品时 `productCode` 可不传；后端生成形如 `TICKET_yyyyMMddHHmmss_xxxxxxxx` 的唯一编码。`skuRules[].variantCode` 可不传，后端按 SKU 生成并保证本商品内唯一；显式重复会返回业务错误。
 - 已发布票务商品不允许通过 `PUT /ticket/products/{id}` 修改商品正文，返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；价格库存仍通过 `/ticket/inventory/**` 维护。
-- `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/zhiyoubaoGoodsCode/offlineIdentityRequired/refundRule`。`zhiyoubaoGoodsCode` 是智游宝真实商品编码，票务订单出票会作为智游宝 `<goodsCode>` 使用；未配置时小程序创建票务订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`。
+- `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/zhiyoubaoGoodsCode/offlineIdentityRequired/refundRule`。`zhiyoubaoGoodsCode` 是普通智游宝门票的真实商品编码，普通 `TICKET_VOUCHER` 门票出票会作为智游宝 `<goodsCode>` 使用；年卡 `annualPass/annualCard` 和快速通 `fastPass` 不要求填写。普通智游宝门票未配置时小程序创建票务订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`。
 - `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
 - `productType` 支持 `singleDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`、`fastPass`；`fastPass` 展示为“快速通”，用于景区项目游玩快速通。
 - `fulfillmentType` 支持 `TICKET_VOUCHER`、`LOCAL_FAST_PASS_VOUCHER`、`ANNUAL_CARD_ASSET`。年卡商品默认 `ANNUAL_CARD_ASSET`，快速通默认 `LOCAL_FAST_PASS_VOUCHER`，普通门票默认 `TICKET_VOUCHER`；年卡 `cardRule` 至少包含 `activationRequired/activationMode/validityStartMode/validDays/validMonths/entryMethods/physicalCardSupported/faceActivationRequired`。
@@ -445,7 +445,7 @@
 - 票码实例接口读取 `admin_ticket_instance`；`status` 支持 `unused/used/partiallyUsed/refunded/voided/expired`，列表和详情默认只返回脱敏会员、持有人手机号和证件展示字段。
 - 票码作废必须提交 `reason`，后端写入操作流水，`operationType=void`；补发写入 `operationType=resend`，只记录补发动作，不伪造三方短信、模板消息或文件触达成功。
 - 票码作废仅允许 `unused/partiallyUsed`，其他状态返回 `ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID`；票码不存在返回 `ADMIN_TICKET_INSTANCE_NOT_FOUND`。
-- `TicketProductAuditView.auditId` 形如 `{productCode}_AUDIT`；`checks[]` 包含 `basic/sku/channel/traveler/zhiyoubao/inventory`，状态为 `passed/failed`，用于发布审核页直接展示阻断项。
+- `TicketProductAuditView.auditId` 形如 `{productCode}_AUDIT`；`checks[]` 包含 `basic/sku/channel/traveler/zhiyoubao/inventory`，状态为 `passed/failed`，用于发布审核页直接展示阻断项；`zhiyoubao` 检查只阻断普通智游宝门票，年卡和快速通返回通过。
 - 原生票务核销流水 `/ticket/verifications` 已可读，票务商品结构化字段深度落库继续按后续业务批次推进。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
 

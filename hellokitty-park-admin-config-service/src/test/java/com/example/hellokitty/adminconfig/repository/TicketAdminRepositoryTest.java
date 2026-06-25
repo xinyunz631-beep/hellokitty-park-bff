@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInventoryRow;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInstanceOperationLogRow;
@@ -270,6 +271,101 @@ class TicketAdminRepositoryTest {
         assertThat(response.entryMethods()).containsExactly("ticketCode", "idCard");
     }
 
+    @Test
+    void statusUpdateShouldRejectTicketVoucherWithoutZhiyoubaoGoodsCode() {
+        TicketProductRow product = productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L));
+        when(mapper.findProductRowByIdentity("TICKET_001")).thenReturn(product);
+
+        assertThatThrownBy(() -> repository.updateProductStatus(
+                "TICKET_001",
+                new TicketProductStatusUpdateRequest(
+                        "pendingReview",
+                        "tester",
+                        "提交审核"
+                )
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING");
+
+        verify(mapper, never()).updateProductStatus(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void statusUpdateShouldAllowAnnualCardWithoutZhiyoubaoGoodsCode() {
+        TicketProductRow product = productRow(
+                "ANNUAL_001",
+                "annualPass",
+                "annualCard",
+                "TICKET_VOUCHER",
+                skuRulesJson("ANNUAL_001", 39900L)
+        );
+        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product, product);
+        when(mapper.updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any()))
+                .thenReturn(1);
+
+        var response = repository.updateProductStatus(
+                "ANNUAL_001",
+                new TicketProductStatusUpdateRequest(
+                        "pendingReview",
+                        "tester",
+                        "提交审核"
+                )
+        );
+
+        assertThat(response.productType()).isEqualTo("annualPass");
+        verify(mapper).updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any());
+    }
+
+    @Test
+    void statusUpdateShouldAllowFastPassWithoutZhiyoubaoGoodsCode() {
+        TicketProductRow product = productRow(
+                "FAST_001",
+                "fastPass",
+                "fastPass",
+                "TICKET_VOUCHER",
+                skuRulesJson("FAST_001", 8800L)
+        );
+        when(mapper.findProductRowByIdentity("FAST_001")).thenReturn(product, product);
+        when(mapper.updateProductStatus(eq("FAST_001"), eq("pendingReview"), anyString(), eq("tester"), any()))
+                .thenReturn(1);
+
+        var response = repository.updateProductStatus(
+                "FAST_001",
+                new TicketProductStatusUpdateRequest(
+                        "pendingReview",
+                        "tester",
+                        "提交审核"
+                )
+        );
+
+        assertThat(response.productType()).isEqualTo("fastPass");
+        verify(mapper).updateProductStatus(eq("FAST_001"), eq("pendingReview"), anyString(), eq("tester"), any());
+    }
+
+    @Test
+    void auditChecksShouldSkipZhiyoubaoForAnnualCard() {
+        TicketProductRow product = productRow(
+                "ANNUAL_001",
+                "annualPass",
+                "annualCard",
+                "ANNUAL_CARD_ASSET",
+                skuRulesJson("ANNUAL_001", 39900L)
+        );
+        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product);
+        when(mapper.findInventoryRows(eq("ANNUAL_001"), eq(null), eq(null), eq(null), eq(null), eq(null)))
+                .thenReturn(List.of(inventoryRow("ANNUAL_001", "adult", "2026-06-25", 39900L, 100, "onSale", null)));
+
+        var response = repository.audit("ANNUAL_001_AUDIT");
+
+        assertThat(response.checks())
+                .filteredOn(check -> "zhiyoubao".equals(check.code()))
+                .singleElement()
+                .satisfies(check -> {
+                    assertThat(check.status()).isEqualTo("passed");
+                    assertThat(check.message()).isEqualTo("当前履约类型无需智游宝商品编码");
+                });
+    }
+
     private TicketInstanceRow ticketRow(String status) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
         return new TicketInstanceRow(
@@ -327,17 +423,27 @@ class TicketAdminRepositoryTest {
     }
 
     private TicketProductRow productRow(String productCode, String skuRules) {
+        return productRow(productCode, "singleDay", "ticket", "TICKET_VOUCHER", skuRules);
+    }
+
+    private TicketProductRow productRow(
+            String productCode,
+            String productType,
+            String categorySection,
+            String fulfillmentType,
+            String skuRules
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-21T02:40:00+08:00");
         return new TicketProductRow(
                 productCode,
                 productCode,
                 productCode + "标题",
                 "副标题",
-                "singleDay",
-                "ticket",
+                productType,
+                categorySection,
                 "single",
                 "daily",
-                "TICKET_VOUCHER",
+                fulfillmentType,
                 true,
                 "[\"name\",\"mobile\",\"certificateNo\"]",
                 "perTicket",
