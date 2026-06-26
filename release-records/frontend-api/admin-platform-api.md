@@ -5,7 +5,7 @@
 - 基线日期：2026-06-09
 - 来源模块：`hellokitty-park-admin-config-service`
 - 来源代码：`src/main/java/com/example/hellokitty/adminconfig/controller`
-- 代码内 Path：`/api/admin-config/...`、`/api/content/mini-program/...`
+- 代码内 Path：`/api/admin-config/...`
 - UAT 基础地址：`https://hellokitty-uat.yoursite.xin`
 
 说明：
@@ -13,7 +13,7 @@
 - 本清单面向后端管理平台前端。
 - `admin-config` 服务当前负责 CMS 资源位、购票菜单、票务中心、商城中心、营销中心、酒店中心、会员中心、CRM 配置、促销增量发布、小程序广告等配置接口。
 - 服务侧不使用小程序 BFF 的 JWT 和签名规则；管理端使用 `POST /api/admin-config/auth/login` 返回的控制台 `accessToken`。
-- 除图形验证码、登录、刷新、健康检查、Swagger 文档和 BFF 内部只读别名外，`/api/admin-config/**` 与 `/api/content/mini-program/**` 均要求 `Authorization: Bearer <accessToken>`。
+- 除图形验证码、登录、刷新、健康检查和 Swagger 文档外，`/api/admin-config/**` 均要求 `Authorization: Bearer <accessToken>`。
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
 - UAT 已通过 Nginx 将 `/api/admin-config/` 同源代理到 `admin-config` 服务，管理平台前端直接使用相对路径调用。
 - 8086 直连地址仅用于服务器运维排查，不作为前端配置或公网调用地址。
@@ -394,25 +394,25 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 小程序广告页 | GET | `/api/content/mini-program/ad-pages` | query `keyword?`, `pageCode?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MiniProgramAdPageView>` | 分页查询广告页面 |
-| 小程序广告页 | POST | `/api/content/mini-program/ad-pages` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 新增广告页面 |
-| 小程序广告页 | GET | `/api/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `MiniProgramAdPageView` | 查询广告页面详情 |
-| 小程序广告页 | PUT | `/api/content/mini-program/ad-pages/{id}` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 编辑广告页面 |
-| 小程序广告页 | PATCH | `/api/content/mini-program/ad-pages/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告页面 |
-| 小程序广告页 | DELETE | `/api/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `null` | 逻辑删除广告页面 |
-| 小程序广告位 | GET | `/api/content/mini-program/ad-slots` | query `keyword?`, `pageId?`, `pageCode?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MiniProgramAdSlotView>` | 分页查询广告资源位 |
-| 小程序广告位 | POST | `/api/content/mini-program/ad-slots` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 新增广告资源位 |
-| 小程序广告位 | GET | `/api/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `MiniProgramAdSlotView` | 查询广告资源位详情 |
-| 小程序广告位 | PUT | `/api/content/mini-program/ad-slots/{id}` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 编辑广告资源位 |
-| 小程序广告位 | PATCH | `/api/content/mini-program/ad-slots/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告资源位 |
-| 小程序广告位 | DELETE | `/api/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `null` | 逻辑删除广告资源位 |
-| 小程序广告 | GET | `/api/content/mini-program/ads` | query `keyword?`, `pageId?`, `pageCode?`, `slotId?`, `status?`, `page/current=1`, `size/pageSize=20`; 或 `pagecode=index` | 不带 `pagecode` 返回 `PageResult<MiniProgramAdView>`；带 `pagecode` 返回 `MiniProgramAdPageAdsResponse` | 广告分页或页面广告聚合；列表/后台聚合为轻量响应，不返回完整富文本 |
-| 小程序广告 | POST | `/api/content/mini-program/ads` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 新增广告 |
-| 小程序广告 | GET | `/api/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `MiniProgramAdView` | 查询广告详情 |
-| 小程序广告 | PUT | `/api/content/mini-program/ads/{id}` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 编辑广告 |
-| 小程序广告 | PATCH | `/api/content/mini-program/ads/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告 |
-| 小程序广告 | DELETE | `/api/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `null` | 逻辑删除广告 |
-| 小程序广告 | POST | `/api/content/mini-program/ads/sort` | `MiniProgramAdSortRequest`，支持 `orderedIds` 和兼容 `adNos` | `MiniProgramAdView[]` | 调整同一页面或资源位内广告排序 |
+| 小程序广告页 | GET | `/api/admin-config/content/mini-program/ad-pages` | query `keyword?`, `pageCode?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MiniProgramAdPageView>` | 分页查询广告页面 |
+| 小程序广告页 | POST | `/api/admin-config/content/mini-program/ad-pages` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 新增广告页面 |
+| 小程序广告页 | GET | `/api/admin-config/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `MiniProgramAdPageView` | 查询广告页面详情 |
+| 小程序广告页 | PUT | `/api/admin-config/content/mini-program/ad-pages/{id}` | `MiniProgramAdPageUpsertRequest` | `MiniProgramAdPageView` | 编辑广告页面 |
+| 小程序广告页 | PATCH | `/api/admin-config/content/mini-program/ad-pages/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告页面 |
+| 小程序广告页 | DELETE | `/api/admin-config/content/mini-program/ad-pages/{id}` | path `id=page.id/pageCode/pageNo` | `null` | 逻辑删除广告页面 |
+| 小程序广告位 | GET | `/api/admin-config/content/mini-program/ad-slots` | query `keyword?`, `pageId?`, `pageCode?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<MiniProgramAdSlotView>` | 分页查询广告资源位 |
+| 小程序广告位 | POST | `/api/admin-config/content/mini-program/ad-slots` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 新增广告资源位 |
+| 小程序广告位 | GET | `/api/admin-config/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `MiniProgramAdSlotView` | 查询广告资源位详情 |
+| 小程序广告位 | PUT | `/api/admin-config/content/mini-program/ad-slots/{id}` | `MiniProgramAdSlotUpsertRequest` | `MiniProgramAdSlotView` | 编辑广告资源位 |
+| 小程序广告位 | PATCH | `/api/admin-config/content/mini-program/ad-slots/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告资源位 |
+| 小程序广告位 | DELETE | `/api/admin-config/content/mini-program/ad-slots/{id}` | path `id=slot.id/slotCode/slotNo` | `null` | 逻辑删除广告资源位 |
+| 小程序广告 | GET | `/api/admin-config/content/mini-program/ads` | query `keyword?`, `pageId?`, `pageCode?`, `slotId?`, `status?`, `page/current=1`, `size/pageSize=20`; 或 `pagecode=index` | 不带 `pagecode` 返回 `PageResult<MiniProgramAdView>`；带 `pagecode` 返回 `MiniProgramAdPageAdsResponse` | 广告分页或页面广告聚合；列表/后台聚合为轻量响应，不返回完整富文本 |
+| 小程序广告 | POST | `/api/admin-config/content/mini-program/ads` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 新增广告 |
+| 小程序广告 | GET | `/api/admin-config/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `MiniProgramAdView` | 查询广告详情 |
+| 小程序广告 | PUT | `/api/admin-config/content/mini-program/ads/{id}` | `MiniProgramAdUpsertRequest` | `MiniProgramAdView` | 编辑广告 |
+| 小程序广告 | PATCH | `/api/admin-config/content/mini-program/ads/{id}/status` | `{ "status": "enabled" }` | `null` | 启停广告 |
+| 小程序广告 | DELETE | `/api/admin-config/content/mini-program/ads/{id}` | path `id=ad.id/adNo` | `null` | 逻辑删除广告 |
+| 小程序广告 | POST | `/api/admin-config/content/mini-program/ads/sort` | `MiniProgramAdSortRequest`，支持 `orderedIds` 和兼容 `adNos` | `MiniProgramAdView[]` | 调整同一页面或资源位内广告排序 |
 
 字段和枚举：
 
@@ -422,10 +422,10 @@
 - 广告页响应包含 `id`、`pageCode`、`pageName`、`operator`；`id` 可用于详情、编辑和状态接口。
 - 资源位响应包含 `id`、`pageId`、`pageCode`、`pageName`、`fieldConfig`、`operator`；`fieldConfig.imageRules` 返回对象结构，兼容前端表单动态图片规则。
 - 广告响应包含前端 PRD 字段 `id`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`badgeText`、`backgroundImage`、`materialImage`、`iconImage`、`richTextHtml`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`operator`，同时保留旧字段 `adNo`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpTarget`、`jumpMiniProgramAppId`。
-- 广告列表和后台 `pagecode` 聚合响应会省略完整 `richText/richTextHtml`，详情、编辑和复制请先调用 `GET /api/content/mini-program/ads/{id}` 获取完整富文本。
+- 广告列表和后台 `pagecode` 聚合响应会省略完整 `richText/richTextHtml`，详情、编辑和复制请先调用 `GET /api/admin-config/content/mini-program/ads/{id}` 获取完整富文本。
 - 字段映射：`adName` 使用 `title` 兜底；`badgeText` 与旧 `content` 互通；`backgroundImage/iconImage` 映射旧 `imageUrl`；`materialImage` 映射旧 `mobileImageUrl`；`richTextHtml` 映射旧 `richText`；`jumpPath/jumpUrl/jumpCustomValue` 按 `jumpType` 映射旧 `jumpTarget`。
 - DELETE 接口执行逻辑删除：将本实体 `deleted=true`、`status=DISABLED`；后台列表、详情、排序和小程序读取均只返回未删除记录，资源位/广告也会过滤已删除父级页面或资源位。
-- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；BFF 内部只读别名 `/api/admin-config/content/mini-program/ads/**` 只供 BFF 转发使用。
+- 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；前端不再调用旧 `/api/content/mini-program/**`，统一改为 `/api/admin-config/content/mini-program/**`。
 
 ### 购票列表配置
 
