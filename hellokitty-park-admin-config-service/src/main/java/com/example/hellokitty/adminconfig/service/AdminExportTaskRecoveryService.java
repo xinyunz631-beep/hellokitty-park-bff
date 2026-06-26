@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.mapper.AdminExportTaskRecoveryMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -27,6 +28,7 @@ public class AdminExportTaskRecoveryService {
     private final long processingTimeoutMinutes;
     private final Clock clock;
 
+    @Autowired
     public AdminExportTaskRecoveryService(
             AdminExportTaskRecoveryMapper mapper,
             @Value("${hellokitty.admin.export-task.processing-timeout-minutes:10}") long processingTimeoutMinutes
