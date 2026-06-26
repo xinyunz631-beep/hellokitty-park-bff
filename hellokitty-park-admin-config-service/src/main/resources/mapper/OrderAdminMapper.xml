@@ -282,6 +282,7 @@
             <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator_name" javaType="java.lang.String"/>
             <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
             <arg column="failure_reason" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
@@ -1922,6 +1923,7 @@
         t.time_range_end_at,
         t.operator_name,
         t.download_url,
+        t.file_path,
         t.failure_reason,
         t.created_at,
         t.finished_at
@@ -1967,6 +1969,22 @@
          WHERE (t.task_id = #{identity} OR t.id::text = #{identity})
            AND t.deleted = FALSE
     </select>
+
+    <update id="completeReconciliationExportTask">
+        UPDATE admin_order_export_task
+           SET status = #{status},
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               failure_reason = #{failureReason},
+               started_at = COALESCE(started_at, #{now}),
+               finished_at = #{now},
+               expires_at = #{expiresAt},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
 
     <sql id="TicketVerificationBase">
         FROM park_order_fulfillment f

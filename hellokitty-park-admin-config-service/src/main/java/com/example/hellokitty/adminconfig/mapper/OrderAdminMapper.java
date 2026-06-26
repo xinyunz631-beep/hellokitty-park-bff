@@ -357,6 +357,17 @@ public interface OrderAdminMapper {
 
     ReconciliationExportTaskRow findReconciliationExportTaskByIdentity(@Param("identity") String identity);
 
+    int completeReconciliationExportTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now,
+            @Param("expiresAt") OffsetDateTime expiresAt
+    );
+
     long countTicketVerifications(
             @Param("keyword") String keyword,
             @Param("status") String status,
@@ -649,6 +660,7 @@ public interface OrderAdminMapper {
             OffsetDateTime timeRangeEndAt,
             String operator,
             String downloadUrl,
+            String filePath,
             String failureReason,
             OffsetDateTime createdAt,
             OffsetDateTime finishedAt

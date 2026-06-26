@@ -34,6 +34,36 @@ public interface AdminExportCenterMapper {
 
     ExportTaskRow findTaskByIdentity(@Param("taskId") String taskId);
 
+    int insertGenericTask(
+            @Param("taskId") String taskId,
+            @Param("taskName") String taskName,
+            @Param("bizDomain") String bizDomain,
+            @Param("sourceModule") String sourceModule,
+            @Param("exportObject") String exportObject,
+            @Param("exportFormat") String exportFormat,
+            @Param("status") String status,
+            @Param("totalCount") long totalCount,
+            @Param("fileName") String fileName,
+            @Param("operatorName") String operatorName,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("filtersSnapshot") String filtersSnapshot,
+            @Param("columnsSnapshot") String columnsSnapshot,
+            @Param("now") OffsetDateTime now
+    );
+
+    int completeGenericTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now,
+            @Param("expiresAt") OffsetDateTime expiresAt
+    );
+
     int retryMemberTask(@Param("taskId") String taskId, @Param("operator") String operator, @Param("now") OffsetDateTime now);
 
     int retryMarketingTask(@Param("taskId") String taskId, @Param("operator") String operator, @Param("now") OffsetDateTime now);
@@ -52,6 +82,7 @@ public interface AdminExportCenterMapper {
             String fileName,
             String operatorName,
             String downloadUrl,
+            String filePath,
             String failureReason,
             String filtersSnapshot,
             OffsetDateTime startedAt,

@@ -26,6 +26,10 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
@@ -34,6 +38,12 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -65,6 +75,10 @@ public class OrderAdminRepository {
     private static final int ORDER_LIST_DEFAULT_DAYS = 7;
 
     private static final int ORDER_LIST_MAX_DAYS = 31;
+
+    private static final int MAX_EXPORT_ROWS = 50_000;
+
+    private static final Path EXPORT_ROOT = Path.of(System.getProperty("java.io.tmpdir"), "hellokitty-admin-order-exports");
 
     private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
@@ -963,6 +977,16 @@ public class OrderAdminRepository {
         if (!timeWindow.startAt().isBefore(timeWindow.endAt())) {
             throw new BizException("ADMIN_ORDER_EXPORT_TIME_RANGE_INVALID", "导出任务结束时间必须晚于开始时间");
         }
+        String businessType = normalizeOptional(text(filters.get("businessType")), BUSINESS_TYPES,
+                "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
+                "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        String paymentStatus = normalizeOptional(text(filters.get("paymentStatus")), PAYMENT_STATUSES,
+                "ADMIN_ORDER_PAYMENT_STATUS_INVALID", "支付状态不合法");
+        String refundStatus = normalizeOptional(text(filters.get("refundStatus")), REFUND_STATUSES,
+                "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
+        String reconciliationStatus = normalizeOptional(text(filters.get("reconciliationStatus")), RECONCILIATION_STATUSES,
+                "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
         Object columns = payload.get("columns") instanceof List<?> ? payload.get("columns") : List.of();
         String operator = operator(payload);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
@@ -973,7 +997,7 @@ public class OrderAdminRepository {
                 taskId,
                 taskName,
                 exportFormat,
-                "queued",
+                "processing",
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -983,10 +1007,49 @@ public class OrderAdminRepository {
                 writeJson(columns),
                 now
         );
+        try {
+            List<Map<String, Object>> rows = orderAdminMapper.findReconciliationRows(
+                            trimToNull(text(filters.get("keyword"))),
+                            businessType,
+                            channel,
+                            paymentStatus,
+                            refundStatus,
+                            reconciliationStatus,
+                            timeWindow.startAt(),
+                            timeWindow.endExclusive(),
+                            MAX_EXPORT_ROWS,
+                            0
+                    )
+                    .stream()
+                    .map(this::toReconciliation)
+                    .toList();
+            Path filePath = writeExportFile(taskId, taskName, exportFormat, rows);
+            orderAdminMapper.completeReconciliationExportTask(
+                    taskId,
+                    "finished",
+                    "/api/admin-config/orders/reconciliation/export-tasks/" + taskId + "/file",
+                    filePath.toString(),
+                    null,
+                    operator,
+                    now,
+                    now.plusDays(7)
+            );
+        } catch (RuntimeException exception) {
+            orderAdminMapper.completeReconciliationExportTask(
+                    taskId,
+                    "failed",
+                    null,
+                    null,
+                    exception.getMessage(),
+                    operator,
+                    now,
+                    now.plusDays(1)
+            );
+        }
         ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
         Map<String, Object> view = toExportTask(row == null
-                ? new ReconciliationExportTaskRow(taskId, taskName, "reconciliation", exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, now, null)
+                ? new ReconciliationExportTaskRow(taskId, taskName, "reconciliation", exportFormat, "failed",
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, "导出任务未返回", now, null)
                 : row);
         view.put("exportTaskNo", taskId);
         return view;
@@ -1036,6 +1099,28 @@ public class OrderAdminRepository {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("downloadUrl", row.downloadUrl());
         return view;
+    }
+
+    public ExportFileDownload reconciliationExportTaskFile(String taskId) {
+        ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(requireIdentity(taskId));
+        if (row == null) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_NOT_FOUND", "导出任务不存在");
+        }
+        if (!StringUtils.hasText(row.filePath())) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY", "导出任务尚未生成下载文件，请稍后重试");
+        }
+        Path path = Path.of(row.filePath());
+        if (!Files.isRegularFile(path)) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_MISSING", "导出文件不存在，请重新导出");
+        }
+        try {
+            String contentType = "xlsx".equalsIgnoreCase(row.exportFormat())
+                    ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    : "text/csv;charset=UTF-8";
+            return new ExportFileDownload(path.getFileName().toString(), contentType, Files.readAllBytes(path));
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_READ_FAILED", "读取导出文件失败");
+        }
     }
 
     public PageResult<Map<String, Object>> ticketVerifications(String keyword, String status, String startAt, String endAt, int page, int size) {
@@ -1844,6 +1929,84 @@ public class OrderAdminRepository {
         }
     }
 
+    private Path writeExportFile(String taskId, String taskName, String exportFormat, List<Map<String, Object>> rows) {
+        Path filePath = EXPORT_ROOT.resolve(taskId + "." + exportFormat);
+        try {
+            Files.createDirectories(EXPORT_ROOT);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
+            Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            return filePath;
+        } catch (IOException exception) {
+            throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_WRITE_FAILED", "生成订单导出文件失败");
+        }
+    }
+
+    private byte[] csvBytes(List<Map<String, Object>> rows) {
+        List<String> headers = exportHeaders(rows);
+        StringBuilder builder = new StringBuilder();
+        builder.append('\uFEFF');
+        builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
+        for (Map<String, Object> row : rows) {
+            builder.append(String.join(",", headers.stream()
+                    .map(header -> escapeCsv(exportValue(row.get(header))))
+                    .toList())).append('\n');
+        }
+        return builder.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] xlsxBytes(String taskName, List<Map<String, Object>> rows) throws IOException {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet(safeSheetName(taskName));
+            List<String> headers = exportHeaders(rows);
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                headerRow.createCell(i).setCellValue(headers.get(i));
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                Row sheetRow = sheet.createRow(rowIndex + 1);
+                Map<String, Object> row = rows.get(rowIndex);
+                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
+                }
+            }
+            workbook.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private List<String> exportHeaders(List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) {
+            return List.of("empty");
+        }
+        return new ArrayList<>(rows.get(0).keySet());
+    }
+
+    private String exportValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof List<?> || value instanceof Map<?, ?>) {
+            return writeJson(value);
+        }
+        return String.valueOf(value);
+    }
+
+    private String escapeCsv(String value) {
+        String normalized = value == null ? "" : value;
+        if (normalized.contains(",") || normalized.contains("\"") || normalized.contains("\n") || normalized.contains("\r")) {
+            return "\"" + normalized.replace("\"", "\"\"") + "\"";
+        }
+        return normalized;
+    }
+
+    private String safeSheetName(String value) {
+        String normalized = firstText(value, "order-export").replaceAll("[\\\\/?*\\[\\]:]", "-");
+        if (normalized.length() > 31) {
+            return normalized.substring(0, 31);
+        }
+        return normalized;
+    }
+
     private Map<String, Object> mutable(Map<String, Object> request) {
         return request == null ? Map.of() : request;
     }
@@ -2321,5 +2484,8 @@ public class OrderAdminRepository {
     }
 
     private record TimeWindow(OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime endExclusive) {
+    }
+
+    public record ExportFileDownload(String fileName, String contentType, byte[] content) {
     }
 }

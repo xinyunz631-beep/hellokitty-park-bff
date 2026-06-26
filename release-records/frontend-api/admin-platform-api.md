@@ -278,9 +278,10 @@
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录，时间按评价创建时间过滤 |
 | 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
 | 对账列表 | GET | `/api/admin-config/orders/reconciliation` | query `keyword?`, `businessType?`, `channel?`, `paymentStatus?`, `refundStatus?`, `reconciliationStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReconciliationRow>` | 基于 `park_order` 和 `park_order_refund` 返回收退款对账行 |
-| 对账导出 | POST | `/api/admin-config/orders/reconciliation/export` | `{ filters, columns?, exportFormat }`，`filters.startAt/endAt` 必填 | `OrderExportTask` | 创建 `admin_order_export_task` queued 任务，`downloadUrl/filePath` 初始为空，不伪造文件 |
+| 对账导出 | POST | `/api/admin-config/orders/reconciliation/export` | `{ filters, columns?, exportFormat }`，`filters.startAt/endAt` 必填 | `OrderExportTask` | 创建 `admin_order_export_task` 并同步生成 CSV/XLSX 文件，成功返回 `status=finished/downloadUrl/filePath` |
 | 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderExportTask>` | 读取 `admin_order_export_task`，时间按任务创建时间过滤 |
 | 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；文件未生成返回 `ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY` |
+| 对账导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/file` | path `taskId` | `text/csv` 或 `xlsx` 文件流 | 下载订单财务导出任务生成文件，文件丢失返回 `ADMIN_ORDER_EXPORT_TASK_FILE_MISSING` |
 | 票务履约 | GET | `/api/admin-config/orders/fulfillment/ticket-verifications` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<TicketVerificationRow>` | 基于 `park_order_fulfillment` 返回票务券码和履约状态；无数据返回空页 |
 | 酒店入住 | GET | `/api/admin-config/orders/fulfillment/hotel-stays` | query `keyword?`, `stayStatus?`, `checkInDate?`, `checkOutDate?`, `page=1`, `size=20` | `PageResult<HotelStayRow>` | 基于酒店订单明细属性返回住离店履约记录，`checkInDate/checkOutDate` 按住离日期区间交叉过滤；无数据返回空页 |
 
@@ -351,8 +352,13 @@
 | 全局常量 | GET | `/api/admin-config/constants/resolve` | query `groupCode?`, `groupCodes?`, `sceneCode?`, `includeDisabled=false` | `{ groups, groupMap, items?, resolvedAt }` | 按分组或场景解析业务可用常量项 |
 | 全局常量 | POST | `/api/admin-config/constants/resolve-references` | `{ references: AdminConstantReference[] }` | `{ references, resolvedAt }` | 批量解析业务常量引用；禁用或缺失时返回历史快照 |
 | 全局常量 | GET | `/api/admin-config/constants/items/{itemId}/references` | path `itemId` | `PageResult<AdminConstantReference>` | 查询常量项当前业务引用 |
-| 导出下载中心 | GET | `/api/admin-config/export-center/tasks` | query `keyword?`, `bizDomain?`, `exportObject?`, `status?`, `createdStartAt?`, `createdEndAt?`, `current/page=1`, `pageSize/size=20` | `PageResult<AdminExportTask>` | 聚合会员、营销券、发券失败行、三方券导出任务；订单财务导出不进入该中心 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/tasks` | query `keyword?`, `bizDomain?`, `exportObject?`, `status?`, `createdStartAt?`, `createdEndAt?`, `current/page=1`, `pageSize/size=20` | `PageResult<AdminExportTask>` | 聚合会员、营销券、发券失败行、三方券和通用管理域导出任务；订单财务导出不进入该中心 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/tasks/{taskId}` | path `taskId` | `AdminExportTask` | 查询导出任务详情 |
+| 导出下载中心 | POST | `/api/admin-config/export-center/tasks` | `{ bizDomain?, exportObject, exportFormat?, filters?, columns?, operator? }` | `AdminExportTask` | 业务页创建导出任务；下载中心页面不创建任务 |
+| 导出下载中心 | POST | `/api/admin-config/export-center/estimate` | 同创建请求体 | `{ estimatedCount, largeTask, warnings, sensitiveColumns, allowedColumns }` | 创建前预估数量、风险和字段权限提示，不落库 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/options` | query `bizDomain?`, `exportObject?` | `{ domains, objects, columns, presets, formats }` | 查询业务域、导出对象、字段和模板选项 |
 | 导出下载中心 | GET | `/api/admin-config/export-center/tasks/{taskId}/download` | path `taskId` | `{ taskId, downloadUrl, ... }` | 仅 finished 且文件存在时返回下载地址 |
+| 导出下载中心 | GET | `/api/admin-config/export-center/tasks/{taskId}/file` | path `taskId` | `text/csv` 或 `xlsx` 文件流 | 下载通用导出中心任务文件；会员/营销/三方券仍使用各自业务域文件 URL |
 | 导出下载中心 | POST | `/api/admin-config/export-center/tasks/{taskId}/retry` | path `taskId` | `AdminExportTask` | 仅 failed 任务允许置回 queued |
 
 字段和行为：
@@ -363,9 +369,10 @@
 - 新增和编辑需要 `API_ADMIN_SYSTEM_CONFIG_CREATE`、`API_ADMIN_SYSTEM_CONFIG_UPDATE`；查询需要 `API_ADMIN_SYSTEM_CONFIG_READ`。
 - 全局常量中心需要 `API_ADMIN_CONSTANT_READ/CREATE/UPDATE/DELETE`；系统内置分组和常量项默认不可删除，被业务引用的分组/常量项不可删除，系统内置或已引用常量项不可修改 `itemCode/value`。
 - 全局常量初始化种子包含 `ticket.productTag`、`ticket.entryAddress`、`ticket.servicePhone`、`ticket.posTerminal`、`ticket.gateDevice`，用于票务商品标签、入园地址、客服电话、POS 终端和闸机设备候选项。
-- 导出下载中心需要 `API_ADMIN_EXPORT_CENTER_READ/RETRY`；只聚合 `admin_member_export_task`、`admin_marketing_coupon_export_task`、`admin_third_party_coupon_export_task`，明确排除订单对账/财务导出任务。
+- 导出下载中心需要 `API_ADMIN_EXPORT_CENTER_READ/DETAIL/DOWNLOAD/CREATE/ESTIMATE/RETRY`；聚合 `admin_member_export_task`、`admin_marketing_coupon_export_task`、`admin_third_party_coupon_export_task` 和 `admin_export_center_task`，明确排除订单对账/财务导出任务。
 - 导出中心列表按契约返回 `taskId/taskName/bizDomain/sourceModule/exportObject/exportFormat/status/totalCount/fileName/operatorName/createdAt/startedAt/finishedAt/expiresAt/downloadUrl/failureReason/filtersSummary`；`filtersSummary` 固定为 string，`createdStartAt/createdEndAt` 支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:mm:ss` 和 ISO offset 时间。
-- `bizDomain` 返回 `member/coupon/thirdPartyCoupon`；查询传 `marketing` 时聚合营销券和三方券。`exportObject` 返回 `memberProfile/couponInstance/issueFailure/thirdPartyUploadFailure/thirdPartyCouponCode` 等 camelCase 值。
+- `bizDomain` 返回 `member/coupon/thirdPartyCoupon/order/ticket/mall/hotel/audit`；查询传 `marketing` 时聚合营销券和三方券。`exportObject` 返回 `memberProfile/couponInstance/issueFailure/thirdPartyUploadFailure/thirdPartyCouponCode/orderDetail/ticketProduct/mallProduct/hotelProfile/operationAudit` 等 camelCase 值。
+- 通用导出任务写入 `admin_export_center_task` 并同步生成 CSV/XLSX 文件，`downloadUrl` 指向 `/api/admin-config/export-center/tasks/{taskId}/file`，文件有效期 7 天。
 - 导出任务稳定业务错误码：`ADMIN_EXPORT_TASK_NOT_FOUND`、`ADMIN_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_EXPORT_TASK_FAILED`、`ADMIN_EXPORT_TASK_EXPIRED`、`ADMIN_EXPORT_TASK_RETRY_STATUS_INVALID`、`ADMIN_EXPORT_TASK_QUERY_TIME_INVALID`。
 - 全局常量稳定业务错误码：`ADMIN_CONSTANT_GROUP_CODE_DUPLICATED`、`ADMIN_CONSTANT_GROUP_NOT_FOUND`、`ADMIN_CONSTANT_GROUP_BUILT_IN_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_GROUP_REFERENCED_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_CODE_DUPLICATED`、`ADMIN_CONSTANT_ITEM_NOT_FOUND`、`ADMIN_CONSTANT_ITEM_BUILT_IN_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_REFERENCED_DELETE_FORBIDDEN`、`ADMIN_CONSTANT_ITEM_VALUE_CHANGE_FORBIDDEN`、`ADMIN_CONSTANT_RESOLVE_PARAM_REQUIRED`。
 - UAT 已发布 `admin-config`，`V21__create_admin_system_config.sql` 表和权限数据已补执行；匿名列表返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态列表返回 `200 OK`。本次只做无写入验证，验证后 `admin_system_config` 行数仍为 `0`。

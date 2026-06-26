@@ -1,11 +1,15 @@
 package com.example.hellokitty.adminconfig.controller;
 
+import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.service.OrderAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -375,6 +380,18 @@ public class OrderAdminController {
         return ApiResponse.ok(orderAdminService.downloadReconciliationExportTask(taskId));
     }
 
+    @GetMapping("/orders/reconciliation/export-tasks/{taskId}/file")
+    @Operation(summary = "下载订单对账导出文件", description = "返回订单对账导出任务生成的 CSV/XLSX 文件流。")
+    @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-file")
+    public ResponseEntity<byte[]> reconciliationExportTaskFile(@PathVariable String taskId) {
+        log.info("下载订单对账导出文件 taskId={}", taskId);
+        ExportFileDownload file = orderAdminService.reconciliationExportTaskFile(taskId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(file.fileName()))
+                .body(file.content());
+    }
+
     @GetMapping("/orders/fulfillment/ticket-verifications")
     @Operation(summary = "分页查询票务履约核销记录", description = "基于 park_order_fulfillment 返回票务履约状态和券码。")
     @RateLimited(resource = "admin-config-http-order-ticket-verification-list")
@@ -439,5 +456,11 @@ public class OrderAdminController {
     ) {
         log.info("查询数据分析洞察 keyword={} category={} status={}", keyword, category, status);
         return ApiResponse.ok(orderAdminService.analyticsInsights(keyword, category, status));
+    }
+
+    private String contentDisposition(String fileName) {
+        String safeName = fileName == null ? "export" : fileName.replace("\"", "");
+        String encoded = java.net.URLEncoder.encode(safeName, StandardCharsets.UTF_8).replace("+", "%20");
+        return "attachment; filename=\"" + safeName + "\"; filename*=UTF-8''" + encoded;
     }
 }
