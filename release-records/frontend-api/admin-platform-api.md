@@ -1192,6 +1192,19 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | --- | --- | --- |
 | `PATCH` | `/api/admin-config/marketing/coupon-packages/{packageNo}/operation` | 兼容旧 hkp-admin 调用；当路径参数不是券包模板 ID 或动作属于实例状态流时，后端按 `packageNo` 聚合包内真实会员券实例执行 `void`、`expire`、`unlock` 等操作。新前端优先使用 `/api/admin-config/marketing/coupon-package-instances/{packageNo}/operation`。 |
 
+## 导出任务恢复保护
+
+admin-config 会在启动完成后和运行中定时扫描超时 `processing` 导出任务，并自动标记为 `failed`，避免服务发布或强制重启后任务长期卡在“生成中”。前端无需改路径、字段或状态判断，继续按现有 `status/progress/progressPercent/failureReason` 展示。
+
+覆盖范围：
+
+- `GET /api/admin-config/members/exports`
+- `GET /api/admin-config/orders/reconciliation/export-tasks`
+- `GET /api/admin-config/export-center/tasks`
+- `/api/admin-config/marketing/**/export` 创建的营销券和三方券导出任务
+
+默认只恢复超过 10 分钟仍未完成的 `processing` 任务；恢复后的失败原因是“生产服务重启中断，任务已自动标记失败，请重新导出”。
+
 ## 前台展示相关读取接口
 
 这些接口虽然在 `admin-config` 服务中，但会被 BFF 聚合给小程序使用：

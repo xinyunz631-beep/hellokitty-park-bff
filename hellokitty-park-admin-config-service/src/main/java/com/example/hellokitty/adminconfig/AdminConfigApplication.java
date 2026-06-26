@@ -6,6 +6,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.openfeign.EnableFeignClients;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 后台配置服务的独立启动入口。
@@ -16,6 +17,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 @SpringBootApplication(scanBasePackages = "com.example.hellokitty")
 @EnableFeignClients(basePackages = "com.example.hellokitty.adminconfig.client")
 @MapperScan("com.example.hellokitty.adminconfig.mapper")
+@EnableScheduling
 @EnableConfigurationProperties(AdminFileStorageProperties.class)
 public class AdminConfigApplication {
 

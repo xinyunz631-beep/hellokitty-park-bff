@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminExportTaskRecoveryMapper">
+
+    <update id="failStaleMemberExportTasks">
+        UPDATE admin_member_export_task
+           SET status = 'failed',
+               failure_reason = COALESCE(NULLIF(failure_reason, ''), #{failureReason}),
+               finished_at = #{now},
+               expires_at = COALESCE(expires_at, #{expiresAt}),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE status = 'processing'
+           AND deleted = FALSE
+           AND finished_at IS NULL
+           AND COALESCE(started_at, updated_at, created_at) &lt;= #{staleBefore}
+    </update>
+
+    <update id="failStaleOrderExportTasks">
+        UPDATE admin_order_export_task
+           SET status = 'failed',
+               failure_reason = COALESCE(NULLIF(failure_reason, ''), #{failureReason}),
+               finished_at = #{now},
+               expires_at = COALESCE(expires_at, #{expiresAt}),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE status = 'processing'
+           AND deleted = FALSE
+           AND finished_at IS NULL
+           AND COALESCE(started_at, updated_at, created_at) &lt;= #{staleBefore}
+    </update>
+
+    <update id="failStaleMarketingCouponExportTasks">
+        UPDATE admin_marketing_coupon_export_task
+           SET status = 'failed',
+               failure_reason = COALESCE(NULLIF(failure_reason, ''), #{failureReason}),
+               finished_at = #{now},
+               expires_at = COALESCE(expires_at, #{expiresAt}),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE status = 'processing'
+           AND deleted = FALSE
+           AND finished_at IS NULL
+           AND COALESCE(started_at, updated_at, created_at) &lt;= #{staleBefore}
+    </update>
+
+    <update id="failStaleThirdPartyCouponExportTasks">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = 'failed',
+               failure_reason = COALESCE(NULLIF(failure_reason, ''), #{failureReason}),
+               finished_at = #{now},
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE status = 'processing'
+           AND deleted = FALSE
+           AND finished_at IS NULL
+           AND updated_at &lt;= #{staleBefore}
+    </update>
+
+    <update id="failStaleGenericExportCenterTasks">
+        UPDATE admin_export_center_task
+           SET status = 'failed',
+               failure_reason = COALESCE(NULLIF(failure_reason, ''), #{failureReason}),
+               finished_at = #{now},
+               expires_at = COALESCE(expires_at, #{expiresAt}),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE status = 'processing'
+           AND deleted = FALSE
+           AND finished_at IS NULL
+           AND COALESCE(started_at, updated_at, created_at) &lt;= #{staleBefore}
+    </update>
+</mapper>
