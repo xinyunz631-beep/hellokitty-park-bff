@@ -124,6 +124,12 @@ public interface MemberAdminMapper {
             @Param("expiresAt") OffsetDateTime expiresAt
     );
 
+    int startProfileExportTask(
+            @Param("taskId") String taskId,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
     long countProfileExportTasks(
             @Param("exportType") String exportType,
             @Param("keyword") String keyword,

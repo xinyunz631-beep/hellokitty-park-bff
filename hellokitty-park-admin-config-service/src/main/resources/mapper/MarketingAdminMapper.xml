@@ -1162,15 +1162,15 @@
             #{taskName},
             'issue_failure',
             'csv',
-            'finished',
+            #{status},
             #{totalCount},
             CAST(#{filters} AS jsonb),
-            '[]'::jsonb,
+            CAST(#{columns} AS jsonb),
             #{operator},
             #{downloadUrl},
             #{filePath},
-            #{now},
-            #{now},
+            CASE WHEN #{status} = 'finished' THEN #{now} ELSE NULL END,
+            CASE WHEN #{status} IN ('finished', 'failed') THEN #{now} ELSE NULL END,
             #{operator},
             #{operator},
             #{now},
@@ -1182,6 +1182,7 @@
            SET status = EXCLUDED.status,
                total_count = EXCLUDED.total_count,
                filters_snapshot = EXCLUDED.filters_snapshot,
+               columns_snapshot = EXCLUDED.columns_snapshot,
                download_url = EXCLUDED.download_url,
                file_path = EXCLUDED.file_path,
                started_at = EXCLUDED.started_at,
@@ -1191,6 +1192,36 @@
                deleted = FALSE,
                version = admin_marketing_coupon_export_task.version + 1
     </insert>
+
+    <update id="startCouponExportTask">
+        UPDATE admin_marketing_coupon_export_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               started_at = COALESCE(started_at, #{now}),
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
+    <update id="completeCouponExportTask">
+        UPDATE admin_marketing_coupon_export_task
+           SET status = #{status},
+               total_count = COALESCE(#{totalCount}, total_count),
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               failure_reason = #{failureReason},
+               started_at = COALESCE(started_at, #{now}),
+               finished_at = #{now},
+               expires_at = #{expiresAt},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
 
     <select id="findCouponInstanceExportTaskById" resultMap="CouponInstanceExportTaskRowMap">
         SELECT task_id,

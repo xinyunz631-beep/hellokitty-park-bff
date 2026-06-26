@@ -9,13 +9,13 @@
 
 ## 变更摘要
 
-本次补齐会员中心 P0 后端缺口，重点把已经存在但未闭环的任务类接口从“只登记任务/等待后续 worker”改为可直接落地的同步行为。
+本次补齐会员中心 P0 后端缺口，重点把已经存在但未闭环的任务类接口改为可落地的任务闭环行为。会员导出接口已在 2026-06-26 按最新导出契约调整为创建时返回 `queued`，后台生成文件。
 
 后端保持现有 `/api/admin-config/members/**` 路径和管理端 Bearer 鉴权要求不变；前端无需切回 mock。
 
 ## 行为变化
 
-- 会员导出：`profiles/export` 和通用 `exports` 创建后同步生成 CSV/XLSX 文件，任务成功返回 `finished`、`downloadUrl`、`filePath`。
+- 会员导出：`profiles/export` 和通用 `exports` 创建后写入 `queued` 任务，后台生成 CSV/XLSX 文件；任务完成后返回 `finished`、`downloadUrl`、`filePath`。
 - 导出文件：新增 `GET /api/admin-config/members/profiles/export-tasks/{taskId}/file` 和 `GET /api/admin-config/members/exports/{exportId}/file` 返回文件流。
 - 批量导入：multipart 上传会解析 CSV/XLSX；submit 会同步执行 `profile/tag/legacyBind`，并回填 `totalCount/successCount/failCount/errorRows`。
 - 资产批调：上传解析明细，submit 同步调整会员本金、赠送金、积分和成长值，并记录变更日志。

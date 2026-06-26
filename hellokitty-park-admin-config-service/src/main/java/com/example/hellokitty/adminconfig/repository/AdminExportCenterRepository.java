@@ -178,7 +178,7 @@ public class AdminExportCenterRepository {
                 "admin-export-center",
                 task.exportObject(),
                 exportFormat,
-                "processing",
+                "queued",
                 task.totalCount(),
                 fileName,
                 task.operatorName(),
@@ -189,32 +189,52 @@ public class AdminExportCenterRepository {
                 writeJson(task.columnsSnapshot(), List.of()),
                 now
         );
-        try {
-            Path filePath = writeExportFile(taskId, taskName, exportFormat, task.exportObject(), task.columnsSnapshot(), task.rows());
-            String downloadUrl = "/api/admin-config/export-center/tasks/" + taskId + "/file";
-            adminExportCenterMapper.completeGenericTask(
-                    taskId,
-                    "finished",
-                    downloadUrl,
-                    filePath.toString(),
-                    null,
-                    task.operatorName(),
-                    now,
-                    now.plusDays(7)
-            );
-        } catch (RuntimeException exception) {
-            adminExportCenterMapper.completeGenericTask(
-                    taskId,
-                    "failed",
-                    null,
-                    null,
-                    exception.getMessage(),
-                    task.operatorName(),
-                    now,
-                    now.plusDays(1)
-            );
-        }
         return taskMap(requireTask(taskId));
+    }
+
+    public void startGenericTask(String taskId, String operatorName) {
+        adminExportCenterMapper.startGenericTask(taskId, operatorName, now());
+    }
+
+    public void finishGenericTask(
+            String taskId,
+            String taskName,
+            String exportFormat,
+            String exportObject,
+            Object columnsSnapshot,
+            long totalCount,
+            List<Map<String, Object>> rows,
+            String operatorName
+    ) {
+        OffsetDateTime finishedAt = now();
+        Path filePath = writeExportFile(taskId, taskName, exportFormat, exportObject, columnsSnapshot, rows);
+        String downloadUrl = "/api/admin-config/export-center/tasks/" + taskId + "/file";
+        adminExportCenterMapper.completeGenericTask(
+                taskId,
+                "finished",
+                totalCount,
+                downloadUrl,
+                filePath.toString(),
+                null,
+                operatorName,
+                finishedAt,
+                finishedAt.plusDays(7)
+        );
+    }
+
+    public void failGenericTask(String taskId, String operatorName, RuntimeException exception) {
+        OffsetDateTime failedAt = now();
+        adminExportCenterMapper.completeGenericTask(
+                taskId,
+                "failed",
+                null,
+                null,
+                null,
+                valueOrDefault(exception.getMessage(), exception.getClass().getSimpleName()),
+                operatorName,
+                failedAt,
+                failedAt.plusDays(1)
+        );
     }
 
     public Map<String, Object> options(String bizDomain, String exportObject) {
@@ -300,6 +320,8 @@ public class AdminExportCenterRepository {
         data.put("downloadUrl", row.downloadUrl());
         data.put("failureReason", row.failureReason());
         data.put("filtersSummary", filtersSummary(row.filtersSnapshot()));
+        data.put("filtersSnapshot", readSnapshot(row.filtersSnapshot(), Map.of()));
+        data.put("columnsSnapshot", readSnapshot(row.columnsSnapshot(), List.of()));
         data.put("startedAt", formatTime(row.startedAt()));
         data.put("finishedAt", formatTime(row.finishedAt()));
         data.put("expiresAt", formatTime(row.expiresAt()));
@@ -422,6 +444,17 @@ public class AdminExportCenterRepository {
             return objectMapper.writeValueAsString(value == null ? fallback : value);
         } catch (JacksonException exception) {
             return fallback instanceof List<?> ? "[]" : "{}";
+        }
+    }
+
+    private Object readSnapshot(String json, Object fallback) {
+        if (!StringUtils.hasText(json)) {
+            return fallback;
+        }
+        try {
+            return objectMapper.readValue(json, Object.class);
+        } catch (JacksonException exception) {
+            return fallback;
         }
     }
 
@@ -710,8 +743,7 @@ public class AdminExportCenterRepository {
             String operatorName,
             Map<String, Object> filtersSnapshot,
             Object columnsSnapshot,
-            long totalCount,
-            List<Map<String, Object>> rows
+            long totalCount
     ) {
     }
 

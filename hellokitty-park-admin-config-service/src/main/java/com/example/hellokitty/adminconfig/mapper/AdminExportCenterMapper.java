@@ -56,6 +56,7 @@ public interface AdminExportCenterMapper {
     int completeGenericTask(
             @Param("taskId") String taskId,
             @Param("status") String status,
+            @Param("totalCount") Long totalCount,
             @Param("downloadUrl") String downloadUrl,
             @Param("filePath") String filePath,
             @Param("failureReason") String failureReason,
@@ -63,6 +64,8 @@ public interface AdminExportCenterMapper {
             @Param("now") OffsetDateTime now,
             @Param("expiresAt") OffsetDateTime expiresAt
     );
+
+    int startGenericTask(@Param("taskId") String taskId, @Param("operatorName") String operatorName, @Param("now") OffsetDateTime now);
 
     int retryMemberTask(@Param("taskId") String taskId, @Param("operator") String operator, @Param("now") OffsetDateTime now);
 
@@ -85,6 +88,7 @@ public interface AdminExportCenterMapper {
             String filePath,
             String failureReason,
             String filtersSnapshot,
+            String columnsSnapshot,
             OffsetDateTime startedAt,
             OffsetDateTime finishedAt,
             OffsetDateTime expiresAt,

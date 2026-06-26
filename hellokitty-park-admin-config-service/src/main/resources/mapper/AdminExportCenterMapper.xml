@@ -20,6 +20,7 @@
             <arg column="file_path" javaType="java.lang.String"/>
             <arg column="failure_reason" javaType="java.lang.String"/>
             <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
             <arg column="started_at" javaType="java.time.OffsetDateTime"/>
             <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
             <arg column="expires_at" javaType="java.time.OffsetDateTime"/>
@@ -51,6 +52,7 @@
                t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
+               t.columns_snapshot::text AS columns_snapshot,
                t.started_at,
                t.finished_at,
                t.expires_at,
@@ -80,6 +82,7 @@
                t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
+               t.columns_snapshot::text AS columns_snapshot,
                t.started_at,
                t.finished_at,
                t.expires_at,
@@ -110,6 +113,7 @@
                t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
+               t.columns_snapshot::text AS columns_snapshot,
                NULL::timestamptz AS started_at,
                t.finished_at,
                NULL::timestamptz AS expires_at,
@@ -132,6 +136,7 @@
                t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
+               t.columns_snapshot::text AS columns_snapshot,
                t.started_at,
                t.finished_at,
                t.expires_at,
@@ -263,6 +268,7 @@
     <update id="completeGenericTask">
         UPDATE admin_export_center_task
            SET status = #{status},
+               total_count = COALESCE(#{totalCount}, total_count),
                download_url = #{downloadUrl},
                file_path = #{filePath},
                failure_reason = #{failureReason},
@@ -273,6 +279,19 @@
                updated_at = #{now},
                version = version + 1
          WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="startGenericTask">
+        UPDATE admin_export_center_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               started_at = COALESCE(started_at, #{now}),
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status IN ('queued', 'processing')
            AND deleted = FALSE
     </update>
 

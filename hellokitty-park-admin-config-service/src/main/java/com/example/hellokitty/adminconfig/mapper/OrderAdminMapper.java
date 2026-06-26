@@ -369,6 +369,12 @@ public interface OrderAdminMapper {
             @Param("expiresAt") OffsetDateTime expiresAt
     );
 
+    int startReconciliationExportTask(
+            @Param("taskId") String taskId,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     long countTicketVerifications(
             @Param("keyword") String keyword,
             @Param("status") String status,

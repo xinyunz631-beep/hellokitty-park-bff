@@ -57,6 +57,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfile
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.StoreOptionRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.apache.poi.ss.usermodel.Cell;
@@ -164,10 +165,17 @@ public class MemberAdminRepository {
 
     private final MemberAdminMapper memberAdminMapper;
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher;
+
     private final ObjectMapper objectMapper;
 
-    public MemberAdminRepository(MemberAdminMapper memberAdminMapper, ObjectMapper objectMapper) {
+    public MemberAdminRepository(
+            MemberAdminMapper memberAdminMapper,
+            AdminExportTaskDispatcher exportTaskDispatcher,
+            ObjectMapper objectMapper
+    ) {
         this.memberAdminMapper = memberAdminMapper;
+        this.exportTaskDispatcher = exportTaskDispatcher;
         this.objectMapper = objectMapper;
     }
 
@@ -623,15 +631,44 @@ public class MemberAdminRepository {
                 writeJson(columns, List.of()),
                 now
         );
+        exportTaskDispatcher.dispatchAfterCommit(taskId, () -> runExportTask(
+                taskId,
+                taskName,
+                normalizedExportObject,
+                exportFormat,
+                normalizedFilters,
+                timeWindow,
+                operator
+        ));
+        MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
+        return toProfileExportTask(row == null
+                ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null,
+                writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
+                null, null, null, now, now)
+                : row);
+    }
+
+    private void runExportTask(
+            String taskId,
+            String taskName,
+            String exportObject,
+            String exportFormat,
+            Map<String, Object> filters,
+            TimeWindow timeWindow,
+            String operator
+    ) {
         try {
+            memberAdminMapper.startProfileExportTask(taskId, operator, OffsetDateTime.now(DEFAULT_ZONE));
             ExportFile exportFile = buildExportFile(
                     taskId,
                     taskName,
-                    normalizedExportObject,
+                    exportObject,
                     exportFormat,
-                    normalizedFilters,
+                    filters,
                     timeWindow
             );
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             memberAdminMapper.completeProfileExportTask(
                     taskId,
                     "finished",
@@ -643,24 +680,18 @@ public class MemberAdminRepository {
                     now.plusDays(7)
             );
         } catch (RuntimeException exception) {
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             memberAdminMapper.completeProfileExportTask(
                     taskId,
                     "failed",
                     null,
                     null,
-                    exception.getMessage(),
+                    defaultText(exception.getMessage(), exception.getClass().getSimpleName()),
                     operator,
                     now,
                     now.plusDays(1)
             );
         }
-        MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
-        return toProfileExportTask(row == null
-                ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "failed",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, "导出任务未返回",
-                writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
-                now, now, now.plusDays(1), now, now)
-                : row);
     }
 
     public PageResult<Map<String, Object>> profileExportTasks(
