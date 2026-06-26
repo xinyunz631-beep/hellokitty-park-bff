@@ -85,7 +85,7 @@ class Monitor:
             os.getenv("ALERT_STATE_DIR", "/var/lib/hellokitty-alerting")
         )
         self.state_path = self.state_dir / "state.json"
-        self.log_root = Path(os.getenv("ALERT_LOG_ROOT", "/opt/hellokitty-park/logs"))
+        self.log_root = Path(os.getenv("ALERT_LOG_ROOT", "/opt/log"))
         self.failure_threshold = int(os.getenv("ALERT_FAILURE_THRESHOLD", "2"))
         self.error_cooldown = int(os.getenv("ALERT_ERROR_COOLDOWN_SECONDS", "300"))
         self.disk_threshold = float(os.getenv("ALERT_DISK_THRESHOLD_PERCENT", "85"))
