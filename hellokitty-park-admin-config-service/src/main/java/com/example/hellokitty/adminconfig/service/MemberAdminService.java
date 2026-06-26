@@ -23,12 +23,15 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileV
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -153,6 +156,12 @@ public class MemberAdminService {
         return memberAdminRepository.createProfileExport(request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-member-profile-export-create")
+    public Map<String, Object> createProfileExport(AdminConsoleUser user, Map<String, Object> request) {
+        return memberAdminRepository.createProfileExport(withOperator(user, request));
+    }
+
     @RateLimited(resource = "admin-config-member-profile-export-task-list")
     public PageResult<Map<String, Object>> profileExportTasks(
             String keyword,
@@ -179,6 +188,12 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-export-create")
     public Map<String, Object> createExport(Map<String, Object> request) {
         return memberAdminRepository.createExport(request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-member-export-create")
+    public Map<String, Object> createExport(AdminConsoleUser user, Map<String, Object> request) {
+        return memberAdminRepository.createExport(withOperator(user, request));
     }
 
     @RateLimited(resource = "admin-config-member-export-task-list")
@@ -467,5 +482,11 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-entry-update")
     public EntryItemView updateEntry(String id, EntryItemUpsertRequest request) {
         return memberAdminRepository.upsertEntry(request);
+    }
+
+    private Map<String, Object> withOperator(AdminConsoleUser user, Map<String, Object> request) {
+        Map<String, Object> payload = new LinkedHashMap<>(request == null ? Map.of() : request);
+        payload.put("operator", AdminConsoleOperators.operatorName(user));
+        return payload;
     }
 }

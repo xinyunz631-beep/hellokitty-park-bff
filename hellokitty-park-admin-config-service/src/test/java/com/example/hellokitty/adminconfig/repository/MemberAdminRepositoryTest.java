@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -94,6 +95,7 @@ class MemberAdminRepositoryTest {
                 eq("profiles"),
                 eq("xlsx"),
                 eq("queued"),
+                anyLong(),
                 any(OffsetDateTime.class),
                 any(OffsetDateTime.class),
                 eq("客服A"),
@@ -493,6 +495,7 @@ class MemberAdminRepositoryTest {
                 "profiles",
                 "xlsx",
                 status,
+                12L,
                 null,
                 null,
                 "客服A",

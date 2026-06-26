@@ -1000,6 +1000,25 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
         Object columns = payload.get("columns") instanceof List<?> ? payload.get("columns") : List.of();
         String operator = operator(payload);
+        long totalCount = "orders".equals(exportType)
+                ? orderAdminMapper.countOrders(
+                        trimToNull(text(filters.get("keyword"))),
+                        businessType,
+                        orderStatus,
+                        channel,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive()
+                )
+                : orderAdminMapper.countReconciliationRows(
+                        trimToNull(text(filters.get("keyword"))),
+                        businessType,
+                        channel,
+                        paymentStatus,
+                        refundStatus,
+                        reconciliationStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive()
+                );
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String taskId = "REC-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
@@ -1011,6 +1030,7 @@ public class OrderAdminRepository {
                 exportType,
                 exportFormat,
                 "queued",
+                totalCount,
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -1034,12 +1054,13 @@ public class OrderAdminRepository {
                 refundStatus,
                 reconciliationStatus,
                 columns,
-                operator
+                operator,
+                totalCount
         ));
         ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
         Map<String, Object> view = toExportTask(row == null
                 ? new ReconciliationExportTaskRow(taskId, taskName, exportType, exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null, now, null)
+                totalCount, timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null, now, null)
                 : row);
         view.put("exportTaskNo", taskId);
         return view;
@@ -1059,7 +1080,8 @@ public class OrderAdminRepository {
             String refundStatus,
             String reconciliationStatus,
             Object columns,
-            String operator
+            String operator,
+            long totalCount
     ) {
         try {
             orderAdminMapper.startReconciliationExportTask(taskId, operator, OffsetDateTime.now(DEFAULT_ZONE));
@@ -1093,11 +1115,12 @@ public class OrderAdminRepository {
                     .map(this::toReconciliation)
                     .toList();
             StoredExport exportFile = writeExportFile(taskId, taskName, exportFormat, rows,
-                    exportHeaders(exportType, columns));
+                    exportColumns(exportType, columns));
             OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "finished",
+                    totalCount,
                     exportFile.downloadUrl(),
                     exportFile.filePath(),
                     exportFile.fileSizeBytes(),
@@ -1106,11 +1129,13 @@ public class OrderAdminRepository {
                     now,
                     now.plusDays(7)
             );
-        } catch (RuntimeException exception) {
+        } catch (Throwable exception) {
+            log.error("订单导出任务执行失败 taskId={} exportType={} exportFormat={}", taskId, exportType, exportFormat, exception);
             OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "failed",
+                    null,
                     null,
                     null,
                     null,
@@ -1390,6 +1415,8 @@ public class OrderAdminRepository {
         view.put("exportType", row.exportType());
         view.put("exportFormat", row.exportFormat());
         view.put("status", row.status());
+        view.put("totalCount", row.totalCount());
+        view.put("progress", exportProgress(row.status()));
         view.put("timeRange", timeRange);
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
@@ -1399,6 +1426,15 @@ public class OrderAdminRepository {
         view.put("fileSize", row.fileSizeBytes());
         view.put("failureReason", row.failureReason());
         return view;
+    }
+
+    private int exportProgress(String status) {
+        return switch (firstText(status, "queued")) {
+            case "finished" -> 100;
+            case "processing" -> 50;
+            case "failed" -> 0;
+            default -> 0;
+        };
     }
 
     private Map<String, Object> toReconciliation(ReconciliationRow row) {
@@ -2042,40 +2078,40 @@ public class OrderAdminRepository {
             String taskName,
             String exportFormat,
             List<Map<String, Object>> rows,
-            List<String> headers
+            List<ExportColumn> columns
     ) {
         try {
-            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, columns, rows) : csvBytes(columns, rows);
             return exportFileStorage.write("order-exports", taskId, exportFormat, content);
         } catch (IOException exception) {
             throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_WRITE_FAILED", "生成订单导出文件失败");
         }
     }
 
-    private byte[] csvBytes(List<String> headers, List<Map<String, Object>> rows) {
+    private byte[] csvBytes(List<ExportColumn> columns, List<Map<String, Object>> rows) {
         StringBuilder builder = new StringBuilder();
         builder.append('\uFEFF');
-        builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
+        builder.append(String.join(",", columns.stream().map(column -> escapeCsv(column.label())).toList())).append('\n');
         for (Map<String, Object> row : rows) {
-            builder.append(String.join(",", headers.stream()
-                    .map(header -> escapeCsv(exportValue(row.get(header))))
+            builder.append(String.join(",", columns.stream()
+                    .map(column -> escapeCsv(exportValue(row.get(column.key()))))
                     .toList())).append('\n');
         }
         return builder.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] xlsxBytes(String taskName, List<String> headers, List<Map<String, Object>> rows) throws IOException {
+    private byte[] xlsxBytes(String taskName, List<ExportColumn> columns, List<Map<String, Object>> rows) throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(safeSheetName(taskName));
             Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.size(); i++) {
-                headerRow.createCell(i).setCellValue(headers.get(i));
+            for (int i = 0; i < columns.size(); i++) {
+                headerRow.createCell(i).setCellValue(columns.get(i).label());
             }
             for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
                 Row sheetRow = sheet.createRow(rowIndex + 1);
                 Map<String, Object> row = rows.get(rowIndex);
-                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
+                for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(columns.get(columnIndex).key())));
                 }
             }
             workbook.write(out);
@@ -2083,10 +2119,10 @@ public class OrderAdminRepository {
         }
     }
 
-    private List<String> exportHeaders(String exportType, Object columns) {
+    private List<ExportColumn> exportColumns(String exportType, Object columns) {
         List<String> selected = columnKeys(columns);
         if (!selected.isEmpty()) {
-            return selected;
+            return selected.stream().map(this::exportColumn).toList();
         }
         if ("orders".equals(exportType)) {
             return List.of(
@@ -2114,7 +2150,7 @@ public class OrderAdminRepository {
                     "paidAt",
                     "updatedAt",
                     "remark"
-            );
+            ).stream().map(this::exportColumn).toList();
         }
         return List.of(
                 "orderNo",
@@ -2133,7 +2169,48 @@ public class OrderAdminRepository {
                 "exceptionReason",
                 "paidAt",
                 "refundedAt"
-        );
+        ).stream().map(this::exportColumn).toList();
+    }
+
+    private ExportColumn exportColumn(String key) {
+        return new ExportColumn(key, exportColumnLabel(key));
+    }
+
+    private String exportColumnLabel(String key) {
+        return switch (key) {
+            case "orderNo" -> "订单号";
+            case "businessType" -> "业态";
+            case "sceneType" -> "场景类型";
+            case "frontendOrderStatus" -> "订单状态";
+            case "paymentStatus" -> "支付状态";
+            case "fulfillmentStatus" -> "履约状态";
+            case "channel" -> "下单渠道";
+            case "memberNo" -> "会员编号";
+            case "memberName" -> "会员姓名";
+            case "memberPhone" -> "会员手机号";
+            case "contactName" -> "联系人";
+            case "contactPhone" -> "联系电话";
+            case "productSummary" -> "商品明细";
+            case "payableAmountCent" -> "应付金额(分)";
+            case "paidAmountCent" -> "实付金额(分)";
+            case "discountAmountCent" -> "优惠金额(分)";
+            case "refundAmountCent" -> "退款金额(分)";
+            case "freightAmountCent" -> "运费金额(分)";
+            case "paymentTradeNo" -> "支付流水号";
+            case "refundTradeNo" -> "退款流水号";
+            case "createdAt" -> "创建时间";
+            case "paidAt" -> "支付时间";
+            case "updatedAt" -> "更新时间";
+            case "remark" -> "备注";
+            case "netAmountCent" -> "净收金额(分)";
+            case "feeCent" -> "手续费(分)";
+            case "couponAmountCent" -> "优惠券金额(分)";
+            case "refundStatus" -> "退款状态";
+            case "reconciliationStatus" -> "对账状态";
+            case "exceptionReason" -> "异常原因";
+            case "refundedAt" -> "退款时间";
+            default -> key;
+        };
     }
 
     private List<String> columnKeys(Object columns) {
@@ -2677,5 +2754,8 @@ public class OrderAdminRepository {
     }
 
     public record ExportFileDownload(String fileName, String contentType, byte[] content) {
+    }
+
+    private record ExportColumn(String key, String label) {
     }
 }

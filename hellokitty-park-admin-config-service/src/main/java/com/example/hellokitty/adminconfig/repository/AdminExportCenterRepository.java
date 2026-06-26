@@ -320,8 +320,10 @@ public class AdminExportCenterRepository {
         data.put("sourceModule", row.sourceModule());
         data.put("exportObject", row.exportObject());
         data.put("exportFormat", row.exportFormat());
-        data.put("status", derivedStatus(row));
+        String status = derivedStatus(row);
+        data.put("status", status);
         data.put("totalCount", row.totalCount());
+        data.put("progress", exportProgress(status));
         data.put("fileName", row.fileName());
         data.put("operatorName", row.operatorName());
         data.put("downloadUrl", row.downloadUrl());
@@ -728,6 +730,15 @@ public class AdminExportCenterRepository {
             return "expired";
         }
         return row.status();
+    }
+
+    private int exportProgress(String status) {
+        return switch (valueOrDefault(status, "queued")) {
+            case "finished" -> 100;
+            case "processing" -> 50;
+            case "failed", "expired" -> 0;
+            default -> 0;
+        };
     }
 
     private String trimToNull(String value) {

@@ -46,7 +46,7 @@
                END AS export_object,
                t.export_format,
                t.status,
-               0::bigint AS total_count,
+               t.total_count,
                COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
                t.operator_name,
                t.download_url,

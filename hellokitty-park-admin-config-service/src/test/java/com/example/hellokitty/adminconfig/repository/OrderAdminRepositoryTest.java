@@ -11,11 +11,16 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSumma
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.error.BizException;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -24,9 +29,11 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -357,6 +364,7 @@ class OrderAdminRepositoryTest {
                 eq("reconciliation"),
                 eq("xlsx"),
                 eq("queued"),
+                anyLong(),
                 startCaptor.capture(),
                 endCaptor.capture(),
                 eq("财务A"),
@@ -374,8 +382,8 @@ class OrderAdminRepositoryTest {
 
     @Test
     void createReconciliationExportSupportsOrderDetailType() {
-        when(mapper.findOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0)))
-                .thenReturn(List.of());
+        when(mapper.countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any()))
+                .thenReturn(12L);
 
         repository.createReconciliationExport(Map.of(
                 "exportType", "orders",
@@ -398,6 +406,7 @@ class OrderAdminRepositoryTest {
                 eq("orders"),
                 eq("csv"),
                 eq("queued"),
+                anyLong(),
                 any(),
                 any(),
                 eq("订单运营"),
@@ -407,7 +416,52 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 any()
         );
-        verify(mapper).findOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0));
+        verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any());
+    }
+
+    @Test
+    void orderDetailExportUsesChineseHeadersAndReadableFileName() throws IOException {
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
+        when(mapper.findOrders(anyString(), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0)))
+                .thenReturn(List.of(orderRow("PAID", "paid", "paid", "NONE", 0L, null, null)));
+        when(exportFileStorage.write(eq("order-exports"), anyString(), eq("xlsx"), any()))
+                .thenReturn(new StoredExport(
+                        "exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
+                        "/tmp/REC-20260626221212-01220DDF.xlsx",
+                        "/ng/exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
+                        128L
+                ));
+
+        repository.createReconciliationExport(Map.of(
+                "exportType", "orders",
+                "filters", Map.of(
+                        "keyword", "ORD",
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket",
+                        "orderStatus", "paid",
+                        "channel", "miniProgram"
+                ),
+                "columns", List.of("orderNo", "frontendOrderStatus", "paidAmountCent"),
+                "exportFormat", "xlsx",
+                "operator", "订单运营"
+        ));
+
+        ArgumentCaptor<String> filePrefixCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<byte[]> contentCaptor = ArgumentCaptor.forClass(byte[].class);
+        verify(exportFileStorage).write(eq("order-exports"), filePrefixCaptor.capture(), eq("xlsx"), contentCaptor.capture());
+        assertThat(filePrefixCaptor.getValue()).startsWith("REC-");
+        assertThat(filePrefixCaptor.getValue()).doesNotContain("订单明细导出");
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contentCaptor.getValue()))) {
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("订单号");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(1).getStringCellValue()).isEqualTo("订单状态");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("实付金额(分)");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue()).isEqualTo("ORD-1");
+        }
     }
 
     @Test

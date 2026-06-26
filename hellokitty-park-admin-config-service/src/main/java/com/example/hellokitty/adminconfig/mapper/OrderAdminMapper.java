@@ -330,6 +330,7 @@ public interface OrderAdminMapper {
             @Param("exportType") String exportType,
             @Param("exportFormat") String exportFormat,
             @Param("status") String status,
+            @Param("totalCount") long totalCount,
             @Param("timeRangeStartAt") OffsetDateTime timeRangeStartAt,
             @Param("timeRangeEndAt") OffsetDateTime timeRangeEndAt,
             @Param("operator") String operator,
@@ -361,6 +362,7 @@ public interface OrderAdminMapper {
     int completeReconciliationExportTask(
             @Param("taskId") String taskId,
             @Param("status") String status,
+            @Param("totalCount") Long totalCount,
             @Param("downloadUrl") String downloadUrl,
             @Param("filePath") String filePath,
             @Param("fileSizeBytes") Long fileSizeBytes,
@@ -664,6 +666,7 @@ public interface OrderAdminMapper {
             String exportType,
             String exportFormat,
             String status,
+            long totalCount,
             OffsetDateTime timeRangeStartAt,
             OffsetDateTime timeRangeEndAt,
             String operator,

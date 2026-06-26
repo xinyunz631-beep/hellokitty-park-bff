@@ -22,6 +22,7 @@ import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileO
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.MemberAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -34,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -234,10 +236,11 @@ public class MemberAdminController {
     @Operation(summary = "创建会员档案导出任务", description = "创建 queued 导出任务，后台生成下载文件。")
     @RateLimited(resource = "admin-config-http-member-profile-export-create")
     public ApiResponse<Map<String, Object>> createProfileExport(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("创建会员档案导出任务");
-        return ApiResponse.ok(memberAdminService.createProfileExport(request));
+        return ApiResponse.ok(memberAdminService.createProfileExport(user, request));
     }
 
     @GetMapping("/profiles/export-tasks")
@@ -286,10 +289,11 @@ public class MemberAdminController {
     @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；创建 queued 任务后后台生成 profile/address/code/change/blacklist/asset 文件。")
     @RateLimited(resource = "admin-config-http-member-export-create")
     public ApiResponse<Map<String, Object>> createExport(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("创建会员中心导出任务");
-        return ApiResponse.ok(memberAdminService.createExport(request));
+        return ApiResponse.ok(memberAdminService.createExport(user, request));
     }
 
     @GetMapping("/exports")

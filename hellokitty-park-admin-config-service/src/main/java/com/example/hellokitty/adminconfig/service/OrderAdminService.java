@@ -2,11 +2,14 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -225,6 +228,12 @@ public class OrderAdminService {
         return orderAdminRepository.createReconciliationExport(request);
     }
 
+    @Transactional
+    @RateLimited(resource = "admin-config-order-reconciliation-export")
+    public Map<String, Object> createReconciliationExport(AdminConsoleUser user, Map<String, Object> request) {
+        return orderAdminRepository.createReconciliationExport(withOperator(user, request));
+    }
+
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")
     public PageResult<Map<String, Object>> reconciliationExportTasks(
             String keyword,
@@ -262,5 +271,11 @@ public class OrderAdminService {
             int size
     ) {
         return orderAdminRepository.hotelStays(keyword, stayStatus, checkInDate, checkOutDate, page, size);
+    }
+
+    private Map<String, Object> withOperator(AdminConsoleUser user, Map<String, Object> request) {
+        Map<String, Object> payload = new LinkedHashMap<>(request == null ? Map.of() : request);
+        payload.put("operator", AdminConsoleOperators.operatorName(user));
+        return payload;
     }
 }
