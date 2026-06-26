@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.auth.AdminConsoleCaptchaResponse;
 import com.example.hellokitty.common.error.BizException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -16,12 +17,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * UAT 管理后台使用的轻量图形验证码服务。
@@ -37,17 +35,26 @@ public class AdminConsoleCaptchaService {
 
     private static final Duration CAPTCHA_TTL = Duration.ofMinutes(5);
 
+    private static final String CAPTCHA_PREFIX = "hellokitty:admin-config:auth:captcha:";
+
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final SecureRandom random = new SecureRandom();
 
-    private final ConcurrentMap<String, CaptchaChallenge> challenges = new ConcurrentHashMap<>();
+    private final StringRedisTemplate redisTemplate;
+
+    public AdminConsoleCaptchaService(StringRedisTemplate redisTemplate) {
+        this.redisTemplate = redisTemplate;
+    }
 
     public AdminConsoleCaptchaResponse generate() {
-        purgeExpired();
         String code = randomCode();
         String captchaKey = UUID.randomUUID().toString().replace("-", "");
-        challenges.put(captchaKey, new CaptchaChallenge(code, Instant.now().plus(CAPTCHA_TTL)));
+        try {
+            redisTemplate.opsForValue().set(redisKey(captchaKey), code, CAPTCHA_TTL);
+        } catch (RuntimeException exception) {
+            throw new BizException("ADMIN_AUTH_CAPTCHA_STORE_UNAVAILABLE", "图形验证码存储不可用，请稍后重试");
+        }
         return new AdminConsoleCaptchaResponse(captchaKey, renderBase64Image(code), CAPTCHA_TTL.toSeconds());
     }
 
@@ -56,11 +63,17 @@ public class AdminConsoleCaptchaService {
             throw new BizException("ADMIN_AUTH_CAPTCHA_REQUIRED", "请输入图形验证码");
         }
 
-        CaptchaChallenge challenge = challenges.remove(captchaKey.trim());
-        if (challenge == null || !challenge.expiresAt().isAfter(Instant.now())) {
+        String expectedCode;
+        try {
+            expectedCode = redisTemplate.opsForValue().getAndDelete(redisKey(captchaKey.trim()));
+        } catch (RuntimeException exception) {
+            throw new BizException("ADMIN_AUTH_CAPTCHA_STORE_UNAVAILABLE", "图形验证码存储不可用，请稍后重试");
+        }
+
+        if (expectedCode == null) {
             throw new BizException("ADMIN_AUTH_CAPTCHA_EXPIRED", "图形验证码已过期，请刷新后重试");
         }
-        if (!challenge.code().equals(normalizeCode(captchaCode))) {
+        if (!expectedCode.equals(normalizeCode(captchaCode))) {
             throw new BizException("ADMIN_AUTH_CAPTCHA_INVALID", "图形验证码错误");
         }
     }
@@ -131,15 +144,11 @@ public class AdminConsoleCaptchaService {
         return new Color(25 + random.nextInt(75), 35 + random.nextInt(70), 45 + random.nextInt(65));
     }
 
-    private void purgeExpired() {
-        Instant now = Instant.now();
-        challenges.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
-    }
-
     private String normalizeCode(String code) {
         return code.trim().toUpperCase(Locale.ROOT);
     }
 
-    private record CaptchaChallenge(String code, Instant expiresAt) {
+    private String redisKey(String captchaKey) {
+        return CAPTCHA_PREFIX + captchaKey;
     }
 }
