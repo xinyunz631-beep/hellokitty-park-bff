@@ -88,21 +88,21 @@ supervisorctl status hellokitty-bff
 supervisorctl restart hellokitty-bff
 supervisorctl stop hellokitty-bff
 supervisorctl start hellokitty-bff
-tail -f /opt/hellokitty-park/logs/menu/supervisor.log
-tail -f /opt/hellokitty-park/logs/admin-config/supervisor.log
-tail -f /opt/hellokitty-park/logs/bff/supervisor.log
+tail -f /opt/log/menu/supervisor.log
+tail -f /opt/log/admin-config/supervisor.log
+tail -f /opt/log/bff/supervisor.log
 ```
 
-应用日志按级别分开写入文件。`LOG_PATH` 默认是 `./logs/${spring.application.name}`，测试环境按服务分别设置到 `/opt/hellokitty-park/logs/{service}`：
+应用日志按级别分开写入文件。`LOG_ROOT` 默认是 `/opt/log`，日志目录是 `${LOG_ROOT}/${LOG_MODULE}`，日志文件名前缀默认是 `hkp-${LOG_MODULE}`：
 
 ```bash
-tail -f /opt/hellokitty-park/logs/menu/hellokitty-park-menu-service-info.log
-tail -f /opt/hellokitty-park/logs/admin-config/hellokitty-park-admin-config-service-info.log
-tail -f /opt/hellokitty-park/logs/thirdparty/hellokitty-park-thirdparty-service-info.log
-tail -f /opt/hellokitty-park/logs/xxl-job/hellokitty-park-xxl-job-service-info.log
-tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-info.log
-tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-debug.log
-tail -f /opt/hellokitty-park/logs/bff/hellokitty-park-bff-service-error.log
+tail -f /opt/log/menu/hkp-menu-info.log
+tail -f /opt/log/admin-config/hkp-admin-config-info.log
+tail -f /opt/log/thirdparty/hkp-thirdparty-info.log
+tail -f /opt/log/xxl-job/hkp-xxl-job-info.log
+tail -f /opt/log/bff/hkp-bff-info.log
+tail -f /opt/log/bff/hkp-bff-debug.log
+tail -f /opt/log/bff/hkp-bff-error.log
 ```
 
 Nacos 服务注册已恢复。控制台服务列表应能看到以下服务，每个服务 1 个健康实例，实例 IP 为 `47.99.149.184`：
@@ -175,7 +175,7 @@ ngrok 已在测试服务器上由 supervisor 托管：
 ```bash
 supervisorctl status hellokitty-ngrok
 supervisorctl restart hellokitty-ngrok
-tail -f /opt/hellokitty-park/logs/ngrok-supervisor.log
+tail -f /opt/log/ngrok/supervisor.log
 ```
 
 前端当前可直接使用：
