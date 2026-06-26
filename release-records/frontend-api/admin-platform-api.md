@@ -124,7 +124,7 @@
 | 订单中心 | 退款售后 | `ORDER_AFTERSALE` | `ORDER_AFTERSALE_AUDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
 | 订单中心 | 物流处理 | `ORDER_LOGISTICS` | `ORDER_LOGISTICS_EDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
 | 订单中心 | 评价审核 | `ORDER_REVIEW` | `ORDER_REVIEW_AUDIT` | `API_ADMIN_ORDER_READ`、`API_ADMIN_ORDER_OPERATION` |
-| 订单中心 | 财务风控 | `ORDER_FINANCE_RISK` | 后续补风险处理按钮权限 | `API_ADMIN_ORDER_RISK_READ`、`API_ADMIN_ORDER_RISK_UPDATE`、`API_ADMIN_ORDER_EXPORT_TASK_READ`、`API_ADMIN_ORDER_EXPORT_TASK_DOWNLOAD` |
+| 订单中心 | 财务风控 | `ORDER_FINANCE_RISK` | 后续补风险处理按钮权限 | `API_ADMIN_ORDER_RISK_READ`、`API_ADMIN_ORDER_RISK_UPDATE`、`API_ADMIN_ORDER_EXPORT`、`API_ADMIN_ORDER_EXPORT_TASK_READ`、`API_ADMIN_ORDER_EXPORT_TASK_DOWNLOAD` |
 | 数据分析 | 实时分析 | `ANALYTICS_REALTIME` | 无 | `API_ADMIN_ANALYTICS_READ` |
 | 数据分析 | 转化漏斗 | `ANALYTICS_FUNNEL` | 无 | `API_ADMIN_ANALYTICS_READ` |
 | 数据分析 | 会员洞察 | `ANALYTICS_MEMBER` | 无 | `API_ADMIN_ANALYTICS_READ` |
@@ -316,7 +316,7 @@
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
 - 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。
-- 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。
+- 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。`POST /orders/reconciliation/export` 需要 `API_ADMIN_ORDER_EXPORT`；`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。
 - 契约错误码包含：`ADMIN_ORDER_TIME_RANGE_INVALID`、`ADMIN_ORDER_AMOUNT_INVALID`、`ADMIN_ORDER_REFUND_FAILED`、`ADMIN_ORDER_REMARK_REQUIRED`、`ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED`、`ADMIN_ORDER_RISK_NOT_FOUND`、`ADMIN_ORDER_RISK_STATUS_INVALID`、`ADMIN_ORDER_RISK_REMARK_REQUIRED`、`ADMIN_ORDER_EXPORT_FORMAT_REQUIRED`、`ADMIN_ORDER_EXPORT_TIME_RANGE_REQUIRED`、`ADMIN_ORDER_EXPORT_TASK_NOT_FOUND`、`ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED`、`ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED`、`ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED`、`ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED`。
 - 2026-06-12 本地收尾已对齐 V32，风险和导出任务存储接口通过 admin-config compile 与 `OrderAdminRepositoryTest` 定向测试；待发布 UAT 后复验登录态读写和 V32 表存在性。
 - 历史 UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。
