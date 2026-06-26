@@ -170,6 +170,7 @@
 - 服务端根据文件内容魔数识别类型，不信任客户端扩展名和 `Content-Type`。
 - 文件按 `yyyy/MM/dd/随机文件名` 保存，不覆盖同名文件。
 - UAT 文件写入 `/opt/hellokitty-park/static/ng`，由 Nginx 的 `/ng/` 路径公开读取。
+- 生产若为双机部署且继续使用本地 NG 目录，必须保证两台承接 `/ng/` 的服务器共享或同步 `/opt/hellokitty-park/static/ng`；否则图片或导出文件在单机生成后，静态下载请求落到另一台会 404。
 - 前端上传成功后使用响应中的 `url` 回填 `imageUrl`、`mobileImageUrl` 等业务字段。
 
 ### 商米核销
@@ -376,6 +377,7 @@
 - 导出中心列表按契约返回 `taskId/taskName/bizDomain/sourceModule/exportObject/exportFormat/status/totalCount/fileName/operatorName/createdAt/startedAt/finishedAt/expiresAt/downloadUrl/fileSizeBytes/fileSize/failureReason/filtersSummary`；`filtersSummary` 固定为 string，`fileSizeBytes/fileSize` 为导出文件字节数，`createdStartAt/createdEndAt` 支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:mm:ss` 和 ISO offset 时间。
 - `bizDomain` 返回 `member/coupon/thirdPartyCoupon/order/ticket/mall/hotel/audit`；查询传 `marketing` 时聚合营销券和三方券。`exportObject` 返回 `memberProfile/couponInstance/issueFailure/thirdPartyUploadFailure/thirdPartyCouponCode/orderDetail/ticketProduct/mallProduct/hotelProfile/operationAudit` 等 camelCase 值；订单对象只用于字段模板识别，不允许通过全局下载中心创建。
 - 通用导出任务写入 `admin_export_center_task` 后快速返回 `queued`；后台任务生成 CSV/XLSX 文件到 NG 静态目录并回填 `downloadUrl/filePath/fileSizeBytes/finishedAt/expiresAt/status=finished`，`downloadUrl` 指向 `/ng/exports/...` 静态文件，`/file` 端点仅保留为后端文件流兼容入口，文件有效期 7 天；文件字段按请求 `columns` 顺序输出，未传时按对象默认字段输出。
+- 生产双机发布前必须确认两台承接 `/ng/` 的服务器共享或同步 NG 静态根目录；否则同一导出文件 URL 不能保证每次都下载成功。
 - `GET /api/admin-config/export-center/options` 的 `objects[]` 返回 `downloadCenterVisible`；下载中心筛选项只应展示 `downloadCenterVisible=true` 的会员、券服务、三方券、票务、商城、酒店和审计对象。订单明细和订单财务保持 `downloadCenterVisible=false`，并由订单中心专项导出承接。
 - 订单查询等“导出当前页”轻量能力属于前端本地 CSV 导出，只导浏览器当前表格页已加载数据，不调用后端导出任务接口、不落库、不进入下载中心。
 - 导出任务稳定业务错误码：`ADMIN_EXPORT_ORDER_DOMAIN_UNSUPPORTED`、`ADMIN_EXPORT_TASK_NOT_FOUND`、`ADMIN_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_EXPORT_TASK_FAILED`、`ADMIN_EXPORT_TASK_EXPIRED`、`ADMIN_EXPORT_TASK_RETRY_STATUS_INVALID`、`ADMIN_EXPORT_TASK_QUERY_TIME_INVALID`。
