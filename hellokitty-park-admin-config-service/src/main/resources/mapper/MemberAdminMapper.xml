@@ -66,6 +66,10 @@
             <arg column="last_visit_at" javaType="java.time.OffsetDateTime"/>
             <arg column="last_order_at" javaType="java.time.OffsetDateTime"/>
             <arg column="registered_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="ticket_purchase_count" javaType="_int"/>
+            <arg column="fast_pass_purchase_count" javaType="_int"/>
+            <arg column="annual_card_purchase_count" javaType="_int"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
@@ -480,8 +484,85 @@
         p.last_visit_at,
         p.last_order_at,
         p.registered_at,
+        ps.last_paid_at,
+        COALESCE(ps.ticket_purchase_count, 0) AS ticket_purchase_count,
+        COALESCE(ps.fast_pass_purchase_count, 0) AS fast_pass_purchase_count,
+        COALESCE(ps.annual_card_purchase_count, 0) AS annual_card_purchase_count,
         p.created_at,
         p.updated_at
+    </sql>
+
+    <sql id="FastPassPurchaseExpression">
+        EXISTS (
+            SELECT 1
+              FROM park_order_fulfillment f
+             WHERE f.order_no = o.order_no
+               AND (f.line_no = oi.line_no OR f.line_no IS NULL)
+               AND f.fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER'
+        )
+        OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+        OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+        OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+    </sql>
+
+    <sql id="AnnualCardPurchaseExpression">
+        EXISTS (
+            SELECT 1
+              FROM park_order_fulfillment f
+             WHERE f.order_no = o.order_no
+               AND (f.line_no = oi.line_no OR f.line_no IS NULL)
+               AND f.fulfillment_type = 'ANNUAL_CARD_ASSET'
+        )
+        OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'ANNUAL_CARD_ASSET'
+        OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
+    </sql>
+
+    <sql id="ProfilePurchaseStatsJoin">
+        LEFT JOIN LATERAL (
+            SELECT MAX(o.paid_at) AS last_paid_at,
+                   COALESCE(SUM(CASE
+                       WHEN o.scene_type = 'TICKET'
+                            AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+                            AND NOT (<include refid="FastPassPurchaseExpression"/>)
+                            AND NOT (<include refid="AnnualCardPurchaseExpression"/>)
+                       THEN COALESCE(oi.quantity, 1)
+                       ELSE 0
+                   END), 0)::int AS ticket_purchase_count,
+                   COALESCE(SUM(CASE
+                       WHEN <include refid="FastPassPurchaseExpression"/>
+                       THEN COALESCE(oi.quantity, 1)
+                       ELSE 0
+                   END), 0)::int AS fast_pass_purchase_count,
+                   COALESCE(SUM(CASE
+                       WHEN <include refid="AnnualCardPurchaseExpression"/>
+                       THEN COALESCE(oi.quantity, 1)
+                       ELSE 0
+                   END), 0)::int AS annual_card_purchase_count
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN (
+                  SELECT order_no, SUM(refund_amount_cent) AS refunded_amount_cent
+                    FROM park_order_refund
+                   WHERE refund_status = 'SUCCESS'
+                   GROUP BY order_no
+              ) rf ON rf.order_no = o.order_no
+             WHERE o.deleted = FALSE
+               AND o.paid_at IS NOT NULL
+               AND o.order_status = 'PAID'
+               AND COALESCE(rf.refunded_amount_cent, 0) &lt; o.payable_amount_cent
+               AND (
+                    o.user_id = p.member_no
+                    OR o.external_user_id = p.member_no
+                    OR (p.external_user_id IS NOT NULL AND o.user_id = p.external_user_id)
+                    OR (p.external_user_id IS NOT NULL AND o.external_user_id = p.external_user_id)
+               )
+               <if test="purchaseStartAt != null">
+                 AND o.paid_at &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND o.paid_at &lt; #{purchaseEndAt}
+               </if>
+        ) ps ON TRUE
     </sql>
 
     <sql id="ProfileFrom">
@@ -510,15 +591,19 @@
                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                    END
                ) &gt;= CURRENT_TIMESTAMP
-             GROUP BY mc.user_id
+            GROUP BY mc.user_id
         ) pc ON pc.user_id = p.external_user_id
         LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        <include refid="ProfilePurchaseStatsJoin"/>
     </sql>
 
     <sql id="ProfileCountFrom">
         FROM crm_member_profile p
         <if test="legacyBound != null">
             LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        </if>
+        <if test="lastPaidStartAt != null or lastPaidEndAt != null or hasPurchasedTicket != null or hasPurchasedFastPass != null or hasPurchasedAnnualCard != null">
+            <include refid="ProfilePurchaseStatsJoin"/>
         </if>
     </sql>
 
@@ -551,6 +636,21 @@
         <if test="sourceChannel != null">
            AND p.source_channel = #{sourceChannel}
         </if>
+        <if test="registeredStartAt != null">
+           AND p.registered_at &gt;= #{registeredStartAt}
+        </if>
+        <if test="registeredEndAt != null">
+           AND p.registered_at &lt; #{registeredEndAt}
+        </if>
+        <if test="joinStoreId != null">
+           AND p.join_store_id = #{joinStoreId}
+        </if>
+        <if test="hasPhone != null and hasPhone">
+           AND NULLIF(BTRIM(COALESCE(p.phone, '')), '') IS NOT NULL
+        </if>
+        <if test="hasPhone != null and !hasPhone">
+           AND NULLIF(BTRIM(COALESCE(p.phone, '')), '') IS NULL
+        </if>
         <if test="legacyBound != null and legacyBound">
            AND b.member_no IS NOT NULL
         </if>
@@ -574,6 +674,30 @@
            AND p.status = 'ENABLED'
            AND p.last_visit_at IS NOT NULL
            AND p.last_visit_at &lt; CURRENT_TIMESTAMP - INTERVAL '90 days'
+        </if>
+        <if test="lastPaidStartAt != null">
+           AND ps.last_paid_at &gt;= #{lastPaidStartAt}
+        </if>
+        <if test="lastPaidEndAt != null">
+           AND ps.last_paid_at &lt; #{lastPaidEndAt}
+        </if>
+        <if test="hasPurchasedTicket != null and hasPurchasedTicket">
+           AND COALESCE(ps.ticket_purchase_count, 0) &gt; 0
+        </if>
+        <if test="hasPurchasedTicket != null and !hasPurchasedTicket">
+           AND COALESCE(ps.ticket_purchase_count, 0) = 0
+        </if>
+        <if test="hasPurchasedFastPass != null and hasPurchasedFastPass">
+           AND COALESCE(ps.fast_pass_purchase_count, 0) &gt; 0
+        </if>
+        <if test="hasPurchasedFastPass != null and !hasPurchasedFastPass">
+           AND COALESCE(ps.fast_pass_purchase_count, 0) = 0
+        </if>
+        <if test="hasPurchasedAnnualCard != null and hasPurchasedAnnualCard">
+           AND COALESCE(ps.annual_card_purchase_count, 0) &gt; 0
+        </if>
+        <if test="hasPurchasedAnnualCard != null and !hasPurchasedAnnualCard">
+           AND COALESCE(ps.annual_card_purchase_count, 0) = 0
         </if>
     </sql>
 

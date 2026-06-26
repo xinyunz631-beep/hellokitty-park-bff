@@ -76,14 +76,28 @@ public class MemberAdminController {
             @RequestParam(required = false) Boolean legacyBound,
             @RequestParam(required = false) String riskFlag,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String registeredStartAt,
+            @RequestParam(required = false) String registeredEndAt,
+            @RequestParam(required = false) String lastPaidStartAt,
+            @RequestParam(required = false) String lastPaidEndAt,
+            @RequestParam(required = false) String joinStoreId,
+            @RequestParam(required = false) Boolean hasPhone,
+            @RequestParam(required = false) Boolean hasPurchasedTicket,
+            @RequestParam(required = false) Boolean hasPurchasedFastPass,
+            @RequestParam(required = false) Boolean hasPurchasedAnnualCard,
+            @RequestParam(required = false) String purchaseStartAt,
+            @RequestParam(required = false) String purchaseEndAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员档案 keyword={} levelCode={} memberType={} memberSchemeId={} sourceChannel={} legacyBound={} riskFlag={} status={} page={} size={}",
-                keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound, riskFlag, status, pageRequest.page(), pageRequest.size());
+        log.info("查询会员档案 keyword={} levelCode={} memberType={} memberSchemeId={} sourceChannel={} legacyBound={} riskFlag={} status={} registeredStartAt={} registeredEndAt={} lastPaidStartAt={} lastPaidEndAt={} joinStoreId={} hasPhone={} hasPurchasedTicket={} hasPurchasedFastPass={} hasPurchasedAnnualCard={} purchaseStartAt={} purchaseEndAt={} page={} size={}",
+                keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound, riskFlag, status,
+                registeredStartAt, registeredEndAt, lastPaidStartAt, lastPaidEndAt, joinStoreId, hasPhone,
+                hasPurchasedTicket, hasPurchasedFastPass, hasPurchasedAnnualCard, purchaseStartAt, purchaseEndAt,
+                pageRequest.page(), pageRequest.size());
         return ApiResponse.ok(memberAdminService.profiles(
                 keyword,
                 levelCode,
@@ -93,6 +107,17 @@ public class MemberAdminController {
                 legacyBound,
                 riskFlag,
                 status,
+                registeredStartAt,
+                registeredEndAt,
+                lastPaidStartAt,
+                lastPaidEndAt,
+                joinStoreId,
+                hasPhone,
+                hasPurchasedTicket,
+                hasPurchasedFastPass,
+                hasPurchasedAnnualCard,
+                purchaseStartAt,
+                purchaseEndAt,
                 pageRequest.page(),
                 pageRequest.size()
         ));
