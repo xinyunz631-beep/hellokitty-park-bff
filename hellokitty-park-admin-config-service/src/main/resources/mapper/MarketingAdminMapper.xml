@@ -790,7 +790,7 @@
                END,
                lock_order_no = CASE WHEN #{operationType} IN ('unlock', 'unfreeze') THEN '' ELSE lock_order_no END,
                valid_end_at = CASE
-                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   WHEN #{operationType} = 'extend' THEN CAST(#{newExpiredAt} AS TIMESTAMP WITH TIME ZONE)
                    ELSE valid_end_at
                END,
                expired_at = CASE WHEN #{targetStatus} = 'EXPIRED' THEN #{now} ELSE expired_at END,
@@ -982,7 +982,7 @@
                    ELSE refund_return_status
                END,
                expired_at = CASE
-                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   WHEN #{operationType} = 'extend' THEN CAST(#{newExpiredAt} AS TIMESTAMP WITH TIME ZONE)
                    WHEN #{targetStatus} = 'EXPIRED' THEN #{now}
                    ELSE expired_at
                END,
