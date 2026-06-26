@@ -17,6 +17,7 @@
             <arg column="file_name" javaType="java.lang.String"/>
             <arg column="operator_name" javaType="java.lang.String"/>
             <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
             <arg column="failure_reason" javaType="java.lang.String"/>
             <arg column="filters_snapshot" javaType="java.lang.String"/>
             <arg column="started_at" javaType="java.time.OffsetDateTime"/>
@@ -47,6 +48,7 @@
                COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
                t.operator_name,
                t.download_url,
+               t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
                t.started_at,
@@ -75,6 +77,7 @@
                COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
                t.operator_name,
                t.download_url,
+               t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
                t.started_at,
@@ -104,6 +107,7 @@
                COALESCE(NULLIF(REGEXP_REPLACE(COALESCE(t.download_url, ''), '^.*/', ''), ''), CONCAT(t.export_id, '.', t.export_format)) AS file_name,
                t.operator_name,
                t.download_url,
+               t.file_path,
                t.failure_reason,
                t.filters_snapshot::text AS filters_snapshot,
                NULL::timestamptz AS started_at,
@@ -112,6 +116,28 @@
                t.created_at,
                t.updated_at
           FROM admin_third_party_coupon_export_task t
+         WHERE t.deleted = FALSE
+        UNION ALL
+        SELECT t.task_id,
+               t.task_name,
+               t.biz_domain,
+               t.source_module,
+               t.export_object,
+               t.export_format,
+               t.status,
+               t.total_count,
+               COALESCE(NULLIF(t.file_name, ''), CONCAT(t.task_id, '.', t.export_format)) AS file_name,
+               t.operator_name,
+               t.download_url,
+               t.file_path,
+               t.failure_reason,
+               t.filters_snapshot::text AS filters_snapshot,
+               t.started_at,
+               t.finished_at,
+               t.expires_at,
+               t.created_at,
+               t.updated_at
+          FROM admin_export_center_task t
          WHERE t.deleted = FALSE
     </sql>
 
@@ -182,6 +208,72 @@
           ) export_tasks
          WHERE task_id = #{taskId}
     </select>
+
+    <insert id="insertGenericTask">
+        INSERT INTO admin_export_center_task (
+            task_id,
+            task_name,
+            biz_domain,
+            source_module,
+            export_object,
+            export_format,
+            status,
+            total_count,
+            file_name,
+            operator_name,
+            download_url,
+            file_path,
+            failure_reason,
+            filters_snapshot,
+            columns_snapshot,
+            started_at,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            #{bizDomain},
+            #{sourceModule},
+            #{exportObject},
+            #{exportFormat},
+            #{status},
+            #{totalCount},
+            #{fileName},
+            #{operatorName},
+            #{downloadUrl},
+            #{filePath},
+            #{failureReason},
+            CAST(#{filtersSnapshot} AS jsonb),
+            CAST(#{columnsSnapshot} AS jsonb),
+            #{now},
+            #{operatorName},
+            #{operatorName},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+    </insert>
+
+    <update id="completeGenericTask">
+        UPDATE admin_export_center_task
+           SET status = #{status},
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               failure_reason = #{failureReason},
+               started_at = COALESCE(started_at, #{now}),
+               finished_at = #{now},
+               expires_at = #{expiresAt},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
 
     <update id="retryMemberTask">
         UPDATE admin_member_export_task

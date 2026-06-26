@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
+import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
@@ -218,6 +219,7 @@ public class OrderAdminService {
         );
     }
 
+    @Transactional
     @RateLimited(resource = "admin-config-order-reconciliation-export")
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
         return orderAdminRepository.createReconciliationExport(request);
@@ -238,6 +240,11 @@ public class OrderAdminService {
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-download")
     public Map<String, Object> downloadReconciliationExportTask(String taskId) {
         return orderAdminRepository.downloadReconciliationExportTask(taskId);
+    }
+
+    @RateLimited(resource = "admin-config-order-reconciliation-export-task-file")
+    public ExportFileDownload reconciliationExportTaskFile(String taskId) {
+        return orderAdminRepository.reconciliationExportTaskFile(taskId);
     }
 
     @RateLimited(resource = "admin-config-order-ticket-verification-list")
