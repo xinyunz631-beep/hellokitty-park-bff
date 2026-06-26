@@ -1416,7 +1416,9 @@ public class OrderAdminRepository {
         view.put("exportFormat", row.exportFormat());
         view.put("status", row.status());
         view.put("totalCount", row.totalCount());
-        view.put("progress", exportProgress(row.status()));
+        int progress = exportProgress(row.status());
+        view.put("progress", progress);
+        view.put("progressPercent", progress);
         view.put("timeRange", timeRange);
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
