@@ -6,13 +6,13 @@ import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * 管理后台导出文件统一写入 Nginx 静态目录。
@@ -37,20 +37,27 @@ public class AdminExportFileStorage {
         String safeCategory = cleanPathSegment(category);
         String safeExtension = cleanExtension(extension);
         String objectPrefix = "exports/" + safeCategory + "/" + DATE_PATH.format(LocalDate.now());
-        String fileName = cleanPrefix(filePrefix) + "-" + UUID.randomUUID().toString().replace("-", "") + "." + safeExtension;
-        String objectKey = objectPrefix + "/" + fileName;
-        Path target = root.resolve(objectKey).normalize();
-        if (!target.startsWith(root)) {
-            throw new IllegalStateException("导出文件目标路径配置非法");
+        String cleanPrefix = cleanPrefix(filePrefix);
+        byte[] safeContent = content == null ? new byte[0] : content;
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String suffix = attempt == 0 ? "" : "-" + (attempt + 1);
+            String fileName = cleanPrefix + suffix + "." + safeExtension;
+            String objectKey = objectPrefix + "/" + fileName;
+            Path target = root.resolve(objectKey).normalize();
+            if (!target.startsWith(root)) {
+                throw new IllegalStateException("导出文件目标路径配置非法");
+            }
+            try {
+                Files.createDirectories(target.getParent());
+                Files.write(target, safeContent, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                return new StoredExport(objectKey, target.toString(), buildPublicUrl(objectKey), safeContent.length);
+            } catch (FileAlreadyExistsException exception) {
+                continue;
+            } catch (IOException exception) {
+                throw new BizException("ADMIN_EXPORT_FILE_WRITE_FAILED", "生成导出文件失败");
+            }
         }
-        try {
-            Files.createDirectories(target.getParent());
-            byte[] safeContent = content == null ? new byte[0] : content;
-            Files.write(target, safeContent, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-            return new StoredExport(objectKey, target.toString(), buildPublicUrl(objectKey), safeContent.length);
-        } catch (IOException exception) {
-            throw new BizException("ADMIN_EXPORT_FILE_WRITE_FAILED", "生成导出文件失败");
-        }
+        throw new BizException("ADMIN_EXPORT_FILE_WRITE_FAILED", "导出文件名已存在，请稍后重试");
     }
 
     private String buildPublicUrl(String objectKey) {

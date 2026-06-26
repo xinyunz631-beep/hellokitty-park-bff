@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig.controller;
 
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.service.OrderAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -12,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -347,10 +349,11 @@ public class OrderAdminController {
     @Operation(summary = "创建订单中心导出任务", description = "接收 exportType、filters、columns 和 exportFormat；exportType=orders 导出订单明细，reconciliation 导出财务对账。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export")
     public ApiResponse<Map<String, Object>> createReconciliationExport(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("创建订单中心导出任务");
-        return ApiResponse.ok(orderAdminService.createReconciliationExport(request));
+        return ApiResponse.ok(orderAdminService.createReconciliationExport(user, request));
     }
 
     @GetMapping("/orders/reconciliation/export-tasks")

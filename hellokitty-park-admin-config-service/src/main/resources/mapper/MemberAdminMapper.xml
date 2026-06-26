@@ -164,6 +164,7 @@
             <arg column="export_type" javaType="java.lang.String"/>
             <arg column="export_format" javaType="java.lang.String"/>
             <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
             <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
             <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator_name" javaType="java.lang.String"/>
@@ -980,6 +981,7 @@
         export_type,
         export_format,
         status,
+        total_count,
         time_range_start_at,
         time_range_end_at,
         operator_name,
@@ -1023,12 +1025,12 @@
     <insert id="insertProfileExportTask">
         INSERT INTO admin_member_export_task (
             task_id, task_name, export_type, export_format, status,
-            time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
+            total_count, time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
             filters_snapshot, columns_snapshot, created_by, updated_by, created_at, updated_at,
             deleted, version
         ) VALUES (
             #{taskId}, #{taskName}, #{exportType}, #{exportFormat}, #{status},
-            #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
+            #{totalCount}, #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
             CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb),
             #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
         )
@@ -1037,6 +1039,7 @@
     <update id="completeProfileExportTask">
         UPDATE admin_member_export_task
            SET status = #{status},
+               total_count = COALESCE(#{totalCount}, total_count),
                download_url = #{downloadUrl},
                file_path = #{filePath},
                file_size_bytes = #{fileSizeBytes},

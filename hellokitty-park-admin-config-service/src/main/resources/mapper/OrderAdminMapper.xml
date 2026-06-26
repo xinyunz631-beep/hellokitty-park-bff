@@ -278,6 +278,7 @@
             <arg column="export_type" javaType="java.lang.String"/>
             <arg column="export_format" javaType="java.lang.String"/>
             <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
             <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
             <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator_name" javaType="java.lang.String"/>
@@ -1879,6 +1880,7 @@
             export_type,
             export_format,
             status,
+            total_count,
             time_range_start_at,
             time_range_end_at,
             operator_name,
@@ -1898,6 +1900,7 @@
             #{exportType},
             #{exportFormat},
             #{status},
+            #{totalCount},
             #{timeRangeStartAt},
             #{timeRangeEndAt},
             #{operator},
@@ -1920,6 +1923,7 @@
         t.export_type,
         t.export_format,
         t.status,
+        t.total_count,
         t.time_range_start_at,
         t.time_range_end_at,
         t.operator_name,
@@ -1975,6 +1979,7 @@
     <update id="completeReconciliationExportTask">
         UPDATE admin_order_export_task
            SET status = #{status},
+               total_count = COALESCE(#{totalCount}, total_count),
                download_url = #{downloadUrl},
                file_path = #{filePath},
                file_size_bytes = #{fileSizeBytes},

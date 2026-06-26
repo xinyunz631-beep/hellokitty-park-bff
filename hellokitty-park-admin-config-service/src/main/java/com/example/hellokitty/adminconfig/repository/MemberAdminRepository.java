@@ -735,6 +735,7 @@ public class MemberAdminRepository {
             normalizedFilters.put("endAt", formatTime(timeWindow.endAt()));
         }
         String operator = normalizeOperator(text(payload.get("operator")));
+        long totalCount = estimateExportRowCount(normalizedExportObject, normalizedFilters, timeWindow);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String taskId = "MEM-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
@@ -745,6 +746,7 @@ public class MemberAdminRepository {
                 normalizedExportObject,
                 exportFormat,
                 "queued",
+                totalCount,
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -766,7 +768,7 @@ public class MemberAdminRepository {
         MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
         return toProfileExportTask(row == null
                 ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null,
+                totalCount, timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null,
                 writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
                 null, null, null, now, now)
                 : row);
@@ -795,6 +797,7 @@ public class MemberAdminRepository {
             memberAdminMapper.completeProfileExportTask(
                     taskId,
                     "finished",
+                    exportFile.totalCount(),
                     exportFile.downloadUrl(),
                     exportFile.filePath().toString(),
                     exportFile.fileSizeBytes(),
@@ -803,11 +806,13 @@ public class MemberAdminRepository {
                     now,
                     now.plusDays(7)
             );
-        } catch (RuntimeException exception) {
+        } catch (Throwable exception) {
+            log.error("会员导出任务执行失败 taskId={} exportObject={} exportFormat={}", taskId, exportObject, exportFormat, exception);
             OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             memberAdminMapper.completeProfileExportTask(
                     taskId,
                     "failed",
+                    null,
                     null,
                     null,
                     null,
@@ -2614,7 +2619,8 @@ public class MemberAdminRepository {
         view.put("filters", readMap(row.filtersSnapshot()));
         view.put("filterSummary", filterSummary(row.filtersSnapshot()));
         view.put("columns", readList(row.columnsSnapshot(), OBJECT_LIST_TYPE, List.of()));
-        view.put("totalCount", null);
+        view.put("totalCount", row.totalCount());
+        view.put("progress", exportProgress(row.status()));
         view.put("startedAt", formatTime(row.startedAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
         view.put("expiresAt", formatTime(row.expiresAt()));
@@ -2928,6 +2934,15 @@ public class MemberAdminRepository {
             throw new BizException("ADMIN_MEMBER_EXPORT_TASK_STATUS_INVALID", "导出任务状态不合法");
         }
         return normalized;
+    }
+
+    private int exportProgress(String status) {
+        return switch (defaultText(status, "queued")) {
+            case "finished" -> 100;
+            case "processing" -> 50;
+            case "failed" -> 0;
+            default -> 0;
+        };
     }
 
     private String normalizeOptionalImportTaskStatus(String value) {
@@ -3407,10 +3422,46 @@ public class MemberAdminRepository {
         try {
             byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
             StoredExport storedExport = exportFileStorage.write("member-exports", taskId, exportFormat, content);
-            return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes());
+            return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes(), rows.size());
         } catch (IOException exception) {
             throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
         }
+    }
+
+    private long estimateExportRowCount(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
+        if (!Set.of("profile", "profiles", "asset").contains(toApiExportObject(exportObject))) {
+            return 0L;
+        }
+        String keyword = trimToNull(text(filters.get("keyword")));
+        String phoneKeyword = exactPhoneKeyword(keyword);
+        String memberNoKeyword = exactMemberNoKeyword(keyword);
+        String fuzzyKeyword = phoneKeyword != null || memberNoKeyword != null ? null : keyword;
+        TimeWindow registeredWindow = memberQueryTimeWindow(text(filters.get("registeredStartAt")), text(filters.get("registeredEndAt")));
+        TimeWindow lastPaidWindow = memberQueryTimeWindow(text(filters.get("lastPaidStartAt")), text(filters.get("lastPaidEndAt")));
+        TimeWindow purchaseWindow = memberQueryTimeWindow(text(filters.get("purchaseStartAt")), text(filters.get("purchaseEndAt")));
+        return memberAdminMapper.countProfiles(
+                fuzzyKeyword,
+                memberNoKeyword,
+                phoneKeyword,
+                trimToNull(text(filters.get("levelCode"))),
+                normalizeOptionalMemberType(text(filters.get("memberType"))),
+                trimToNull(text(filters.get("memberSchemeId"))),
+                trimToNull(text(filters.get("sourceChannel"))),
+                optionalBool(filters.get("legacyBound")),
+                normalizeOptionalRiskFlag(text(filters.get("riskFlag"))),
+                normalizeOptionalMemberStatus(text(filters.get("status"))),
+                registeredWindow.startAt(),
+                registeredWindow.endAt(),
+                lastPaidWindow.startAt(),
+                lastPaidWindow.endAt(),
+                trimToNull(text(filters.get("joinStoreId"))),
+                optionalBool(filters.get("hasPhone")),
+                optionalBool(filters.get("hasPurchasedTicket")),
+                optionalBool(filters.get("hasPurchasedFastPass")),
+                optionalBool(filters.get("hasPurchasedAnnualCard")),
+                purchaseWindow.startAt(),
+                purchaseWindow.endAt()
+        );
     }
 
     private List<Map<String, Object>> exportRows(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
@@ -4293,7 +4344,7 @@ public class MemberAdminRepository {
     public record ExportFileDownload(String fileName, String contentType, byte[] content) {
     }
 
-    private record ExportFile(Path filePath, String downloadUrl, long fileSizeBytes) {
+    private record ExportFile(Path filePath, String downloadUrl, long fileSizeBytes, long totalCount) {
     }
 
     private record ImportExecutionResult(int totalCount, int successCount, int failCount, List<Map<String, Object>> errors) {
