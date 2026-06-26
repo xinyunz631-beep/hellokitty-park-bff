@@ -53,11 +53,28 @@ class MemberAdminRepositoryTest {
 
         Map<String, Object> response = repository.createProfileExport(Map.of(
                 "exportFormat", "XLSX",
-                "filters", Map.of(
-                        "keyword", "顾悠悠",
-                        "status", "active",
-                        "startAt", "2026-06-12 09:00",
-                        "endAt", "2026-06-12 10:00"
+                "filters", Map.ofEntries(
+                        Map.entry("keyword", "顾悠悠"),
+                        Map.entry("status", "active"),
+                        Map.entry("levelCode", "L2"),
+                        Map.entry("memberType", "member"),
+                        Map.entry("memberSchemeId", "SCHEME-A"),
+                        Map.entry("sourceChannel", "offlineManual"),
+                        Map.entry("legacyBound", true),
+                        Map.entry("riskFlag", "blacklist"),
+                        Map.entry("registeredStartAt", "2026-06-01 00:00"),
+                        Map.entry("registeredEndAt", "2026-06-30 23:59"),
+                        Map.entry("lastPaidStartAt", "2026-06-10 00:00"),
+                        Map.entry("lastPaidEndAt", "2026-06-20 23:59"),
+                        Map.entry("joinStoreId", "STORE-001"),
+                        Map.entry("hasPhone", true),
+                        Map.entry("hasPurchasedTicket", true),
+                        Map.entry("hasPurchasedFastPass", false),
+                        Map.entry("hasPurchasedAnnualCard", true),
+                        Map.entry("purchaseStartAt", "2026-06-01 00:00"),
+                        Map.entry("purchaseEndAt", "2026-06-30 23:59"),
+                        Map.entry("startAt", "2026-06-12 09:00"),
+                        Map.entry("endAt", "2026-06-12 10:00")
                 ),
                 "columns", List.of("memberNo", "nickName", "phone"),
                 "operator", "客服A"
@@ -87,6 +104,16 @@ class MemberAdminRepositoryTest {
         assertThat(taskNameCaptor.getValue()).startsWith("会员档案导出-");
         assertThat(filtersCaptor.getValue()).contains("\"keyword\":\"顾悠悠\"");
         assertThat(filtersCaptor.getValue()).contains("\"status\":\"active\"");
+        assertThat(filtersCaptor.getValue()).contains("\"levelCode\":\"L2\"");
+        assertThat(filtersCaptor.getValue()).contains("\"memberSchemeId\":\"SCHEME-A\"");
+        assertThat(filtersCaptor.getValue()).contains("\"registeredStartAt\":\"2026-06-01 00:00:00\"");
+        assertThat(filtersCaptor.getValue()).contains("\"lastPaidStartAt\":\"2026-06-10 00:00:00\"");
+        assertThat(filtersCaptor.getValue()).contains("\"joinStoreId\":\"STORE-001\"");
+        assertThat(filtersCaptor.getValue()).contains("\"hasPhone\":true");
+        assertThat(filtersCaptor.getValue()).contains("\"hasPurchasedTicket\":true");
+        assertThat(filtersCaptor.getValue()).contains("\"hasPurchasedFastPass\":false");
+        assertThat(filtersCaptor.getValue()).contains("\"hasPurchasedAnnualCard\":true");
+        assertThat(filtersCaptor.getValue()).contains("\"purchaseStartAt\":\"2026-06-01 00:00:00\"");
         assertThat(columnsCaptor.getValue()).contains("memberNo", "nickName", "phone");
         assertThat(response.get("taskId")).isEqualTo(taskIdCaptor.getValue());
         assertThat(response.get("status")).isEqualTo("finished");
@@ -658,6 +685,10 @@ class MemberAdminRepositoryTest {
                 null,
                 null,
                 now,
+                null,
+                0,
+                0,
+                0,
                 now,
                 now
         );

@@ -57,7 +57,38 @@ public class MemberAdminService {
             int page,
             int size
     ) {
-        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound, riskFlag, status, page, size);
+        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound,
+                riskFlag, status, null, null, null, null, null, null, null, null, null, null, null, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-list")
+    public PageResult<ProfileView> profiles(
+            String keyword,
+            String levelCode,
+            String memberType,
+            String memberSchemeId,
+            String sourceChannel,
+            Boolean legacyBound,
+            String riskFlag,
+            String status,
+            String registeredStartAt,
+            String registeredEndAt,
+            String lastPaidStartAt,
+            String lastPaidEndAt,
+            String joinStoreId,
+            Boolean hasPhone,
+            Boolean hasPurchasedTicket,
+            Boolean hasPurchasedFastPass,
+            Boolean hasPurchasedAnnualCard,
+            String purchaseStartAt,
+            String purchaseEndAt,
+            int page,
+            int size
+    ) {
+        return memberAdminRepository.findProfiles(keyword, levelCode, memberType, memberSchemeId, sourceChannel, legacyBound,
+                riskFlag, status, registeredStartAt, registeredEndAt, lastPaidStartAt, lastPaidEndAt, joinStoreId,
+                hasPhone, hasPurchasedTicket, hasPurchasedFastPass, hasPurchasedAnnualCard, purchaseStartAt, purchaseEndAt,
+                page, size);
     }
 
     @RateLimited(resource = "admin-config-member-profile-detail")

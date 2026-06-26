@@ -188,11 +188,25 @@ public class MemberAdminRepository {
             Boolean legacyBound,
             String riskFlag,
             String status,
+            String registeredStartAt,
+            String registeredEndAt,
+            String lastPaidStartAt,
+            String lastPaidEndAt,
+            String joinStoreId,
+            Boolean hasPhone,
+            Boolean hasPurchasedTicket,
+            Boolean hasPurchasedFastPass,
+            Boolean hasPurchasedAnnualCard,
+            String purchaseStartAt,
+            String purchaseEndAt,
             int page,
             int size
     ) {
         PageWindow window = pageWindow(page, size);
         String normalizedStatus = normalizeOptionalMemberStatus(status);
+        TimeWindow registeredWindow = memberQueryTimeWindow(registeredStartAt, registeredEndAt);
+        TimeWindow lastPaidWindow = memberQueryTimeWindow(lastPaidStartAt, lastPaidEndAt);
+        TimeWindow purchaseWindow = memberQueryTimeWindow(purchaseStartAt, purchaseEndAt);
         String normalizedKeyword = trimToNull(keyword);
         String phoneKeyword = exactPhoneKeyword(normalizedKeyword);
         String memberNoKeyword = exactMemberNoKeyword(normalizedKeyword);
@@ -207,7 +221,18 @@ public class MemberAdminRepository {
                 trimToNull(sourceChannel),
                 legacyBound,
                 normalizeOptionalRiskFlag(riskFlag),
-                normalizedStatus
+                normalizedStatus,
+                registeredWindow.startAt(),
+                registeredWindow.endAt(),
+                lastPaidWindow.startAt(),
+                lastPaidWindow.endAt(),
+                trimToNull(joinStoreId),
+                hasPhone,
+                hasPurchasedTicket,
+                hasPurchasedFastPass,
+                hasPurchasedAnnualCard,
+                purchaseWindow.startAt(),
+                purchaseWindow.endAt()
         );
         List<ProfileView> list = memberAdminMapper.findProfileRows(
                         fuzzyKeyword,
@@ -220,6 +245,17 @@ public class MemberAdminRepository {
                         legacyBound,
                         normalizeOptionalRiskFlag(riskFlag),
                         normalizedStatus,
+                        registeredWindow.startAt(),
+                        registeredWindow.endAt(),
+                        lastPaidWindow.startAt(),
+                        lastPaidWindow.endAt(),
+                        trimToNull(joinStoreId),
+                        hasPhone,
+                        hasPurchasedTicket,
+                        hasPurchasedFastPass,
+                        hasPurchasedAnnualCard,
+                        purchaseWindow.startAt(),
+                        purchaseWindow.endAt(),
                         window.limit(),
                         window.offset()
                 )
@@ -596,14 +632,79 @@ public class MemberAdminRepository {
         Map<String, Object> filters = nestedMap(payload.get("filters"));
         String keyword = trimToNull(text(filters.get("keyword")));
         String memberStatus = normalizeOptionalMemberStatus(text(filters.get("status")));
+        String levelCode = trimToNull(text(filters.get("levelCode")));
+        String memberType = normalizeOptionalMemberType(text(filters.get("memberType")));
+        String memberSchemeId = trimToNull(text(filters.get("memberSchemeId")));
+        String sourceChannel = trimToNull(text(filters.get("sourceChannel")));
+        Boolean legacyBound = optionalBool(filters.get("legacyBound"));
+        String riskFlag = normalizeOptionalRiskFlag(text(filters.get("riskFlag")));
+        String joinStoreId = trimToNull(text(filters.get("joinStoreId")));
+        Boolean hasPhone = optionalBool(filters.get("hasPhone"));
+        Boolean hasPurchasedTicket = optionalBool(filters.get("hasPurchasedTicket"));
+        Boolean hasPurchasedFastPass = optionalBool(filters.get("hasPurchasedFastPass"));
+        Boolean hasPurchasedAnnualCard = optionalBool(filters.get("hasPurchasedAnnualCard"));
         TimeWindow timeWindow = timeWindow(text(filters.get("startAt")), text(filters.get("endAt")));
+        TimeWindow registeredWindow = memberQueryTimeWindow(text(filters.get("registeredStartAt")), text(filters.get("registeredEndAt")));
+        TimeWindow lastPaidWindow = memberQueryTimeWindow(text(filters.get("lastPaidStartAt")), text(filters.get("lastPaidEndAt")));
+        TimeWindow purchaseWindow = memberQueryTimeWindow(text(filters.get("purchaseStartAt")), text(filters.get("purchaseEndAt")));
         Object columns = columns(payload.get("columns"));
         LinkedHashMap<String, Object> normalizedFilters = new LinkedHashMap<>();
         if (keyword != null) {
             normalizedFilters.put("keyword", keyword);
         }
+        if (levelCode != null) {
+            normalizedFilters.put("levelCode", levelCode);
+        }
+        if (memberType != null) {
+            normalizedFilters.put("memberType", memberType);
+        }
+        if (memberSchemeId != null) {
+            normalizedFilters.put("memberSchemeId", memberSchemeId);
+        }
+        if (sourceChannel != null) {
+            normalizedFilters.put("sourceChannel", sourceChannel);
+        }
+        if (legacyBound != null) {
+            normalizedFilters.put("legacyBound", legacyBound);
+        }
+        if (riskFlag != null) {
+            normalizedFilters.put("riskFlag", riskFlag);
+        }
         if (memberStatus != null) {
             normalizedFilters.put("status", memberStatus);
+        }
+        if (registeredWindow.startAt() != null) {
+            normalizedFilters.put("registeredStartAt", formatTime(registeredWindow.startAt()));
+        }
+        if (registeredWindow.endAt() != null) {
+            normalizedFilters.put("registeredEndAt", formatTime(registeredWindow.endAt()));
+        }
+        if (lastPaidWindow.startAt() != null) {
+            normalizedFilters.put("lastPaidStartAt", formatTime(lastPaidWindow.startAt()));
+        }
+        if (lastPaidWindow.endAt() != null) {
+            normalizedFilters.put("lastPaidEndAt", formatTime(lastPaidWindow.endAt()));
+        }
+        if (joinStoreId != null) {
+            normalizedFilters.put("joinStoreId", joinStoreId);
+        }
+        if (hasPhone != null) {
+            normalizedFilters.put("hasPhone", hasPhone);
+        }
+        if (hasPurchasedTicket != null) {
+            normalizedFilters.put("hasPurchasedTicket", hasPurchasedTicket);
+        }
+        if (hasPurchasedFastPass != null) {
+            normalizedFilters.put("hasPurchasedFastPass", hasPurchasedFastPass);
+        }
+        if (hasPurchasedAnnualCard != null) {
+            normalizedFilters.put("hasPurchasedAnnualCard", hasPurchasedAnnualCard);
+        }
+        if (purchaseWindow.startAt() != null) {
+            normalizedFilters.put("purchaseStartAt", formatTime(purchaseWindow.startAt()));
+        }
+        if (purchaseWindow.endAt() != null) {
+            normalizedFilters.put("purchaseEndAt", formatTime(purchaseWindow.endAt()));
         }
         if (timeWindow.startAt() != null) {
             normalizedFilters.put("startAt", formatTime(timeWindow.startAt()));
@@ -621,7 +722,7 @@ public class MemberAdminRepository {
                 taskName,
                 normalizedExportObject,
                 exportFormat,
-                "processing",
+                "queued",
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -1672,6 +1773,7 @@ public class MemberAdminRepository {
                 row.memberSchemeName(),
                 row.joinStoreId(),
                 row.joinStoreName(),
+                firstText(row.joinStoreName(), row.joinStoreId()),
                 row.primaryCardNo(),
                 row.firstCardBrandName(),
                 row.remark(),
@@ -1709,6 +1811,13 @@ public class MemberAdminRepository {
                 formatTime(row.lastVisitAt()),
                 formatTime(row.lastOrderAt()),
                 formatTime(row.registeredAt()),
+                formatTime(row.lastPaidAt()),
+                row.ticketPurchaseCount(),
+                row.fastPassPurchaseCount(),
+                row.annualCardPurchaseCount(),
+                row.ticketPurchaseCount() > 0,
+                row.fastPassPurchaseCount() > 0,
+                row.annualCardPurchaseCount() > 0,
                 couponHoldings,
                 channelUsers,
                 cardAssets,
@@ -3080,6 +3189,15 @@ public class MemberAdminRepository {
         return new TimeWindow(start, end);
     }
 
+    private TimeWindow memberQueryTimeWindow(String startAt, String endAt) {
+        OffsetDateTime start = parseApiTime(startAt);
+        OffsetDateTime end = parseApiTime(endAt);
+        if (start != null && end != null && !start.isBefore(end)) {
+            throw new BizException("ADMIN_MEMBER_QUERY_TIME_RANGE_INVALID", "会员筛选结束时间必须晚于开始时间");
+        }
+        return new TimeWindow(start, end);
+    }
+
     private LocalDate parseDate(String value) {
         if (!StringUtils.hasText(value)) {
             return null;
@@ -3223,6 +3341,20 @@ public class MemberAdminRepository {
         return Set.of("true", "1", "yes", "y", "on").contains(text.toLowerCase(Locale.ROOT));
     }
 
+    private Boolean optionalBool(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty() || "all".equalsIgnoreCase(text)) {
+            return null;
+        }
+        return Set.of("true", "1", "yes", "y", "on").contains(text.toLowerCase(Locale.ROOT));
+    }
+
     private ExportFile buildExportFile(
             String taskId,
             String taskName,
@@ -3312,26 +3444,41 @@ public class MemberAdminRepository {
                         return item;
                     })
                     .toList();
-            case "asset" -> profileExportRows(keyword, text(filters.get("status")), true);
-            default -> profileExportRows(keyword, text(filters.get("status")), false);
+            case "asset" -> profileExportRows(filters, true);
+            default -> profileExportRows(filters, false);
         };
     }
 
-    private List<Map<String, Object>> profileExportRows(String keyword, String status, boolean assetOnly) {
+    private List<Map<String, Object>> profileExportRows(Map<String, Object> filters, boolean assetOnly) {
+        String keyword = trimToNull(text(filters.get("keyword")));
         String phoneKeyword = exactPhoneKeyword(keyword);
         String memberNoKeyword = exactMemberNoKeyword(keyword);
         String fuzzyKeyword = phoneKeyword != null || memberNoKeyword != null ? null : keyword;
+        TimeWindow registeredWindow = memberQueryTimeWindow(text(filters.get("registeredStartAt")), text(filters.get("registeredEndAt")));
+        TimeWindow lastPaidWindow = memberQueryTimeWindow(text(filters.get("lastPaidStartAt")), text(filters.get("lastPaidEndAt")));
+        TimeWindow purchaseWindow = memberQueryTimeWindow(text(filters.get("purchaseStartAt")), text(filters.get("purchaseEndAt")));
         return memberAdminMapper.findProfileRows(
                         fuzzyKeyword,
                         memberNoKeyword,
                         phoneKeyword,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        normalizeOptionalMemberStatus(status),
+                        trimToNull(text(filters.get("levelCode"))),
+                        normalizeOptionalMemberType(text(filters.get("memberType"))),
+                        trimToNull(text(filters.get("memberSchemeId"))),
+                        trimToNull(text(filters.get("sourceChannel"))),
+                        optionalBool(filters.get("legacyBound")),
+                        normalizeOptionalRiskFlag(text(filters.get("riskFlag"))),
+                        normalizeOptionalMemberStatus(text(filters.get("status"))),
+                        registeredWindow.startAt(),
+                        registeredWindow.endAt(),
+                        lastPaidWindow.startAt(),
+                        lastPaidWindow.endAt(),
+                        trimToNull(text(filters.get("joinStoreId"))),
+                        optionalBool(filters.get("hasPhone")),
+                        optionalBool(filters.get("hasPurchasedTicket")),
+                        optionalBool(filters.get("hasPurchasedFastPass")),
+                        optionalBool(filters.get("hasPurchasedAnnualCard")),
+                        purchaseWindow.startAt(),
+                        purchaseWindow.endAt(),
                         MAX_SYNC_ROWS,
                         0
                 )
@@ -3357,8 +3504,16 @@ public class MemberAdminRepository {
                         item.put("blacklistFlag", row.blacklistFlag());
                         item.put("legacyBound", row.legacyBound());
                         item.put("legacyMemberNo", row.legacyMemberNo());
+                        item.put("joinStoreId", row.joinStoreId());
                         item.put("joinStoreName", row.joinStoreName());
                         item.put("registeredAt", formatTime(row.registeredAt()));
+                        item.put("lastPaidAt", formatTime(row.lastPaidAt()));
+                        item.put("ticketPurchaseCount", row.ticketPurchaseCount());
+                        item.put("fastPassPurchaseCount", row.fastPassPurchaseCount());
+                        item.put("annualCardPurchaseCount", row.annualCardPurchaseCount());
+                        item.put("hasPurchasedTicket", row.ticketPurchaseCount() > 0);
+                        item.put("hasPurchasedFastPass", row.fastPassPurchaseCount() > 0);
+                        item.put("hasPurchasedAnnualCard", row.annualCardPurchaseCount() > 0);
                     }
                     item.put("updatedAt", formatTime(row.updatedAt()));
                     return item;

@@ -24,7 +24,18 @@ public interface MemberAdminMapper {
             @Param("sourceChannel") String sourceChannel,
             @Param("legacyBound") Boolean legacyBound,
             @Param("riskFlag") String riskFlag,
-            @Param("status") String status
+            @Param("status") String status,
+            @Param("registeredStartAt") OffsetDateTime registeredStartAt,
+            @Param("registeredEndAt") OffsetDateTime registeredEndAt,
+            @Param("lastPaidStartAt") OffsetDateTime lastPaidStartAt,
+            @Param("lastPaidEndAt") OffsetDateTime lastPaidEndAt,
+            @Param("joinStoreId") String joinStoreId,
+            @Param("hasPhone") Boolean hasPhone,
+            @Param("hasPurchasedTicket") Boolean hasPurchasedTicket,
+            @Param("hasPurchasedFastPass") Boolean hasPurchasedFastPass,
+            @Param("hasPurchasedAnnualCard") Boolean hasPurchasedAnnualCard,
+            @Param("purchaseStartAt") OffsetDateTime purchaseStartAt,
+            @Param("purchaseEndAt") OffsetDateTime purchaseEndAt
     );
 
     List<MemberProfileRow> findProfileRows(
@@ -38,6 +49,17 @@ public interface MemberAdminMapper {
             @Param("legacyBound") Boolean legacyBound,
             @Param("riskFlag") String riskFlag,
             @Param("status") String status,
+            @Param("registeredStartAt") OffsetDateTime registeredStartAt,
+            @Param("registeredEndAt") OffsetDateTime registeredEndAt,
+            @Param("lastPaidStartAt") OffsetDateTime lastPaidStartAt,
+            @Param("lastPaidEndAt") OffsetDateTime lastPaidEndAt,
+            @Param("joinStoreId") String joinStoreId,
+            @Param("hasPhone") Boolean hasPhone,
+            @Param("hasPurchasedTicket") Boolean hasPurchasedTicket,
+            @Param("hasPurchasedFastPass") Boolean hasPurchasedFastPass,
+            @Param("hasPurchasedAnnualCard") Boolean hasPurchasedAnnualCard,
+            @Param("purchaseStartAt") OffsetDateTime purchaseStartAt,
+            @Param("purchaseEndAt") OffsetDateTime purchaseEndAt,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -569,6 +591,10 @@ public interface MemberAdminMapper {
             OffsetDateTime lastVisitAt,
             OffsetDateTime lastOrderAt,
             OffsetDateTime registeredAt,
+            OffsetDateTime lastPaidAt,
+            int ticketPurchaseCount,
+            int fastPassPurchaseCount,
+            int annualCardPurchaseCount,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
