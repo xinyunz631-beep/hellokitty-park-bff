@@ -777,7 +777,7 @@ public class MemberAdminRepository {
         MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
         return toProfileExportTask(row == null
                 ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
-                totalCount, timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null,
+                totalCount, 0L, timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null,
                 writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
                 null, null, null, now, now)
                 : row);
@@ -800,7 +800,8 @@ public class MemberAdminRepository {
                     exportObject,
                     exportFormat,
                     filters,
-                    timeWindow
+                    timeWindow,
+                    operator
             );
             OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             memberAdminMapper.completeProfileExportTask(
@@ -2629,7 +2630,11 @@ public class MemberAdminRepository {
         view.put("filterSummary", filterSummary(row.filtersSnapshot()));
         view.put("columns", readList(row.columnsSnapshot(), OBJECT_LIST_TYPE, List.of()));
         view.put("totalCount", row.totalCount());
-        view.put("progress", exportProgress(row.status()));
+        long processedCount = exportProcessedCount(row.status(), row.processedCount(), row.totalCount());
+        int progress = exportProgress(row.status(), processedCount, row.totalCount());
+        view.put("processedCount", processedCount);
+        view.put("progress", progress);
+        view.put("progressPercent", progress);
         view.put("startedAt", formatTime(row.startedAt()));
         view.put("finishedAt", formatTime(row.finishedAt()));
         view.put("expiresAt", formatTime(row.expiresAt()));
@@ -2945,13 +2950,31 @@ public class MemberAdminRepository {
         return normalized;
     }
 
-    private int exportProgress(String status) {
+    private long exportProcessedCount(String status, long processedCount, long totalCount) {
+        if ("finished".equals(defaultText(status, "queued"))) {
+            return Math.max(totalCount, processedCount);
+        }
+        return Math.max(0L, Math.min(processedCount, Math.max(totalCount, processedCount)));
+    }
+
+    private int exportProgress(String status, long processedCount, long totalCount) {
         return switch (defaultText(status, "queued")) {
             case "finished" -> 100;
-            case "processing" -> 50;
+            case "processing" -> processingProgress(processedCount, totalCount);
             case "failed" -> 0;
             default -> 0;
         };
+    }
+
+    private int processingProgress(long processedCount, long totalCount) {
+        if (totalCount <= 0) {
+            return processedCount > 0 ? 99 : 1;
+        }
+        long clampedProcessed = Math.max(0L, Math.min(processedCount, totalCount));
+        if (clampedProcessed >= totalCount) {
+            return 99;
+        }
+        return Math.max(1, (int) Math.floor((double) clampedProcessed * 100 / totalCount));
     }
 
     private String normalizeOptionalImportTaskStatus(String value) {
@@ -3425,13 +3448,20 @@ public class MemberAdminRepository {
             String exportObject,
             String exportFormat,
             Map<String, Object> filters,
-            TimeWindow timeWindow
+            TimeWindow timeWindow,
+            String operator
     ) {
         AtomicLong rowCount = new AtomicLong();
+        ExportProgressReporter progressReporter = processedCount -> memberAdminMapper.updateProfileExportTaskProgress(
+                taskId,
+                processedCount,
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
         StoredExport storedExport = exportFileStorage.writeStreaming("member-exports", taskId, exportFormat, outputStream -> {
             long writtenRows = "xlsx".equals(exportFormat)
-                    ? writeXlsx(taskName, exportObject, filters, timeWindow, outputStream)
-                    : writeCsv(exportObject, filters, timeWindow, outputStream);
+                    ? writeXlsx(taskName, exportObject, filters, timeWindow, outputStream, progressReporter)
+                    : writeCsv(exportObject, filters, timeWindow, outputStream, progressReporter);
             rowCount.set(writtenRows);
         });
         return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes(), rowCount.get());
@@ -3477,10 +3507,11 @@ public class MemberAdminRepository {
             String exportObject,
             Map<String, Object> filters,
             TimeWindow timeWindow,
-            OutputStream outputStream
+            OutputStream outputStream,
+            ExportProgressReporter progressReporter
     ) throws IOException {
         CsvExportRowWriter writer = new CsvExportRowWriter(outputStream);
-        streamExportRows(exportObject, filters, timeWindow, writer::writeRow);
+        streamExportRows(exportObject, filters, timeWindow, writer::writeRow, progressReporter);
         return writer.finish();
     }
 
@@ -3489,13 +3520,14 @@ public class MemberAdminRepository {
             String exportObject,
             Map<String, Object> filters,
             TimeWindow timeWindow,
-            OutputStream outputStream
+            OutputStream outputStream,
+            ExportProgressReporter progressReporter
     ) throws IOException {
         SXSSFWorkbook workbook = new SXSSFWorkbook(500);
         workbook.setCompressTempFiles(true);
         try {
             XlsxExportRowWriter writer = new XlsxExportRowWriter(workbook, taskName);
-            streamExportRows(exportObject, filters, timeWindow, writer::writeRow);
+            streamExportRows(exportObject, filters, timeWindow, writer::writeRow, progressReporter);
             long rowCount = writer.finish();
             workbook.write(outputStream);
             return rowCount;
@@ -3512,20 +3544,26 @@ public class MemberAdminRepository {
             String exportObject,
             Map<String, Object> filters,
             TimeWindow timeWindow,
-            ExportRowConsumer consumer
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
     ) throws IOException {
         String keyword = trimToNull(text(filters.get("keyword")));
         switch (toApiExportObject(exportObject)) {
-            case "address" -> streamAddressExportRows(keyword, consumer);
-            case "code" -> streamCodeExportRows(keyword, consumer);
-            case "change" -> streamChangeExportRows(keyword, timeWindow, consumer);
-            case "blacklist" -> streamBlacklistExportRows(keyword, consumer);
-            case "asset" -> streamProfileExportRows(filters, true, consumer);
-            default -> streamProfileExportRows(filters, false, consumer);
+            case "address" -> streamAddressExportRows(keyword, consumer, progressReporter);
+            case "code" -> streamCodeExportRows(keyword, consumer, progressReporter);
+            case "change" -> streamChangeExportRows(keyword, timeWindow, consumer, progressReporter);
+            case "blacklist" -> streamBlacklistExportRows(keyword, consumer, progressReporter);
+            case "asset" -> streamProfileExportRows(filters, true, consumer, progressReporter);
+            default -> streamProfileExportRows(filters, false, consumer, progressReporter);
         }
     }
 
-    private void streamAddressExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+    private void streamAddressExportRows(
+            String keyword,
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
+    ) throws IOException {
+        long processedCount = 0L;
         for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
             List<MemberAddressRow> rows = memberAdminMapper.findAddressRows(keyword, EXPORT_BATCH_SIZE, offset);
             if (rows.isEmpty()) {
@@ -3534,10 +3572,17 @@ public class MemberAdminRepository {
             for (MemberAddressRow row : rows) {
                 consumer.accept(toAddressExportRow(row));
             }
+            processedCount += rows.size();
+            progressReporter.update(processedCount);
         }
     }
 
-    private void streamCodeExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+    private void streamCodeExportRows(
+            String keyword,
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
+    ) throws IOException {
+        long processedCount = 0L;
         for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
             List<MemberCodeRow> rows = memberAdminMapper.findCodeRows(keyword, EXPORT_BATCH_SIZE, offset);
             if (rows.isEmpty()) {
@@ -3546,10 +3591,18 @@ public class MemberAdminRepository {
             for (MemberCodeRow row : rows) {
                 consumer.accept(toCodeExportRow(row));
             }
+            processedCount += rows.size();
+            progressReporter.update(processedCount);
         }
     }
 
-    private void streamChangeExportRows(String keyword, TimeWindow timeWindow, ExportRowConsumer consumer) throws IOException {
+    private void streamChangeExportRows(
+            String keyword,
+            TimeWindow timeWindow,
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
+    ) throws IOException {
+        long processedCount = 0L;
         for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
             List<MemberChangeRecordRow> rows = memberAdminMapper.findChangeRecordRows(
                     null,
@@ -3566,10 +3619,17 @@ public class MemberAdminRepository {
             for (MemberChangeRecordRow row : rows) {
                 consumer.accept(toChangeExportRow(row));
             }
+            processedCount += rows.size();
+            progressReporter.update(processedCount);
         }
     }
 
-    private void streamBlacklistExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+    private void streamBlacklistExportRows(
+            String keyword,
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
+    ) throws IOException {
+        long processedCount = 0L;
         for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
             List<MemberBlacklistRow> rows = memberAdminMapper.findBlacklistRows(keyword, EXPORT_BATCH_SIZE, offset);
             if (rows.isEmpty()) {
@@ -3578,10 +3638,17 @@ public class MemberAdminRepository {
             for (MemberBlacklistRow row : rows) {
                 consumer.accept(toBlacklistExportRow(row));
             }
+            processedCount += rows.size();
+            progressReporter.update(processedCount);
         }
     }
 
-    private void streamProfileExportRows(Map<String, Object> filters, boolean assetOnly, ExportRowConsumer consumer) throws IOException {
+    private void streamProfileExportRows(
+            Map<String, Object> filters,
+            boolean assetOnly,
+            ExportRowConsumer consumer,
+            ExportProgressReporter progressReporter
+    ) throws IOException {
         String keyword = trimToNull(text(filters.get("keyword")));
         String phoneKeyword = exactPhoneKeyword(keyword);
         String memberNoKeyword = exactMemberNoKeyword(keyword);
@@ -3589,6 +3656,7 @@ public class MemberAdminRepository {
         TimeWindow registeredWindow = memberQueryTimeWindow(text(filters.get("registeredStartAt")), text(filters.get("registeredEndAt")));
         TimeWindow lastPaidWindow = memberQueryTimeWindow(text(filters.get("lastPaidStartAt")), text(filters.get("lastPaidEndAt")));
         TimeWindow purchaseWindow = memberQueryTimeWindow(text(filters.get("purchaseStartAt")), text(filters.get("purchaseEndAt")));
+        long processedCount = 0L;
         for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
             List<MemberProfileRow> rows = memberAdminMapper.findProfileRows(
                     fuzzyKeyword,
@@ -3621,6 +3689,8 @@ public class MemberAdminRepository {
             for (MemberProfileRow row : rows) {
                 consumer.accept(toProfileExportRow(row, assetOnly));
             }
+            processedCount += rows.size();
+            progressReporter.update(processedCount);
         }
     }
 
@@ -3721,6 +3791,12 @@ public class MemberAdminRepository {
     private interface ExportRowConsumer {
 
         void accept(Map<String, Object> row) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface ExportProgressReporter {
+
+        void update(long processedCount);
     }
 
     private final class CsvExportRowWriter {

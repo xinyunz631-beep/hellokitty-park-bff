@@ -323,7 +323,9 @@ public class AdminExportCenterRepository {
         String status = derivedStatus(row);
         data.put("status", status);
         data.put("totalCount", row.totalCount());
-        int progress = exportProgress(status);
+        long processedCount = exportProcessedCount(status, row.processedCount(), row.totalCount());
+        int progress = exportProgress(status, processedCount, row.totalCount());
+        data.put("processedCount", processedCount);
         data.put("progress", progress);
         data.put("progressPercent", progress);
         data.put("fileName", row.fileName());
@@ -734,13 +736,31 @@ public class AdminExportCenterRepository {
         return row.status();
     }
 
-    private int exportProgress(String status) {
+    private long exportProcessedCount(String status, long processedCount, long totalCount) {
+        if ("finished".equals(valueOrDefault(status, "queued"))) {
+            return Math.max(totalCount, processedCount);
+        }
+        return Math.max(0L, Math.min(processedCount, Math.max(totalCount, processedCount)));
+    }
+
+    private int exportProgress(String status, long processedCount, long totalCount) {
         return switch (valueOrDefault(status, "queued")) {
             case "finished" -> 100;
-            case "processing" -> 50;
+            case "processing" -> processingProgress(processedCount, totalCount);
             case "failed", "expired" -> 0;
             default -> 0;
         };
+    }
+
+    private int processingProgress(long processedCount, long totalCount) {
+        if (totalCount <= 0) {
+            return processedCount > 0 ? 99 : 1;
+        }
+        long clampedProcessed = Math.max(0L, Math.min(processedCount, totalCount));
+        if (clampedProcessed >= totalCount) {
+            return 99;
+        }
+        return Math.max(1, (int) Math.floor((double) clampedProcessed * 100 / totalCount));
     }
 
     private String trimToNull(String value) {

@@ -14,6 +14,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeR
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -141,6 +142,33 @@ class MemberAdminRepositoryTest {
     }
 
     @Test
+    void profileExportTasksUsesProcessedCountForProcessingProgress() {
+        when(mapper.countProfileExportTasks(isNull(), isNull(), eq("processing"), isNull(), isNull())).thenReturn(1L);
+        when(mapper.findProfileExportTasks(
+                isNull(),
+                isNull(),
+                eq("processing"),
+                isNull(),
+                isNull(),
+                eq(10),
+                eq(0)
+        )).thenReturn(List.of(exportTaskRow(
+                "MEM-20260627063225-F0FE3F90",
+                "processing",
+                null,
+                315_000L,
+                490_133L
+        )));
+
+        PageResult<Map<String, Object>> page = repository.profileExportTasks(null, "processing", null, null, 1, 10);
+
+        Map<String, Object> item = page.list().getFirst();
+        assertThat(item.get("processedCount")).isEqualTo(315_000L);
+        assertThat(item.get("progress")).isEqualTo(64);
+        assertThat(item.get("progressPercent")).isEqualTo(64);
+    }
+
+    @Test
     void createProfileExportStreamsCsvRowsByBatch() throws Exception {
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(1).run();
@@ -262,6 +290,18 @@ class MemberAdminRepositoryTest {
 
         verify(exportFileStorage).writeStreaming(eq("member-exports"), anyString(), eq("csv"), any());
         verify(exportFileStorage, never()).write(eq("member-exports"), anyString(), anyString(), any(byte[].class));
+        verify(mapper).updateProfileExportTaskProgress(
+                anyString(),
+                eq(1L),
+                eq("system"),
+                any(OffsetDateTime.class)
+        );
+        verify(mapper).updateProfileExportTaskProgress(
+                anyString(),
+                eq(2L),
+                eq("system"),
+                any(OffsetDateTime.class)
+        );
         verify(mapper).completeProfileExportTask(
                 anyString(),
                 eq("finished"),
@@ -633,6 +673,16 @@ class MemberAdminRepositoryTest {
     }
 
     private MemberExportTaskRow exportTaskRow(String taskId, String status, String downloadUrl) {
+        return exportTaskRow(taskId, status, downloadUrl, 0L, 12L);
+    }
+
+    private MemberExportTaskRow exportTaskRow(
+            String taskId,
+            String status,
+            String downloadUrl,
+            long processedCount,
+            long totalCount
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
         return new MemberExportTaskRow(
                 taskId,
@@ -640,7 +690,8 @@ class MemberAdminRepositoryTest {
                 "profiles",
                 "xlsx",
                 status,
-                12L,
+                totalCount,
+                processedCount,
                 null,
                 null,
                 "客服A",

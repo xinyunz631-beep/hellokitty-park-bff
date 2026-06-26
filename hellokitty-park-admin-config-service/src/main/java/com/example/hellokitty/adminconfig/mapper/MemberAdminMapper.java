@@ -161,6 +161,13 @@ public interface MemberAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateProfileExportTaskProgress(
+            @Param("taskId") String taskId,
+            @Param("processedCount") long processedCount,
+            @Param("operatorName") String operatorName,
+            @Param("now") OffsetDateTime now
+    );
+
     long countProfileExportTasks(
             @Param("exportType") String exportType,
             @Param("keyword") String keyword,
@@ -670,6 +677,7 @@ public interface MemberAdminMapper {
             String exportFormat,
             String status,
             long totalCount,
+            long processedCount,
             OffsetDateTime timeRangeStartAt,
             OffsetDateTime timeRangeEndAt,
             String operatorName,

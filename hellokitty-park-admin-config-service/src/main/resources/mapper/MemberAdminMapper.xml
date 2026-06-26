@@ -165,6 +165,7 @@
             <arg column="export_format" javaType="java.lang.String"/>
             <arg column="status" javaType="java.lang.String"/>
             <arg column="total_count" javaType="_long"/>
+            <arg column="processed_count" javaType="_long"/>
             <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
             <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator_name" javaType="java.lang.String"/>
@@ -982,6 +983,7 @@
         export_format,
         status,
         total_count,
+        processed_count,
         time_range_start_at,
         time_range_end_at,
         operator_name,
@@ -1025,12 +1027,12 @@
     <insert id="insertProfileExportTask">
         INSERT INTO admin_member_export_task (
             task_id, task_name, export_type, export_format, status,
-            total_count, time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
+            total_count, processed_count, time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
             filters_snapshot, columns_snapshot, created_by, updated_by, created_at, updated_at,
             deleted, version
         ) VALUES (
             #{taskId}, #{taskName}, #{exportType}, #{exportFormat}, #{status},
-            #{totalCount}, #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
+            #{totalCount}, 0, #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
             CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb),
             #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
         )
@@ -1040,6 +1042,10 @@
         UPDATE admin_member_export_task
            SET status = #{status},
                total_count = COALESCE(#{totalCount}, total_count),
+               processed_count = CASE
+                   WHEN #{status} = 'finished' THEN COALESCE(#{totalCount}, total_count)
+                   ELSE processed_count
+               END,
                download_url = #{downloadUrl},
                file_path = #{filePath},
                file_size_bytes = #{fileSizeBytes},
@@ -1057,6 +1063,7 @@
     <update id="startProfileExportTask">
         UPDATE admin_member_export_task
            SET status = 'processing',
+               processed_count = 0,
                failure_reason = NULL,
                started_at = COALESCE(started_at, #{now}),
                updated_by = #{operatorName},
@@ -1064,6 +1071,17 @@
                version = version + 1
          WHERE task_id = #{taskId}
            AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProfileExportTaskProgress">
+        UPDATE admin_member_export_task
+           SET processed_count = GREATEST(COALESCE(processed_count, 0), #{processedCount}),
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status = 'processing'
            AND deleted = FALSE
     </update>
 
