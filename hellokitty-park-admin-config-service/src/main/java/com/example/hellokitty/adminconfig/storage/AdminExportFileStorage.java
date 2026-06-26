@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -33,12 +34,16 @@ public class AdminExportFileStorage {
     }
 
     public StoredExport write(String category, String filePrefix, String extension, byte[] content) {
+        byte[] safeContent = content == null ? new byte[0] : content;
+        return writeStreaming(category, filePrefix, extension, outputStream -> outputStream.write(safeContent));
+    }
+
+    public StoredExport writeStreaming(String category, String filePrefix, String extension, StreamingWriter writer) {
         Path root = properties.getRootDirectory().toAbsolutePath().normalize();
         String safeCategory = cleanPathSegment(category);
         String safeExtension = cleanExtension(extension);
         String objectPrefix = "exports/" + safeCategory + "/" + DATE_PATH.format(LocalDate.now());
         String cleanPrefix = cleanPrefix(filePrefix);
-        byte[] safeContent = content == null ? new byte[0] : content;
         for (int attempt = 0; attempt < 100; attempt++) {
             String suffix = attempt == 0 ? "" : "-" + (attempt + 1);
             String fileName = cleanPrefix + suffix + "." + safeExtension;
@@ -49,12 +54,22 @@ public class AdminExportFileStorage {
             }
             try {
                 Files.createDirectories(target.getParent());
-                Files.write(target, safeContent, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                return new StoredExport(objectKey, target.toString(), buildPublicUrl(objectKey), safeContent.length);
+                try (OutputStream outputStream = Files.newOutputStream(
+                        target,
+                        StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.WRITE
+                )) {
+                    writer.write(outputStream);
+                }
+                return new StoredExport(objectKey, target.toString(), buildPublicUrl(objectKey), Files.size(target));
             } catch (FileAlreadyExistsException exception) {
                 continue;
             } catch (IOException exception) {
+                deleteQuietly(target);
                 throw new BizException("ADMIN_EXPORT_FILE_WRITE_FAILED", "生成导出文件失败");
+            } catch (RuntimeException exception) {
+                deleteQuietly(target);
+                throw exception;
             }
         }
         throw new BizException("ADMIN_EXPORT_FILE_WRITE_FAILED", "导出文件名已存在，请稍后重试");
@@ -88,6 +103,20 @@ public class AdminExportFileStorage {
             throw new BizException("ADMIN_EXPORT_FILE_EXTENSION_INVALID", "导出文件扩展名不合法");
         }
         return normalized;
+    }
+
+    private void deleteQuietly(Path target) {
+        try {
+            Files.deleteIfExists(target);
+        } catch (IOException ignored) {
+            // 保留原始写入异常，避免清理失败掩盖真实原因。
+        }
+    }
+
+    @FunctionalInterface
+    public interface StreamingWriter {
+
+        void write(OutputStream outputStream) throws IOException;
     }
 
     public record StoredExport(String objectKey, String filePath, String downloadUrl, long fileSizeBytes) {

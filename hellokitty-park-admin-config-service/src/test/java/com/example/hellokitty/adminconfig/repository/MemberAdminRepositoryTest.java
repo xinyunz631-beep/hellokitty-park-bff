@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -32,7 +34,9 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -137,6 +141,147 @@ class MemberAdminRepositoryTest {
     }
 
     @Test
+    void createProfileExportStreamsCsvRowsByBatch() throws Exception {
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
+        when(mapper.countProfiles(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()
+        )).thenReturn(2L);
+        when(mapper.findProfileRows(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(5_000),
+                eq(0)
+        )).thenReturn(List.of(memberProfileRow("MBR-1", "86", "13800138001")));
+        when(mapper.findProfileRows(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(5_000),
+                eq(5_000)
+        )).thenReturn(List.of(memberProfileRow("MBR-2", "86", "13800138002")));
+        when(mapper.findProfileRows(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(5_000),
+                eq(10_000)
+        )).thenReturn(List.of());
+        when(mapper.findProfileExportTaskByIdentity(anyString()))
+                .thenAnswer(invocation -> exportTaskRow(invocation.getArgument(0), "finished", "/ng/export.csv"));
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        doAnswer(invocation -> {
+            AdminExportFileStorage.StreamingWriter writer = invocation.getArgument(3);
+            writer.write(written);
+            return new AdminExportFileStorage.StoredExport(
+                    "exports/member-exports/test.csv",
+                    "/tmp/test.csv",
+                    "/ng/export.csv",
+                    written.size()
+            );
+        }).when(exportFileStorage).writeStreaming(eq("member-exports"), anyString(), eq("csv"), any());
+
+        repository.createProfileExport(Map.of("exportFormat", "csv"));
+
+        verify(exportFileStorage).writeStreaming(eq("member-exports"), anyString(), eq("csv"), any());
+        verify(exportFileStorage, never()).write(eq("member-exports"), anyString(), anyString(), any(byte[].class));
+        verify(mapper).completeProfileExportTask(
+                anyString(),
+                eq("finished"),
+                eq(2L),
+                eq("/ng/export.csv"),
+                eq("/tmp/test.csv"),
+                anyLong(),
+                isNull(),
+                eq("system"),
+                any(OffsetDateTime.class),
+                any(OffsetDateTime.class)
+        );
+        String csv = written.toString(StandardCharsets.UTF_8);
+        assertThat(csv)
+                .contains("memberNo,memberName")
+                .contains("MBR-1")
+                .contains("MBR-2");
+    }
+
+    @Test
     void uploadImportPersistsUploadedTask() {
         Map<String, Object> response = repository.uploadImport(Map.of(
                 "fileName", "members.xlsx",
@@ -215,12 +360,12 @@ class MemberAdminRepositoryTest {
     void lookupProfileShouldPassPhoneCountryCodeToMapper() {
         repository.lookupProfile(null, null, "+852", "13800138000", null);
 
-        verify(mapper).findProfileRowForLookup(null, null, "852", "13800138000", null);
+        verify(mapper).findProfileRowForLookup(null, null, "852", "13800138000", null, null, null);
     }
 
     @Test
     void createProfileDuplicateCheckShouldRespectPhoneCountryCode() {
-        when(mapper.findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null))
+        when(mapper.findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null, null, null))
                 .thenReturn(memberProfileRow("MBR-852", "852", "13800138000"));
 
         assertThatThrownBy(() -> repository.createProfile(new ProfileCreateRequest(
@@ -252,12 +397,12 @@ class MemberAdminRepositoryTest {
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_MEMBER_PROFILE_DUPLICATED");
 
-        verify(mapper).findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null);
+        verify(mapper).findProfileRowForLookup(null, "MEM-EXIST", "852", "13800138000", null, null, null);
     }
 
     @Test
     void findProfileShouldExposeDisplayAliasesForDetailSubtables() {
-        when(mapper.findProfileRowByMemberNo("MBR-1")).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
+        when(mapper.findProfileRowByMemberNo("MBR-1", null, null)).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
         when(mapper.findProfileCouponHoldingRows("MBR-1")).thenReturn(List.of(new MemberProfileCouponHoldingRow(
                 "CI-1",
                 "CCR-1",
