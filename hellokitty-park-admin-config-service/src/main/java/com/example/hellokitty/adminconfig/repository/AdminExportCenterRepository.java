@@ -223,13 +223,14 @@ public class AdminExportCenterRepository {
         List<Map<String, Object>> objects = exportObjects().stream()
                 .filter(item -> domainFilter == null || domainFilter.equals(item.get("bizDomain")))
                 .filter(item -> objectFilter == null || objectFilter.equals(item.get("exportObject")))
+                .filter(item -> objectFilter != null || Boolean.TRUE.equals(item.get("downloadCenterVisible")))
                 .toList();
         List<Map<String, Object>> columns = objects.stream()
                 .findFirst()
                 .map(item -> columns(String.valueOf(item.get("exportObject"))))
                 .orElseGet(List::of);
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("domains", exportDomains());
+        data.put("domains", visibleDomains(objects));
         data.put("objects", objects);
         data.put("columns", columns);
         data.put("presets", List.of(Map.of(
@@ -426,19 +427,19 @@ public class AdminExportCenterRepository {
                 exportObject("coupon", "issueFailure", "发券失败行", true),
                 exportObject("thirdPartyCoupon", "thirdPartyUploadFailure", "三方券上传失败", true),
                 exportObject("thirdPartyCoupon", "thirdPartyCouponCode", "三方券码清单", true),
-                exportObject("order", "orderDetail", "订单明细", true),
-                exportObject("order", "orderFinance", "订单对账", true),
-                exportObject("ticket", "ticketProduct", "票务商品", true),
-                exportObject("ticket", "ticketInventory", "票务库存", true),
-                exportObject("ticket", "ticketInstance", "票码实例", true),
-                exportObject("ticket", "ticketVerification", "票务核销", true),
-                exportObject("ticket", "ticketAudit", "票务审核", true),
-                exportObject("mall", "mallProduct", "商城商品", true),
-                exportObject("mall", "mallInventory", "商城库存", true),
-                exportObject("hotel", "hotelProfile", "酒店资料", true),
-                exportObject("hotel", "hotelRoomInventory", "酒店房态库存", true),
-                exportObject("audit", "operationAudit", "操作审计日志", true),
-                exportObject("audit", "loginLog", "登录日志", true)
+                exportObject("order", "orderDetail", "订单明细", false),
+                exportObject("order", "orderFinance", "订单对账", false),
+                exportObject("ticket", "ticketProduct", "票务商品", false),
+                exportObject("ticket", "ticketInventory", "票务库存", false),
+                exportObject("ticket", "ticketInstance", "票码实例", false),
+                exportObject("ticket", "ticketVerification", "票务核销", false),
+                exportObject("ticket", "ticketAudit", "票务审核", false),
+                exportObject("mall", "mallProduct", "商城商品", false),
+                exportObject("mall", "mallInventory", "商城库存", false),
+                exportObject("hotel", "hotelProfile", "酒店资料", false),
+                exportObject("hotel", "hotelRoomInventory", "酒店房态库存", false),
+                exportObject("audit", "operationAudit", "操作审计日志", false),
+                exportObject("audit", "loginLog", "登录日志", false)
         );
     }
 
@@ -521,12 +522,22 @@ public class AdminExportCenterRepository {
         return item;
     }
 
-    private Map<String, Object> exportObject(String bizDomain, String exportObject, String label, boolean supported) {
+    private List<Map<String, Object>> visibleDomains(List<Map<String, Object>> objects) {
+        Set<String> visibleDomainCodes = objects.stream()
+                .map(item -> String.valueOf(item.get("bizDomain")))
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        return exportDomains().stream()
+                .filter(domain -> visibleDomainCodes.contains(String.valueOf(domain.get("value"))))
+                .toList();
+    }
+
+    private Map<String, Object> exportObject(String bizDomain, String exportObject, String label, boolean downloadCenterVisible) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("bizDomain", bizDomain);
         item.put("exportObject", exportObject);
         item.put("label", label);
-        item.put("supported", supported);
+        item.put("supported", true);
+        item.put("downloadCenterVisible", downloadCenterVisible);
         return item;
     }
 
