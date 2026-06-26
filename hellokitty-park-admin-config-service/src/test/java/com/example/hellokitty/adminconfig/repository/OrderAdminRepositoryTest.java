@@ -6,12 +6,14 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -417,6 +419,36 @@ class OrderAdminRepositoryTest {
                 any()
         );
         verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any());
+    }
+
+    @Test
+    void reconciliationExportTasksReturnsProgressPercentAlias() {
+        when(mapper.countReconciliationExportTasks(isNull(), isNull(), any(), any())).thenReturn(1L);
+        when(mapper.findReconciliationExportTasks(isNull(), isNull(), any(), any(), eq(20), eq(0)))
+                .thenReturn(List.of(new ReconciliationExportTaskRow(
+                        "REC-1",
+                        "订单明细导出",
+                        "orders",
+                        "xlsx",
+                        "finished",
+                        534L,
+                        OffsetDateTime.parse("2026-06-01T00:00:00+08:00"),
+                        OffsetDateTime.parse("2026-06-27T23:59:00+08:00"),
+                        "ACC_ADMIN_UAT/admin",
+                        "https://hellokitty-uat.yoursite.xin/ng/exports/order-export.xlsx",
+                        "/opt/hellokitty-park/static/ng/exports/order-export.xlsx",
+                        59631L,
+                        null,
+                        OffsetDateTime.parse("2026-06-27T00:13:00+08:00"),
+                        OffsetDateTime.parse("2026-06-27T00:13:00+08:00")
+                )));
+
+        PageResult<Map<String, Object>> response =
+                repository.reconciliationExportTasks(null, null, null, null, 1, 20);
+
+        Map<String, Object> task = response.list().get(0);
+        assertThat(task.get("progress")).isEqualTo(100);
+        assertThat(task.get("progressPercent")).isEqualTo(100);
     }
 
     @Test
