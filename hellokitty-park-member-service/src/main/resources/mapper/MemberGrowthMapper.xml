@@ -21,6 +21,21 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="RefundOrderRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$RefundOrderRow">
+        <constructor>
+            <arg column="refund_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+            <arg column="order_payable_amount_cent" javaType="_long"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="order_refund_status" javaType="java.lang.String"/>
+            <arg column="completed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="MemberProfileRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$MemberProfileRow">
         <constructor>
             <arg column="member_no" javaType="java.lang.String"/>
@@ -31,6 +46,27 @@
             <arg column="member_scheme_id" javaType="java.lang.String"/>
             <arg column="growth_value" javaType="_long"/>
             <arg column="points_balance" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="PaymentGrowthRecordRowMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$PaymentGrowthRecordRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="biz_type" javaType="java.lang.String"/>
+            <arg column="biz_no" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_value" javaType="_long"/>
+            <arg column="balance_after" javaType="_long"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RefundDeductionSumMap" type="com.example.hellokitty.member.mapper.MemberGrowthMapper$RefundDeductionSum">
+        <constructor>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_value" javaType="_long"/>
         </constructor>
     </resultMap>
 
@@ -68,6 +104,51 @@
          LIMIT 1
     </select>
 
+    <select id="findRefundOrderByRefundNo" resultMap="RefundOrderRowMap">
+        SELECT r.refund_no,
+               r.order_no,
+               o.scene_type,
+               COALESCE(r.refund_amount_cent, 0) AS refund_amount_cent,
+               COALESCE(o.payable_amount_cent, 0) AS order_payable_amount_cent,
+               r.refund_status,
+               o.order_status,
+               o.refund_status AS order_refund_status,
+               r.completed_at,
+               r.updated_at
+          FROM park_order_refund r
+          JOIN park_order o ON o.order_no = r.order_no
+         WHERE r.refund_no = #{refundNo}
+           AND o.deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <select id="findPaymentGrowthRecordByOrderNo" resultMap="PaymentGrowthRecordRowMap">
+        SELECT record_id,
+               member_no,
+               biz_type,
+               biz_no,
+               title,
+               COALESCE(growth_value, 0) AS growth_value,
+               COALESCE(points_value, 0) AS points_value,
+               COALESCE(balance_after, 0) AS balance_after,
+               occurred_at
+          FROM admin_member_growth_record
+         WHERE record_id = CONCAT('GROWTH_PAY_', #{orderNo})
+           AND change_type = 'increase'
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <select id="sumRefundDeductedGrowthByOrderNo" resultMap="RefundDeductionSumMap">
+        SELECT COALESCE(SUM(ABS(COALESCE(growth_value, 0))), 0) AS growth_value,
+               COALESCE(SUM(ABS(COALESCE(points_value, 0))), 0) AS points_value
+          FROM admin_member_growth_record
+         WHERE biz_no = #{orderNo}
+           AND record_id LIKE 'GROWTH_REFUND_%'
+           AND change_type = 'decrease'
+           AND deleted = FALSE
+    </select>
+
     <select id="findUnpostedPaidOrderNos" resultType="java.lang.String">
         SELECT o.order_no
           FROM park_order o
@@ -103,6 +184,36 @@
          LIMIT #{limit}
     </select>
 
+    <select id="findUnpostedRefundGrowthRows" resultMap="RefundOrderRowMap">
+        SELECT r.refund_no,
+               r.order_no,
+               o.scene_type,
+               COALESCE(r.refund_amount_cent, 0) AS refund_amount_cent,
+               COALESCE(o.payable_amount_cent, 0) AS order_payable_amount_cent,
+               r.refund_status,
+               o.order_status,
+               o.refund_status AS order_refund_status,
+               r.completed_at,
+               r.updated_at
+          FROM park_order_refund r
+          JOIN park_order o ON o.order_no = r.order_no
+          JOIN admin_member_growth_record pay_growth
+            ON pay_growth.record_id = CONCAT('GROWTH_PAY_', r.order_no)
+           AND pay_growth.deleted = FALSE
+         WHERE r.refund_status = 'SUCCESS'
+           AND COALESCE(r.refund_amount_cent, 0) &gt; 0
+           AND COALESCE(r.completed_at, r.updated_at) &gt;= #{since}
+           AND o.deleted = FALSE
+           AND NOT EXISTS (
+                SELECT 1
+                  FROM admin_member_growth_record deducted
+                 WHERE deducted.record_id = CONCAT('GROWTH_REFUND_', r.refund_no)
+                   AND deducted.deleted = FALSE
+           )
+         ORDER BY COALESCE(r.completed_at, r.updated_at) ASC, r.id ASC
+         LIMIT #{limit}
+    </select>
+
     <select id="lockProfileByIdentity" resultMap="MemberProfileRowMap">
         SELECT member_no,
                platform,
@@ -116,6 +227,21 @@
          WHERE platform = #{platform}
            AND app_id = #{appId}
            AND external_user_id = #{externalUserId}
+           AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <select id="lockProfileByMemberNo" resultMap="MemberProfileRowMap">
+        SELECT member_no,
+               platform,
+               app_id,
+               external_user_id,
+               level_code,
+               member_scheme_id,
+               COALESCE(growth_value, 0) AS growth_value,
+               COALESCE(points_balance, 0) AS points_balance
+          FROM crm_member_profile
+         WHERE member_no = #{memberNo}
            AND deleted = FALSE
          FOR UPDATE
     </select>
@@ -213,6 +339,17 @@
                paid_amount_cent = COALESCE(paid_amount_cent, 0) + #{change.paidAmountCent},
                order_count = COALESCE(order_count, 0) + 1,
                last_order_at = GREATEST(COALESCE(last_order_at, #{change.occurredAt}), #{change.occurredAt}),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE member_no = #{change.memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="deductProfileGrowth">
+        UPDATE crm_member_profile
+           SET growth_value = GREATEST(0, COALESCE(growth_value, 0) - #{change.growthValue}),
+               points_balance = GREATEST(0, COALESCE(points_balance, 0) - #{change.pointsValue}),
+               paid_amount_cent = GREATEST(0, COALESCE(paid_amount_cent, 0) - #{change.refundAmountCent}),
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
          WHERE member_no = #{change.memberNo}

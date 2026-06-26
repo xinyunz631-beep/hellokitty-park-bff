@@ -15,7 +15,18 @@ public interface MemberGrowthMapper {
 
     PaymentOrderRow findOrderByOrderNo(@Param("orderNo") String orderNo);
 
+    RefundOrderRow findRefundOrderByRefundNo(@Param("refundNo") String refundNo);
+
+    PaymentGrowthRecordRow findPaymentGrowthRecordByOrderNo(@Param("orderNo") String orderNo);
+
+    RefundDeductionSum sumRefundDeductedGrowthByOrderNo(@Param("orderNo") String orderNo);
+
     List<String> findUnpostedPaidOrderNos(
+            @Param("since") OffsetDateTime since,
+            @Param("limit") int limit
+    );
+
+    List<RefundOrderRow> findUnpostedRefundGrowthRows(
             @Param("since") OffsetDateTime since,
             @Param("limit") int limit
     );
@@ -25,6 +36,8 @@ public interface MemberGrowthMapper {
             @Param("appId") String appId,
             @Param("externalUserId") String externalUserId
     );
+
+    MemberProfileRow lockProfileByMemberNo(@Param("memberNo") String memberNo);
 
     int insertProfileIfAbsent(
             @Param("memberNo") String memberNo,
@@ -44,6 +57,8 @@ public interface MemberGrowthMapper {
     int insertGrowthRecord(@Param("record") GrowthRecordInsert record);
 
     int updateProfileGrowth(@Param("change") ProfileGrowthChange change);
+
+    int deductProfileGrowth(@Param("change") ProfileRefundGrowthChange change);
 
     record PaymentOrderRow(
             String orderNo,
@@ -70,6 +85,39 @@ public interface MemberGrowthMapper {
             String memberSchemeId,
             long growthValue,
             long pointsBalance
+    ) {
+    }
+
+    record RefundOrderRow(
+            String refundNo,
+            String orderNo,
+            String sceneType,
+            long refundAmountCent,
+            long orderPayableAmountCent,
+            String refundStatus,
+            String orderStatus,
+            String orderRefundStatus,
+            OffsetDateTime completedAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record PaymentGrowthRecordRow(
+            String recordId,
+            String memberNo,
+            String bizType,
+            String bizNo,
+            String title,
+            long growthValue,
+            long pointsValue,
+            long balanceAfter,
+            OffsetDateTime occurredAt
+    ) {
+    }
+
+    record RefundDeductionSum(
+            long growthValue,
+            long pointsValue
     ) {
     }
 
@@ -110,6 +158,15 @@ public interface MemberGrowthMapper {
             long growthDelta,
             long pointsDelta,
             long paidAmountCent,
+            OffsetDateTime occurredAt
+    ) {
+    }
+
+    record ProfileRefundGrowthChange(
+            String memberNo,
+            long growthValue,
+            long pointsValue,
+            long refundAmountCent,
             OffsetDateTime occurredAt
     ) {
     }

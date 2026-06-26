@@ -1,6 +1,7 @@
 package com.example.hellokitty.member.service;
 
 import com.example.hellokitty.common.redis.CrmRedisKeys;
+import com.example.hellokitty.member.dto.MemberOrderRefundSucceededMessage;
 import com.example.hellokitty.member.dto.MemberPaymentPaidMessage;
 import com.example.hellokitty.member.mapper.MemberGrowthMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -8,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -109,6 +112,97 @@ public class MemberGrowthService {
         return new GrowthPostingResult(orderNo, profile.memberNo(), true, growthValue, pointsValue, null);
     }
 
+    @Transactional
+    public GrowthPostingResult reverseRefundGrowth(MemberOrderRefundSucceededMessage message) {
+        if (message == null || !StringUtils.hasText(message.refundNo())) {
+            return GrowthPostingResult.skipped(null, "REFUND_NO_EMPTY");
+        }
+        String refundNo = message.refundNo().trim();
+        MemberGrowthMapper.RefundOrderRow refund = memberGrowthMapper.findRefundOrderByRefundNo(refundNo);
+        if (refund == null) {
+            return GrowthPostingResult.skipped(message.orderNo(), "REFUND_NOT_FOUND");
+        }
+        String orderNo = blankToNull(refund.orderNo());
+        if (orderNo == null) {
+            return GrowthPostingResult.skipped(null, "ORDER_NO_EMPTY");
+        }
+        if (!isProductionOrderNo(orderNo)) {
+            return GrowthPostingResult.skipped(orderNo, "ORDER_NO_UNSUPPORTED");
+        }
+        if (!"SUCCESS".equalsIgnoreCase(blankToNull(refund.refundStatus()))) {
+            return GrowthPostingResult.skipped(orderNo, "REFUND_STATUS_" + refund.refundStatus());
+        }
+        if (refund.refundAmountCent() <= 0) {
+            return GrowthPostingResult.skipped(orderNo, "REFUND_AMOUNT_ZERO");
+        }
+        MemberGrowthMapper.PaymentGrowthRecordRow paymentGrowth = memberGrowthMapper.findPaymentGrowthRecordByOrderNo(orderNo);
+        if (paymentGrowth == null) {
+            return GrowthPostingResult.skipped(orderNo, "PAYMENT_GROWTH_NOT_FOUND");
+        }
+        MemberGrowthMapper.MemberProfileRow profile = memberGrowthMapper.lockProfileByMemberNo(paymentGrowth.memberNo());
+        if (profile == null) {
+            return GrowthPostingResult.skipped(orderNo, "MEMBER_PROFILE_NOT_FOUND");
+        }
+        MemberGrowthMapper.RefundDeductionSum deducted = memberGrowthMapper.sumRefundDeductedGrowthByOrderNo(orderNo);
+        long alreadyGrowthDeducted = deducted == null ? 0L : Math.max(0L, deducted.growthValue());
+        long alreadyPointsDeducted = deducted == null ? 0L : Math.max(0L, deducted.pointsValue());
+        long remainingGrowth = Math.max(0L, paymentGrowth.growthValue() - alreadyGrowthDeducted);
+        long remainingPoints = Math.max(0L, paymentGrowth.pointsValue() - alreadyPointsDeducted);
+        if (remainingGrowth <= 0 && remainingPoints <= 0) {
+            return GrowthPostingResult.skipped(orderNo, "REFUND_GROWTH_ALREADY_DEDUCTED");
+        }
+
+        boolean finalRefund = isFinalRefund(refund, message);
+        long growthToDeduct = Math.min(
+                remainingGrowth,
+                prorateRefundValue(paymentGrowth.growthValue(), refund.refundAmountCent(), refund.orderPayableAmountCent(), finalRefund)
+        );
+        long pointsToDeduct = Math.min(
+                remainingPoints,
+                prorateRefundValue(paymentGrowth.pointsValue(), refund.refundAmountCent(), refund.orderPayableAmountCent(), finalRefund)
+        );
+        if (growthToDeduct <= 0 && pointsToDeduct <= 0) {
+            return GrowthPostingResult.skipped(orderNo, "REFUND_GROWTH_VALUE_ZERO");
+        }
+
+        OffsetDateTime occurredAt = firstNonNull(
+                message.refundedAt(),
+                refund.completedAt(),
+                refund.updatedAt(),
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+        MemberGrowthMapper.GrowthRecordInsert record = new MemberGrowthMapper.GrowthRecordInsert(
+                refundRecordId(refundNo),
+                profile.memberNo(),
+                paymentGrowth.bizType(),
+                orderNo,
+                refundGrowthTitle(paymentGrowth.bizType()),
+                -growthToDeduct,
+                -pointsToDeduct,
+                "decrease",
+                pointsToDeduct > 0 ? "COMPLETED" : null,
+                Math.max(0L, profile.pointsBalance() - pointsToDeduct),
+                null,
+                "system",
+                occurredAt,
+                "refundNo=" + refundNo + ";sourceRecord=" + paymentGrowth.recordId()
+        );
+        int inserted = memberGrowthMapper.insertGrowthRecord(record);
+        if (inserted <= 0) {
+            return GrowthPostingResult.skipped(orderNo, "ALREADY_DEDUCTED");
+        }
+
+        memberGrowthMapper.deductProfileGrowth(new MemberGrowthMapper.ProfileRefundGrowthChange(
+                profile.memberNo(),
+                growthToDeduct,
+                pointsToDeduct,
+                refund.refundAmountCent(),
+                occurredAt
+        ));
+        redisTemplate.delete(CrmRedisKeys.memberProfile(profile.platform(), profile.appId(), profile.externalUserId()));
+        return new GrowthPostingResult(orderNo, profile.memberNo(), true, growthToDeduct, pointsToDeduct, null);
+    }
+
     private MemberGrowthMapper.MemberProfileRow findOrCreateAndLockProfile(
             String platform,
             String appId,
@@ -147,6 +241,30 @@ public class MemberGrowthService {
                 ? scheme.pointsMultiplier()
                 : 1.0D;
         return Math.max(0L, Math.round(growthValue * multiplier));
+    }
+
+    private long prorateRefundValue(long originalValue, long refundAmountCent, long payableAmountCent, boolean finalRefund) {
+        if (originalValue <= 0 || refundAmountCent <= 0) {
+            return 0L;
+        }
+        if (finalRefund || payableAmountCent <= 0 || refundAmountCent >= payableAmountCent) {
+            return originalValue;
+        }
+        long prorated = BigDecimal.valueOf(originalValue)
+                .multiply(BigDecimal.valueOf(refundAmountCent))
+                .divide(BigDecimal.valueOf(payableAmountCent), 0, RoundingMode.FLOOR)
+                .longValue();
+        return Math.max(1L, prorated);
+    }
+
+    private boolean isFinalRefund(
+            MemberGrowthMapper.RefundOrderRow refund,
+            MemberOrderRefundSucceededMessage message
+    ) {
+        return refund.refundAmountCent() >= refund.orderPayableAmountCent()
+                || "REFUNDED".equalsIgnoreCase(blankToNull(refund.orderStatus()))
+                || "REFUNDED".equalsIgnoreCase(blankToNull(refund.orderRefundStatus()))
+                || (message != null && "REFUNDED".equalsIgnoreCase(blankToNull(message.refundStatus())));
     }
 
     private OffsetDateTime resolveExpireAt(MemberGrowthMapper.GrowthSchemeRow scheme, OffsetDateTime occurredAt) {
@@ -225,6 +343,24 @@ public class MemberGrowthService {
 
     private String growthRecordId(String orderNo) {
         return "GROWTH_PAY_" + orderNo;
+    }
+
+    private String refundRecordId(String refundNo) {
+        return "GROWTH_REFUND_" + refundNo;
+    }
+
+    private String refundGrowthTitle(String bizType) {
+        String normalized = blankToNull(bizType);
+        if (normalized == null) {
+            return "订单退款成长值扣减";
+        }
+        return switch (normalized) {
+            case "ticketOrder" -> "门票订单退款成长值扣减";
+            case "mallOrder" -> "商城订单退款成长值扣减";
+            case "hotelOrder" -> "酒店订单退款成长值扣减";
+            case "diningOrder" -> "餐饮订单退款成长值扣减";
+            default -> "订单退款成长值扣减";
+        };
     }
 
     private boolean isProductionOrderNo(String orderNo) {

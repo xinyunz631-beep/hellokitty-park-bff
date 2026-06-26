@@ -18,8 +18,10 @@ import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayRes
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
+import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mq.OrderRefundPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
@@ -652,7 +654,9 @@ class UnifiedOrderServiceTest {
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        OrderRefundPublisher refundPublisher = mock(OrderRefundPublisher.class);
         UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setOrderRefundPublisher(refundPublisher);
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 26, 1, 15, 0, 0, ZoneOffset.ofHours(8));
         OrderLifecycleMapper.OrderRow processing = ticketOrderRow("REFUNDING", "PENDING", "PROCESSING", updatedAt);
         OrderLifecycleMapper.OrderRow refunded = ticketOrderRow("REFUNDED", "REFUNDED", "REFUNDED", updatedAt.plusMinutes(1));
@@ -982,7 +986,9 @@ class UnifiedOrderServiceTest {
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        OrderRefundPublisher refundPublisher = mock(OrderRefundPublisher.class);
         UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setOrderRefundPublisher(refundPublisher);
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 23, 2, 50, 0, 0, ZoneOffset.ofHours(8));
         OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
@@ -1054,6 +1060,13 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 eq(null)
         );
+        verify(refundPublisher).publishRefundSucceeded(argThat((OrderRefundSucceededMessage message) ->
+                "TKT202606220001".equals(message.orderNo())
+                        && "RF".equals(message.refundNo().substring(0, 2))
+                        && message.refundAmountCent() == 13600L
+                        && message.orderPayableAmountCent() == 13600L
+                        && "REFUNDED".equals(message.refundStatus())
+        ));
     }
 
     @Test

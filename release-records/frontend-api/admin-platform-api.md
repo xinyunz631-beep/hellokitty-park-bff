@@ -799,7 +799,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 - `couponHoldings` 来自 `crm_member_coupon_instance`，状态映射为 `available/frozen/used/expired/voided`；`couponPackages` 基于会员券实例按券包或发券任务聚合。
 - `couponHoldings/transactionRecords/pointsRecords` 现在会补 `orderNoDisplay`，成长值记录列表会补 `bizNoDisplay`；当前别名直接镜像既有 `businessNo/orderNo/bizNo` 事实字段，供 hkp-admin 会员 360 新列直接展示。
 - `GET /profiles/lookup` 和 `POST /profiles` 的手机号匹配口径现在会同时使用 `phoneCountryCode + phone`；当前端显式传区号时，跨区号同号会员不会再被误判成同一人。
-- `growthRecords/pointsRecords` 来自 `admin_member_growth_record`；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
+- `growthRecords/pointsRecords` 来自 `admin_member_growth_record`；支付成功写 `increase`，退款成功写 `decrease`，`growth_value/points_value` 为负数并扣减会员净成长值/K 币；等级、冻结和手机号变更来自 `admin_member_profile_operation_log`。
 - `channelUsers` 来自 `crm_member_profile.platform/app_id/external_user_id`，只返回脱敏 `openId/externalUserId`，不作为运营主查询标识。
 - `transactionRecords` 来自 `park_order`，按 `memberNo` 和会员主表 `externalUserId` 匹配订单 `user_id/external_user_id`，返回 `transactionNo/type/source/storeName/occurredAt/amountCent/payMethod/orderNo`。
 - `benefitRecords` 来自 `crm_member_benefit.claim_records` 中匹配当前 `memberNo` 的真实领取记录；没有领取记录时返回空数组。

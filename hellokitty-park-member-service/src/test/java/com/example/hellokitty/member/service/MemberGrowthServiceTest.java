@@ -1,5 +1,6 @@
 package com.example.hellokitty.member.service;
 
+import com.example.hellokitty.member.dto.MemberOrderRefundSucceededMessage;
 import com.example.hellokitty.member.dto.MemberPaymentPaidMessage;
 import com.example.hellokitty.member.mapper.MemberGrowthMapper;
 import org.junit.jupiter.api.Test;
@@ -148,6 +149,145 @@ class MemberGrowthServiceTest {
         assertThat(result.posted()).isFalse();
         assertThat(result.reason()).isEqualTo("ALREADY_POSTED");
         verify(mapper, never()).updateProfileGrowth(any());
+        verify(redisTemplate, never()).delete(any(String.class));
+    }
+
+    @Test
+    void reverseRefundGrowthShouldCreateDecreaseRecordAndDeductProfile() {
+        MemberGrowthMapper mapper = mock(MemberGrowthMapper.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        MemberGrowthService service = new MemberGrowthService(mapper, redisTemplate);
+        OffsetDateTime refundedAt = OffsetDateTime.parse("2026-06-26T01:14:16+08:00");
+        when(mapper.findRefundOrderByRefundNo("RF202606260001")).thenReturn(new MemberGrowthMapper.RefundOrderRow(
+                "RF202606260001",
+                "MAL20260626011408804187F7",
+                "MALL",
+                1500L,
+                1500L,
+                "SUCCESS",
+                "REFUNDED",
+                "REFUNDED",
+                refundedAt,
+                refundedAt
+        ));
+        when(mapper.findPaymentGrowthRecordByOrderNo("MAL20260626011408804187F7"))
+                .thenReturn(new MemberGrowthMapper.PaymentGrowthRecordRow(
+                        "GROWTH_PAY_MAL20260626011408804187F7",
+                        "MBR_1",
+                        "mallOrder",
+                        "MAL20260626011408804187F7",
+                        "商城订单支付成长值",
+                        15L,
+                        15L,
+                        115L,
+                        OffsetDateTime.parse("2026-06-26T01:14:10+08:00")
+                ));
+        when(mapper.lockProfileByMemberNo("MBR_1")).thenReturn(new MemberGrowthMapper.MemberProfileRow(
+                "MBR_1",
+                "WECHAT",
+                "wx-app",
+                "openid-1",
+                "L1",
+                null,
+                115L,
+                115L
+        ));
+        when(mapper.sumRefundDeductedGrowthByOrderNo("MAL20260626011408804187F7"))
+                .thenReturn(new MemberGrowthMapper.RefundDeductionSum(0L, 0L));
+        when(mapper.insertGrowthRecord(any(MemberGrowthMapper.GrowthRecordInsert.class))).thenReturn(1);
+
+        MemberGrowthService.GrowthPostingResult result = service.reverseRefundGrowth(new MemberOrderRefundSucceededMessage(
+                "RF202606260001",
+                "MAL20260626011408804187F7",
+                "MALL",
+                1500L,
+                1500L,
+                "REFUNDED",
+                refundedAt,
+                Map.of()
+        ));
+
+        assertThat(result.posted()).isTrue();
+        assertThat(result.memberNo()).isEqualTo("MBR_1");
+        assertThat(result.growthValue()).isEqualTo(15L);
+        assertThat(result.pointsValue()).isEqualTo(15L);
+        ArgumentCaptor<MemberGrowthMapper.GrowthRecordInsert> recordCaptor =
+                ArgumentCaptor.forClass(MemberGrowthMapper.GrowthRecordInsert.class);
+        verify(mapper).insertGrowthRecord(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().recordId()).isEqualTo("GROWTH_REFUND_RF202606260001");
+        assertThat(recordCaptor.getValue().bizType()).isEqualTo("mallOrder");
+        assertThat(recordCaptor.getValue().bizNo()).isEqualTo("MAL20260626011408804187F7");
+        assertThat(recordCaptor.getValue().changeType()).isEqualTo("decrease");
+        assertThat(recordCaptor.getValue().growthValue()).isEqualTo(-15L);
+        assertThat(recordCaptor.getValue().pointsValue()).isEqualTo(-15L);
+        assertThat(recordCaptor.getValue().balanceAfter()).isEqualTo(100L);
+        ArgumentCaptor<MemberGrowthMapper.ProfileRefundGrowthChange> changeCaptor =
+                ArgumentCaptor.forClass(MemberGrowthMapper.ProfileRefundGrowthChange.class);
+        verify(mapper).deductProfileGrowth(changeCaptor.capture());
+        assertThat(changeCaptor.getValue().growthValue()).isEqualTo(15L);
+        assertThat(changeCaptor.getValue().pointsValue()).isEqualTo(15L);
+        assertThat(changeCaptor.getValue().refundAmountCent()).isEqualTo(1500L);
+        verify(redisTemplate).delete("hellokitty:crm:member:profile:WECHAT:wx-app:openid-1");
+    }
+
+    @Test
+    void reverseRefundGrowthShouldNotDeductProfileWhenRefundRecordAlreadyExists() {
+        MemberGrowthMapper mapper = mock(MemberGrowthMapper.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        MemberGrowthService service = new MemberGrowthService(mapper, redisTemplate);
+        OffsetDateTime refundedAt = OffsetDateTime.parse("2026-06-26T01:14:16+08:00");
+        when(mapper.findRefundOrderByRefundNo("RF202606260001")).thenReturn(new MemberGrowthMapper.RefundOrderRow(
+                "RF202606260001",
+                "MAL20260626011408804187F7",
+                "MALL",
+                1500L,
+                1500L,
+                "SUCCESS",
+                "REFUNDED",
+                "REFUNDED",
+                refundedAt,
+                refundedAt
+        ));
+        when(mapper.findPaymentGrowthRecordByOrderNo("MAL20260626011408804187F7"))
+                .thenReturn(new MemberGrowthMapper.PaymentGrowthRecordRow(
+                        "GROWTH_PAY_MAL20260626011408804187F7",
+                        "MBR_1",
+                        "mallOrder",
+                        "MAL20260626011408804187F7",
+                        "商城订单支付成长值",
+                        15L,
+                        15L,
+                        115L,
+                        OffsetDateTime.parse("2026-06-26T01:14:10+08:00")
+                ));
+        when(mapper.lockProfileByMemberNo("MBR_1")).thenReturn(new MemberGrowthMapper.MemberProfileRow(
+                "MBR_1",
+                "WECHAT",
+                "wx-app",
+                "openid-1",
+                "L1",
+                null,
+                115L,
+                115L
+        ));
+        when(mapper.sumRefundDeductedGrowthByOrderNo("MAL20260626011408804187F7"))
+                .thenReturn(new MemberGrowthMapper.RefundDeductionSum(0L, 0L));
+        when(mapper.insertGrowthRecord(any(MemberGrowthMapper.GrowthRecordInsert.class))).thenReturn(0);
+
+        MemberGrowthService.GrowthPostingResult result = service.reverseRefundGrowth(new MemberOrderRefundSucceededMessage(
+                "RF202606260001",
+                "MAL20260626011408804187F7",
+                "MALL",
+                1500L,
+                1500L,
+                "REFUNDED",
+                refundedAt,
+                Map.of()
+        ));
+
+        assertThat(result.posted()).isFalse();
+        assertThat(result.reason()).isEqualTo("ALREADY_DEDUCTED");
+        verify(mapper, never()).deductProfileGrowth(any());
         verify(redisTemplate, never()).delete(any(String.class));
     }
 
