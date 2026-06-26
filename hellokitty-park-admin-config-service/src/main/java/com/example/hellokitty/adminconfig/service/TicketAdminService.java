@@ -194,13 +194,25 @@ public class TicketAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-ticket-instance-void")
     public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
-        return ticketAdminRepository.voidInstance(ticketNo, request);
+        return voidInstance(ticketNo, request, null);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-instance-void")
+    public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request, String operator) {
+        return ticketAdminRepository.voidInstance(ticketNo, request, operator);
     }
 
     @Transactional
     @RateLimited(resource = "admin-config-ticket-instance-resend")
     public Map<String, Object> resendInstance(String ticketNo) {
-        return ticketAdminRepository.resendInstance(ticketNo);
+        return resendInstance(ticketNo, null);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-instance-resend")
+    public Map<String, Object> resendInstance(String ticketNo, String operator) {
+        return ticketAdminRepository.resendInstance(ticketNo, operator);
     }
 
     @RateLimited(resource = "admin-config-ticket-verification-list")
@@ -253,7 +265,13 @@ public class TicketAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-ticket-annual-card-activate")
     public Map<String, Object> activateAnnualCard(String cardId, Map<String, Object> request) {
-        return ticketAdminRepository.activateAnnualCard(cardId, request);
+        return activateAnnualCard(cardId, request, null);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-annual-card-activate")
+    public Map<String, Object> activateAnnualCard(String cardId, Map<String, Object> request, String operator) {
+        return ticketAdminRepository.activateAnnualCard(cardId, request, operator);
     }
 
     @RateLimited(resource = "admin-config-mini-program-annual-card-list")
@@ -264,7 +282,13 @@ public class TicketAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-ticket-verification-manual")
     public Map<String, Object> manualVerify(Map<String, Object> request) {
-        return ticketAdminRepository.manualVerify(request);
+        return manualVerify(request, null);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-verification-manual")
+    public Map<String, Object> manualVerify(Map<String, Object> request, String operator) {
+        return ticketAdminRepository.manualVerify(request, operator);
     }
 
     @Transactional

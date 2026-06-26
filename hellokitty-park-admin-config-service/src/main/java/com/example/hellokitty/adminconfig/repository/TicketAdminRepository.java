@@ -617,6 +617,10 @@ public class TicketAdminRepository {
     }
 
     public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
+        return voidInstance(ticketNo, request, null);
+    }
+
+    public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request, String currentOperator) {
         TicketInstanceRow row = resolveTicketInstance(ticketNo);
         Map<String, Object> payload = mutable(request);
         String reason = requireText(text(payload.get("reason")), "reason");
@@ -626,7 +630,7 @@ public class TicketAdminRepository {
         if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
             throw new BizException("ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID", "当前票码状态不允许作废");
         }
-        String operator = normalizeOperator(text(payload.get("operator")));
+        String operator = normalizeOperator(firstText(currentOperator, text(payload.get("operator"))));
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         int affected = ticketAdminMapper.updateTicketInstanceVoided(row.ticketNo(), operator, now);
         if (affected <= 0) {
@@ -649,8 +653,12 @@ public class TicketAdminRepository {
     }
 
     public Map<String, Object> resendInstance(String ticketNo) {
+        return resendInstance(ticketNo, null);
+    }
+
+    public Map<String, Object> resendInstance(String ticketNo, String currentOperator) {
         TicketInstanceRow row = resolveTicketInstance(ticketNo);
-        String operator = "当前用户";
+        String operator = normalizeOperator(currentOperator);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         int affected = ticketAdminMapper.updateTicketInstanceResent(row.ticketNo(), operator, now);
         if (affected <= 0) {
@@ -760,6 +768,10 @@ public class TicketAdminRepository {
     }
 
     public Map<String, Object> activateAnnualCard(String identity, Map<String, Object> request) {
+        return activateAnnualCard(identity, request, null);
+    }
+
+    public Map<String, Object> activateAnnualCard(String identity, Map<String, Object> request, String currentOperator) {
         Map<String, Object> payload = mutable(request);
         if (!Boolean.TRUE.equals(payload.get("faceCaptureConfirmed"))) {
             throw new BizException("ADMIN_TICKET_ANNUAL_CARD_FACE_CONFIRM_REQUIRED", "请先确认线下录脸已完成");
@@ -768,7 +780,7 @@ public class TicketAdminRepository {
         if (!"PENDING_ACTIVATION".equals(text(before.get("status")))) {
             throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "仅待激活年卡可以激活");
         }
-        String operator = normalizeOperator(text(payload.get("operator")));
+        String operator = normalizeOperator(firstText(currentOperator, text(payload.get("operator"))));
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         Map<String, Object> cardRule = mapValue(before.get("cardRuleSnapshot"));
         OffsetDateTime validTo = annualCardValidTo(now, cardRule);
@@ -816,10 +828,14 @@ public class TicketAdminRepository {
     }
 
     public Map<String, Object> manualVerify(Map<String, Object> request) {
+        return manualVerify(request, null);
+    }
+
+    public Map<String, Object> manualVerify(Map<String, Object> request, String currentOperator) {
         Map<String, Object> payload = mutable(request);
         String ticketNo = requireText(firstText(text(payload.get("ticketNo")), text(payload.get("couponCode"))), "ticketNo");
         String verifyPoint = defaultText(firstText(text(payload.get("verifyPoint")), text(payload.get("deviceNo"))), "admin-console");
-        String operator = normalizeOperator(text(payload.get("operator")));
+        String operator = normalizeOperator(firstText(currentOperator, text(payload.get("operator"))));
         String remark = defaultText(text(payload.get("remark")), "后台人工核销");
         TicketInstanceRow updatedRow = verifyTicketInstance(
                 ticketNo,

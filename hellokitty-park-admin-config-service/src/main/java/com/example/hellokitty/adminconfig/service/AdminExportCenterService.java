@@ -5,6 +5,7 @@ import com.example.hellokitty.adminconfig.repository.AdminExportCenterRepository
 import com.example.hellokitty.adminconfig.repository.AdminExportCenterRepository.ExportEstimate;
 import com.example.hellokitty.adminconfig.repository.AdminExportCenterRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.repository.AdminExportCenterRepository.GenericExportTask;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -452,11 +453,7 @@ public class AdminExportCenterService {
     }
 
     private String operator(AdminConsoleUser user, Map<String, Object> payload) {
-        String operator = payload == null ? null : text(payload.get("operator"));
-        if (StringUtils.hasText(operator)) {
-            return operator.trim();
-        }
-        return user == null ? "system" : user.displayName();
+        return AdminConsoleOperators.operatorName(user);
     }
 
     private String bizDomain(String exportObject) {

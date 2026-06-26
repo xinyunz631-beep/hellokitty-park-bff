@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.repository.AdminConstantRepository;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -141,9 +142,6 @@ public class AdminConstantController {
     }
 
     private String operator(AdminConsoleUser user) {
-        if (user == null) {
-            return "system";
-        }
-        return user.displayName();
+        return AdminConsoleOperators.operatorName(user);
     }
 }
