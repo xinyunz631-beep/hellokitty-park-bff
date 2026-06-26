@@ -323,7 +323,9 @@ public class AdminExportCenterRepository {
         String status = derivedStatus(row);
         data.put("status", status);
         data.put("totalCount", row.totalCount());
-        data.put("progress", exportProgress(status));
+        int progress = exportProgress(status);
+        data.put("progress", progress);
+        data.put("progressPercent", progress);
         data.put("fileName", row.fileName());
         data.put("operatorName", row.operatorName());
         data.put("downloadUrl", row.downloadUrl());
