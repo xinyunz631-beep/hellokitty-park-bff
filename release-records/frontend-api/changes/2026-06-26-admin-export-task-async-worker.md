@@ -36,11 +36,12 @@
 - 创建成功后根据 `taskId/exportId` 轮询下载中心或订单中心导出任务列表。
 - `queued/processing` 下载仍返回文件未就绪业务错误；`finished` 后再下载文件。
 - 不需要延长 HTTP timeout，也不要本地生成完整导出文件规避后端任务。
+- 2026-06-26 后续补齐 NG 静态下载方案后，完成态任务会返回 `/ng/exports/...` 下载地址和 `fileSizeBytes/fileSize`，前端可用于下载进度条。
 
 ## 验证
 
 - 本地 `admin-config -am compile` 通过。
-- 本轮不新增 Flyway；复用现有导出任务表状态字段。
+- 首轮异步化复用现有导出任务表状态字段；2026-06-26 后续 NG 静态下载与文件大小补齐通过 `V63__extend_admin_export_file_size.sql` 新增 `file_size_bytes`。
 
 ## 待发布
 

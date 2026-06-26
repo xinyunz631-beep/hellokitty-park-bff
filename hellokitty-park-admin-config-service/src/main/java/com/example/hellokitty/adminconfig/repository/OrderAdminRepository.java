@@ -23,6 +23,8 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TimelineEventR
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -44,7 +46,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -78,8 +79,6 @@ public class OrderAdminRepository {
     private static final int ORDER_LIST_MAX_DAYS = 31;
 
     private static final int MAX_EXPORT_ROWS = 50_000;
-
-    private static final Path EXPORT_ROOT = Path.of(System.getProperty("java.io.tmpdir"), "hellokitty-admin-order-exports");
 
     private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
@@ -125,17 +124,21 @@ public class OrderAdminRepository {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher;
 
+    private final AdminExportFileStorage exportFileStorage;
+
     private final ObjectMapper objectMapper;
 
     public OrderAdminRepository(
             OrderAdminMapper orderAdminMapper,
             AdminOrderClient orderClient,
             AdminExportTaskDispatcher exportTaskDispatcher,
+            AdminExportFileStorage exportFileStorage,
             ObjectMapper objectMapper
     ) {
         this.orderAdminMapper = orderAdminMapper;
         this.orderClient = orderClient;
         this.exportTaskDispatcher = exportTaskDispatcher;
+        this.exportFileStorage = exportFileStorage;
         this.objectMapper = objectMapper;
     }
 
@@ -1036,7 +1039,7 @@ public class OrderAdminRepository {
         ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
         Map<String, Object> view = toExportTask(row == null
                 ? new ReconciliationExportTaskRow(taskId, taskName, exportType, exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, now, null)
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null, now, null)
                 : row);
         view.put("exportTaskNo", taskId);
         return view;
@@ -1089,14 +1092,15 @@ public class OrderAdminRepository {
                     .stream()
                     .map(this::toReconciliation)
                     .toList();
-            Path filePath = writeExportFile(taskId, taskName, exportFormat, rows,
+            StoredExport exportFile = writeExportFile(taskId, taskName, exportFormat, rows,
                     exportHeaders(exportType, columns));
             OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "finished",
-                    "/api/admin-config/orders/reconciliation/export-tasks/" + taskId + "/file",
-                    filePath.toString(),
+                    exportFile.downloadUrl(),
+                    exportFile.filePath(),
+                    exportFile.fileSizeBytes(),
                     null,
                     operator,
                     now,
@@ -1107,6 +1111,7 @@ public class OrderAdminRepository {
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "failed",
+                    null,
                     null,
                     null,
                     firstText(exception.getMessage(), exception.getClass().getSimpleName()),
@@ -1160,6 +1165,8 @@ public class OrderAdminRepository {
         }
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("downloadUrl", row.downloadUrl());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         return view;
     }
 
@@ -1388,6 +1395,8 @@ public class OrderAdminRepository {
         view.put("finishedAt", formatTime(row.finishedAt()));
         view.put("operator", row.operator());
         view.put("downloadUrl", row.downloadUrl());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         view.put("failureReason", row.failureReason());
         return view;
     }
@@ -2028,19 +2037,16 @@ public class OrderAdminRepository {
         }
     }
 
-    private Path writeExportFile(
+    private StoredExport writeExportFile(
             String taskId,
             String taskName,
             String exportFormat,
             List<Map<String, Object>> rows,
             List<String> headers
     ) {
-        Path filePath = EXPORT_ROOT.resolve(taskId + "." + exportFormat);
         try {
-            Files.createDirectories(EXPORT_ROOT);
             byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
-            Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            return filePath;
+            return exportFileStorage.write("order-exports", taskId, exportFormat, content);
         } catch (IOException exception) {
             throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_WRITE_FAILED", "生成订单导出文件失败");
         }

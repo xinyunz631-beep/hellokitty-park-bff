@@ -10,9 +10,9 @@ import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.Sta
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.apache.poi.ss.usermodel.Cell;
@@ -91,14 +91,14 @@ public class ThirdPartyCouponAdminRepository {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher;
 
-    private final AdminThirdPartyCouponExportStorage exportStorage;
+    private final AdminExportFileStorage exportStorage;
 
     public ThirdPartyCouponAdminRepository(
             ThirdPartyCouponAdminMapper mapper,
             ObjectMapper objectMapper,
             AdminFileStorageService fileStorageService,
             AdminExportTaskDispatcher exportTaskDispatcher,
-            AdminThirdPartyCouponExportStorage exportStorage
+            AdminExportFileStorage exportStorage
     ) {
         this.mapper = mapper;
         this.objectMapper = objectMapper;
@@ -321,7 +321,11 @@ public class ThirdPartyCouponAdminRepository {
         String batchStatus = result.successCount() > 0 ? "active" : "draft";
         StoredExport failedRowsExport = result.failures().isEmpty()
                 ? null
-                : exportStorage.writeCsv("third-party-coupon-upload-failures-" + uploadRecordId, failureCsv(new ArrayList<>(result.failures())));
+                : exportStorage.writeCsv(
+                "third-party-coupon-exports",
+                "third-party-coupon-upload-failures-" + uploadRecordId,
+                failureCsv(new ArrayList<>(result.failures()))
+        );
         payload.put("batchStatus", batchStatus);
         payload.put("uploadStatus", uploadStatus);
         payload.put("taskStatus", uploadStatus);
@@ -336,6 +340,8 @@ public class ThirdPartyCouponAdminRepository {
         payload.put("failureRows", result.failures());
         payload.put("failedFileId", failedRowsExport == null ? null : failedRowsExport.objectKey());
         payload.put("failedDownloadUrl", failedRowsExport == null ? null : failedRowsExport.downloadUrl());
+        payload.put("failedFileSizeBytes", failedRowsExport == null ? null : failedRowsExport.fileSizeBytes());
+        payload.put("failedFileSize", failedRowsExport == null ? null : failedRowsExport.fileSizeBytes());
         payload.put("finishedAt", formatTime(now));
         payload.put("operationRecords", List.of(operationRecord("import", "三方券码导入完成", now, operator)));
         mapper.updateBatchImportResult(
@@ -749,7 +755,7 @@ public class ThirdPartyCouponAdminRepository {
         ExportTaskRow row = mapper.findExportTaskByIdentity(exportId);
         return toExportRecord(row == null
                 ? new ExportTaskRow(exportId, exportType, batchId, uploadRecordId, "csv", "queued",
-                null, null, writeJson(filters), writeJson(columns), operator, null, now, now)
+                null, null, null, writeJson(filters), writeJson(columns), operator, null, now, now)
                 : row);
     }
 
@@ -757,6 +763,7 @@ public class ThirdPartyCouponAdminRepository {
         try {
             mapper.startExportTask(exportId, operator, OffsetDateTime.now(DEFAULT_ZONE));
             StoredExport storedExport = exportStorage.writeCsv(
+                    "third-party-coupon-exports",
                     "third-party-coupon-failures-" + uploadRecordId,
                     failureCsv(readList(failureSnapshot))
             );
@@ -770,7 +777,11 @@ public class ThirdPartyCouponAdminRepository {
         try {
             mapper.startExportTask(exportId, operator, OffsetDateTime.now(DEFAULT_ZONE));
             List<CodeRow> rows = mapper.findCodesForExport(batchId, keyword, codeStatus, MAX_EXPORT_SIZE);
-            StoredExport storedExport = exportStorage.writeCsv("third-party-coupon-codes-" + batchId, codeCsv(rows));
+            StoredExport storedExport = exportStorage.writeCsv(
+                    "third-party-coupon-exports",
+                    "third-party-coupon-codes-" + batchId,
+                    codeCsv(rows)
+            );
             completeExportTask(exportId, storedExport, operator);
         } catch (RuntimeException exception) {
             failExportTask(exportId, operator, exception);
@@ -783,6 +794,7 @@ public class ThirdPartyCouponAdminRepository {
                 "finished",
                 storedExport.downloadUrl(),
                 storedExport.filePath(),
+                storedExport.fileSizeBytes(),
                 null,
                 operator,
                 OffsetDateTime.now(DEFAULT_ZONE)
@@ -793,6 +805,7 @@ public class ThirdPartyCouponAdminRepository {
         mapper.completeExportTask(
                 exportId,
                 "failed",
+                null,
                 null,
                 null,
                 firstNonBlank(exception.getMessage(), exception.getClass().getSimpleName()),
@@ -940,6 +953,8 @@ public class ThirdPartyCouponAdminRepository {
         view.put("taskStatus", row.status());
         view.put("downloadUrl", row.downloadUrl());
         view.put("filePath", row.filePath());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         view.put("filters", readMap(row.filtersSnapshot()));
         view.put("columns", readList(row.columnsSnapshot()));
         view.put("operator", row.operator());

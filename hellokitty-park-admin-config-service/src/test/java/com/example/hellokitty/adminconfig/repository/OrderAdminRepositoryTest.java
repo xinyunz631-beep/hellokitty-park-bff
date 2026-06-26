@@ -10,6 +10,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,10 +40,13 @@ class OrderAdminRepositoryTest {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
 
+    private final AdminExportFileStorage exportFileStorage = mock(AdminExportFileStorage.class);
+
     private final OrderAdminRepository repository = new OrderAdminRepository(
             mapper,
             orderClient,
             exportTaskDispatcher,
+            exportFileStorage,
             new ObjectMapper()
     );
 

@@ -13,6 +13,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfile
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -40,9 +41,12 @@ class MemberAdminRepositoryTest {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
 
+    private final AdminExportFileStorage exportFileStorage = mock(AdminExportFileStorage.class);
+
     private final MemberAdminRepository repository = new MemberAdminRepository(
             mapper,
             exportTaskDispatcher,
+            exportFileStorage,
             new ObjectMapper()
     );
 
@@ -493,6 +497,7 @@ class MemberAdminRepositoryTest {
                 null,
                 "客服A",
                 downloadUrl,
+                null,
                 null,
                 null,
                 "{}",
