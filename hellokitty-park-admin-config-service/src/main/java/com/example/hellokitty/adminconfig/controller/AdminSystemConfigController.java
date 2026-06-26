@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.repository.AdminSystemConfigRepository;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -71,9 +72,6 @@ public class AdminSystemConfigController {
     }
 
     private String operator(AdminConsoleUser user) {
-        if (user == null) {
-            return "system";
-        }
-        return user.displayName();
+        return AdminConsoleOperators.operatorName(user);
     }
 }

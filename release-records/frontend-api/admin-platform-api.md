@@ -17,6 +17,7 @@
 - 已配置 `permissionType=API` 且 `apiMethod/apiPath` 匹配的接口，会继续校验当前账号角色拥有对应 API 权限；超级管理员跳过 API 权限校验。
 - UAT 已通过 Nginx 将 `/api/admin-config/` 同源代理到 `admin-config` 服务，管理平台前端直接使用相对路径调用。
 - 8086 直连地址仅用于服务器运维排查，不作为前端配置或公网调用地址。
+- 管理端登录态写操作产生的业务操作人统一展示为 `账号编号/登录名`；前端请求体里的 `operator` 仅作为兼容字段，后端优先使用控制台登录人。
 
 ## 通用响应
 
@@ -250,6 +251,7 @@
 
 - 登录日志记录 `/api/admin-config/auth/login` 的成功和失败，包含登录账号、成功状态、错误码、IP、设备标识和时间。
 - 操作审计自动记录已登录账号发起的管理端写请求，包括新增、编辑、删除、修改密码、更新个人资料、登出等；`GET`、`HEAD`、`OPTIONS` 以及登录、刷新、验证码接口不写操作审计。
+- 操作审计兼容视图 `operator` 和 `operatorDisplayName` 统一返回 `账号编号/登录名`，不再返回控制台昵称。
 - 治理日志查询需要 `API_ADMIN_ACCESS_GOVERNANCE_READ`；兼容权限审计路径 `/api/admin-config/access/audits/**` 需要 `API_ADMIN_ACCESS_AUDIT_READ`；前端可用 `ACCESS_GOVERNANCE_AUDIT`、`ACCESS_GOVERNANCE_LOGIN` 控制页面内查询入口。
 - dataScope 会过滤列表和详情：非 `ALL` 账号只能看到本人登录日志和本人操作审计。
 - 日志不存在时分别返回 `ADMIN_GOVERNANCE_LOGIN_LOG_NOT_FOUND`、`ADMIN_GOVERNANCE_AUDIT_LOG_NOT_FOUND`。
@@ -458,11 +460,11 @@
 | 库存日历 | POST | `/api/admin-config/ticket/inventory/batch` | `TicketInventoryBatchUpdateRequest` | `{ updatedCount, skippedCount, failedItems[] }` | 批量更新已存在库存日历记录；不存在或无更新字段的项计入 skipped，不做假成功 |
 | 票码实例 | GET | `/api/admin-config/ticket/instances` | query `ticketNo?`, `orderNo?`, `productId?`, `status?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketInstance>` | 读取 `admin_ticket_instance`，支持票码、订单、商品和状态筛选 |
 | 票码实例 | GET | `/api/admin-config/ticket/instances/{ticketNo}` | path `ticketNo` | `TicketInstance` | 返回票码详情，并附带 `operationLogs[]` 操作流水 |
-| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/void` | `reason`, `operator?` | `TicketInstance` | 将票码置为 `voided`、清零剩余次数，并写入 `admin_ticket_instance_operation_log` |
-| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/resend` | 无 | `TicketInstance` | 记录最近补发时间和补发次数，并写入操作流水；不伪造三方触达结果 |
+| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/void` | `reason`, `operator?` | `TicketInstance` | 将票码置为 `voided`、清零剩余次数，并写入 `admin_ticket_instance_operation_log`；操作人按控制台登录态写 `账号编号/登录名` |
+| 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/resend` | 无 | `TicketInstance` | 记录最近补发时间和补发次数，并写入操作流水；操作人按控制台登录态写 `账号编号/登录名`，不伪造三方触达结果 |
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards` | query `keyword?`, `mobile?`, `idCard?`, `orderNo?`, `memberNo?`, `cardNo?`, `status?`, `productCode?`, `createdAtStart?`, `createdAtEnd?`, `activatedAtStart?`, `activatedAtEnd?`, `page/current=1`, `size/pageSize=20` | `PageResult<AnnualCardAsset>` | 查询会员年卡资产，支持会员、手机号、证件、订单、卡号、状态和商品过滤 |
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards/{cardId}` | path `cardId/cardNo/orderItemNo` | `AnnualCardAsset` | 查询年卡详情，返回商品、持有人、有效期、激活、入园方式、订单和操作日志字段 |
-| 年卡资产 | POST | `/api/admin-config/ticket/annual-cards/{cardId}/activate` | `{ "faceCaptureConfirmed": true, "physicalCardNo?": "...", "activationStoreId?": "...", "activationStoreName?": "...", "remark?": "..." }` | `AnnualCardAsset` | 仅允许 `PENDING_ACTIVATION` 年卡线下人脸确认后激活；`activationStoreName` 可缺省或为空；后端按 `cardRule` 计算有效期、回填会员编号并同步年卡履约快照 |
+| 年卡资产 | POST | `/api/admin-config/ticket/annual-cards/{cardId}/activate` | `{ "faceCaptureConfirmed": true, "physicalCardNo?": "...", "activationStoreId?": "...", "activationStoreName?": "...", "remark?": "..." }` | `AnnualCardAsset` | 仅允许 `PENDING_ACTIVATION` 年卡线下人脸确认后激活；`activationStoreName` 可缺省或为空；后端按 `cardRule` 计算有效期、回填会员编号并同步年卡履约快照；`activatedBy/activationLogs[].operator/statusLogs[].operator` 按控制台登录态写 `账号编号/登录名` |
 | 年卡资产内部只读 | GET | `/api/admin-config/mini-program/members/annual-cards` | query `externalUserId?`, `memberNo?`, `status?`, `page/current=1`, `size/pageSize=20` | `{ list[], total, statusCounts }` | 仅供 BFF 按小程序登录态转发读取当前会员年卡资产；GET 固定放行控制台登录鉴权，写方法不放行 |
 | 年卡资产内部只读 | GET | `/api/admin-config/mini-program/members/annual-cards/{cardId}` | path `cardId/cardNo/orderItemNo`，query `externalUserId?` | `AnnualCardAsset` | 仅供 BFF 转发年卡详情；GET 固定放行控制台登录鉴权，仍按会员身份限制非本人年卡 |
 
@@ -1073,7 +1075,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | 字段 | 说明 |
 | --- | --- |
 | `auditId` | 操作审计日志编号 |
-| `operatorAccountNo` / `operatorUsername` / `operatorDisplayName` | 操作人账号编号、登录名和展示名 |
+| `operatorAccountNo` / `operatorUsername` / `operatorDisplayName` | 操作人账号编号、登录名和展示名；`operatorDisplayName` 对管理端写操作统一为 `账号编号/登录名` |
 | `action` | 操作动作，通常为 HTTP 方法 |
 | `objectType` / `objectId` | 按请求路径解析出的操作对象类型和对象编号 |
 | `requestMethod` / `requestPath` / `requestQuery` | 请求方法、路径和查询参数 |
@@ -1091,7 +1093,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 | `bizObjectType` / `bizObjectNo` | 前端审计工作台展示的对象类型和业务对象编号 |
 | `action` | 操作动作 |
 | `result` / `riskLevel` | 前端标签枚举，`result` 为 `success`、`failed` 或 `blocked`，`riskLevel` 为 `low`、`medium` 或 `high` |
-| `operator` / `operatedAt` | 操作人展示名和操作时间 |
+| `operator` / `operatedAt` | 操作人 `账号编号/登录名` 和操作时间 |
 | `changeSummary` | 前端列表摘要，默认由请求方法、路径和错误码组成 |
 | `changeBefore` / `changeAfter` | 兼容字段，当前返回空对象 |
 | `remark` | 失败时的错误描述 |

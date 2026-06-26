@@ -6,6 +6,7 @@ import com.example.hellokitty.adminconfig.dto.governance.AdminGovernanceAuditLog
 import com.example.hellokitty.adminconfig.dto.governance.AdminGovernanceLoginLogView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.AdminGovernanceRepository;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import jakarta.servlet.http.HttpServletRequest;
@@ -81,7 +82,7 @@ public class AdminGovernanceService {
         adminGovernanceRepository.insertAuditLog(
                 user.accountNo(),
                 user.username(),
-                user.displayName(),
+                AdminConsoleOperators.operatorName(user),
                 action,
                 objectType,
                 objectId,
@@ -248,13 +249,7 @@ public class AdminGovernanceService {
     }
 
     private String operatorName(AdminGovernanceAuditLogView view) {
-        if (StringUtils.hasText(view.operatorDisplayName())) {
-            return view.operatorDisplayName();
-        }
-        if (StringUtils.hasText(view.operatorUsername())) {
-            return view.operatorUsername();
-        }
-        return view.operatorAccountNo();
+        return AdminConsoleOperators.operatorName(view.operatorAccountNo(), view.operatorUsername());
     }
 
     private String auditSummary(AdminGovernanceAuditLogView view) {

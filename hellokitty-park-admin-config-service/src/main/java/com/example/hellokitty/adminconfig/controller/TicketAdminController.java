@@ -9,6 +9,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
+import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.TicketAdminService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -18,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -280,11 +283,12 @@ public class TicketAdminController {
     @Operation(summary = "激活会员年卡", description = "仅待激活年卡可激活，必须确认线下录脸已完成。")
     @RateLimited(resource = "admin-config-http-ticket-annual-card-activate")
     public ApiResponse<Map<String, Object>> activateAnnualCard(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @PathVariable String cardId,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("激活会员年卡 cardId={}", cardId);
-        return ApiResponse.ok(ticketAdminService.activateAnnualCard(cardId, request));
+        return ApiResponse.ok(ticketAdminService.activateAnnualCard(cardId, request, operator(user)));
     }
 
     @GetMapping("/instances")
@@ -318,19 +322,23 @@ public class TicketAdminController {
     @Operation(summary = "作废票码实例", description = "更新票码为 voided，清零剩余次数，并写入票码操作流水。")
     @RateLimited(resource = "admin-config-http-ticket-instance-void")
     public ApiResponse<Map<String, Object>> voidInstance(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @PathVariable String ticketNo,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("作废票码实例 ticketNo={}", ticketNo);
-        return ApiResponse.ok(ticketAdminService.voidInstance(ticketNo, request));
+        return ApiResponse.ok(ticketAdminService.voidInstance(ticketNo, request, operator(user)));
     }
 
     @PostMapping("/instances/{ticketNo}/resend")
     @Operation(summary = "补发票码实例", description = "记录补发时间和次数，并写入票码操作流水；不伪造三方文件或核销结果。")
     @RateLimited(resource = "admin-config-http-ticket-instance-resend")
-    public ApiResponse<Map<String, Object>> resendInstance(@PathVariable String ticketNo) {
+    public ApiResponse<Map<String, Object>> resendInstance(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String ticketNo
+    ) {
         log.info("补发票码实例 ticketNo={}", ticketNo);
-        return ApiResponse.ok(ticketAdminService.resendInstance(ticketNo));
+        return ApiResponse.ok(ticketAdminService.resendInstance(ticketNo, operator(user)));
     }
 
     @GetMapping("/verifications")
@@ -353,10 +361,17 @@ public class TicketAdminController {
     @PostMapping("/verifications/manual")
     @Operation(summary = "后台人工核销票码", description = "扣减票码剩余次数，更新票码状态，并写入 verify 操作流水。")
     @RateLimited(resource = "admin-config-http-ticket-verification-manual")
-    public ApiResponse<Map<String, Object>> manualVerify(@RequestBody Map<String, Object> request) {
+    public ApiResponse<Map<String, Object>> manualVerify(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @RequestBody Map<String, Object> request
+    ) {
         log.info("后台人工核销票码 ticketNo={} couponCode={}",
                 request == null ? null : request.get("ticketNo"),
                 request == null ? null : request.get("couponCode"));
-        return ApiResponse.ok(ticketAdminService.manualVerify(request));
+        return ApiResponse.ok(ticketAdminService.manualVerify(request, operator(user)));
+    }
+
+    private String operator(AdminConsoleUser user) {
+        return AdminConsoleOperators.operatorName(user);
     }
 }
