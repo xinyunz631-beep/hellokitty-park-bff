@@ -16,6 +16,8 @@ public class MemberRabbitConfiguration {
 
     public static final String PAYMENT_PAID_GROWTH_QUEUE = "hellokitty.member.payment-paid-growth.queue";
 
+    public static final String REFUND_SUCCEEDED_GROWTH_QUEUE = "hellokitty.member.refund-succeeded-growth.queue";
+
     @Bean
     public TopicExchange memberPaymentExchange(
             @Value("${hellokitty.member.mq.exchange:hellokitty.order.exchange}") String exchange
@@ -29,11 +31,25 @@ public class MemberRabbitConfiguration {
     }
 
     @Bean
+    public Queue memberRefundSucceededGrowthQueue() {
+        return new Queue(REFUND_SUCCEEDED_GROWTH_QUEUE, true);
+    }
+
+    @Bean
     public Binding memberPaymentPaidGrowthBinding(
             Queue memberPaymentPaidGrowthQueue,
             TopicExchange memberPaymentExchange,
             @Value("${hellokitty.member.mq.payment-paid-routing-key:order.payment.paid}") String routingKey
     ) {
         return BindingBuilder.bind(memberPaymentPaidGrowthQueue).to(memberPaymentExchange).with(routingKey);
+    }
+
+    @Bean
+    public Binding memberRefundSucceededGrowthBinding(
+            Queue memberRefundSucceededGrowthQueue,
+            TopicExchange memberPaymentExchange,
+            @Value("${hellokitty.member.mq.refund-succeeded-routing-key:order.refund.succeeded}") String routingKey
+    ) {
+        return BindingBuilder.bind(memberRefundSucceededGrowthQueue).to(memberPaymentExchange).with(routingKey);
     }
 }

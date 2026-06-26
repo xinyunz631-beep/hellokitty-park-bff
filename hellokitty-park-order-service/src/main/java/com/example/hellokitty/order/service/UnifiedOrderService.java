@@ -24,6 +24,7 @@ import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
@@ -34,6 +35,7 @@ import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRe
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoTicketOrder;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mq.OrderRefundPublisher;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
@@ -46,6 +48,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -136,6 +140,8 @@ public class UnifiedOrderService {
 
     private final Clock clock;
 
+    private OrderRefundPublisher orderRefundPublisher;
+
     @Autowired
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
@@ -188,6 +194,11 @@ public class UnifiedOrderService {
         this.shendaDefaultLocationCode = shendaDefaultLocationCode;
         this.shendaDefaultStorageCode = shendaDefaultStorageCode;
         this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setOrderRefundPublisher(OrderRefundPublisher orderRefundPublisher) {
+        this.orderRefundPublisher = orderRefundPublisher;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -655,6 +666,7 @@ public class UnifiedOrderService {
                 operatorId,
                 toJson(Map.of("refundNo", refundNo, "refundAmountCent", refundAmount))
         );
+        publishRefundSucceededAfterCommit(row, refundNo, refundAmount, refundStatus, completedPayload);
         return new OrderOperationResponse(
                 row.orderNo(),
                 "REFUND",
@@ -834,6 +846,51 @@ public class UnifiedOrderService {
                         "refundAmountCent", refund.refundAmountCent()
                 ))
         );
+        publishRefundSucceededAfterCommit(row, refund.refundNo(), refund.refundAmountCent(), refundStatus, payload);
+    }
+
+    private void publishRefundSucceededAfterCommit(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            long refundAmountCent,
+            String refundStatus,
+            Map<String, Object> payload
+    ) {
+        if (orderRefundPublisher == null || row == null || !StringUtils.hasText(refundNo)) {
+            return;
+        }
+        Map<String, String> rawPayload = new LinkedHashMap<>();
+        rawPayload.put("source", "order-service");
+        rawPayload.put("refundStatus", firstNonBlank(refundStatus, ""));
+        rawPayload.put("payload", toJson(payload == null ? Map.of() : payload));
+        OrderRefundSucceededMessage message = new OrderRefundSucceededMessage(
+                refundNo,
+                row.orderNo(),
+                row.sceneType(),
+                Math.max(0L, refundAmountCent),
+                Math.max(0L, row.payableAmountCent()),
+                firstNonBlank(refundStatus, row.refundStatus(), "REFUNDED"),
+                OffsetDateTime.now(clock),
+                rawPayload
+        );
+        Runnable publish = () -> {
+            try {
+                orderRefundPublisher.publishRefundSucceeded(message);
+            } catch (RuntimeException exception) {
+                log.warn("order.refund.succeeded.publish.failed refundNo={} orderNo={} message={}",
+                        refundNo, row.orderNo(), exception.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publish.run();
+                }
+            });
+            return;
+        }
+        publish.run();
     }
 
     private OrderLifecycleMapper.OrderRow reloadOrder(OrderLifecycleMapper.OrderRow row) {
@@ -2433,9 +2490,10 @@ public class UnifiedOrderService {
                 toJson(jsonPayload(
                         "refundNo", refundNo,
                         "reason", reason,
-                        "sourceOrderNo", valueFromContext(childOrder, "sourceOrderNo", "")
+                            "sourceOrderNo", valueFromContext(childOrder, "sourceOrderNo", "")
                 ))
         );
+        publishRefundSucceededAfterCommit(childOrder, refundNo, 0L, "REFUNDED", refundPayload);
         return jsonPayload(
                 "status", "SUCCESS",
                 "orderNo", childOrder.orderNo(),
@@ -2545,6 +2603,7 @@ public class UnifiedOrderService {
                             "issueError", firstNonBlank(issueError, "")
                     ))
             );
+            publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
         } catch (RuntimeException exception) {
             String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
             lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
@@ -3142,6 +3201,7 @@ public class UnifiedOrderService {
                     "order-service",
                     toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
             );
+            publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
         } catch (RuntimeException exception) {
             String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
             lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);

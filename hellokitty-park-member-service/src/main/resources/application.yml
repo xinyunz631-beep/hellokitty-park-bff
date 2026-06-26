@@ -56,6 +56,7 @@ hellokitty:
     mq:
       exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}
+      refund-succeeded-routing-key: ${ORDER_REFUND_SUCCEEDED_ROUTING_KEY:order.refund.succeeded}
     growth-reconcile:
       enabled: ${MEMBER_GROWTH_RECONCILE_ENABLED:true}
       fixed-delay-ms: ${MEMBER_GROWTH_RECONCILE_FIXED_DELAY_MS:300000}
