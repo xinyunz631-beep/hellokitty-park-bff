@@ -283,7 +283,9 @@ public class MemberAdminRepository {
                 normalizedMemberNo,
                 normalizedPhoneCountryCode,
                 normalizedPhone,
-                normalizedCardNo
+                normalizedCardNo,
+                null,
+                null
         );
         if (row == null) {
             return new ProfileLookupView(
@@ -316,7 +318,15 @@ public class MemberAdminRepository {
 
     public Map<String, Object> lookupMemberPhone(String phone, String excludeMemberNo) {
         String normalizedPhone = requireText(phone, "phone");
-        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, normalizedPhone, null);
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(
+                null,
+                null,
+                null,
+                normalizedPhone,
+                null,
+                null,
+                null
+        );
         if (row == null || normalizedEquals(row.memberNo(), excludeMemberNo)) {
             return Map.of(
                     "exists", false,
@@ -489,7 +499,15 @@ public class MemberAdminRepository {
             memberNo = nextMemberNo();
         }
         String cardNo = trimToNull(request.cardNo());
-        MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
+        MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(
+                null,
+                memberNo,
+                phoneCountryCode,
+                phone,
+                cardNo,
+                null,
+                null
+        );
         if (duplicated != null) {
             if ("supplementCard".equals(request.supplementMode())) {
                 return supplementMemberCard(duplicated, request);
@@ -2732,7 +2750,11 @@ public class MemberAdminRepository {
     }
 
     private MemberProfileRow resolveProfile(String memberNo) {
-        MemberProfileRow row = memberAdminMapper.findProfileRowByMemberNo(requireText(memberNo, "memberNo"));
+        MemberProfileRow row = memberAdminMapper.findProfileRowByMemberNo(
+                requireText(memberNo, "memberNo"),
+                null,
+                null
+        );
         if (row == null) {
             throw new BizException("ADMIN_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在");
         }
@@ -2741,9 +2763,17 @@ public class MemberAdminRepository {
 
     private MemberProfileRow resolveProfileByCardNo(String cardNo) {
         String normalizedCardNo = requireText(cardNo, "cardNo");
-        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(null, null, null, null, normalizedCardNo);
+        MemberProfileRow row = memberAdminMapper.findProfileRowForLookup(
+                null,
+                null,
+                null,
+                null,
+                normalizedCardNo,
+                null,
+                null
+        );
         if (row == null) {
-            row = memberAdminMapper.findProfileRowByMemberNo(normalizedCardNo);
+            row = memberAdminMapper.findProfileRowByMemberNo(normalizedCardNo, null, null);
         }
         if (row == null) {
             throw new BizException("ADMIN_MEMBER_CARD_NOT_FOUND", "会员卡不存在");
@@ -3760,7 +3790,15 @@ public class MemberAdminRepository {
                 String phoneCountryCode = normalizePhoneCountryCode(firstText(rowText(row, "phoneCountryCode", "区号"), text(payload.get("phoneCountryCode"))));
                 String memberNo = firstText(rowText(row, "memberNo", "会员编号", "会员号"), nextMemberNo());
                 String cardNo = trimToNull(rowText(row, "cardNo", "primaryCardNo", "会员卡号", "卡号"));
-                MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
+                MemberProfileRow duplicated = memberAdminMapper.findProfileRowForLookup(
+                        null,
+                        memberNo,
+                        phoneCountryCode,
+                        phone,
+                        cardNo,
+                        null,
+                        null
+                );
                 if (duplicated != null) {
                     errors.add(errorRow(i + 1, "会员已存在：" + duplicated.memberNo(), row));
                     continue;
@@ -4043,7 +4081,15 @@ public class MemberAdminRepository {
         if (memberNo == null && phone == null && cardNo == null) {
             return null;
         }
-        return memberAdminMapper.findProfileRowForLookup(null, memberNo, phoneCountryCode, phone, cardNo);
+        return memberAdminMapper.findProfileRowForLookup(
+                null,
+                memberNo,
+                phoneCountryCode,
+                phone,
+                cardNo,
+                null,
+                null
+        );
     }
 
     private String rowText(Map<String, Object> row, String... aliases) {
