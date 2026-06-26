@@ -49,8 +49,6 @@ public class AdminExportCenterService {
 
     private final ThirdPartyCouponAdminService thirdPartyCouponAdminService;
 
-    private final OrderAdminService orderAdminService;
-
     private final TicketAdminService ticketAdminService;
 
     private final MallAdminService mallAdminService;
@@ -66,7 +64,6 @@ public class AdminExportCenterService {
             MemberAdminService memberAdminService,
             MarketingAdminService marketingAdminService,
             ThirdPartyCouponAdminService thirdPartyCouponAdminService,
-            OrderAdminService orderAdminService,
             TicketAdminService ticketAdminService,
             MallAdminService mallAdminService,
             HotelAdminService hotelAdminService,
@@ -77,7 +74,6 @@ public class AdminExportCenterService {
         this.memberAdminService = memberAdminService;
         this.marketingAdminService = marketingAdminService;
         this.thirdPartyCouponAdminService = thirdPartyCouponAdminService;
-        this.orderAdminService = orderAdminService;
         this.ticketAdminService = ticketAdminService;
         this.mallAdminService = mallAdminService;
         this.hotelAdminService = hotelAdminService;
@@ -129,12 +125,12 @@ public class AdminExportCenterService {
     public Map<String, Object> estimate(AdminConsoleUser user, Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
         String exportObject = requireExportObject(payload);
+        rejectOrderExportObject(exportObject);
         Map<String, Object> filters = filters(payload);
         long total = switch (exportObject) {
-            case "orderDetail", "ticketProduct", "ticketInventory", "ticketInstance", "ticketVerification",
+            case "ticketProduct", "ticketInventory", "ticketInstance", "ticketVerification",
                     "ticketAudit", "mallProduct", "mallInventory", "hotelProfile", "hotelRoomInventory",
                     "operationAudit", "loginLog" -> genericRows(user, exportObject, filters, 1).total();
-            case "orderFinance" -> orderFinanceRows(filters, 1).total();
             default -> 0;
         };
         return exportCenterRepository.estimate(new ExportEstimate(exportObject, total, hasTimeRange(filters)));
@@ -145,6 +141,7 @@ public class AdminExportCenterService {
     public Map<String, Object> createTask(AdminConsoleUser user, Map<String, Object> request) {
         Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
         String exportObject = requireExportObject(payload);
+        rejectOrderExportObject(exportObject);
         String exportFormat = normalizeExportFormat(text(payload.get("exportFormat")));
         String operator = operator(user, payload);
         payload.put("operator", operator);
@@ -159,7 +156,6 @@ public class AdminExportCenterService {
                     requireBusinessId(payload, "uploadRecordId", "uploadId"), payload));
             case "thirdPartyCouponCode" -> detailAfterCreate(thirdPartyCouponAdminService.exportCodes(
                     requireBusinessId(payload, "batchId", "thirdPartyCouponBatchId"), payload));
-            case "orderFinance" -> orderAdminService.createReconciliationExport(orderFinancePayload(payload, exportFormat, operator));
             default -> createGenericTask(user, exportObject, exportFormat, operator, payload);
         };
     }
@@ -189,16 +185,6 @@ public class AdminExportCenterService {
 
     private ExportRows genericRows(AdminConsoleUser user, String exportObject, Map<String, Object> filters, int size) {
         return switch (exportObject) {
-            case "orderDetail" -> pageRows(orderAdminService.orders(
-                    text(filters.get("keyword")),
-                    text(filters.get("businessType")),
-                    text(filters.get("orderStatus")),
-                    text(filters.get("channel")),
-                    text(filters.get("startAt")),
-                    text(filters.get("endAt")),
-                    1,
-                    size
-            ));
             case "ticketProduct" -> pageRows(ticketAdminService.products(
                     text(filters.get("keyword")),
                     text(filters.get("publishStatus")),
@@ -303,21 +289,6 @@ public class AdminExportCenterService {
         };
     }
 
-    private ExportRows orderFinanceRows(Map<String, Object> filters, int size) {
-        return pageRows(orderAdminService.reconciliation(
-                text(filters.get("keyword")),
-                text(filters.get("businessType")),
-                text(filters.get("channel")),
-                text(filters.get("paymentStatus")),
-                text(filters.get("refundStatus")),
-                text(filters.get("reconciliationStatus")),
-                text(filters.get("startAt")),
-                text(filters.get("endAt")),
-                1,
-                size
-        ));
-    }
-
     private Map<String, Object> detailAfterCreate(Map<String, Object> response) {
         String taskId = firstNonBlank(
                 text(response.get("exportId")),
@@ -340,13 +311,6 @@ public class AdminExportCenterService {
             case "memberAsset" -> "asset";
             default -> "profile";
         });
-        return copy;
-    }
-
-    private Map<String, Object> orderFinancePayload(Map<String, Object> payload, String exportFormat, String operator) {
-        Map<String, Object> copy = new LinkedHashMap<>(payload);
-        copy.put("exportFormat", exportFormat);
-        copy.put("operator", operator);
         return copy;
     }
 
@@ -415,6 +379,12 @@ public class AdminExportCenterService {
             throw new BizException("ADMIN_EXPORT_OBJECT_REQUIRED", "exportObject 不能为空");
         }
         return value.trim();
+    }
+
+    private void rejectOrderExportObject(String exportObject) {
+        if (Set.of("orderDetail", "orderFinance").contains(exportObject)) {
+            throw new BizException("ADMIN_EXPORT_ORDER_DOMAIN_UNSUPPORTED", "订单导出必须使用订单中心专项导出接口");
+        }
     }
 
     private String requireBusinessId(Map<String, Object> payload, String primaryKey, String fallbackKey) {

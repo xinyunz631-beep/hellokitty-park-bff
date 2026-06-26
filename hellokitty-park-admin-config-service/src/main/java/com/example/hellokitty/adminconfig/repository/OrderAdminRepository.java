@@ -961,6 +961,7 @@ public class OrderAdminRepository {
 
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
+        String exportType = orderExportType(text(payload.get("exportType")));
         String exportFormat = normalizeOptional(text(payload.get("exportFormat")), Set.of("xlsx", "csv"),
                 "ADMIN_ORDER_EXPORT_FORMAT_INVALID", "导出格式不合法");
         if (exportFormat == null) {
@@ -981,6 +982,8 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
                 "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        String orderStatus = normalizeOptional(text(filters.get("orderStatus")), ORDER_STATUSES,
+                "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String paymentStatus = normalizeOptional(text(filters.get("paymentStatus")), PAYMENT_STATUSES,
                 "ADMIN_ORDER_PAYMENT_STATUS_INVALID", "支付状态不合法");
         String refundStatus = normalizeOptional(text(filters.get("refundStatus")), REFUND_STATUSES,
@@ -992,10 +995,12 @@ public class OrderAdminRepository {
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String taskId = "REC-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
-        String taskName = "订单对账导出-" + now.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String taskName = ("orders".equals(exportType) ? "订单明细导出-" : "订单对账导出-")
+                + now.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         orderAdminMapper.insertReconciliationExportTask(
                 taskId,
                 taskName,
+                exportType,
                 exportFormat,
                 "processing",
                 timeWindow.startAt(),
@@ -1008,7 +1013,21 @@ public class OrderAdminRepository {
                 now
         );
         try {
-            List<Map<String, Object>> rows = orderAdminMapper.findReconciliationRows(
+            List<Map<String, Object>> rows = "orders".equals(exportType)
+                    ? orderAdminMapper.findOrders(
+                            trimToNull(text(filters.get("keyword"))),
+                            businessType,
+                            orderStatus,
+                            channel,
+                            timeWindow.startAt(),
+                            timeWindow.endExclusive(),
+                            MAX_EXPORT_ROWS,
+                            0
+                    )
+                    .stream()
+                    .map(this::toOrderExport)
+                    .toList()
+                    : orderAdminMapper.findReconciliationRows(
                             trimToNull(text(filters.get("keyword"))),
                             businessType,
                             channel,
@@ -1023,7 +1042,8 @@ public class OrderAdminRepository {
                     .stream()
                     .map(this::toReconciliation)
                     .toList();
-            Path filePath = writeExportFile(taskId, taskName, exportFormat, rows);
+            Path filePath = writeExportFile(taskId, taskName, exportFormat, rows,
+                    exportHeaders(exportType, columns));
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "finished",
@@ -1048,7 +1068,7 @@ public class OrderAdminRepository {
         }
         ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
         Map<String, Object> view = toExportTask(row == null
-                ? new ReconciliationExportTaskRow(taskId, taskName, "reconciliation", exportFormat, "failed",
+                ? new ReconciliationExportTaskRow(taskId, taskName, exportType, exportFormat, "failed",
                 timeWindow.startAt(), timeWindow.endAt(), operator, null, null, "导出任务未返回", now, null)
                 : row);
         view.put("exportTaskNo", taskId);
@@ -1349,6 +1369,43 @@ public class OrderAdminRepository {
         view.put("exceptionReason", row.exceptionReason());
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("refundedAt", formatTime(row.refundedAt()));
+        return view;
+    }
+
+    private Map<String, Object> toOrderExport(OrderRow row) {
+        String productSummary = orderAdminMapper.findOrderItems(row.orderNo())
+                .stream()
+                .map(OrderItemRow::itemName)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .limit(5)
+                .collect(java.util.stream.Collectors.joining("、"));
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("orderNo", row.orderNo());
+        view.put("businessType", row.businessType());
+        view.put("sceneType", row.sceneType());
+        view.put("orderStatus", row.orderStatus());
+        view.put("frontendOrderStatus", row.frontendOrderStatus());
+        view.put("paymentStatus", row.paymentStatus());
+        view.put("fulfillmentStatus", row.fulfillmentStatus());
+        view.put("channel", row.frontendChannel());
+        view.put("memberNo", memberNo(row.userId()));
+        view.put("memberName", firstText(row.contactName(), memberNo(row.userId())));
+        view.put("memberPhone", maskPhone(row.contactPhone()));
+        view.put("contactName", row.contactName());
+        view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("productSummary", productSummary);
+        view.put("payableAmountCent", row.payableAmountCent());
+        view.put("paidAmountCent", Set.of("paid", "refunding", "refunded").contains(row.paymentStatus()) ? row.payableAmountCent() : 0);
+        view.put("discountAmountCent", row.discountAmountCent() + row.freightDiscountCent());
+        view.put("refundAmountCent", row.refundAmountCent());
+        view.put("freightAmountCent", row.freightAmountCent());
+        view.put("paymentTradeNo", row.payNo());
+        view.put("refundTradeNo", firstText(row.payRefundNo(), row.refundNo()));
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("paidAt", formatTime(row.paidAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        view.put("remark", row.remark());
         return view;
     }
 
@@ -1929,11 +1986,17 @@ public class OrderAdminRepository {
         }
     }
 
-    private Path writeExportFile(String taskId, String taskName, String exportFormat, List<Map<String, Object>> rows) {
+    private Path writeExportFile(
+            String taskId,
+            String taskName,
+            String exportFormat,
+            List<Map<String, Object>> rows,
+            List<String> headers
+    ) {
         Path filePath = EXPORT_ROOT.resolve(taskId + "." + exportFormat);
         try {
             Files.createDirectories(EXPORT_ROOT);
-            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
             Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             return filePath;
         } catch (IOException exception) {
@@ -1941,8 +2004,7 @@ public class OrderAdminRepository {
         }
     }
 
-    private byte[] csvBytes(List<Map<String, Object>> rows) {
-        List<String> headers = exportHeaders(rows);
+    private byte[] csvBytes(List<String> headers, List<Map<String, Object>> rows) {
         StringBuilder builder = new StringBuilder();
         builder.append('\uFEFF');
         builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
@@ -1954,10 +2016,9 @@ public class OrderAdminRepository {
         return builder.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] xlsxBytes(String taskName, List<Map<String, Object>> rows) throws IOException {
+    private byte[] xlsxBytes(String taskName, List<String> headers, List<Map<String, Object>> rows) throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(safeSheetName(taskName));
-            List<String> headers = exportHeaders(rows);
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.size(); i++) {
                 headerRow.createCell(i).setCellValue(headers.get(i));
@@ -1974,11 +2035,92 @@ public class OrderAdminRepository {
         }
     }
 
-    private List<String> exportHeaders(List<Map<String, Object>> rows) {
-        if (rows.isEmpty()) {
-            return List.of("empty");
+    private List<String> exportHeaders(String exportType, Object columns) {
+        List<String> selected = columnKeys(columns);
+        if (!selected.isEmpty()) {
+            return selected;
         }
-        return new ArrayList<>(rows.get(0).keySet());
+        if ("orders".equals(exportType)) {
+            return List.of(
+                    "orderNo",
+                    "businessType",
+                    "sceneType",
+                    "frontendOrderStatus",
+                    "paymentStatus",
+                    "fulfillmentStatus",
+                    "channel",
+                    "memberNo",
+                    "memberName",
+                    "memberPhone",
+                    "contactName",
+                    "contactPhone",
+                    "productSummary",
+                    "payableAmountCent",
+                    "paidAmountCent",
+                    "discountAmountCent",
+                    "refundAmountCent",
+                    "freightAmountCent",
+                    "paymentTradeNo",
+                    "refundTradeNo",
+                    "createdAt",
+                    "paidAt",
+                    "updatedAt",
+                    "remark"
+            );
+        }
+        return List.of(
+                "orderNo",
+                "businessType",
+                "channel",
+                "paymentTradeNo",
+                "refundTradeNo",
+                "paidAmountCent",
+                "refundAmountCent",
+                "netAmountCent",
+                "feeCent",
+                "couponAmountCent",
+                "paymentStatus",
+                "refundStatus",
+                "reconciliationStatus",
+                "exceptionReason",
+                "paidAt",
+                "refundedAt"
+        );
+    }
+
+    private List<String> columnKeys(Object columns) {
+        if (!(columns instanceof List<?> values)) {
+            return List.of();
+        }
+        List<String> keys = new ArrayList<>();
+        for (Object value : values) {
+            if (value instanceof Map<?, ?> map) {
+                String key = firstText(text(map.get("key")), text(map.get("dataIndex")), text(map.get("value")));
+                if (StringUtils.hasText(key)) {
+                    keys.add(key.trim());
+                }
+                continue;
+            }
+            if (value != null && StringUtils.hasText(String.valueOf(value))) {
+                keys.add(String.valueOf(value).trim());
+            }
+        }
+        return keys;
+    }
+
+    private String orderExportType(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "reconciliation";
+        }
+        String normalized = value.trim();
+        if ("orderDetail".equals(normalized)) {
+            return "orders";
+        }
+        if ("orderFinance".equals(normalized)) {
+            return "reconciliation";
+        }
+        return normalizeRequired(normalized, Set.of("orders", "reconciliation"),
+                "ADMIN_ORDER_EXPORT_TYPE_INVALID", "导出类型不合法");
     }
 
     private String exportValue(Object value) {

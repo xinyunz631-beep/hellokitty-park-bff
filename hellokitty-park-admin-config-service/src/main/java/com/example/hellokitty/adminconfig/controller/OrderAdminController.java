@@ -344,17 +344,17 @@ public class OrderAdminController {
     }
 
     @PostMapping("/orders/reconciliation/export")
-    @Operation(summary = "创建订单对账导出任务", description = "接收 filters、columns 和 exportFormat，创建 queued 导出任务记录。")
+    @Operation(summary = "创建订单中心导出任务", description = "接收 exportType、filters、columns 和 exportFormat；exportType=orders 导出订单明细，reconciliation 导出财务对账。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export")
     public ApiResponse<Map<String, Object>> createReconciliationExport(
             @RequestBody(required = false) Map<String, Object> request
     ) {
-        log.info("创建订单对账导出任务");
+        log.info("创建订单中心导出任务");
         return ApiResponse.ok(orderAdminService.createReconciliationExport(request));
     }
 
     @GetMapping("/orders/reconciliation/export-tasks")
-    @Operation(summary = "分页查询订单对账导出任务", description = "读取 admin_order_export_task，支持任务状态和创建时间范围筛选。")
+    @Operation(summary = "分页查询订单中心导出任务", description = "读取 admin_order_export_task，支持订单明细和财务对账任务。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-list")
     public ApiResponse<PageResult<Map<String, Object>>> reconciliationExportTasks(
             @RequestParam(required = false) String keyword,
@@ -368,23 +368,23 @@ public class OrderAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询订单对账导出任务 keyword={} status={}", keyword, status);
+        log.info("查询订单中心导出任务 keyword={} status={}", keyword, status);
         return ApiResponse.ok(orderAdminService.reconciliationExportTasks(keyword, status, startAt, endAt, resolvedPage, resolvedSize));
     }
 
     @GetMapping("/orders/reconciliation/export-tasks/{taskId}/download")
-    @Operation(summary = "下载订单对账导出任务", description = "查询导出任务下载地址；任务未生成下载地址时返回可读业务错误。")
+    @Operation(summary = "获取订单中心导出任务下载地址", description = "查询导出任务下载地址；任务未生成下载地址时返回可读业务错误。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-download")
     public ApiResponse<Map<String, Object>> downloadReconciliationExportTask(@PathVariable String taskId) {
-        log.info("下载订单对账导出任务 taskId={}", taskId);
+        log.info("获取订单中心导出任务下载地址 taskId={}", taskId);
         return ApiResponse.ok(orderAdminService.downloadReconciliationExportTask(taskId));
     }
 
     @GetMapping("/orders/reconciliation/export-tasks/{taskId}/file")
-    @Operation(summary = "下载订单对账导出文件", description = "返回订单对账导出任务生成的 CSV/XLSX 文件流。")
+    @Operation(summary = "下载订单中心导出文件", description = "返回订单中心导出任务生成的 CSV/XLSX 文件流。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-export-task-file")
     public ResponseEntity<byte[]> reconciliationExportTaskFile(@PathVariable String taskId) {
-        log.info("下载订单对账导出文件 taskId={}", taskId);
+        log.info("下载订单中心导出文件 taskId={}", taskId);
         ExportFileDownload file = orderAdminService.reconciliationExportTaskFile(taskId);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(file.contentType()))

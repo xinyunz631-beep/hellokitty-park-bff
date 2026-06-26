@@ -327,6 +327,7 @@ public interface OrderAdminMapper {
     int insertReconciliationExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
+            @Param("exportType") String exportType,
             @Param("exportFormat") String exportFormat,
             @Param("status") String status,
             @Param("timeRangeStartAt") OffsetDateTime timeRangeStartAt,

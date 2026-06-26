@@ -139,6 +139,7 @@
                t.updated_at
           FROM admin_export_center_task t
          WHERE t.deleted = FALSE
+           AND t.biz_domain <> 'order'
     </sql>
 
     <sql id="TaskFilters">

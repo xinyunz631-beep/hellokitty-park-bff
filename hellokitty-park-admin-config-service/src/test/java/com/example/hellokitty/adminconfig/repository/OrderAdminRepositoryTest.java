@@ -327,7 +327,7 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void createReconciliationExportQueuesTaskWithoutFakeFile() {
+    void createReconciliationExportStoresReconciliationType() {
         repository.createReconciliationExport(Map.of(
                 "filters", Map.of(
                         "startAt", "2026-06-12 00:00",
@@ -346,8 +346,9 @@ class OrderAdminRepositoryTest {
         verify(mapper).insertReconciliationExportTask(
                 anyString(),
                 anyString(),
+                eq("reconciliation"),
                 eq("xlsx"),
-                eq("queued"),
+                eq("processing"),
                 startCaptor.capture(),
                 endCaptor.capture(),
                 eq("财务A"),
@@ -361,6 +362,44 @@ class OrderAdminRepositoryTest {
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T23:59:00+08:00"));
         assertThat(filtersCaptor.getValue()).contains("businessType").contains("ticket");
         assertThat(columnsCaptor.getValue()).contains("orderNo").contains("paidAmountCent");
+    }
+
+    @Test
+    void createReconciliationExportSupportsOrderDetailType() {
+        when(mapper.findOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0)))
+                .thenReturn(List.of());
+
+        repository.createReconciliationExport(Map.of(
+                "exportType", "orders",
+                "filters", Map.of(
+                        "keyword", "ORD",
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket",
+                        "orderStatus", "paid",
+                        "channel", "miniProgram"
+                ),
+                "columns", List.of("orderNo", "frontendOrderStatus"),
+                "exportFormat", "csv",
+                "operator", "订单运营"
+        ));
+
+        verify(mapper).insertReconciliationExportTask(
+                anyString(),
+                anyString(),
+                eq("orders"),
+                eq("csv"),
+                eq("processing"),
+                any(),
+                any(),
+                eq("订单运营"),
+                isNull(),
+                isNull(),
+                anyString(),
+                anyString(),
+                any()
+        );
+        verify(mapper).findOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0));
     }
 
     @Test
