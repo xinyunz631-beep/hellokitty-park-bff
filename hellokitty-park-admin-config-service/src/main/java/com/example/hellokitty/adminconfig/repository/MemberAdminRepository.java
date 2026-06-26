@@ -68,7 +68,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
@@ -78,9 +78,11 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.BufferedWriter;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -101,6 +103,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /**
@@ -138,6 +141,12 @@ public class MemberAdminRepository {
     private static final Pattern MEMBER_NO_KEYWORD_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{5,}");
 
     private static final int MAX_SYNC_ROWS = 50_000;
+
+    private static final int EXPORT_BATCH_SIZE = 5_000;
+
+    private static final int XLSX_ROW_LIMIT = 1_048_576;
+
+    private static final int XLSX_DATA_ROWS_PER_SHEET = XLSX_ROW_LIMIT - 1;
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
@@ -3418,14 +3427,14 @@ public class MemberAdminRepository {
             Map<String, Object> filters,
             TimeWindow timeWindow
     ) {
-        List<Map<String, Object>> rows = exportRows(exportObject, filters, timeWindow);
-        try {
-            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
-            StoredExport storedExport = exportFileStorage.write("member-exports", taskId, exportFormat, content);
-            return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes(), rows.size());
-        } catch (IOException exception) {
-            throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
-        }
+        AtomicLong rowCount = new AtomicLong();
+        StoredExport storedExport = exportFileStorage.writeStreaming("member-exports", taskId, exportFormat, outputStream -> {
+            long writtenRows = "xlsx".equals(exportFormat)
+                    ? writeXlsx(taskName, exportObject, filters, timeWindow, outputStream)
+                    : writeCsv(exportObject, filters, timeWindow, outputStream);
+            rowCount.set(writtenRows);
+        });
+        return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes(), rowCount.get());
     }
 
     private long estimateExportRowCount(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
@@ -3464,80 +3473,115 @@ public class MemberAdminRepository {
         );
     }
 
-    private List<Map<String, Object>> exportRows(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
-        String keyword = trimToNull(text(filters.get("keyword")));
-        return switch (toApiExportObject(exportObject)) {
-            case "address" -> memberAdminMapper.findAddressRows(keyword, MAX_SYNC_ROWS, 0)
-                    .stream()
-                    .map(row -> {
-                        Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("addressNo", row.addressNo());
-                        item.put("memberNo", row.memberNo());
-                        item.put("memberName", row.nickName());
-                        item.put("contactName", row.contactName());
-                        item.put("phone", row.phone());
-                        item.put("provinceName", row.provinceName());
-                        item.put("cityName", row.cityName());
-                        item.put("districtName", row.districtName());
-                        item.put("detailAddress", row.detailAddress());
-                        item.put("defaultAddress", row.defaultAddress());
-                        item.put("updatedAt", formatTime(row.updatedAt()));
-                        return item;
-                    })
-                    .toList();
-            case "code" -> memberAdminMapper.findCodeRows(keyword, MAX_SYNC_ROWS, 0)
-                    .stream()
-                    .map(row -> {
-                        Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("memberNo", row.memberNo());
-                        item.put("memberName", row.nickName());
-                        item.put("legacyBound", row.legacyBound());
-                        item.put("legacyMemberNo", row.legacyMemberNo());
-                        item.put("writeOffCount", row.writeOffCount());
-                        item.put("lastWriteOffAt", formatTime(row.lastWriteOffAt()));
-                        return item;
-                    })
-                    .toList();
-            case "change" -> memberAdminMapper.findChangeRecordRows(null, keyword, null, timeWindow.startAt(), timeWindow.endAt(), MAX_SYNC_ROWS, 0)
-                    .stream()
-                    .map(row -> {
-                        ChangeRecordView view = toChangeRecordView(row);
-                        Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("changeNo", view.changeNo());
-                        item.put("memberNo", view.memberNo());
-                        item.put("memberName", view.memberName());
-                        item.put("changeType", view.changeType());
-                        item.put("beforeValue", view.beforeValue());
-                        item.put("afterValue", view.afterValue());
-                        item.put("reason", view.reason());
-                        item.put("operatorName", view.operatorName());
-                        item.put("changedAt", view.changedAt());
-                        item.put("remark", view.remark());
-                        return item;
-                    })
-                    .toList();
-            case "blacklist" -> memberAdminMapper.findBlacklistRows(keyword, MAX_SYNC_ROWS, 0)
-                    .stream()
-                    .map(row -> {
-                        BlacklistView view = toBlacklistView(row);
-                        Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("memberNo", view.memberNo());
-                        item.put("memberName", view.memberName());
-                        item.put("phone", view.phone());
-                        item.put("riskTags", view.riskTags());
-                        item.put("reason", view.reason());
-                        item.put("operatorName", view.operatorName());
-                        item.put("joinedAt", view.joinedAt());
-                        item.put("status", view.status());
-                        return item;
-                    })
-                    .toList();
-            case "asset" -> profileExportRows(filters, true);
-            default -> profileExportRows(filters, false);
-        };
+    private long writeCsv(
+            String exportObject,
+            Map<String, Object> filters,
+            TimeWindow timeWindow,
+            OutputStream outputStream
+    ) throws IOException {
+        CsvExportRowWriter writer = new CsvExportRowWriter(outputStream);
+        streamExportRows(exportObject, filters, timeWindow, writer::writeRow);
+        return writer.finish();
     }
 
-    private List<Map<String, Object>> profileExportRows(Map<String, Object> filters, boolean assetOnly) {
+    private long writeXlsx(
+            String taskName,
+            String exportObject,
+            Map<String, Object> filters,
+            TimeWindow timeWindow,
+            OutputStream outputStream
+    ) throws IOException {
+        SXSSFWorkbook workbook = new SXSSFWorkbook(500);
+        workbook.setCompressTempFiles(true);
+        try {
+            XlsxExportRowWriter writer = new XlsxExportRowWriter(workbook, taskName);
+            streamExportRows(exportObject, filters, timeWindow, writer::writeRow);
+            long rowCount = writer.finish();
+            workbook.write(outputStream);
+            return rowCount;
+        } finally {
+            try {
+                workbook.close();
+            } finally {
+                workbook.dispose();
+            }
+        }
+    }
+
+    private void streamExportRows(
+            String exportObject,
+            Map<String, Object> filters,
+            TimeWindow timeWindow,
+            ExportRowConsumer consumer
+    ) throws IOException {
+        String keyword = trimToNull(text(filters.get("keyword")));
+        switch (toApiExportObject(exportObject)) {
+            case "address" -> streamAddressExportRows(keyword, consumer);
+            case "code" -> streamCodeExportRows(keyword, consumer);
+            case "change" -> streamChangeExportRows(keyword, timeWindow, consumer);
+            case "blacklist" -> streamBlacklistExportRows(keyword, consumer);
+            case "asset" -> streamProfileExportRows(filters, true, consumer);
+            default -> streamProfileExportRows(filters, false, consumer);
+        }
+    }
+
+    private void streamAddressExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+        for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+            List<MemberAddressRow> rows = memberAdminMapper.findAddressRows(keyword, EXPORT_BATCH_SIZE, offset);
+            if (rows.isEmpty()) {
+                return;
+            }
+            for (MemberAddressRow row : rows) {
+                consumer.accept(toAddressExportRow(row));
+            }
+        }
+    }
+
+    private void streamCodeExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+        for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+            List<MemberCodeRow> rows = memberAdminMapper.findCodeRows(keyword, EXPORT_BATCH_SIZE, offset);
+            if (rows.isEmpty()) {
+                return;
+            }
+            for (MemberCodeRow row : rows) {
+                consumer.accept(toCodeExportRow(row));
+            }
+        }
+    }
+
+    private void streamChangeExportRows(String keyword, TimeWindow timeWindow, ExportRowConsumer consumer) throws IOException {
+        for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+            List<MemberChangeRecordRow> rows = memberAdminMapper.findChangeRecordRows(
+                    null,
+                    keyword,
+                    null,
+                    timeWindow.startAt(),
+                    timeWindow.endAt(),
+                    EXPORT_BATCH_SIZE,
+                    offset
+            );
+            if (rows.isEmpty()) {
+                return;
+            }
+            for (MemberChangeRecordRow row : rows) {
+                consumer.accept(toChangeExportRow(row));
+            }
+        }
+    }
+
+    private void streamBlacklistExportRows(String keyword, ExportRowConsumer consumer) throws IOException {
+        for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+            List<MemberBlacklistRow> rows = memberAdminMapper.findBlacklistRows(keyword, EXPORT_BATCH_SIZE, offset);
+            if (rows.isEmpty()) {
+                return;
+            }
+            for (MemberBlacklistRow row : rows) {
+                consumer.accept(toBlacklistExportRow(row));
+            }
+        }
+    }
+
+    private void streamProfileExportRows(Map<String, Object> filters, boolean assetOnly, ExportRowConsumer consumer) throws IOException {
         String keyword = trimToNull(text(filters.get("keyword")));
         String phoneKeyword = exactPhoneKeyword(keyword);
         String memberNoKeyword = exactMemberNoKeyword(keyword);
@@ -3545,108 +3589,241 @@ public class MemberAdminRepository {
         TimeWindow registeredWindow = memberQueryTimeWindow(text(filters.get("registeredStartAt")), text(filters.get("registeredEndAt")));
         TimeWindow lastPaidWindow = memberQueryTimeWindow(text(filters.get("lastPaidStartAt")), text(filters.get("lastPaidEndAt")));
         TimeWindow purchaseWindow = memberQueryTimeWindow(text(filters.get("purchaseStartAt")), text(filters.get("purchaseEndAt")));
-        return memberAdminMapper.findProfileRows(
-                        fuzzyKeyword,
-                        memberNoKeyword,
-                        phoneKeyword,
-                        trimToNull(text(filters.get("levelCode"))),
-                        normalizeOptionalMemberType(text(filters.get("memberType"))),
-                        trimToNull(text(filters.get("memberSchemeId"))),
-                        trimToNull(text(filters.get("sourceChannel"))),
-                        optionalBool(filters.get("legacyBound")),
-                        normalizeOptionalRiskFlag(text(filters.get("riskFlag"))),
-                        normalizeOptionalMemberStatus(text(filters.get("status"))),
-                        registeredWindow.startAt(),
-                        registeredWindow.endAt(),
-                        lastPaidWindow.startAt(),
-                        lastPaidWindow.endAt(),
-                        trimToNull(text(filters.get("joinStoreId"))),
-                        optionalBool(filters.get("hasPhone")),
-                        optionalBool(filters.get("hasPurchasedTicket")),
-                        optionalBool(filters.get("hasPurchasedFastPass")),
-                        optionalBool(filters.get("hasPurchasedAnnualCard")),
-                        purchaseWindow.startAt(),
-                        purchaseWindow.endAt(),
-                        MAX_SYNC_ROWS,
-                        0
-                )
-                .stream()
-                .map(row -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("memberNo", row.memberNo());
-                    item.put("memberName", defaultText(row.nickName(), "微信用户"));
-                    item.put("phone", row.phone());
-                    item.put("levelCode", row.levelCode());
-                    item.put("levelName", row.levelName());
-                    item.put("memberSchemeName", row.memberSchemeName());
-                    item.put("primaryCardNo", row.primaryCardNo());
-                    item.put("pointsBalance", row.pointsBalance());
-                    item.put("growthValue", row.growthValue());
-                    item.put("principalBalanceCent", row.principalBalanceCent());
-                    item.put("giftBalanceCent", row.giftBalanceCent());
-                    item.put("frozenBalanceCent", row.frozenBalanceCent());
-                    item.put("cardBalanceCent", row.cardBalanceCent());
-                    if (!assetOnly) {
-                        item.put("memberType", row.memberType());
-                        item.put("status", row.status());
-                        item.put("blacklistFlag", row.blacklistFlag());
-                        item.put("legacyBound", row.legacyBound());
-                        item.put("legacyMemberNo", row.legacyMemberNo());
-                        item.put("joinStoreId", row.joinStoreId());
-                        item.put("joinStoreName", row.joinStoreName());
-                        item.put("registeredAt", formatTime(row.registeredAt()));
-                        item.put("lastPaidAt", formatTime(row.lastPaidAt()));
-                        item.put("ticketPurchaseCount", row.ticketPurchaseCount());
-                        item.put("fastPassPurchaseCount", row.fastPassPurchaseCount());
-                        item.put("annualCardPurchaseCount", row.annualCardPurchaseCount());
-                        item.put("hasPurchasedTicket", row.ticketPurchaseCount() > 0);
-                        item.put("hasPurchasedFastPass", row.fastPassPurchaseCount() > 0);
-                        item.put("hasPurchasedAnnualCard", row.annualCardPurchaseCount() > 0);
-                    }
-                    item.put("updatedAt", formatTime(row.updatedAt()));
-                    return item;
-                })
-                .toList();
+        for (int offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+            List<MemberProfileRow> rows = memberAdminMapper.findProfileRows(
+                    fuzzyKeyword,
+                    memberNoKeyword,
+                    phoneKeyword,
+                    trimToNull(text(filters.get("levelCode"))),
+                    normalizeOptionalMemberType(text(filters.get("memberType"))),
+                    trimToNull(text(filters.get("memberSchemeId"))),
+                    trimToNull(text(filters.get("sourceChannel"))),
+                    optionalBool(filters.get("legacyBound")),
+                    normalizeOptionalRiskFlag(text(filters.get("riskFlag"))),
+                    normalizeOptionalMemberStatus(text(filters.get("status"))),
+                    registeredWindow.startAt(),
+                    registeredWindow.endAt(),
+                    lastPaidWindow.startAt(),
+                    lastPaidWindow.endAt(),
+                    trimToNull(text(filters.get("joinStoreId"))),
+                    optionalBool(filters.get("hasPhone")),
+                    optionalBool(filters.get("hasPurchasedTicket")),
+                    optionalBool(filters.get("hasPurchasedFastPass")),
+                    optionalBool(filters.get("hasPurchasedAnnualCard")),
+                    purchaseWindow.startAt(),
+                    purchaseWindow.endAt(),
+                    EXPORT_BATCH_SIZE,
+                    offset
+            );
+            if (rows.isEmpty()) {
+                return;
+            }
+            for (MemberProfileRow row : rows) {
+                consumer.accept(toProfileExportRow(row, assetOnly));
+            }
+        }
     }
 
-    private byte[] csvBytes(List<Map<String, Object>> rows) {
-        List<String> headers = exportHeaders(rows);
-        StringBuilder builder = new StringBuilder();
-        builder.append('\uFEFF');
-        builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
-        for (Map<String, Object> row : rows) {
-            builder.append(String.join(",", headers.stream()
+    private Map<String, Object> toAddressExportRow(MemberAddressRow row) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("addressNo", row.addressNo());
+        item.put("memberNo", row.memberNo());
+        item.put("memberName", row.nickName());
+        item.put("contactName", row.contactName());
+        item.put("phone", row.phone());
+        item.put("provinceName", row.provinceName());
+        item.put("cityName", row.cityName());
+        item.put("districtName", row.districtName());
+        item.put("detailAddress", row.detailAddress());
+        item.put("defaultAddress", row.defaultAddress());
+        item.put("updatedAt", formatTime(row.updatedAt()));
+        return item;
+    }
+
+    private Map<String, Object> toCodeExportRow(MemberCodeRow row) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("memberNo", row.memberNo());
+        item.put("memberName", row.nickName());
+        item.put("legacyBound", row.legacyBound());
+        item.put("legacyMemberNo", row.legacyMemberNo());
+        item.put("writeOffCount", row.writeOffCount());
+        item.put("lastWriteOffAt", formatTime(row.lastWriteOffAt()));
+        return item;
+    }
+
+    private Map<String, Object> toChangeExportRow(MemberChangeRecordRow row) {
+        ChangeRecordView view = toChangeRecordView(row);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("changeNo", view.changeNo());
+        item.put("memberNo", view.memberNo());
+        item.put("memberName", view.memberName());
+        item.put("changeType", view.changeType());
+        item.put("beforeValue", view.beforeValue());
+        item.put("afterValue", view.afterValue());
+        item.put("reason", view.reason());
+        item.put("operatorName", view.operatorName());
+        item.put("changedAt", view.changedAt());
+        item.put("remark", view.remark());
+        return item;
+    }
+
+    private Map<String, Object> toBlacklistExportRow(MemberBlacklistRow row) {
+        BlacklistView view = toBlacklistView(row);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("memberNo", view.memberNo());
+        item.put("memberName", view.memberName());
+        item.put("phone", view.phone());
+        item.put("riskTags", view.riskTags());
+        item.put("reason", view.reason());
+        item.put("operatorName", view.operatorName());
+        item.put("joinedAt", view.joinedAt());
+        item.put("status", view.status());
+        return item;
+    }
+
+    private Map<String, Object> toProfileExportRow(MemberProfileRow row, boolean assetOnly) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("memberNo", row.memberNo());
+        item.put("memberName", defaultText(row.nickName(), "微信用户"));
+        item.put("phone", row.phone());
+        item.put("levelCode", row.levelCode());
+        item.put("levelName", row.levelName());
+        item.put("memberSchemeName", row.memberSchemeName());
+        item.put("primaryCardNo", row.primaryCardNo());
+        item.put("pointsBalance", row.pointsBalance());
+        item.put("growthValue", row.growthValue());
+        item.put("principalBalanceCent", row.principalBalanceCent());
+        item.put("giftBalanceCent", row.giftBalanceCent());
+        item.put("frozenBalanceCent", row.frozenBalanceCent());
+        item.put("cardBalanceCent", row.cardBalanceCent());
+        if (!assetOnly) {
+            item.put("memberType", row.memberType());
+            item.put("status", row.status());
+            item.put("blacklistFlag", row.blacklistFlag());
+            item.put("legacyBound", row.legacyBound());
+            item.put("legacyMemberNo", row.legacyMemberNo());
+            item.put("joinStoreId", row.joinStoreId());
+            item.put("joinStoreName", row.joinStoreName());
+            item.put("registeredAt", formatTime(row.registeredAt()));
+            item.put("lastPaidAt", formatTime(row.lastPaidAt()));
+            item.put("ticketPurchaseCount", row.ticketPurchaseCount());
+            item.put("fastPassPurchaseCount", row.fastPassPurchaseCount());
+            item.put("annualCardPurchaseCount", row.annualCardPurchaseCount());
+            item.put("hasPurchasedTicket", row.ticketPurchaseCount() > 0);
+            item.put("hasPurchasedFastPass", row.fastPassPurchaseCount() > 0);
+            item.put("hasPurchasedAnnualCard", row.annualCardPurchaseCount() > 0);
+        }
+        item.put("updatedAt", formatTime(row.updatedAt()));
+        return item;
+    }
+
+    @FunctionalInterface
+    private interface ExportRowConsumer {
+
+        void accept(Map<String, Object> row) throws IOException;
+    }
+
+    private final class CsvExportRowWriter {
+
+        private final BufferedWriter writer;
+
+        private List<String> headers;
+
+        private long rowCount;
+
+        private CsvExportRowWriter(OutputStream outputStream) {
+            this.writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
+        }
+
+        private void writeRow(Map<String, Object> row) throws IOException {
+            ensureHeaders(row);
+            writeLine(headers.stream()
                     .map(header -> escapeCsv(exportValue(row.get(header))))
-                    .toList())).append('\n');
+                    .toList());
+            rowCount++;
         }
-        return builder.toString().getBytes(StandardCharsets.UTF_8);
+
+        private long finish() throws IOException {
+            if (headers == null) {
+                writeHeader(List.of("empty"));
+            }
+            writer.flush();
+            return rowCount;
+        }
+
+        private void ensureHeaders(Map<String, Object> row) throws IOException {
+            if (headers == null) {
+                writeHeader(new ArrayList<>(row.keySet()));
+            }
+        }
+
+        private void writeHeader(List<String> exportHeaders) throws IOException {
+            headers = exportHeaders;
+            writer.append('\uFEFF');
+            writeLine(headers.stream().map(MemberAdminRepository.this::escapeCsv).toList());
+        }
+
+        private void writeLine(List<String> values) throws IOException {
+            writer.append(String.join(",", values)).append('\n');
+        }
     }
 
-    private byte[] xlsxBytes(String taskName, List<Map<String, Object>> rows) throws IOException {
-        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet sheet = workbook.createSheet(safeSheetName(taskName));
-            List<String> headers = exportHeaders(rows);
-            Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.size(); i++) {
-                headerRow.createCell(i).setCellValue(headers.get(i));
-            }
-            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
-                Row sheetRow = sheet.createRow(rowIndex + 1);
-                Map<String, Object> row = rows.get(rowIndex);
-                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
-                }
-            }
-            workbook.write(out);
-            return out.toByteArray();
-        }
-    }
+    private final class XlsxExportRowWriter {
 
-    private List<String> exportHeaders(List<Map<String, Object>> rows) {
-        if (rows.isEmpty()) {
-            return List.of("empty");
+        private final SXSSFWorkbook workbook;
+
+        private final String taskName;
+
+        private List<String> headers;
+
+        private Sheet sheet;
+
+        private int sheetIndex;
+
+        private int rowIndex;
+
+        private long rowCount;
+
+        private XlsxExportRowWriter(SXSSFWorkbook workbook, String taskName) {
+            this.workbook = workbook;
+            this.taskName = taskName;
         }
-        return new ArrayList<>(rows.get(0).keySet());
+
+        private void writeRow(Map<String, Object> row) {
+            ensureHeaders(row);
+            if (rowIndex > XLSX_DATA_ROWS_PER_SHEET) {
+                createNextSheet();
+            }
+            Row sheetRow = sheet.createRow(rowIndex++);
+            for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
+            }
+            rowCount++;
+        }
+
+        private long finish() {
+            if (headers == null) {
+                headers = List.of("empty");
+                createNextSheet();
+            }
+            return rowCount;
+        }
+
+        private void ensureHeaders(Map<String, Object> row) {
+            if (headers == null) {
+                headers = new ArrayList<>(row.keySet());
+                createNextSheet();
+            }
+        }
+
+        private void createNextSheet() {
+            sheet = workbook.createSheet(sheetName(taskName, ++sheetIndex));
+            rowIndex = 0;
+            Row headerRow = sheet.createRow(rowIndex++);
+            for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
+                headerRow.createCell(columnIndex).setCellValue(headers.get(columnIndex));
+            }
+        }
     }
 
     private String exportValue(Object value) {
@@ -3665,6 +3842,16 @@ public class MemberAdminRepository {
             return "\"" + normalized.replace("\"", "\"\"") + "\"";
         }
         return normalized;
+    }
+
+    private String sheetName(String taskName, int index) {
+        String baseName = safeSheetName(taskName);
+        if (index <= 1) {
+            return baseName;
+        }
+        String suffix = "-" + index;
+        int maxBaseLength = Math.max(1, 31 - suffix.length());
+        return baseName.substring(0, Math.min(baseName.length(), maxBaseLength)) + suffix;
     }
 
     private String safeSheetName(String taskName) {
