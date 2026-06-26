@@ -5,7 +5,7 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -45,7 +45,7 @@ class MarketingAdminRepositoryTest {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
 
-    private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
+    private final AdminExportFileStorage exportStorage = mock(AdminExportFileStorage.class);
 
     private final MarketingAdminRepository repository = new MarketingAdminRepository(
             mapper,

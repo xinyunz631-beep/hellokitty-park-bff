@@ -283,6 +283,7 @@
             <arg column="operator_name" javaType="java.lang.String"/>
             <arg column="download_url" javaType="java.lang.String"/>
             <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="file_size_bytes" javaType="java.lang.Long"/>
             <arg column="failure_reason" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
@@ -1924,6 +1925,7 @@
         t.operator_name,
         t.download_url,
         t.file_path,
+        t.file_size_bytes,
         t.failure_reason,
         t.created_at,
         t.finished_at
@@ -1975,6 +1977,7 @@
            SET status = #{status},
                download_url = #{downloadUrl},
                file_path = #{filePath},
+               file_size_bytes = #{fileSizeBytes},
                failure_reason = #{failureReason},
                started_at = COALESCE(started_at, #{now}),
                finished_at = #{now},

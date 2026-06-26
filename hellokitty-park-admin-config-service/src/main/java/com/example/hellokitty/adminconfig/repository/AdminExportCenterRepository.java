@@ -2,6 +2,8 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.mapper.AdminExportCenterMapper;
 import com.example.hellokitty.adminconfig.mapper.AdminExportCenterMapper.ExportTaskRow;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.apache.poi.ss.usermodel.Row;
@@ -19,7 +21,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -50,14 +51,19 @@ public class AdminExportCenterRepository {
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
 
-    private static final Path EXPORT_ROOT = Path.of(System.getProperty("java.io.tmpdir"), "hellokitty-admin-export-center");
-
     private final AdminExportCenterMapper adminExportCenterMapper;
+
+    private final AdminExportFileStorage exportFileStorage;
 
     private final ObjectMapper objectMapper;
 
-    public AdminExportCenterRepository(AdminExportCenterMapper adminExportCenterMapper, ObjectMapper objectMapper) {
+    public AdminExportCenterRepository(
+            AdminExportCenterMapper adminExportCenterMapper,
+            AdminExportFileStorage exportFileStorage,
+            ObjectMapper objectMapper
+    ) {
         this.adminExportCenterMapper = adminExportCenterMapper;
+        this.exportFileStorage = exportFileStorage;
         this.objectMapper = objectMapper;
     }
 
@@ -207,14 +213,14 @@ public class AdminExportCenterRepository {
             String operatorName
     ) {
         OffsetDateTime finishedAt = now();
-        Path filePath = writeExportFile(taskId, taskName, exportFormat, exportObject, columnsSnapshot, rows);
-        String downloadUrl = "/api/admin-config/export-center/tasks/" + taskId + "/file";
+        StoredExport exportFile = writeExportFile(taskId, taskName, exportFormat, exportObject, columnsSnapshot, rows);
         adminExportCenterMapper.completeGenericTask(
                 taskId,
                 "finished",
                 totalCount,
-                downloadUrl,
-                filePath.toString(),
+                exportFile.downloadUrl(),
+                exportFile.filePath(),
+                exportFile.fileSizeBytes(),
                 null,
                 operatorName,
                 finishedAt,
@@ -227,6 +233,7 @@ public class AdminExportCenterRepository {
         adminExportCenterMapper.completeGenericTask(
                 taskId,
                 "failed",
+                null,
                 null,
                 null,
                 null,
@@ -318,6 +325,8 @@ public class AdminExportCenterRepository {
         data.put("fileName", row.fileName());
         data.put("operatorName", row.operatorName());
         data.put("downloadUrl", row.downloadUrl());
+        data.put("fileSizeBytes", row.fileSizeBytes());
+        data.put("fileSize", row.fileSizeBytes());
         data.put("failureReason", row.failureReason());
         data.put("filtersSummary", filtersSummary(row.filtersSnapshot()));
         data.put("filtersSnapshot", readSnapshot(row.filtersSnapshot(), Map.of()));
@@ -330,7 +339,7 @@ public class AdminExportCenterRepository {
         return data;
     }
 
-    private Path writeExportFile(
+    private StoredExport writeExportFile(
             String taskId,
             String taskName,
             String exportFormat,
@@ -338,13 +347,10 @@ public class AdminExportCenterRepository {
             Object columnsSnapshot,
             List<Map<String, Object>> rows
     ) {
-        Path filePath = EXPORT_ROOT.resolve(taskId + "." + exportFormat);
         try {
-            Files.createDirectories(EXPORT_ROOT);
             List<String> headers = exportHeaders(exportObject, columnsSnapshot);
             byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
-            Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            return filePath;
+            return exportFileStorage.write("admin-export-center", taskId, exportFormat, content);
         } catch (IOException exception) {
             throw new BizException("ADMIN_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
         }

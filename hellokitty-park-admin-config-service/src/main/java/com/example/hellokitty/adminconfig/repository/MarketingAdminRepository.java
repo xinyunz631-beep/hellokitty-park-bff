@@ -12,8 +12,8 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCoup
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.NewUserGiftRecordRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.slf4j.Logger;
@@ -114,13 +114,13 @@ public class MarketingAdminRepository {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher;
 
-    private final AdminThirdPartyCouponExportStorage exportStorage;
+    private final AdminExportFileStorage exportStorage;
 
     public MarketingAdminRepository(
             MarketingAdminMapper marketingAdminMapper,
             ObjectMapper objectMapper,
             AdminExportTaskDispatcher exportTaskDispatcher,
-            AdminThirdPartyCouponExportStorage exportStorage
+            AdminExportFileStorage exportStorage
     ) {
         this.marketingAdminMapper = marketingAdminMapper;
         this.objectMapper = objectMapper;
@@ -474,6 +474,7 @@ public class MarketingAdminRepository {
                     Map.of("page", "1", "pageSize", String.valueOf(MAX_EXPORT_ROWS))
             );
             StoredExport storedExport = exportStorage.writeCsv(
+                    "marketing-coupon-exports",
                     "issue-task-failures-" + issueTaskId,
                     issueTaskFailuresCsv(failures.list())
             );
@@ -484,6 +485,7 @@ public class MarketingAdminRepository {
                     failures.total(),
                     storedExport.downloadUrl(),
                     storedExport.filePath(),
+                    storedExport.fileSizeBytes(),
                     null,
                     operator,
                     now,
@@ -714,6 +716,7 @@ public class MarketingAdminRepository {
                 null,
                 null,
                 null,
+                null,
                 now,
                 now
         )
@@ -749,6 +752,7 @@ public class MarketingAdminRepository {
                     .map(this::toCouponInstanceRecord)
                     .toList();
             StoredExport storedExport = exportStorage.writeCsv(
+                    "marketing-coupon-exports",
                     "coupon-instances-" + taskId,
                     couponInstanceExportCsv(rows, columns)
             );
@@ -759,6 +763,7 @@ public class MarketingAdminRepository {
                     (long) rows.size(),
                     storedExport.downloadUrl(),
                     storedExport.filePath(),
+                    storedExport.fileSizeBytes(),
                     null,
                     operator,
                     now,
@@ -774,6 +779,7 @@ public class MarketingAdminRepository {
         marketingAdminMapper.completeCouponExportTask(
                 taskId,
                 "failed",
+                null,
                 null,
                 null,
                 null,
@@ -4372,6 +4378,8 @@ public class MarketingAdminRepository {
         view.put("operatorName", row.operatorName());
         view.put("downloadUrl", row.downloadUrl());
         view.put("filePath", row.filePath());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         view.put("failureReason", row.failureReason());
         view.put("failedReason", row.failureReason());
         view.put("startedAt", nullableTime(row.startedAt()));

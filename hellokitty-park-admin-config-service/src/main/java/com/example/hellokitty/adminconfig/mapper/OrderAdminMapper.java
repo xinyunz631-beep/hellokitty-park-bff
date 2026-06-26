@@ -363,6 +363,7 @@ public interface OrderAdminMapper {
             @Param("status") String status,
             @Param("downloadUrl") String downloadUrl,
             @Param("filePath") String filePath,
+            @Param("fileSizeBytes") Long fileSizeBytes,
             @Param("failureReason") String failureReason,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now,
@@ -668,6 +669,7 @@ public interface OrderAdminMapper {
             String operator,
             String downloadUrl,
             String filePath,
+            Long fileSizeBytes,
             String failureReason,
             OffsetDateTime createdAt,
             OffsetDateTime finishedAt

@@ -58,6 +58,8 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeR
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.StoreOptionRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import org.apache.poi.ss.usermodel.Cell;
@@ -135,8 +137,6 @@ public class MemberAdminRepository {
 
     private static final Pattern MEMBER_NO_KEYWORD_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{5,}");
 
-    private static final Path EXPORT_ROOT = Path.of(System.getProperty("java.io.tmpdir"), "hellokitty-admin-member-exports");
-
     private static final int MAX_SYNC_ROWS = 50_000;
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
@@ -167,15 +167,19 @@ public class MemberAdminRepository {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher;
 
+    private final AdminExportFileStorage exportFileStorage;
+
     private final ObjectMapper objectMapper;
 
     public MemberAdminRepository(
             MemberAdminMapper memberAdminMapper,
             AdminExportTaskDispatcher exportTaskDispatcher,
+            AdminExportFileStorage exportFileStorage,
             ObjectMapper objectMapper
     ) {
         this.memberAdminMapper = memberAdminMapper;
         this.exportTaskDispatcher = exportTaskDispatcher;
+        this.exportFileStorage = exportFileStorage;
         this.objectMapper = objectMapper;
     }
 
@@ -762,7 +766,7 @@ public class MemberAdminRepository {
         MemberExportTaskRow row = memberAdminMapper.findProfileExportTaskByIdentity(taskId);
         return toProfileExportTask(row == null
                 ? new MemberExportTaskRow(taskId, taskName, normalizedExportObject, exportFormat, "queued",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null,
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, null,
                 writeJson(normalizedFilters, Map.of()), writeJson(columns, List.of()),
                 null, null, null, now, now)
                 : row);
@@ -793,6 +797,7 @@ public class MemberAdminRepository {
                     "finished",
                     exportFile.downloadUrl(),
                     exportFile.filePath().toString(),
+                    exportFile.fileSizeBytes(),
                     null,
                     operator,
                     now,
@@ -803,6 +808,7 @@ public class MemberAdminRepository {
             memberAdminMapper.completeProfileExportTask(
                     taskId,
                     "failed",
+                    null,
                     null,
                     null,
                     defaultText(exception.getMessage(), exception.getClass().getSimpleName()),
@@ -856,6 +862,8 @@ public class MemberAdminRepository {
         }
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         view.put("downloadUrl", row.downloadUrl());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         return view;
     }
 
@@ -2599,6 +2607,8 @@ public class MemberAdminRepository {
         view.put("operatorName", row.operatorName());
         view.put("downloadUrl", row.downloadUrl());
         view.put("filePath", row.filePath());
+        view.put("fileSizeBytes", row.fileSizeBytes());
+        view.put("fileSize", row.fileSizeBytes());
         view.put("failureReason", row.failureReason());
         view.put("failedReason", row.failureReason());
         view.put("filters", readMap(row.filtersSnapshot()));
@@ -3394,13 +3404,10 @@ public class MemberAdminRepository {
             TimeWindow timeWindow
     ) {
         List<Map<String, Object>> rows = exportRows(exportObject, filters, timeWindow);
-        String fileName = taskId + "." + exportFormat;
-        Path filePath = EXPORT_ROOT.resolve(fileName);
         try {
-            Files.createDirectories(EXPORT_ROOT);
             byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
-            Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            return new ExportFile(filePath, "/api/admin-config/members/exports/" + taskId + "/file");
+            StoredExport storedExport = exportFileStorage.write("member-exports", taskId, exportFormat, content);
+            return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes());
         } catch (IOException exception) {
             throw new BizException("ADMIN_MEMBER_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
         }
@@ -4286,7 +4293,7 @@ public class MemberAdminRepository {
     public record ExportFileDownload(String fileName, String contentType, byte[] content) {
     }
 
-    private record ExportFile(Path filePath, String downloadUrl) {
+    private record ExportFile(Path filePath, String downloadUrl, long fileSizeBytes) {
     }
 
     private record ImportExecutionResult(int totalCount, int successCount, int failCount, List<Map<String, Object>> errors) {

@@ -118,6 +118,7 @@
             <arg column="status" javaType="java.lang.String"/>
             <arg column="download_url" javaType="java.lang.String"/>
             <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="file_size_bytes" javaType="java.lang.Long"/>
             <arg column="filters_snapshot" javaType="java.lang.String"/>
             <arg column="columns_snapshot" javaType="java.lang.String"/>
             <arg column="operator_name" javaType="java.lang.String"/>
@@ -593,6 +594,7 @@
            SET status = #{status},
                download_url = #{downloadUrl},
                file_path = #{filePath},
+               file_size_bytes = #{fileSizeBytes},
                failure_reason = #{failureReason},
                finished_at = #{now},
                updated_by = #{operator},
@@ -612,6 +614,7 @@
             status,
             download_url,
             file_path,
+            file_size_bytes,
             filters_snapshot::text AS filters_snapshot,
             columns_snapshot::text AS columns_snapshot,
             operator_name,

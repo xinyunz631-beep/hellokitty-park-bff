@@ -6,9 +6,9 @@ import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.Bat
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
-import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -42,7 +42,7 @@ class ThirdPartyCouponAdminRepositoryTest {
 
     private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
 
-    private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
+    private final AdminExportFileStorage exportStorage = mock(AdminExportFileStorage.class);
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -243,8 +243,8 @@ class ThirdPartyCouponAdminRepositoryTest {
                 eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(1);
         when(mapper.insertCode(anyString(), anyString(), eq("tpc_1"), eq("CODE-DUP"), any(), any(),
                 eq("available"), any(), any(), anyString(), anyString(), any())).thenReturn(0);
-        when(exportStorage.writeCsv(anyString(), anyString()))
-                .thenReturn(new StoredExport("exports/failures.csv", "/tmp/failures.csv", "https://example.test/failures.csv"));
+        when(exportStorage.writeCsv(anyString(), anyString(), anyString()))
+                .thenReturn(new StoredExport("exports/failures.csv", "/tmp/failures.csv", "https://example.test/failures.csv", 128L));
         when(mapper.updateBatchImportResult(anyString(), eq("active"), eq("partialFailed"),
                 eq(3), eq(1), eq(0), anyString(), anyString(), any())).thenReturn(1);
         when(mapper.insertUploadRecord(anyString(), anyString(), anyString(), any(), eq("partialFailed"),
@@ -258,7 +258,7 @@ class ThirdPartyCouponAdminRepositoryTest {
                 eq(3), eq(1), eq(0), failureSnapshot.capture(), anyString(), anyString(), any());
         assertThat(failureSnapshot.getValue()).contains("ADMIN_THIRD_PARTY_COUPON_CODE_DUPLICATED");
         ArgumentCaptor<String> csv = ArgumentCaptor.forClass(String.class);
-        verify(exportStorage).writeCsv(anyString(), csv.capture());
+        verify(exportStorage).writeCsv(anyString(), anyString(), csv.capture());
         assertThat(csv.getValue()).contains("failureCode").contains("canRetry").contains("券码重复");
     }
 
