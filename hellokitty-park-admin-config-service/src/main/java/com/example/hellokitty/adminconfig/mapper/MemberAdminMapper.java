@@ -64,14 +64,20 @@ public interface MemberAdminMapper {
             @Param("offset") int offset
     );
 
-    MemberProfileRow findProfileRowByMemberNo(@Param("memberNo") String memberNo);
+    MemberProfileRow findProfileRowByMemberNo(
+            @Param("memberNo") String memberNo,
+            @Param("purchaseStartAt") OffsetDateTime purchaseStartAt,
+            @Param("purchaseEndAt") OffsetDateTime purchaseEndAt
+    );
 
     MemberProfileRow findProfileRowForLookup(
             @Param("keyword") String keyword,
             @Param("memberNo") String memberNo,
             @Param("phoneCountryCode") String phoneCountryCode,
             @Param("phone") String phone,
-            @Param("cardNo") String cardNo
+            @Param("cardNo") String cardNo,
+            @Param("purchaseStartAt") OffsetDateTime purchaseStartAt,
+            @Param("purchaseEndAt") OffsetDateTime purchaseEndAt
     );
 
     int insertProfile(
