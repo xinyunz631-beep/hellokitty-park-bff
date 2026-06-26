@@ -4,6 +4,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 深大商城/酒店库存增量同步持久化接口。
@@ -15,6 +16,8 @@ public interface ShendaMallInventorySyncMapper {
             @Param("inventoryId") String inventoryId,
             @Param("spuId") String spuId,
             @Param("skuId") String skuId,
+            @Param("productCode") String productCode,
+            @Param("barcode") String barcode,
             @Param("stock") int stock
     );
 
@@ -47,4 +50,6 @@ public interface ShendaMallInventorySyncMapper {
             @Param("ratePlanId") String ratePlanId,
             @Param("inventoryDate") LocalDate inventoryDate
     );
+
+    List<String> listShendaMallGoodsCodes(@Param("limit") int limit);
 }

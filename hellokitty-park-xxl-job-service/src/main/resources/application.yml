@@ -87,8 +87,11 @@ shenda:
   inventory-sync:
     # XXL-JOB Admin 推荐 cron：0 30 0 * * ?，每天 00:30 同步深大商城/酒店库存。
     thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
-    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
-    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:HOTEL_ROOM_STOCK_QUERY}
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:getStorageCountInfo}
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:disabled}
+    storage-code: ${SHENDA_MALL_INVENTORY_STORAGE_CODE:${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}}
+    location-code: ${SHENDA_MALL_INVENTORY_LOCATION_CODE:${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}}
+    goods-code-limit: ${SHENDA_MALL_INVENTORY_GOODS_CODE_LIMIT:500}
     connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
     read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
 
