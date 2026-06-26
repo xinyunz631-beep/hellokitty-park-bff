@@ -12,9 +12,15 @@ public class ShendaMallInventorySyncProperties {
 
     private String thirdpartyBaseUrl = "http://127.0.0.1:8089";
 
-    private String mallMethodName = "MALL_GOODS_STOCK_QUERY";
+    private String mallMethodName = "getStorageCountInfo";
 
-    private String hotelMethodName = "HOTEL_ROOM_STOCK_QUERY";
+    private String hotelMethodName = "disabled";
+
+    private String storageCode = "";
+
+    private String locationCode = "";
+
+    private int goodsCodeLimit = 500;
 
     private Duration connectTimeout = Duration.ofSeconds(3);
 
@@ -42,6 +48,30 @@ public class ShendaMallInventorySyncProperties {
 
     public void setHotelMethodName(String hotelMethodName) {
         this.hotelMethodName = hotelMethodName;
+    }
+
+    public String getStorageCode() {
+        return storageCode;
+    }
+
+    public void setStorageCode(String storageCode) {
+        this.storageCode = storageCode;
+    }
+
+    public String getLocationCode() {
+        return locationCode;
+    }
+
+    public void setLocationCode(String locationCode) {
+        this.locationCode = locationCode;
+    }
+
+    public int getGoodsCodeLimit() {
+        return goodsCodeLimit;
+    }
+
+    public void setGoodsCodeLimit(int goodsCodeLimit) {
+        this.goodsCodeLimit = goodsCodeLimit;
     }
 
     public Duration getConnectTimeout() {

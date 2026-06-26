@@ -5,16 +5,29 @@
 <mapper namespace="com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper">
 
     <update id="updateInventoryRecord">
-        UPDATE admin_mall_inventory_record
+        UPDATE admin_mall_inventory_record i
            SET stock = #{stock},
                total_stock = GREATEST(total_stock, #{stock}),
                updated_at = CURRENT_TIMESTAMP,
                version = version + 1
-         WHERE deleted = FALSE
-           AND stock &lt;&gt; #{stock}
+         WHERE i.deleted = FALSE
+           AND i.stock &lt;&gt; #{stock}
            AND (
-               (#{inventoryId} &lt;&gt; '' AND inventory_id = #{inventoryId})
-               OR (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND spu_id = #{spuId} AND sku_id = #{skuId})
+               (#{inventoryId} &lt;&gt; '' AND i.inventory_id = #{inventoryId})
+               OR (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND i.spu_id = #{spuId} AND i.sku_id = #{skuId})
+               OR (#{productCode} &lt;&gt; '' AND EXISTS (
+                   SELECT 1 FROM admin_mall_product p
+                    WHERE p.deleted = FALSE
+                      AND p.product_code = #{productCode}
+                      AND p.spu_id = i.spu_id
+               ))
+               OR (#{barcode} &lt;&gt; '' AND EXISTS (
+                   SELECT 1 FROM admin_mall_sku s
+                    WHERE s.deleted = FALSE
+                      AND s.barcode = #{barcode}
+                      AND s.spu_id = i.spu_id
+                      AND s.sku_id = i.sku_id
+               ))
            )
     </update>
 
@@ -79,5 +92,15 @@
            AND room_type_id = #{roomTypeId}
            AND rate_plan_id = #{ratePlanId}
            AND inventory_date = #{inventoryDate}
+    </select>
+
+    <select id="listShendaMallGoodsCodes" resultType="java.lang.String">
+        SELECT goods_code
+          FROM admin_shenda_goods_master
+         WHERE deleted = FALSE
+           AND business_scene = 'MALL'
+           AND goods_code &lt;&gt; ''
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit}
     </select>
 </mapper>

@@ -196,14 +196,15 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 库存同步 | POST | `/api/xxl-job/shenda/mall-inventory/sync` | query `methodName?` | `ShendaMallInventorySyncResult` | 手动触发深大商城商品库存同步；默认方法名 `MALL_GOODS_STOCK_QUERY`，仅更新本地已匹配商品的库存字段 |
+| 库存同步 | POST | `/api/xxl-job/shenda/mall-inventory/sync` | query `methodName?` | `ShendaMallInventorySyncResult` | 手动触发深大商城商品库存同步；默认调用申达真实 METHOD `getStorageCountInfo`，旧 `MALL_GOODS_STOCK_QUERY` 会兼容映射；酒店房态默认禁用 |
 
 同步规则：
 
 - 生产调度建议每天凌晨触发，接口也可手动调用做 UAT 验证。
 - 只更新库存字段，不覆盖商品标题、图片、价格、上下架、渠道和运营配置。
+- 手工参数支持 `mall=getStorageCountInfo,storage=001041,hotel=disabled`；不传时使用 `shenda.inventory-sync.*` 配置。
 - 仅匹配本地已存在商品或库存行；无法匹配的深大商品计入 `skippedCount`，不自动创建商品。
-- 返回 `methodName/fetchedCount/matchedCount/updatedCount/skippedCount`，前端或运维可用于判断本次同步效果。
+- 返回商城/酒店各自的 methodName、fetchedCount、matchedCount、updatedCount、skippedCount，前端或运维可用于判断本次同步效果。
 
 ### 账号权限管理
 

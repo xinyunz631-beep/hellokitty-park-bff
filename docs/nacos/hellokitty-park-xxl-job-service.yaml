@@ -8,8 +8,13 @@ shenda:
     # Cron = 0 30 0 * * ?
     # 用 thirdparty-service 调深大基础数据 METHOD，thirdparty_api_call_log 会记录最终 URL（含主机和端口）。
     thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
-    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:MALL_GOODS_STOCK_QUERY}
-    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:HOTEL_ROOM_STOCK_QUERY}
+    # 深大真实 METHOD：仓库库存为 getStorageCountInfo，旧 MALL_GOODS_STOCK_QUERY 仅作兼容别名。
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:getStorageCountInfo}
+    # 当前申达资料未提供 HOTEL_ROOM_STOCK_QUERY 对应 METHOD，默认禁用酒店房态同步。
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:disabled}
+    storage-code: ${SHENDA_MALL_INVENTORY_STORAGE_CODE:${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}}
+    location-code: ${SHENDA_MALL_INVENTORY_LOCATION_CODE:${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}}
+    goods-code-limit: ${SHENDA_MALL_INVENTORY_GOODS_CODE_LIMIT:500}
     connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
     read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
 

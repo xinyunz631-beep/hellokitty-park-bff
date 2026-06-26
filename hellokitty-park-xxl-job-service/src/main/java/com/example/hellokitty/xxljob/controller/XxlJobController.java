@@ -58,10 +58,10 @@ public class XxlJobController {
      * 手动触发深大商城/酒店库存同步。
      *
      * <p>methodName 为空时使用配置 shenda.inventory-sync.mall-method-name/hotel-method-name。
-     * 也支持 mall=METHOD_A,hotel=METHOD_B。</p>
+     * 也支持 mall=getStorageCountInfo,storage=001041,hotel=disabled。</p>
      */
     @PostMapping("/shenda/mall-inventory/sync")
-    @Operation(summary = "手动同步深大商城/酒店库存", description = "从深大 METHOD 拉取商城商品和酒店房态库存，只按增量更新本地库存字段。")
+    @Operation(summary = "手动同步深大商城/酒店库存", description = "从深大真实 METHOD 拉取商城商品库存，旧 MALL_GOODS_STOCK_QUERY 会兼容映射为 getStorageCountInfo；酒店房态默认禁用。")
     public ApiResponse<ShendaMallInventorySyncResult> syncShendaMallInventory(
             @RequestParam(required = false) String methodName
     ) {

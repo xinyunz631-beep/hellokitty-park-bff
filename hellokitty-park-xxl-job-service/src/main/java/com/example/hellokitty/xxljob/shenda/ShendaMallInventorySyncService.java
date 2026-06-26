@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 深大商城商品和酒店房态库存同步业务。
@@ -30,6 +31,20 @@ public class ShendaMallInventorySyncService {
 
     private static final TypeReference<List<Map<String, Object>>> LIST_MAP_TYPE = new TypeReference<>() {
     };
+
+    private static final String LEGACY_MALL_STOCK_METHOD = "MALL_GOODS_STOCK_QUERY";
+
+    private static final String LEGACY_HOTEL_STOCK_METHOD = "HOTEL_ROOM_STOCK_QUERY";
+
+    private static final String STORAGE_COUNT_METHOD = "getStorageCountInfo";
+
+    private static final String DISABLED_METHOD = "disabled";
+
+    private static final Set<String> GOODS_CODE_METHODS = Set.of(
+            "getJxcGoodsInfoByGoodsCode",
+            "getLocationGoodsSellPrice",
+            "getAllGoodsSellPrice"
+    );
 
     private final ShendaMallInventorySyncProperties properties;
 
@@ -54,7 +69,7 @@ public class ShendaMallInventorySyncService {
     @Transactional
     public ShendaMallInventorySyncResult syncByJobParam(String jobParam) {
         SyncMethods methods = resolveMethods(jobParam);
-        SyncStats mallStats = syncMall(methods.mallMethodName());
+        SyncStats mallStats = syncMall(methods.mallMethodName(), methods.storageCode(), methods.locationCode());
         SyncStats hotelStats = syncHotel(methods.hotelMethodName());
         ShendaMallInventorySyncResult result = new ShendaMallInventorySyncResult(
                 methods.mallMethodName(),
@@ -72,12 +87,11 @@ public class ShendaMallInventorySyncService {
         return result;
     }
 
-    private SyncStats syncMall(String methodName) {
+    private SyncStats syncMall(String methodName, String storageCode, String locationCode) {
         if (disabledMethod(methodName)) {
             return SyncStats.empty();
         }
-        Map<String, Object> fields = client.callMethod(methodName, Map.of());
-        List<ShendaMallInventoryItem> items = extractMallItems(fields);
+        List<ShendaMallInventoryItem> items = mallItems(methodName, storageCode, locationCode);
         int matchedCount = 0;
         int updatedCount = 0;
         int skippedCount = 0;
@@ -101,7 +115,7 @@ public class ShendaMallInventorySyncService {
         if (disabledMethod(methodName)) {
             return SyncStats.empty();
         }
-        Map<String, Object> fields = client.callMethod(methodName, Map.of());
+        Map<String, Object> fields = successfulFields(methodName, client.callMethod(methodName, Map.of()));
         List<ShendaMallInventoryItem> items = extractHotelItems(fields);
         int matchedCount = 0;
         int updatedCount = 0;
@@ -130,22 +144,42 @@ public class ShendaMallInventorySyncService {
     }
 
     private int updateStockIfChanged(ShendaMallInventoryItem item) {
-        int updated = mapper.updateInventoryRecord(
+        int inventoryUpdated = mapper.updateInventoryRecord(
                 text(item.inventoryId()),
-                text(item.spuId()),
-                text(item.skuId()),
-                item.stock()
-        );
-        if (updated > 0) {
-            return updated;
-        }
-        return mapper.updateSkuStock(
                 text(item.spuId()),
                 text(item.skuId()),
                 text(item.productCode()),
                 text(item.barcode()),
                 item.stock()
         );
+        int skuUpdated = mapper.updateSkuStock(
+                text(item.spuId()),
+                text(item.skuId()),
+                text(item.productCode()),
+                text(item.barcode()),
+                item.stock()
+        );
+        return Math.max(inventoryUpdated, skuUpdated);
+    }
+
+    private List<ShendaMallInventoryItem> mallItems(String methodName, String storageCode, String locationCode) {
+        if (GOODS_CODE_METHODS.contains(methodName)) {
+            List<String> goodsCodes = mapper.listShendaMallGoodsCodes(Math.max(1, properties.getGoodsCodeLimit()));
+            List<ShendaMallInventoryItem> items = new ArrayList<>();
+            for (String goodsCode : goodsCodes) {
+                Map<String, Object> fields = successfulFields(
+                        methodName,
+                        client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, goodsCode))
+                );
+                items.addAll(extractMallItems(fields));
+            }
+            return items;
+        }
+        Map<String, Object> fields = successfulFields(
+                methodName,
+                client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, ""))
+        );
+        return extractMallItems(fields);
     }
 
     private boolean matchesLocalItem(ShendaMallInventoryItem item) {
@@ -175,17 +209,31 @@ public class ShendaMallInventorySyncService {
     }
 
     private List<ShendaMallInventoryItem> extractMallItems(Map<String, Object> fields) {
-        Object payload = firstValue(fields, "data", "rows", "list", "items", "OUTPARAMS", "outParams");
+        Object payload = firstValue(fields, "DATA", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
         List<Map<String, Object>> rows = normalizeRows(payload);
         List<ShendaMallInventoryItem> items = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            int stock = nonNegativeInt(firstValue(row, "stock", "qty", "quantity", "inventory", "kcsl", "KCSL"));
+            Object stockValue = firstValue(
+                    row,
+                    "stock",
+                    "qty",
+                    "quantity",
+                    "inventory",
+                    "kcsl",
+                    "KCSL",
+                    "leftCount",
+                    "LEFTCOUNT"
+            );
+            if (stockValue == null) {
+                continue;
+            }
+            int stock = nonNegativeInt(stockValue);
             items.add(new ShendaMallInventoryItem(
                     text(firstValue(row, "inventoryId", "inventory_id", "storeSkuId")),
                     text(firstValue(row, "spuId", "spu_id", "productId", "goodsId")),
                     text(firstValue(row, "skuId", "sku_id", "skuCode", "skuNo")),
-                    text(firstValue(row, "productCode", "goodsCode", "itemCode", "barcode")),
-                    text(firstValue(row, "barcode", "barCode", "goodsBarcode")),
+                    text(firstValue(row, "productCode", "goodsCode", "GOODSCODE", "itemCode", "barcode")),
+                    text(firstValue(row, "barcode", "barCode", "goodsBarcode", "BARCODE")),
                     "",
                     "",
                     "",
@@ -197,11 +245,11 @@ public class ShendaMallInventorySyncService {
     }
 
     private List<ShendaMallInventoryItem> extractHotelItems(Map<String, Object> fields) {
-        Object payload = firstValue(fields, "hotelData", "hotelRows", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
+        Object payload = firstValue(fields, "hotelData", "hotelRows", "DATA", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
         List<Map<String, Object>> rows = normalizeRows(payload);
         List<ShendaMallInventoryItem> items = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            String inventoryNo = text(firstValue(row, "inventoryNo", "inventory_no"));
+            String inventoryNo = text(firstValue(row, "inventoryNo", "inventory_no", "INVENTORYNO"));
             String[] inventoryParts = inventoryNo.split("~");
             int availableStock = nonNegativeInt(firstValue(
                     row,
@@ -212,7 +260,9 @@ public class ShendaMallInventorySyncService {
                     "quantity",
                     "inventory",
                     "kcsl",
-                    "KCSL"
+                    "KCSL",
+                    "leftCount",
+                    "LEFTCOUNT"
             ));
             items.add(new ShendaMallInventoryItem(
                     "",
@@ -253,7 +303,24 @@ public class ShendaMallInventorySyncService {
             return rows;
         }
         if (payload instanceof Map<?, ?> map) {
-            return normalizeRows(firstValue(toStringMap(map), "data", "rows", "list", "items"));
+            Map<String, Object> stringMap = toStringMap(map);
+            Object nestedPayload = firstValue(
+                    stringMap,
+                    "DATA",
+                    "data",
+                    "ROWS",
+                    "rows",
+                    "LIST",
+                    "list",
+                    "ITEMS",
+                    "items",
+                    "OUTPARAMS",
+                    "outParams"
+            );
+            if (nestedPayload != null && nestedPayload != payload) {
+                return normalizeRows(nestedPayload);
+            }
+            return List.of(stringMap);
         }
         if (payload instanceof String text && StringUtils.hasText(text)) {
             try {
@@ -263,6 +330,48 @@ public class ShendaMallInventorySyncService {
             }
         }
         return List.of();
+    }
+
+    private Map<String, Object> mallMethodParams(
+            String methodName,
+            String storageCode,
+            String locationCode,
+            String goodsCode
+    ) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (STORAGE_COUNT_METHOD.equals(methodName)) {
+            params.put("v_sStorageCode", requireText(storageCode, "深大仓库库存同步缺少 storageCode"));
+        }
+        if ("getLocationGoodsInfo".equals(methodName)
+                || "getLocationGoodsSellPrice".equals(methodName)
+                || "getAllGoodsSellPrice".equals(methodName)) {
+            params.put("v_sLocationCode", requireText(locationCode, "深大门店商品同步缺少 locationCode"));
+        }
+        if (GOODS_CODE_METHODS.contains(methodName)) {
+            params.put("v_sGoodsCode", requireText(goodsCode, "深大按商品编码查询缺少 goodsCode"));
+        }
+        return params;
+    }
+
+    private Map<String, Object> successfulFields(String methodName, Map<String, Object> fields) {
+        if (fields == null) {
+            throw new BizException("XXL_SHENDA_METHOD_FAILED", "深大 METHOD 无响应");
+        }
+        String success = text(firstValue(fields, "SUCCESS", "success"));
+        Object dataPayload = firstValue(fields, "DATA", "data");
+        Map<String, Object> dataFields = dataPayload instanceof Map<?, ?> map ? toStringMap(map) : Map.of();
+        String ret = text(firstValue(dataFields, "v_sRet", "V_SRET", "v_sret"));
+        if (isFalse(success) || isFalse(ret)) {
+            throw new BizException(
+                    "XXL_SHENDA_METHOD_FAILED",
+                    firstNonBlank(
+                            text(firstValue(fields, "MESSAGE", "message", "v_sMsg", "V_SMSG")),
+                            text(firstValue(dataFields, "v_sMsg", "V_SMSG", "message", "MESSAGE")),
+                            "深大 METHOD 调用失败：" + methodName
+                    )
+            );
+        }
+        return fields;
     }
 
     private Map<String, Object> toStringMap(Map<?, ?> map) {
@@ -339,6 +448,18 @@ public class ShendaMallInventorySyncService {
         return "";
     }
 
+    private String requireText(String value, String message) {
+        String text = text(value);
+        if (!StringUtils.hasText(text)) {
+            throw new BizException("XXL_SHENDA_INVENTORY_PARAM_MISSING", message);
+        }
+        return text;
+    }
+
+    private boolean isFalse(String value) {
+        return "false".equalsIgnoreCase(text(value)) || "0".equals(text(value));
+    }
+
     private boolean disabledMethod(String methodName) {
         return !StringUtils.hasText(methodName)
                 || "none".equalsIgnoreCase(methodName.trim())
@@ -348,8 +469,11 @@ public class ShendaMallInventorySyncService {
     private SyncMethods resolveMethods(String jobParam) {
         String mallMethodName = firstNonBlank(properties.getMallMethodName());
         String hotelMethodName = firstNonBlank(properties.getHotelMethodName());
+        String storageCode = firstNonBlank(properties.getStorageCode());
+        String locationCode = firstNonBlank(properties.getLocationCode());
         if (!StringUtils.hasText(jobParam)) {
-            return new SyncMethods(mallMethodName, hotelMethodName);
+            return new SyncMethods(normalizeMallMethod(mallMethodName), normalizeHotelMethod(hotelMethodName),
+                    storageCode, locationCode);
         }
         boolean keyed = false;
         for (String token : jobParam.split("[,;\\n]")) {
@@ -365,15 +489,34 @@ public class ShendaMallInventorySyncService {
                 mallMethodName = value;
             } else if ("hotel".equalsIgnoreCase(key) || "hotelMethodName".equalsIgnoreCase(key)) {
                 hotelMethodName = value;
+            } else if ("storage".equalsIgnoreCase(key) || "storageCode".equalsIgnoreCase(key)) {
+                storageCode = value;
+            } else if ("location".equalsIgnoreCase(key) || "locationCode".equalsIgnoreCase(key)) {
+                locationCode = value;
             }
         }
         if (!keyed && StringUtils.hasText(jobParam)) {
             mallMethodName = jobParam.trim();
         }
-        return new SyncMethods(mallMethodName, hotelMethodName);
+        return new SyncMethods(normalizeMallMethod(mallMethodName), normalizeHotelMethod(hotelMethodName),
+                storageCode, locationCode);
     }
 
-    private record SyncMethods(String mallMethodName, String hotelMethodName) {
+    private String normalizeMallMethod(String methodName) {
+        if (LEGACY_MALL_STOCK_METHOD.equalsIgnoreCase(text(methodName))) {
+            return STORAGE_COUNT_METHOD;
+        }
+        return firstNonBlank(methodName, STORAGE_COUNT_METHOD);
+    }
+
+    private String normalizeHotelMethod(String methodName) {
+        if (LEGACY_HOTEL_STOCK_METHOD.equalsIgnoreCase(text(methodName))) {
+            return DISABLED_METHOD;
+        }
+        return firstNonBlank(methodName, DISABLED_METHOD);
+    }
+
+    private record SyncMethods(String mallMethodName, String hotelMethodName, String storageCode, String locationCode) {
     }
 
     private record SyncStats(int fetchedCount, int matchedCount, int updatedCount, int skippedCount) {
