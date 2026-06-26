@@ -15,19 +15,21 @@
 - 新增 `GET /api/admin-config/export-center/tasks/{taskId}` 查询任务详情。
 - 新增 `POST /api/admin-config/export-center/tasks` 统一创建入口：
   - 会员、营销券、发券失败行、三方券继续复用既有真实业务导出入口。
-  - 订单明细、票务、商城、酒店、审计日志写入新通用任务表 `admin_export_center_task`，同步生成 CSV/XLSX 文件。
-  - 订单财务 `orderFinance` 仍走 `/orders/reconciliation/export` 专项任务表，不进入下载中心列表。
+  - 票务、商城、酒店、审计日志写入新通用任务表 `admin_export_center_task`，同步生成 CSV/XLSX 文件。
+  - 订单明细和订单财务均走 `/orders/reconciliation/export` 专项任务表，不进入下载中心列表。
 - 新增 `POST /api/admin-config/export-center/estimate`，返回 `estimatedCount/largeTask/warnings/sensitiveColumns/allowedColumns`。
 - 新增 `GET /api/admin-config/export-center/options`，返回业务域、导出对象、字段定义、模板和格式。
 - 新增 `GET /api/admin-config/export-center/tasks/{taskId}/file`，用于通用导出任务文件流下载。
 - 订单财务 `POST /api/admin-config/orders/reconciliation/export` 从只创建 queued 任务改为同步生成文件，成功返回 `finished/downloadUrl/filePath`，失败记录 `failed/failureReason`。
 - 新增 `GET /api/admin-config/orders/reconciliation/export-tasks/{taskId}/file` 下载订单财务导出文件。
 
+2026-06-26 后续修正：最新契约 `export-download-backend-required-2026-06-26.md@707fb1fd1f` 已将订单明细也收口到订单中心专项导出。全局导出中心创建或预估 `orderDetail/orderFinance` 时返回 `ADMIN_EXPORT_ORDER_DOMAIN_UNSUPPORTED`；订单明细导出使用 `/api/admin-config/orders/reconciliation/export` 且 `exportType=orders`。
+
 ## 前端影响
 
 - 下载中心页面继续只读 `GET /api/admin-config/export-center/tasks`、详情、下载和重试，不应该显示创建全部导出的入口。
 - 各业务页可调用 `POST /api/admin-config/export-center/tasks` 创建对应导出任务；三方券失败/码清单和发券失败行需要在请求体或 `filters` 内传业务 ID。
-- 订单财务页可继续走专项 `/orders/reconciliation/export`，现在会拿到真实可下载文件。
+- 订单查询当前筛选导出和订单财务页都走专项 `/orders/reconciliation/export`，分别传 `exportType=orders/reconciliation`；不传 `exportType` 时兼容财务对账。
 - 文件有效期为 7 天，过期任务在下载中心派生为 `expired`。
 
 ## 数据库
@@ -46,4 +48,4 @@
   - 登录态 `GET /api/admin-config/export-center/options` 返回 domains/objects/columns/formats。
   - 登录态 `POST /api/admin-config/export-center/estimate` 返回预计数量和字段提示。
   - 创建 `ticketProduct/mallProduct/hotelProfile/operationAudit` 等通用导出任务后，列表可见且 `downloadUrl` 可下载文件。
-  - 创建订单财务导出后，`/orders/reconciliation/export-tasks/{taskId}/download` 返回文件 URL，文件端点返回 CSV/XLSX。
+  - 创建 `exportType=orders/reconciliation` 订单中心导出后，`/orders/reconciliation/export-tasks/{taskId}/download` 返回文件 URL，文件端点返回 CSV/XLSX。

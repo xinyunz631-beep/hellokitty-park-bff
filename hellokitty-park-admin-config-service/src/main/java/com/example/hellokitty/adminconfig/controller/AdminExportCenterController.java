@@ -37,7 +37,7 @@ public class AdminExportCenterController {
     }
 
     @GetMapping("/tasks")
-    @Operation(summary = "分页查询导出下载任务", description = "聚合会员、营销和三方券导出任务；订单财务导出不进入该中心。")
+    @Operation(summary = "分页查询导出下载任务", description = "聚合非订单导出任务；订单明细和订单财务导出不进入该中心。")
     public ApiResponse<PageResult<Map<String, Object>>> tasks(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String bizDomain,
@@ -69,7 +69,7 @@ public class AdminExportCenterController {
     }
 
     @PostMapping("/tasks")
-    @Operation(summary = "创建导出任务", description = "业务页通过统一入口创建导出任务；下载中心页面只读取任务，不创建任务。")
+    @Operation(summary = "创建导出任务", description = "非订单业务页通过统一入口创建导出任务；订单对象需使用订单中心专项导出。")
     public ApiResponse<Map<String, Object>> createTask(
             @AuthenticationPrincipal AdminConsoleUser user,
             @RequestBody(required = false) Map<String, Object> request
@@ -103,7 +103,7 @@ public class AdminExportCenterController {
     }
 
     @PostMapping("/estimate")
-    @Operation(summary = "预估导出任务", description = "创建任务前返回预计数量、敏感字段和风险提示，不落库。")
+    @Operation(summary = "预估导出任务", description = "非订单导出创建前返回预计数量、敏感字段和风险提示，不落库。")
     public ApiResponse<Map<String, Object>> estimate(
             @AuthenticationPrincipal AdminConsoleUser user,
             @RequestBody(required = false) Map<String, Object> request

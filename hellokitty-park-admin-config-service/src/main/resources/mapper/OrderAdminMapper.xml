@@ -1894,7 +1894,7 @@
         ) VALUES (
             #{taskId},
             #{taskName},
-            'reconciliation',
+            #{exportType},
             #{exportFormat},
             #{status},
             #{timeRangeStartAt},

@@ -190,7 +190,7 @@ public class AdminExportCenterRepository {
                 now
         );
         try {
-            Path filePath = writeExportFile(taskId, taskName, exportFormat, task.rows());
+            Path filePath = writeExportFile(taskId, taskName, exportFormat, task.exportObject(), task.columnsSnapshot(), task.rows());
             String downloadUrl = "/api/admin-config/export-center/tasks/" + taskId + "/file";
             adminExportCenterMapper.completeGenericTask(
                     taskId,
@@ -308,11 +308,19 @@ public class AdminExportCenterRepository {
         return data;
     }
 
-    private Path writeExportFile(String taskId, String taskName, String exportFormat, List<Map<String, Object>> rows) {
+    private Path writeExportFile(
+            String taskId,
+            String taskName,
+            String exportFormat,
+            String exportObject,
+            Object columnsSnapshot,
+            List<Map<String, Object>> rows
+    ) {
         Path filePath = EXPORT_ROOT.resolve(taskId + "." + exportFormat);
         try {
             Files.createDirectories(EXPORT_ROOT);
-            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, rows) : csvBytes(rows);
+            List<String> headers = exportHeaders(exportObject, columnsSnapshot);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
             Files.write(filePath, content, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             return filePath;
         } catch (IOException exception) {
@@ -320,8 +328,7 @@ public class AdminExportCenterRepository {
         }
     }
 
-    private byte[] csvBytes(List<Map<String, Object>> rows) {
-        List<String> headers = exportHeaders(rows);
+    private byte[] csvBytes(List<String> headers, List<Map<String, Object>> rows) {
         StringBuilder builder = new StringBuilder();
         builder.append('\uFEFF');
         builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
@@ -333,10 +340,9 @@ public class AdminExportCenterRepository {
         return builder.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] xlsxBytes(String taskName, List<Map<String, Object>> rows) throws IOException {
+    private byte[] xlsxBytes(String taskName, List<String> headers, List<Map<String, Object>> rows) throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(safeSheetName(taskName));
-            List<String> headers = exportHeaders(rows);
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.size(); i++) {
                 headerRow.createCell(i).setCellValue(headers.get(i));
@@ -353,11 +359,44 @@ public class AdminExportCenterRepository {
         }
     }
 
-    private List<String> exportHeaders(List<Map<String, Object>> rows) {
-        if (rows.isEmpty()) {
-            return List.of("empty");
+    private List<String> exportHeaders(String exportObject, Object columnsSnapshot) {
+        List<String> selected = columnKeys(columnsSnapshot);
+        if (!selected.isEmpty()) {
+            return selected;
         }
-        return new ArrayList<>(rows.get(0).keySet());
+        List<String> defaults = columns(exportObject).stream()
+                .map(column -> String.valueOf(column.get("key")))
+                .toList();
+        return defaults.isEmpty() ? List.of("empty") : defaults;
+    }
+
+    private List<String> columnKeys(Object columnsSnapshot) {
+        if (!(columnsSnapshot instanceof List<?> values)) {
+            return List.of();
+        }
+        List<String> keys = new ArrayList<>();
+        for (Object value : values) {
+            if (value instanceof Map<?, ?> map) {
+                String key = firstText(map.get("key"), map.get("dataIndex"), map.get("value"));
+                if (StringUtils.hasText(key)) {
+                    keys.add(key.trim());
+                }
+                continue;
+            }
+            if (value != null && StringUtils.hasText(String.valueOf(value))) {
+                keys.add(String.valueOf(value).trim());
+            }
+        }
+        return keys;
+    }
+
+    private String firstText(Object... values) {
+        for (Object value : values) {
+            if (value != null && StringUtils.hasText(String.valueOf(value))) {
+                return String.valueOf(value);
+            }
+        }
+        return null;
     }
 
     private String exportValue(Object value) {
@@ -429,17 +468,17 @@ public class AdminExportCenterRepository {
                 exportObject("thirdPartyCoupon", "thirdPartyCouponCode", "三方券码清单", true),
                 exportObject("order", "orderDetail", "订单明细", false),
                 exportObject("order", "orderFinance", "订单对账", false),
-                exportObject("ticket", "ticketProduct", "票务商品", false),
-                exportObject("ticket", "ticketInventory", "票务库存", false),
-                exportObject("ticket", "ticketInstance", "票码实例", false),
-                exportObject("ticket", "ticketVerification", "票务核销", false),
-                exportObject("ticket", "ticketAudit", "票务审核", false),
-                exportObject("mall", "mallProduct", "商城商品", false),
-                exportObject("mall", "mallInventory", "商城库存", false),
-                exportObject("hotel", "hotelProfile", "酒店资料", false),
-                exportObject("hotel", "hotelRoomInventory", "酒店房态库存", false),
-                exportObject("audit", "operationAudit", "操作审计日志", false),
-                exportObject("audit", "loginLog", "登录日志", false)
+                exportObject("ticket", "ticketProduct", "票务商品", true),
+                exportObject("ticket", "ticketInventory", "票务库存", true),
+                exportObject("ticket", "ticketInstance", "票码实例", true),
+                exportObject("ticket", "ticketVerification", "票务核销", true),
+                exportObject("ticket", "ticketAudit", "票务审核", true),
+                exportObject("mall", "mallProduct", "商城商品", true),
+                exportObject("mall", "mallInventory", "商城库存", true),
+                exportObject("hotel", "hotelProfile", "酒店资料", true),
+                exportObject("hotel", "hotelRoomInventory", "酒店房态库存", true),
+                exportObject("audit", "operationAudit", "操作审计日志", true),
+                exportObject("audit", "loginLog", "登录日志", true)
         );
     }
 
