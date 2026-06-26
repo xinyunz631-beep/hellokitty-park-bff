@@ -22,6 +22,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketVerifica
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TimelineEventRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -122,15 +123,19 @@ public class OrderAdminRepository {
 
     private final AdminOrderClient orderClient;
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher;
+
     private final ObjectMapper objectMapper;
 
     public OrderAdminRepository(
             OrderAdminMapper orderAdminMapper,
             AdminOrderClient orderClient,
+            AdminExportTaskDispatcher exportTaskDispatcher,
             ObjectMapper objectMapper
     ) {
         this.orderAdminMapper = orderAdminMapper;
         this.orderClient = orderClient;
+        this.exportTaskDispatcher = exportTaskDispatcher;
         this.objectMapper = objectMapper;
     }
 
@@ -1002,7 +1007,7 @@ public class OrderAdminRepository {
                 taskName,
                 exportType,
                 exportFormat,
-                "processing",
+                "queued",
                 timeWindow.startAt(),
                 timeWindow.endAt(),
                 operator,
@@ -1012,7 +1017,49 @@ public class OrderAdminRepository {
                 writeJson(columns),
                 now
         );
+        exportTaskDispatcher.dispatchAfterCommit(taskId, () -> runReconciliationExportTask(
+                taskId,
+                taskName,
+                exportType,
+                exportFormat,
+                filters,
+                timeWindow,
+                businessType,
+                channel,
+                orderStatus,
+                paymentStatus,
+                refundStatus,
+                reconciliationStatus,
+                columns,
+                operator
+        ));
+        ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
+        Map<String, Object> view = toExportTask(row == null
+                ? new ReconciliationExportTaskRow(taskId, taskName, exportType, exportFormat, "queued",
+                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, null, now, null)
+                : row);
+        view.put("exportTaskNo", taskId);
+        return view;
+    }
+
+    private void runReconciliationExportTask(
+            String taskId,
+            String taskName,
+            String exportType,
+            String exportFormat,
+            Map<String, Object> filters,
+            TimeWindow timeWindow,
+            String businessType,
+            String channel,
+            String orderStatus,
+            String paymentStatus,
+            String refundStatus,
+            String reconciliationStatus,
+            Object columns,
+            String operator
+    ) {
         try {
+            orderAdminMapper.startReconciliationExportTask(taskId, operator, OffsetDateTime.now(DEFAULT_ZONE));
             List<Map<String, Object>> rows = "orders".equals(exportType)
                     ? orderAdminMapper.findOrders(
                             trimToNull(text(filters.get("keyword"))),
@@ -1044,6 +1091,7 @@ public class OrderAdminRepository {
                     .toList();
             Path filePath = writeExportFile(taskId, taskName, exportFormat, rows,
                     exportHeaders(exportType, columns));
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "finished",
@@ -1055,24 +1103,18 @@ public class OrderAdminRepository {
                     now.plusDays(7)
             );
         } catch (RuntimeException exception) {
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
             orderAdminMapper.completeReconciliationExportTask(
                     taskId,
                     "failed",
                     null,
                     null,
-                    exception.getMessage(),
+                    firstText(exception.getMessage(), exception.getClass().getSimpleName()),
                     operator,
                     now,
                     now.plusDays(1)
             );
         }
-        ReconciliationExportTaskRow row = orderAdminMapper.findReconciliationExportTaskByIdentity(taskId);
-        Map<String, Object> view = toExportTask(row == null
-                ? new ReconciliationExportTaskRow(taskId, taskName, exportType, exportFormat, "failed",
-                timeWindow.startAt(), timeWindow.endAt(), operator, null, null, "导出任务未返回", now, null)
-                : row);
-        view.put("exportTaskNo", taskId);
-        return view;
     }
 
     public PageResult<Map<String, Object>> reconciliationExportTasks(

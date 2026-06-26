@@ -5,6 +5,7 @@ import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.BatchRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
@@ -39,12 +40,14 @@ class ThirdPartyCouponAdminRepositoryTest {
 
     private final AdminFileStorageService fileStorageService = mock(AdminFileStorageService.class);
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
+
     private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final ThirdPartyCouponAdminRepository repository =
-            new ThirdPartyCouponAdminRepository(mapper, objectMapper, fileStorageService, exportStorage);
+            new ThirdPartyCouponAdminRepository(mapper, objectMapper, fileStorageService, exportTaskDispatcher, exportStorage);
 
     @Test
     void createBatchImportsProvidedCodesAndRecordsFailures() {
@@ -132,7 +135,7 @@ class ThirdPartyCouponAdminRepositoryTest {
     }
 
     @Test
-    void exportFailuresWritesCsvAndExportTask() {
+    void exportFailuresCreatesQueuedExportTask() {
         OffsetDateTime now = OffsetDateTime.now();
         when(mapper.findUploadRecordByIdentity("upload_1")).thenReturn(new UploadRecordRow(
                 "upload_1",
@@ -151,18 +154,14 @@ class ThirdPartyCouponAdminRepositoryTest {
                 now,
                 now
         ));
-        when(exportStorage.writeCsv(eq("third-party-coupon-failures-upload_1"), anyString()))
-                .thenReturn(new StoredExport("exports/failures.csv", "/tmp/failures.csv", "https://example.test/failures.csv"));
         when(mapper.insertExportTask(anyString(), eq("failures"), eq("batch_1"), eq("upload_1"),
-                eq("csv"), eq("finished"), anyString(), anyString(), anyString(), anyString(), anyString(), any())).thenReturn(1);
+                eq("csv"), eq("queued"), any(), any(), anyString(), anyString(), anyString(), any())).thenReturn(1);
 
         Map<String, Object> response = repository.exportFailures("upload_1", Map.of("operator", "tester"));
 
-        ArgumentCaptor<String> csv = ArgumentCaptor.forClass(String.class);
-        verify(exportStorage).writeCsv(eq("third-party-coupon-failures-upload_1"), csv.capture());
-        assertThat(csv.getValue()).contains("rowNo,couponCode,failureCode,failureReason,errorMessage,canRetry,rawData")
-                .contains("券码不能为空");
-        assertThat(response.get("downloadUrl")).isEqualTo("https://example.test/failures.csv");
+        assertThat(response.get("status")).isEqualTo("queued");
+        assertThat(response.get("downloadUrl")).isNull();
+        verify(exportTaskDispatcher).dispatchAfterCommit(anyString(), any());
     }
 
     @Test

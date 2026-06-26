@@ -9,6 +9,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -36,9 +37,12 @@ class OrderAdminRepositoryTest {
 
     private final AdminOrderClient orderClient = mock(AdminOrderClient.class);
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
+
     private final OrderAdminRepository repository = new OrderAdminRepository(
             mapper,
             orderClient,
+            exportTaskDispatcher,
             new ObjectMapper()
     );
 
@@ -348,7 +352,7 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 eq("reconciliation"),
                 eq("xlsx"),
-                eq("processing"),
+                eq("queued"),
                 startCaptor.capture(),
                 endCaptor.capture(),
                 eq("财务A"),
@@ -389,7 +393,7 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 eq("orders"),
                 eq("csv"),
-                eq("processing"),
+                eq("queued"),
                 any(),
                 any(),
                 eq("订单运营"),

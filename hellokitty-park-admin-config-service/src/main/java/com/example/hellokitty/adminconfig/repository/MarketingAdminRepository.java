@@ -11,6 +11,7 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingR
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCouponAssetRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.NewUserGiftRecordRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
@@ -95,6 +96,8 @@ public class MarketingAdminRepository {
 
     private static final int SMALL_SYNC_LIMIT = 500;
 
+    private static final int MAX_EXPORT_ROWS = 50_000;
+
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
 
     private static final Set<String> SYNC_ISSUE_MODES = Set.of("SINGLE", "IMPORT", "SEGMENT", "TARGETED");
@@ -109,15 +112,19 @@ public class MarketingAdminRepository {
 
     private final ObjectMapper objectMapper;
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher;
+
     private final AdminThirdPartyCouponExportStorage exportStorage;
 
     public MarketingAdminRepository(
             MarketingAdminMapper marketingAdminMapper,
             ObjectMapper objectMapper,
+            AdminExportTaskDispatcher exportTaskDispatcher,
             AdminThirdPartyCouponExportStorage exportStorage
     ) {
         this.marketingAdminMapper = marketingAdminMapper;
         this.objectMapper = objectMapper;
+        this.exportTaskDispatcher = exportTaskDispatcher;
         this.exportStorage = exportStorage;
     }
 
@@ -413,42 +420,37 @@ public class MarketingAdminRepository {
     public MarketingAdminRecords.MarketingRecord createIssueTaskFailureExport(String identity, Map<String, Object> payload) {
         MarketingRow row = resolve(RecordType.ISSUE_TASK, identity);
         Map<String, Object> safePayload = mutablePayload(payload);
-        PageResult<MarketingAdminRecords.MarketingRecord> failures = issueTaskFailures(
-                row.recordId(),
-                Map.of("page", "1", "pageSize", "200")
-        );
         OffsetDateTime now = OffsetDateTime.now();
         Map<String, Object> record = new LinkedHashMap<>();
         String exportId = "issue_failure_export_" + UUID.randomUUID().toString().replace("-", "");
-        StoredExport storedExport = exportStorage.writeCsv(
-                "issue-task-failures-" + row.recordId(),
-                issueTaskFailuresCsv(failures.list())
-        );
+        String operator = normalizeOperator(text(safePayload.get("operator")));
+        long total = issueTaskFailures(row.recordId(), Map.of("page", "1", "pageSize", "1")).total();
         record.put("exportId", exportId);
         record.put("exportTaskId", exportId);
-        record.put("taskId", row.recordId());
+        record.put("taskId", exportId);
         record.put("exportObject", "issueTaskFailures");
-        record.put("status", "completed");
-        record.put("totalCount", failures.total());
-        record.put("failureCount", failures.total());
-        record.put("downloadUrl", storedExport.downloadUrl());
-        record.put("filePath", storedExport.filePath());
-        record.put("objectKey", storedExport.objectKey());
+        record.put("status", "queued");
+        record.put("taskStatus", "queued");
+        record.put("totalCount", total);
+        record.put("failureCount", total);
+        record.put("downloadUrl", null);
+        record.put("filePath", null);
         record.put("fileName", "issue-task-failures-" + row.recordId() + ".csv");
         record.put("filtersSnapshot", safePayload);
         record.put("createdAt", formatTime(now));
-        record.put("finishedAt", formatTime(now));
-        String operator = normalizeOperator(text(safePayload.get("operator")));
         marketingAdminMapper.insertIssueFailureExportTask(
                 exportId,
                 "发券失败行导出-" + row.recordId(),
-                failures.total(),
+                "queued",
+                total,
                 writeCrmJson(safePayload),
+                "[]",
                 operator,
-                storedExport.downloadUrl(),
-                storedExport.filePath(),
+                null,
+                null,
                 now
         );
+        exportTaskDispatcher.dispatchAfterCommit(exportId, () -> runIssueFailureExportTask(exportId, row.recordId(), safePayload, operator));
         marketingAdminMapper.insertIssueFlowLog(
                 newFlowNo(),
                 row.recordId(),
@@ -462,6 +464,34 @@ public class MarketingAdminRepository {
                 now
         );
         return new MarketingAdminRecords.MarketingRecord(record);
+    }
+
+    private void runIssueFailureExportTask(String exportId, String issueTaskId, Map<String, Object> payload, String operator) {
+        try {
+            marketingAdminMapper.startCouponExportTask(exportId, operator, OffsetDateTime.now(DEFAULT_ZONE));
+            PageResult<MarketingAdminRecords.MarketingRecord> failures = issueTaskFailures(
+                    issueTaskId,
+                    Map.of("page", "1", "pageSize", String.valueOf(MAX_EXPORT_ROWS))
+            );
+            StoredExport storedExport = exportStorage.writeCsv(
+                    "issue-task-failures-" + issueTaskId,
+                    issueTaskFailuresCsv(failures.list())
+            );
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+            marketingAdminMapper.completeCouponExportTask(
+                    exportId,
+                    "finished",
+                    failures.total(),
+                    storedExport.downloadUrl(),
+                    storedExport.filePath(),
+                    null,
+                    operator,
+                    now,
+                    now.plusDays(7)
+            );
+        } catch (RuntimeException exception) {
+            failCouponExportTask(exportId, operator, exception);
+        }
     }
 
     public MarketingAdminRecords.MarketingRecord retryIssueTaskFailures(String identity, Map<String, Object> payload) {
@@ -660,6 +690,13 @@ public class MarketingAdminRepository {
                 operator,
                 now
         );
+        exportTaskDispatcher.dispatchAfterCommit(taskId, () -> runCouponInstanceExportTask(
+                taskId,
+                filters,
+                columns,
+                exportFormat,
+                operator
+        ));
         CouponInstanceExportTaskRow row = marketingAdminMapper.findCouponInstanceExportTaskById(taskId);
         return toCouponInstanceExportTask(row == null
                 ? new CouponInstanceExportTaskRow(
@@ -681,6 +718,70 @@ public class MarketingAdminRepository {
                 now
         )
                 : row);
+    }
+
+    private void runCouponInstanceExportTask(
+            String taskId,
+            Map<String, Object> filters,
+            Object columns,
+            String exportFormat,
+            String operator
+    ) {
+        try {
+            marketingAdminMapper.startCouponExportTask(taskId, operator, OffsetDateTime.now(DEFAULT_ZONE));
+            CouponInstanceQuery criteria = couponInstanceQuery(stringQuery(filters));
+            List<MarketingAdminRecords.MarketingRecord> rows = marketingAdminMapper.findCouponInstances(
+                            criteria.status(),
+                            criteria.keyword(),
+                            criteria.memberNo(),
+                            criteria.couponTemplateId(),
+                            criteria.batchId(),
+                            criteria.issueTaskId(),
+                            criteria.source(),
+                            criteria.activityId(),
+                            criteria.packageNo(),
+                            criteria.orderNo(),
+                            criteria.businessType(),
+                            MAX_EXPORT_ROWS,
+                            0
+                    )
+                    .stream()
+                    .map(this::toCouponInstanceRecord)
+                    .toList();
+            StoredExport storedExport = exportStorage.writeCsv(
+                    "coupon-instances-" + taskId,
+                    couponInstanceExportCsv(rows, columns)
+            );
+            OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+            marketingAdminMapper.completeCouponExportTask(
+                    taskId,
+                    "finished",
+                    (long) rows.size(),
+                    storedExport.downloadUrl(),
+                    storedExport.filePath(),
+                    null,
+                    operator,
+                    now,
+                    now.plusDays(7)
+            );
+        } catch (RuntimeException exception) {
+            failCouponExportTask(taskId, operator, exception);
+        }
+    }
+
+    private void failCouponExportTask(String taskId, String operator, RuntimeException exception) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        marketingAdminMapper.completeCouponExportTask(
+                taskId,
+                "failed",
+                null,
+                null,
+                null,
+                firstText(exception.getMessage(), exception.getClass().getSimpleName()),
+                operator,
+                now,
+                now.plusDays(1)
+        );
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> memberCouponAssets(Map<String, String> query) {
@@ -4067,6 +4168,57 @@ public class MarketingAdminRepository {
                     .append(csvCell(text(row.get("packageNos")))).append('\n');
         }
         return csv.toString();
+    }
+
+    private String couponInstanceExportCsv(List<MarketingAdminRecords.MarketingRecord> rows, Object columns) {
+        List<String> headers = exportColumnKeys(columns);
+        if (headers.isEmpty()) {
+            headers = List.of(
+                    "couponNo",
+                    "couponTemplateId",
+                    "couponTemplateName",
+                    "memberNo",
+                    "memberName",
+                    "memberPhone",
+                    "couponStatus",
+                    "businessType",
+                    "source",
+                    "sourceName",
+                    "orderNo",
+                    "claimAt",
+                    "expiredAt",
+                    "updatedAt"
+            );
+        }
+        StringBuilder csv = new StringBuilder();
+        csv.append(String.join(",", headers.stream().map(this::csvCell).toList())).append('\n');
+        for (MarketingAdminRecords.MarketingRecord row : rows) {
+            csv.append(String.join(",", headers.stream()
+                    .map(header -> csvCell(text(row.get(header))))
+                    .toList())).append('\n');
+        }
+        return csv.toString();
+    }
+
+    private List<String> exportColumnKeys(Object columns) {
+        if (!(columns instanceof Collection<?> collection)) {
+            return List.of();
+        }
+        List<String> keys = new ArrayList<>();
+        for (Object item : collection) {
+            if (item instanceof Map<?, ?> map) {
+                String key = firstText(text(map.get("key")), text(map.get("dataIndex")), text(map.get("value")));
+                if (StringUtils.hasText(key)) {
+                    keys.add(key);
+                }
+                continue;
+            }
+            String key = text(item);
+            if (StringUtils.hasText(key)) {
+                keys.add(key);
+            }
+        }
+        return keys;
     }
 
     private String csvCell(String value) {

@@ -207,6 +207,18 @@ public interface ThirdPartyCouponAdminMapper {
 
     ExportTaskRow findExportTaskByIdentity(@Param("exportId") String exportId);
 
+    int startExportTask(@Param("exportId") String exportId, @Param("operator") String operator, @Param("now") OffsetDateTime now);
+
+    int completeExportTask(
+            @Param("exportId") String exportId,
+            @Param("status") String status,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     record TemplateRow(
             String thirdPartyCouponId,
             String couponName,

@@ -15,15 +15,17 @@
 - 新增 `GET /api/admin-config/export-center/tasks/{taskId}` 查询任务详情。
 - 新增 `POST /api/admin-config/export-center/tasks` 统一创建入口：
   - 会员、营销券、发券失败行、三方券继续复用既有真实业务导出入口。
-  - 票务、商城、酒店、审计日志写入新通用任务表 `admin_export_center_task`，同步生成 CSV/XLSX 文件。
+  - 票务、商城、酒店、审计日志写入新通用任务表 `admin_export_center_task`；后续按最新导出契约调整为后台生成 CSV/XLSX 文件。
   - 订单明细和订单财务均走 `/orders/reconciliation/export` 专项任务表，不进入下载中心列表。
 - 新增 `POST /api/admin-config/export-center/estimate`，返回 `estimatedCount/largeTask/warnings/sensitiveColumns/allowedColumns`。
 - 新增 `GET /api/admin-config/export-center/options`，返回业务域、导出对象、字段定义、模板和格式。
 - 新增 `GET /api/admin-config/export-center/tasks/{taskId}/file`，用于通用导出任务文件流下载。
-- 订单财务 `POST /api/admin-config/orders/reconciliation/export` 从只创建 queued 任务改为同步生成文件，成功返回 `finished/downloadUrl/filePath`，失败记录 `failed/failureReason`。
+- 订单财务 `POST /api/admin-config/orders/reconciliation/export` 闭环生成文件；后续按最新导出契约调整为创建时返回 `queued`，后台完成后返回 `finished/downloadUrl/filePath`，失败记录 `failed/failureReason`。
 - 新增 `GET /api/admin-config/orders/reconciliation/export-tasks/{taskId}/file` 下载订单财务导出文件。
 
 2026-06-26 后续修正：最新契约 `export-download-backend-required-2026-06-26.md@707fb1fd1f` 已将订单明细也收口到订单中心专项导出。全局导出中心创建或预估 `orderDetail/orderFinance` 时返回 `ADMIN_EXPORT_ORDER_DOMAIN_UNSUPPORTED`；订单明细导出使用 `/api/admin-config/orders/reconciliation/export` 且 `exportType=orders`。
+
+2026-06-26 后续修正：最新契约要求导出创建接口快速返回 `queued` 并由后台任务生成文件；异步化口径以 `2026-06-26-admin-export-task-async-worker.md` 为准。
 
 ## 前端影响
 

@@ -571,9 +571,36 @@
             #{exportId}, #{exportType}, COALESCE(#{batchId}, ''), COALESCE(#{uploadRecordId}, ''),
             #{exportFormat}, #{status}, #{downloadUrl}, #{filePath},
             CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb), #{operator},
-            #{now}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+            CASE WHEN #{status} IN ('finished', 'failed') THEN #{now} ELSE NULL END,
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
         )
     </insert>
+
+    <update id="startExportTask">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE export_id = #{exportId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
+    <update id="completeExportTask">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = #{status},
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               failure_reason = #{failureReason},
+               finished_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE export_id = #{exportId}
+           AND deleted = FALSE
+    </update>
 
     <select id="findExportTaskByIdentity" resultMap="ExportTaskRowMap">
         SELECT

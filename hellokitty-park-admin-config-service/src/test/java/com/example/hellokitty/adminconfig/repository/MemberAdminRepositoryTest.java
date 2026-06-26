@@ -12,6 +12,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfile
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,8 +38,11 @@ class MemberAdminRepositoryTest {
 
     private final MemberAdminMapper mapper = mock(MemberAdminMapper.class);
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
+
     private final MemberAdminRepository repository = new MemberAdminRepository(
             mapper,
+            exportTaskDispatcher,
             new ObjectMapper()
     );
 
@@ -68,7 +72,7 @@ class MemberAdminRepositoryTest {
                 taskNameCaptor.capture(),
                 eq("profiles"),
                 eq("xlsx"),
-                eq("processing"),
+                eq("queued"),
                 any(OffsetDateTime.class),
                 any(OffsetDateTime.class),
                 eq("客服A"),

@@ -4,6 +4,7 @@ import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
@@ -42,9 +43,16 @@ class MarketingAdminRepositoryTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
+
     private final AdminThirdPartyCouponExportStorage exportStorage = mock(AdminThirdPartyCouponExportStorage.class);
 
-    private final MarketingAdminRepository repository = new MarketingAdminRepository(mapper, objectMapper, exportStorage);
+    private final MarketingAdminRepository repository = new MarketingAdminRepository(
+            mapper,
+            objectMapper,
+            exportTaskDispatcher,
+            exportStorage
+    );
 
     @Test
     void grantPackageCreatesPackageGrantTaskAndMemberCouponInstance() throws Exception {

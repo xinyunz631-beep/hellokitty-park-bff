@@ -1986,6 +1986,19 @@
            AND deleted = FALSE
     </update>
 
+    <update id="startReconciliationExportTask">
+        UPDATE admin_order_export_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               started_at = COALESCE(started_at, #{now}),
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
     <sql id="TicketVerificationBase">
         FROM park_order_fulfillment f
         JOIN park_order o ON o.order_no = f.order_no AND o.deleted = FALSE

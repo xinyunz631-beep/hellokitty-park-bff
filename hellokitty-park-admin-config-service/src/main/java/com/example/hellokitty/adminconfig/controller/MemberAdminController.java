@@ -206,7 +206,7 @@ public class MemberAdminController {
     }
 
     @PostMapping("/profiles/export")
-    @Operation(summary = "创建会员档案导出任务", description = "创建导出任务并同步生成下载文件。")
+    @Operation(summary = "创建会员档案导出任务", description = "创建 queued 导出任务，后台生成下载文件。")
     @RateLimited(resource = "admin-config-http-member-profile-export-create")
     public ApiResponse<Map<String, Object>> createProfileExport(
             @RequestBody(required = false) Map<String, Object> request
@@ -258,7 +258,7 @@ public class MemberAdminController {
     }
 
     @PostMapping("/exports")
-    @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；同步生成 profile/address/code/change/blacklist/asset 文件。")
+    @Operation(summary = "创建会员中心导出任务", description = "通用导出入口；创建 queued 任务后后台生成 profile/address/code/change/blacklist/asset 文件。")
     @RateLimited(resource = "admin-config-http-member-export-create")
     public ApiResponse<Map<String, Object>> createExport(
             @RequestBody(required = false) Map<String, Object> request

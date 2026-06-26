@@ -57,6 +57,8 @@ public class AdminExportCenterService {
 
     private final AdminGovernanceService adminGovernanceService;
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher;
+
     private final ObjectMapper objectMapper;
 
     public AdminExportCenterService(
@@ -68,6 +70,7 @@ public class AdminExportCenterService {
             MallAdminService mallAdminService,
             HotelAdminService hotelAdminService,
             AdminGovernanceService adminGovernanceService,
+            AdminExportTaskDispatcher exportTaskDispatcher,
             ObjectMapper objectMapper
     ) {
         this.exportCenterRepository = exportCenterRepository;
@@ -78,6 +81,7 @@ public class AdminExportCenterService {
         this.mallAdminService = mallAdminService;
         this.hotelAdminService = hotelAdminService;
         this.adminGovernanceService = adminGovernanceService;
+        this.exportTaskDispatcher = exportTaskDispatcher;
         this.objectMapper = objectMapper;
     }
 
@@ -169,18 +173,58 @@ public class AdminExportCenterService {
     ) {
         Map<String, Object> filters = filters(payload);
         requireRangeForHeavyObject(exportObject, filters);
-        ExportRows rows = genericRows(user, exportObject, filters, MAX_EXPORT_ROWS);
-        return exportCenterRepository.createGenericTask(new GenericExportTask(
+        Object columns = columns(payload.get("columns"));
+        Map<String, Object> created = exportCenterRepository.createGenericTask(new GenericExportTask(
                 taskName(exportObject),
                 bizDomain(exportObject),
                 exportObject,
                 exportFormat,
                 operator,
                 filters,
-                columns(payload.get("columns")),
-                rows.total(),
-                rows.rows()
+                columns,
+                0
         ));
+        String taskId = text(created.get("taskId"));
+        String taskName = text(created.get("taskName"));
+        exportTaskDispatcher.dispatchAfterCommit(taskId, () -> runGenericExportTask(
+                user,
+                taskId,
+                taskName,
+                exportObject,
+                exportFormat,
+                operator,
+                filters,
+                columns
+        ));
+        return created;
+    }
+
+    private void runGenericExportTask(
+            AdminConsoleUser user,
+            String taskId,
+            String taskName,
+            String exportObject,
+            String exportFormat,
+            String operator,
+            Map<String, Object> filters,
+            Object columns
+    ) {
+        try {
+            exportCenterRepository.startGenericTask(taskId, operator);
+            ExportRows rows = genericRows(user, exportObject, filters, MAX_EXPORT_ROWS);
+            exportCenterRepository.finishGenericTask(
+                    taskId,
+                    taskName,
+                    exportFormat,
+                    exportObject,
+                    columns,
+                    rows.total(),
+                    rows.rows(),
+                    operator
+            );
+        } catch (RuntimeException exception) {
+            exportCenterRepository.failGenericTask(taskId, operator, exception);
+        }
     }
 
     private ExportRows genericRows(AdminConsoleUser user, String exportObject, Map<String, Object> filters, int size) {

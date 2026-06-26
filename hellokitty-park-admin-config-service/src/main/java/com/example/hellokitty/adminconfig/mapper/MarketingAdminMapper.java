@@ -318,8 +318,10 @@ public interface MarketingAdminMapper {
     int insertIssueFailureExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
+            @Param("status") String status,
             @Param("totalCount") long totalCount,
             @Param("filters") String filters,
+            @Param("columns") String columns,
             @Param("operator") String operator,
             @Param("downloadUrl") String downloadUrl,
             @Param("filePath") String filePath,
@@ -327,6 +329,20 @@ public interface MarketingAdminMapper {
     );
 
     CouponInstanceExportTaskRow findCouponInstanceExportTaskById(@Param("taskId") String taskId);
+
+    int startCouponExportTask(@Param("taskId") String taskId, @Param("operator") String operator, @Param("now") OffsetDateTime now);
+
+    int completeCouponExportTask(
+            @Param("taskId") String taskId,
+            @Param("status") String status,
+            @Param("totalCount") Long totalCount,
+            @Param("downloadUrl") String downloadUrl,
+            @Param("filePath") String filePath,
+            @Param("failureReason") String failureReason,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now,
+            @Param("expiresAt") OffsetDateTime expiresAt
+    );
 
     long countNewUserGiftRecords(
             @Param("activityId") String activityId,

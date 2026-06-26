@@ -924,6 +924,19 @@
            AND deleted = FALSE
     </update>
 
+    <update id="startProfileExportTask">
+        UPDATE admin_member_export_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               started_at = COALESCE(started_at, #{now}),
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
     <select id="countProfileExportTasks" resultType="long">
         SELECT COUNT(*)
           FROM admin_member_export_task

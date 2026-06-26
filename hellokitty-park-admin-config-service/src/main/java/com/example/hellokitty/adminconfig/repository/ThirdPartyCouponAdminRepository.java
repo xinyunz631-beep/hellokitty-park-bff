@@ -9,6 +9,7 @@ import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.Exp
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.StatisticsRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.TemplateRow;
 import com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper.UploadRecordRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage;
 import com.example.hellokitty.adminconfig.storage.AdminThirdPartyCouponExportStorage.StoredExport;
@@ -88,17 +89,21 @@ public class ThirdPartyCouponAdminRepository {
 
     private final AdminFileStorageService fileStorageService;
 
+    private final AdminExportTaskDispatcher exportTaskDispatcher;
+
     private final AdminThirdPartyCouponExportStorage exportStorage;
 
     public ThirdPartyCouponAdminRepository(
             ThirdPartyCouponAdminMapper mapper,
             ObjectMapper objectMapper,
             AdminFileStorageService fileStorageService,
+            AdminExportTaskDispatcher exportTaskDispatcher,
             AdminThirdPartyCouponExportStorage exportStorage
     ) {
         this.mapper = mapper;
         this.objectMapper = objectMapper;
         this.fileStorageService = fileStorageService;
+        this.exportTaskDispatcher = exportTaskDispatcher;
         this.exportStorage = exportStorage;
     }
 
@@ -516,25 +521,24 @@ public class ThirdPartyCouponAdminRepository {
         if (row == null) {
             throw new BizException("ADMIN_THIRD_PARTY_COUPON_UPLOAD_RECORD_NOT_FOUND", "三方券上传记录不存在");
         }
-        List<Object> failures = readList(row.failureSnapshot());
-        String csv = failureCsv(failures);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String operator = normalizeOperator(text(mutable(request).get("operator")));
-        StoredExport storedExport = exportStorage.writeCsv("third-party-coupon-failures-" + row.uploadRecordId(), csv);
         Map<String, Object> filters = new LinkedHashMap<>();
         filters.put("uploadRecordId", row.uploadRecordId());
         filters.put("batchId", row.batchId());
         filters.put("failureCount", row.failCount());
-        return createExportTask(
+        ThirdPartyCouponRecords.ThirdPartyCouponRecord record = createExportTask(
                 "failures",
                 row.batchId(),
                 row.uploadRecordId(),
                 filters,
                 List.of("rowNo", "couponCode", "errorMessage", "rawData"),
-                storedExport,
                 operator,
                 now
         );
+        String exportId = text(record.get("exportId"));
+        exportTaskDispatcher.dispatchAfterCommit(exportId, () -> runFailureExportTask(exportId, row.uploadRecordId(), row.failureSnapshot(), operator));
+        return record;
     }
 
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord statistics(String batchId) {
@@ -587,26 +591,25 @@ public class ThirdPartyCouponAdminRepository {
         Map<String, Object> payload = mutable(request);
         String keyword = trimToNull(text(payload.get("keyword")));
         String codeStatus = normalizeOptionalCodeStatus(firstNonBlank(text(payload.get("codeStatus")), text(payload.get("status"))));
-        List<CodeRow> rows = mapper.findCodesForExport(batch.batchId(), keyword, codeStatus, MAX_EXPORT_SIZE);
-        String csv = codeCsv(rows);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String operator = normalizeOperator(text(payload.get("operator")));
-        StoredExport storedExport = exportStorage.writeCsv("third-party-coupon-codes-" + batch.batchId(), csv);
         Map<String, Object> filters = new LinkedHashMap<>();
         filters.put("batchId", batch.batchId());
         filters.put("keyword", keyword);
         filters.put("codeStatus", codeStatus);
-        filters.put("exportedCount", rows.size());
-        return createExportTask(
+        filters.put("estimatedCount", mapper.countCodes(batch.batchId(), keyword, codeStatus));
+        ThirdPartyCouponRecords.ThirdPartyCouponRecord record = createExportTask(
                 "codes",
                 batch.batchId(),
                 null,
                 filters,
                 List.of("codeRecordId", "couponCode", "couponPassword", "externalCouponNo", "codeStatus", "validStartAt", "validEndAt"),
-                storedExport,
                 operator,
                 now
         );
+        String exportId = text(record.get("exportId"));
+        exportTaskDispatcher.dispatchAfterCommit(exportId, () -> runCodeExportTask(exportId, batch.batchId(), keyword, codeStatus, operator));
+        return record;
     }
 
     private ThirdPartyCouponRecords.ThirdPartyCouponRecord saveTemplate(String thirdPartyCouponId, Map<String, Object> payload) {
@@ -722,7 +725,6 @@ public class ThirdPartyCouponAdminRepository {
             String uploadRecordId,
             Map<String, Object> filters,
             List<String> columns,
-            StoredExport storedExport,
             String operator,
             OffsetDateTime now
     ) {
@@ -733,9 +735,9 @@ public class ThirdPartyCouponAdminRepository {
                 batchId,
                 uploadRecordId,
                 "csv",
-                "finished",
-                storedExport.downloadUrl(),
-                storedExport.filePath(),
+                "queued",
+                null,
+                null,
                 writeJson(filters),
                 writeJson(columns),
                 operator,
@@ -746,9 +748,57 @@ public class ThirdPartyCouponAdminRepository {
         }
         ExportTaskRow row = mapper.findExportTaskByIdentity(exportId);
         return toExportRecord(row == null
-                ? new ExportTaskRow(exportId, exportType, batchId, uploadRecordId, "csv", "finished",
-                storedExport.downloadUrl(), storedExport.filePath(), writeJson(filters), writeJson(columns), operator, now, now, now)
+                ? new ExportTaskRow(exportId, exportType, batchId, uploadRecordId, "csv", "queued",
+                null, null, writeJson(filters), writeJson(columns), operator, null, now, now)
                 : row);
+    }
+
+    private void runFailureExportTask(String exportId, String uploadRecordId, String failureSnapshot, String operator) {
+        try {
+            mapper.startExportTask(exportId, operator, OffsetDateTime.now(DEFAULT_ZONE));
+            StoredExport storedExport = exportStorage.writeCsv(
+                    "third-party-coupon-failures-" + uploadRecordId,
+                    failureCsv(readList(failureSnapshot))
+            );
+            completeExportTask(exportId, storedExport, operator);
+        } catch (RuntimeException exception) {
+            failExportTask(exportId, operator, exception);
+        }
+    }
+
+    private void runCodeExportTask(String exportId, String batchId, String keyword, String codeStatus, String operator) {
+        try {
+            mapper.startExportTask(exportId, operator, OffsetDateTime.now(DEFAULT_ZONE));
+            List<CodeRow> rows = mapper.findCodesForExport(batchId, keyword, codeStatus, MAX_EXPORT_SIZE);
+            StoredExport storedExport = exportStorage.writeCsv("third-party-coupon-codes-" + batchId, codeCsv(rows));
+            completeExportTask(exportId, storedExport, operator);
+        } catch (RuntimeException exception) {
+            failExportTask(exportId, operator, exception);
+        }
+    }
+
+    private void completeExportTask(String exportId, StoredExport storedExport, String operator) {
+        mapper.completeExportTask(
+                exportId,
+                "finished",
+                storedExport.downloadUrl(),
+                storedExport.filePath(),
+                null,
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+    }
+
+    private void failExportTask(String exportId, String operator, RuntimeException exception) {
+        mapper.completeExportTask(
+                exportId,
+                "failed",
+                null,
+                null,
+                firstNonBlank(exception.getMessage(), exception.getClass().getSimpleName()),
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
     }
 
     private TemplateRow resolveTemplate(String identity) {
