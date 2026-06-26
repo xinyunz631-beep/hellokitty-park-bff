@@ -83,6 +83,7 @@ public interface AdminExportCenterMapper {
             String exportFormat,
             String status,
             long totalCount,
+            long processedCount,
             String fileName,
             String operatorName,
             String downloadUrl,
