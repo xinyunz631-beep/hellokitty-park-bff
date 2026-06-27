@@ -570,6 +570,10 @@
 
     <sql id="ProfileFrom">
         FROM crm_member_profile p
+        <include refid="ProfileDetailJoins"/>
+    </sql>
+
+    <sql id="ProfileDetailJoins">
         LEFT JOIN crm_member_level_rule l ON l.level_code = p.level_code AND l.deleted = FALSE
         LEFT JOIN crm_member_level_rule nl ON nl.deleted = FALSE
             AND nl.level_no = (
@@ -579,14 +583,20 @@
                    AND next_level.level_no &gt; COALESCE(l.level_no, 1)
             )
         LEFT JOIN crm_member_stat s ON s.member_no = p.member_no
-        LEFT JOIN (
-            SELECT mc.user_id,
-                   COUNT(*)::int AS available_coupon_count
+        <include refid="ProfileCouponCountJoin"/>
+        LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        <include refid="ProfilePurchaseStatsJoin"/>
+    </sql>
+
+    <sql id="ProfileCouponCountJoin">
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS available_coupon_count
               FROM promotion_member_coupon mc
               INNER JOIN promotion_coupon_template ct
                       ON ct.template_no = mc.template_no
                      AND ct.deleted = FALSE
-             WHERE mc.coupon_status = 'AVAILABLE'
+             WHERE mc.user_id = p.external_user_id
+               AND mc.coupon_status = 'AVAILABLE'
                AND (
                    CASE
                        WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
@@ -594,10 +604,7 @@
                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                    END
                ) &gt;= CURRENT_TIMESTAMP
-            GROUP BY mc.user_id
-        ) pc ON pc.user_id = p.external_user_id
-        LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
-        <include refid="ProfilePurchaseStatsJoin"/>
+        ) pc ON TRUE
     </sql>
 
     <sql id="ProfileCountFrom">
@@ -711,11 +718,18 @@
     </select>
 
     <select id="findProfileRows" resultMap="MemberProfileRowMap">
+        WITH page_profile AS (
+            SELECT p.id
+            <include refid="ProfileCountFrom"/>
+            <include refid="ProfileFilters"/>
+             ORDER BY p.updated_at DESC, p.id DESC
+             LIMIT #{limit} OFFSET #{offset}
+        )
         SELECT <include refid="ProfileColumns"/>
-        <include refid="ProfileFrom"/>
-        <include refid="ProfileFilters"/>
+          FROM crm_member_profile p
+          INNER JOIN page_profile page ON page.id = p.id
+        <include refid="ProfileDetailJoins"/>
          ORDER BY p.updated_at DESC, p.id DESC
-         LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="findProfileRowByMemberNo" resultMap="MemberProfileRowMap">
