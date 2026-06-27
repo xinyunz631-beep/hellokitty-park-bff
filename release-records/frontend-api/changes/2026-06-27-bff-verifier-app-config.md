@@ -33,11 +33,11 @@
 ```json
 {
   "apiBaseUrl": "https://hellokitty-uat.yoursite.xin/",
-  "latestVersionCode": 3,
-  "latestVersionName": "0.3.0",
-  "apkUrl": "https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.0-release-signed.apk",
+  "latestVersionCode": 4,
+  "latestVersionName": "0.3.1",
+  "apkUrl": "https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.1-release-signed.apk",
   "forceUpdate": false,
-  "releaseNotes": "支持在线更新、服务地址动态下发和票码核销。"
+  "releaseNotes": "进入核销页默认打开扫码器，保留手工输入能力。"
 }
 ```
 
@@ -57,4 +57,4 @@
 - 环境：本地编译、生产静态文件。
 - 请求：`GET /api/bff/verifier/app/config?versionCode=2&versionName=0.2.0&deviceNo=CODEx-SMOKE`
 - 结果：未发布前线上为 `401 AUTH_TOKEN_MISSING`；代码已加入 public path 和 controller，待发布 BFF 后应返回上述配置。
-- 备注：APK signed 包已放置到 `/ng/hkp-verifier/apk/hkp-verifier-v0.3.0-release-signed.apk`，外网 `HEAD` 返回 `200 OK`，Range 下载返回 `206`。
+- 备注：APK signed 包已放置到 `/ng/hkp-verifier/apk/hkp-verifier-v0.3.1-release-signed.apk`，SHA-256 为 `d493c5f7385e0f81dc049f345227253cc8bac94fb3528ccdaa5a39c30a3f59f2`，外网 `HEAD` 返回 `200 OK`，Range 下载返回 `206`。

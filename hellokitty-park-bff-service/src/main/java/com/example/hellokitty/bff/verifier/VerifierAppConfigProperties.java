@@ -7,15 +7,15 @@ public class VerifierAppConfigProperties {
 
     private String apiBaseUrl = "https://hellokitty-uat.yoursite.xin/";
 
-    private int latestVersionCode = 3;
+    private int latestVersionCode = 4;
 
-    private String latestVersionName = "0.3.0";
+    private String latestVersionName = "0.3.1";
 
-    private String apkUrl = "https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.0-release-signed.apk";
+    private String apkUrl = "https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.1-release-signed.apk";
 
     private boolean forceUpdate = false;
 
-    private String releaseNotes = "支持在线更新、服务地址动态下发和票码核销。";
+    private String releaseNotes = "进入核销页默认打开扫码器，保留手工输入能力。";
 
     public String getApiBaseUrl() {
         return apiBaseUrl;
