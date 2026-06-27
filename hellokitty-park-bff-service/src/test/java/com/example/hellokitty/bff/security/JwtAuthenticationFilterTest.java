@@ -25,6 +25,7 @@ class JwtAuthenticationFilterTest {
     void shouldKeepOnlyAuthEntrypointsPublic() throws Exception {
         assertPublic("POST", "/api/bff/auth/mini-program/login");
         assertPublic("POST", "/api/bff/auth/refresh");
+        assertPublic("GET", "/api/bff/verifier/app/config");
 
         assertProtected("GET", "/api/bff/purchase/menus");
         assertProtected("GET", "/api/bff/purchase/resources");

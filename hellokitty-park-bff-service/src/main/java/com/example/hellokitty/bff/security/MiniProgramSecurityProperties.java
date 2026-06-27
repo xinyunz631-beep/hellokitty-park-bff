@@ -24,6 +24,7 @@ public class MiniProgramSecurityProperties {
             "/api/bff/verifier/coupon-verifications/**",
             "/api/bff/verifier/ticket-verifications",
             "/api/bff/verifier/ticket-verifications/**",
+            "/api/bff/verifier/app/config",
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
