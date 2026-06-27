@@ -61,6 +61,7 @@ hellokitty:
       - /api/bff/verifier/coupon-verifications/**
       - /api/bff/verifier/ticket-verifications
       - /api/bff/verifier/ticket-verifications/**
+      - /api/bff/verifier/app/config
       - /swagger-ui.html
       - /swagger-ui/**
       - /v3/api-docs/**
@@ -110,6 +111,13 @@ hellokitty:
         sign-type: ${ALIPAY_SIGN_TYPE:RSA2}
         gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
   bff:
+    verifier-app:
+      api-base-url: ${BFF_VERIFIER_APP_API_BASE_URL:https://hellokitty-uat.yoursite.xin/}
+      latest-version-code: ${BFF_VERIFIER_APP_LATEST_VERSION_CODE:3}
+      latest-version-name: ${BFF_VERIFIER_APP_LATEST_VERSION_NAME:0.3.0}
+      apk-url: ${BFF_VERIFIER_APP_APK_URL:https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.0-release-signed.apk}
+      force-update: ${BFF_VERIFIER_APP_FORCE_UPDATE:false}
+      release-notes: ${BFF_VERIFIER_APP_RELEASE_NOTES:支持在线更新、服务地址动态下发和票码核销。}
     file-storage:
       root-directory: ${BFF_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
       public-base-url: ${BFF_FILE_PUBLIC_BASE_URL:https://hellokitty-uat.yoursite.xin/ng}
