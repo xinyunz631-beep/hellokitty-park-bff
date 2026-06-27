@@ -29,6 +29,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import feign.FeignException;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -278,11 +279,18 @@ public class OrderAdminRepository {
         payload.put("approvedAmount", amountCent);
         payload.put("amountCent", amountCent);
 
-        ApiResponse<Map<String, Object>> response = orderClient.refund(
-                order.orderNo(),
-                order.userId(),
-                new OrderRefundRequest(amountCent, null, firstText(remark, text(payload.get("reason")), "ADMIN_AFTERSALE_APPROVED"))
-        );
+        ApiResponse<Map<String, Object>> response;
+        try {
+            response = orderClient.refund(
+                    order.orderNo(),
+                    order.userId(),
+                    "ADMIN",
+                    firstText(text(payload.get("processor")), "admin-config"),
+                    new OrderRefundRequest(amountCent, null, firstText(remark, text(payload.get("reason")), "ADMIN_AFTERSALE_APPROVED"))
+            );
+        } catch (FeignException exception) {
+            throw new BizException("ADMIN_ORDER_REFUND_FAILED", orderRefundFailureMessage(exception));
+        }
         Map<String, Object> orderRefundResult = requireOk(response, "ADMIN_ORDER_REFUND_FAILED");
         OrderRow refreshed = resolveOrder(row.orderNo());
         hydrateAftersaleRefundPayload(payload, refreshed, orderRefundResult, amountCent);
@@ -2285,6 +2293,22 @@ public class OrderAdminRepository {
             throw new BizException(code, response == null ? "内部服务调用失败" : response.message());
         }
         return response.data();
+    }
+
+    private String orderRefundFailureMessage(FeignException exception) {
+        String body = exception.contentUTF8();
+        if (StringUtils.hasText(body)) {
+            try {
+                Map<String, Object> response = objectMapper.readValue(body, MAP_TYPE);
+                String message = firstText(text(response.get("message")), text(response.get("code")));
+                if (StringUtils.hasText(message)) {
+                    return message;
+                }
+            } catch (Exception ignored) {
+                // Fall back to Feign's message below when the downstream body is not an ApiResponse JSON.
+            }
+        }
+        return firstText(exception.getMessage(), "订单服务退款失败");
     }
 
     private Optional<String> textOptional(Map<?, ?> data, String key) {

@@ -15,6 +15,9 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -150,6 +154,41 @@ class OrderAdminRepositoryTest {
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_AMOUNT_INVALID");
+
+        verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void auditAftersaleWrapsOrderRefundFeignBusinessFailure() {
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersaleRow(
+                "{\"requestedAmount\":100,\"requestedQuantity\":1}"
+        ));
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+                .thenThrow(feignBadRequest("""
+                        {"success":false,"code":"ORDER_REFUND_NOT_ALLOWED","message":"当前订单状态不允许退款"}
+                        """));
+
+        assertThatThrownBy(() -> repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 100,
+                "approvedQuantity", 1,
+                "remark", "同意退款"
+        )))
+                .isInstanceOf(BizException.class)
+                .satisfies(exception -> {
+                    BizException bizException = (BizException) exception;
+                    assertThat(bizException.code()).isEqualTo("ADMIN_ORDER_REFUND_FAILED");
+                    assertThat(bizException.getMessage()).contains("当前订单状态不允许退款");
+                });
 
         verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
     }
@@ -628,6 +667,25 @@ class OrderAdminRepositoryTest {
                 "客服运营",
                 OffsetDateTime.now()
         );
+    }
+
+    private FeignException feignBadRequest(String body) {
+        Request request = Request.create(
+                Request.HttpMethod.POST,
+                "/api/order/orders/ORD-1/refunds",
+                Map.of(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response response = Response.builder()
+                .status(400)
+                .reason("Bad Request")
+                .request(request)
+                .headers(Map.of("content-type", List.of("application/json")))
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        return FeignException.errorStatus("AdminOrderClient#refund", response);
     }
 
     private LogisticsRow logisticsRow(String status, String statusText, String payload) {

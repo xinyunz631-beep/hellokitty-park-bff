@@ -135,13 +135,17 @@ public class OrderController {
     public ApiResponse<OrderOperationResponse> refund(
             @PathVariable String orderNo,
             @RequestParam String userId,
+            @RequestParam(required = false, defaultValue = "USER") String operatorType,
+            @RequestParam(required = false) String operatorId,
             @RequestBody(required = false) OrderRefundRequest request
     ) {
         log.info("order.refund orderNo={}", orderNo);
         return ApiResponse.ok(unifiedOrderService.refund(
                 userId,
                 orderNo,
-                request == null ? new OrderRefundRequest(null, null, null) : request
+                request == null ? new OrderRefundRequest(null, null, null) : request,
+                operatorType,
+                operatorId
         ));
     }
 
