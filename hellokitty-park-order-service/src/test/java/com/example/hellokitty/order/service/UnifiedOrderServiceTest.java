@@ -1456,6 +1456,82 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldRejectAnnualCardForUserRefund() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 27, 19, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", now);
+        OrderLifecycleMapper.OrderItemRow annualCardItem = annualCardOrderItem();
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(annualCardItem));
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, null, "用户申请")
+        )).isInstanceOf(BizException.class)
+                .satisfies(exception -> assertThat(((BizException) exception).code())
+                        .isEqualTo("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED"));
+    }
+
+    @Test
+    void refundShouldAllowAnnualCardForAdminRefund() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 27, 19, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", now);
+        OrderLifecycleMapper.OrderItemRow annualCardItem = annualCardOrderItem();
+        OrderLifecycleMapper.FulfillmentRow annualCardFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ANNUAL-1",
+                "TKT202606220001",
+                "AC202606270001",
+                "TICKET",
+                "ANNUAL_CARD_ASSET",
+                "WAIT_USE",
+                "MEMBER",
+                "AC202606270001",
+                "AC202606270001",
+                "{\"fields\":{\"cardNo\":\"AC202606270001\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(annualCardItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(annualCardFulfillment));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-ANNUAL",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, null, "后台售后审核"),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+        verify(lifecycleMapper).updateAnnualCardsRefunded(eq("TKT202606220001"), eq("order-service"), any());
+        verify(lifecycleMapper).insertStatusEvent(
+                eq("TKT202606220001"),
+                eq("REFUND"),
+                eq("WAIT_USE"),
+                eq("REFUNDED"),
+                eq("ADMIN"),
+                eq("admin-config"),
+                any()
+        );
+    }
+
+    @Test
     void handlePaymentPaidShouldSkipHotelPackageTicketChildWhenSwitchDisabled() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -1860,6 +1936,21 @@ class UnifiedOrderServiceTest {
                         """.formatted(parentOrderCode == null ? "" : parentOrderCode,
                         subOrderCode, subOrderCode, subOrderCode, ticketIndex),
                 null
+        );
+    }
+
+    private OrderLifecycleMapper.OrderItemRow annualCardOrderItem() {
+        return new OrderLifecycleMapper.OrderItemRow(
+                "LINE-ANNUAL-1",
+                "11062",
+                "TICKET",
+                "十周年三人年卡",
+                "annualPass",
+                "brand",
+                4312L,
+                1,
+                4312L,
+                "{\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"categorySection\":\"annualPass\"}"
         );
     }
 

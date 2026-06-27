@@ -20,6 +20,8 @@ public interface AdminOrderClient {
     ApiResponse<Map<String, Object>> refund(
             @PathVariable("orderNo") String orderNo,
             @RequestParam("userId") String userId,
+            @RequestParam(value = "operatorType", required = false) String operatorType,
+            @RequestParam(value = "operatorId", required = false) String operatorId,
             @RequestBody OrderRefundRequest request
     );
 }

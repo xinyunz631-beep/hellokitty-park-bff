@@ -512,13 +512,25 @@ public class UnifiedOrderService {
 
     @Transactional
     public OrderOperationResponse refund(String userId, String orderNo, OrderRefundRequest request) {
+        return refund(userId, orderNo, request, "USER", null);
+    }
+
+    @Transactional
+    public OrderOperationResponse refund(
+            String userId,
+            String orderNo,
+            OrderRefundRequest request,
+            String operatorType,
+            String operatorId
+    ) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
         ensureOwned(row, userId);
+        String resolvedOperatorType = refundOperatorType(operatorType);
         return refundLockedOrder(
                 row,
                 request == null ? new OrderRefundRequest(null, null, null) : request,
-                "USER",
-                row.userId()
+                resolvedOperatorType,
+                firstNonBlank(operatorId, "ADMIN".equals(resolvedOperatorType) ? "admin-config" : row.userId())
         );
     }
 
@@ -546,7 +558,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
         }
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
-        if (containsAnnualCardRefundBlockedItem(row, items)) {
+        if (shouldBlockAnnualCardRefund(operatorType) && containsAnnualCardRefundBlockedItem(row, items)) {
             throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
         OrderLifecycleMapper.OrderRow linkedTicketOrder = null;
@@ -4842,6 +4854,15 @@ public class UnifiedOrderService {
         }
         List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
         return cards != null && !cards.isEmpty();
+    }
+
+    private boolean shouldBlockAnnualCardRefund(String operatorType) {
+        return !"ADMIN".equalsIgnoreCase(firstNonBlank(operatorType, "USER"));
+    }
+
+    private String refundOperatorType(String operatorType) {
+        String normalized = firstNonBlank(operatorType, "USER").toUpperCase(Locale.ROOT);
+        return Set.of("USER", "ADMIN", "SYSTEM").contains(normalized) ? normalized : "USER";
     }
 
     private boolean isAnnualCardItem(OrderLifecycleMapper.OrderItemRow item) {
