@@ -3,6 +3,7 @@ package com.example.hellokitty.promotion.service;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import com.example.hellokitty.promotion.domain.CouponStatus;
@@ -13,6 +14,7 @@ import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
 import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionDiscountLine;
 import com.example.hellokitty.promotion.dto.PromotionCouponAssetView;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
@@ -672,6 +674,8 @@ public class PromotionService {
         List<String> refundReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getReturnedCouponNos);
         List<String> pendingReviewCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getPendingReviewCouponNos);
         List<String> notReturnedCouponNos = collectOperationCouponNos(refundOperations, PromotionRefundReturnOperationRecord::getNotReturnedCouponNos);
+        Map<String, PromotionDiscountLine> discountLines = couponDiscountLines(snapshot);
+        OffsetDateTime bizTime = OffsetDateTime.now(DEFAULT_ZONE);
 
         LinkedHashSet<String> currentFacts = new LinkedHashSet<>();
         currentFacts.addAll(appliedCouponNos);
@@ -697,8 +701,59 @@ public class PromotionService {
                 lockedCouponNos,
                 releasedCouponNos,
                 refundReturnedCouponNos,
+                couponFacts(userId, selectedCouponNos, discountLines, bizTime),
+                couponFacts(userId, appliedCouponNos, discountLines, bizTime),
+                couponFacts(userId, lockedCouponNos, discountLines, bizTime),
+                couponFacts(userId, releasedCouponNos, discountLines, bizTime),
+                couponFacts(userId, refundReturnedCouponNos, discountLines, bizTime),
                 List.copyOf(rejectedCoupons.values())
         );
+    }
+
+    private Map<String, PromotionDiscountLine> couponDiscountLines(StoredPromotionSnapshot snapshot) {
+        if (snapshot == null || snapshot.getResponse() == null || snapshot.getResponse().appliedDiscounts() == null) {
+            return Map.of();
+        }
+        Map<String, PromotionDiscountLine> result = new LinkedHashMap<>();
+        for (PromotionDiscountLine discount : snapshot.getResponse().appliedDiscounts()) {
+            String couponNo = normalizeText(discount.couponNo());
+            if (StringUtils.hasText(couponNo) && !result.containsKey(couponNo)) {
+                result.put(couponNo, discount);
+            }
+        }
+        return result;
+    }
+
+    private List<OrderCouponFactView> couponFacts(
+            String userId,
+            List<String> couponNos,
+            Map<String, PromotionDiscountLine> discountLines,
+            OffsetDateTime bizTime
+    ) {
+        return normalizeCouponNos(couponNos).stream()
+                .map(couponNo -> couponFact(userId, couponNo, discountLines, bizTime))
+                .toList();
+    }
+
+    private OrderCouponFactView couponFact(
+            String userId,
+            String couponNo,
+            Map<String, PromotionDiscountLine> discountLines,
+            OffsetDateTime bizTime
+    ) {
+        PromotionDiscountLine discount = discountLines.get(couponNo);
+        String discountName = discount == null ? null : normalizeText(discount.discountName());
+        String couponName = null;
+        if (!StringUtils.hasText(discountName)) {
+            PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
+            couponName = asset == null ? null : normalizeText(asset.getCouponName());
+        } else {
+            couponName = discountName;
+        }
+        String displayName = StringUtils.hasText(discountName)
+                ? discountName
+                : StringUtils.hasText(couponName) ? couponName : couponNo;
+        return new OrderCouponFactView(couponNo, couponName, displayName);
     }
 
     private PromotionCouponRefundReturnResponse findRefundReturnIdempotentResponse(
@@ -890,7 +945,18 @@ public class PromotionService {
     }
 
     private PromotionOrderCouponFactsView emptyOrderCouponFacts() {
-        return new PromotionOrderCouponFactsView(List.of(), List.of(), List.of(), List.of(), List.of());
+        return new PromotionOrderCouponFactsView(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
+        );
     }
 
     private List<String> normalizeCouponNos(List<String> couponNos) {
@@ -902,6 +968,10 @@ public class PromotionService {
                 .map(String::trim)
                 .distinct()
                 .toList();
+    }
+
+    private String normalizeText(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     private StoredPromotionSnapshot quoteSnapshot(String quoteSnapshotNo) {

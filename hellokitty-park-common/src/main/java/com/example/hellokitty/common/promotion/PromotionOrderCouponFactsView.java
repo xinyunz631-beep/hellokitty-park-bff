@@ -10,6 +10,11 @@ public record PromotionOrderCouponFactsView(
         List<String> lockedCouponNos,
         List<String> releasedCouponNos,
         List<String> refundReturnedCouponNos,
+        List<OrderCouponFactView> selectedCoupons,
+        List<OrderCouponFactView> appliedCoupons,
+        List<OrderCouponFactView> lockedCoupons,
+        List<OrderCouponFactView> releasedCoupons,
+        List<OrderCouponFactView> refundReturnedCoupons,
         List<OrderRejectedCouponView> rejectedCoupons
 ) {
 }
