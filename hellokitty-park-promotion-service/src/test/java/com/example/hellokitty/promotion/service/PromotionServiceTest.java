@@ -1,6 +1,7 @@
 package com.example.hellokitty.promotion.service;
 
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.promotion.domain.PromotionItemType;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.PromotionSnapshotStatus;
@@ -203,6 +204,9 @@ class PromotionServiceTest {
         var facts = promotionService.orderCouponFacts("USER10001", "ORDER-COUPON-FACT-001", lock.promotionSnapshotNo());
 
         assertThat(facts.appliedCouponNos()).containsExactly("CP_MALL_PLATFORM_20");
+        assertThat(facts.appliedCoupons())
+                .extracting(OrderCouponFactView::couponNo, OrderCouponFactView::displayName)
+                .containsExactly(tuple("CP_MALL_PLATFORM_20", "商城平台券20元"));
         assertThat(facts.lockedCouponNos()).isEmpty();
         assertThat(facts.releasedCouponNos()).isEmpty();
         assertThat(facts.refundReturnedCouponNos()).isEmpty();

@@ -3,6 +3,7 @@ package com.example.hellokitty.bff.order;
 import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
@@ -45,6 +46,11 @@ public final class BffOrderViews {
                 facts == null ? null : facts.lockedCouponNos(),
                 facts == null ? null : facts.releasedCouponNos(),
                 facts == null ? null : facts.refundReturnedCouponNos(),
+                mapCoupons(facts == null ? null : facts.selectedCoupons(), sanitizedView.selectedCouponNos()),
+                mapCoupons(facts == null ? null : facts.appliedCoupons(), facts == null ? null : facts.appliedCouponNos()),
+                mapCoupons(facts == null ? null : facts.lockedCoupons(), facts == null ? null : facts.lockedCouponNos()),
+                mapCoupons(facts == null ? null : facts.releasedCoupons(), facts == null ? null : facts.releasedCouponNos()),
+                mapCoupons(facts == null ? null : facts.refundReturnedCoupons(), facts == null ? null : facts.refundReturnedCouponNos()),
                 mapRejectedCoupons(facts == null ? null : facts.rejectedCoupons()),
                 sanitizedView.contactName(),
                 sanitizedView.contactPhone(),
@@ -58,6 +64,20 @@ public final class BffOrderViews {
                 sanitizedView.createdAt(),
                 sanitizedView.updatedAt()
         );
+    }
+
+    private static List<BffOrderCouponView> mapCoupons(List<OrderCouponFactView> coupons, List<String> fallbackCouponNos) {
+        if (coupons != null) {
+            return coupons.stream()
+                    .map(coupon -> new BffOrderCouponView(coupon.couponNo(), coupon.couponName(), coupon.displayName()))
+                    .toList();
+        }
+        if (fallbackCouponNos == null) {
+            return null;
+        }
+        return fallbackCouponNos.stream()
+                .map(couponNo -> new BffOrderCouponView(couponNo, null, couponNo))
+                .toList();
     }
 
     private static List<BffOrderRejectedCouponView> mapRejectedCoupons(List<OrderRejectedCouponView> rejectedCoupons) {

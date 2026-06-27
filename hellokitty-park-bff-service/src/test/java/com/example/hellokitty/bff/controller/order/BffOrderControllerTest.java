@@ -19,6 +19,7 @@ import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.junit.jupiter.api.Test;
@@ -662,6 +663,11 @@ class BffOrderControllerTest {
                 List.of(),
                 List.of(),
                 List.of("CP-RET-001"),
+                List.of(),
+                List.of(new OrderCouponFactView("CP-SEL-001", "门票订单券", "门票订单券")),
+                List.of(),
+                List.of(),
+                List.of(new OrderCouponFactView("CP-RET-001", "退款返还券", "退款返还券")),
                 List.of(new OrderRejectedCouponView("CP-PEND-001", "退款返还待人工审核", "退款返还待人工审核", "pendingReview"))
         );
         when(orderClient.detail("TKT20260620150000ABCDEF01", "external-user-1"))
@@ -673,7 +679,13 @@ class BffOrderControllerTest {
 
         assertThat(response.success()).isTrue();
         assertThat(response.data().appliedCouponNos()).containsExactly("CP-SEL-001");
+        assertThat(response.data().appliedCoupons())
+                .extracting(coupon -> coupon.couponNo(), coupon -> coupon.displayName())
+                .containsExactly(tuple("CP-SEL-001", "门票订单券"));
         assertThat(response.data().refundReturnedCouponNos()).containsExactly("CP-RET-001");
+        assertThat(response.data().refundReturnedCoupons())
+                .extracting(coupon -> coupon.couponNo(), coupon -> coupon.displayName())
+                .containsExactly(tuple("CP-RET-001", "退款返还券"));
         assertThat(response.data().rejectedCoupons())
                 .extracting(BffOrderRejectedCouponView::couponNo, BffOrderRejectedCouponView::status)
                 .containsExactly(tuple("CP-PEND-001", "pendingReview"));
