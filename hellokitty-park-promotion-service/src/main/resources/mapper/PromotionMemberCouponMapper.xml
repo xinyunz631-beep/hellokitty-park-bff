@@ -544,7 +544,7 @@
             #{memberNo},
             #{templateNo},
             #{couponNo},
-            COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+            COALESCE(NULLIF(#{sceneType,jdbcType=VARCHAR}, ''), 'ALL'),
             'API',
             'AVAILABLE',
             #{validStartAt},
@@ -553,21 +553,21 @@
             #{expiredAt},
             jsonb_strip_nulls(
                 jsonb_build_object(
-                    'source', #{source},
-                    'sourceName', #{sourceName},
-                    'sourceId', #{activityId},
-                    'couponTemplateId', #{templateNo},
-                    'couponTemplateName', #{templateName},
-                    'sceneType', COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
-                    'activityId', #{activityId},
-                    'activityName', #{activityName},
-                    'claimActivityId', #{activityId},
-                    'claimActivityName', #{activityName},
+                    'source', #{source,jdbcType=VARCHAR}::text,
+                    'sourceName', #{sourceName,jdbcType=VARCHAR}::text,
+                    'sourceId', #{activityId,jdbcType=VARCHAR}::text,
+                    'couponTemplateId', #{templateNo,jdbcType=VARCHAR}::text,
+                    'couponTemplateName', #{templateName,jdbcType=VARCHAR}::text,
+                    'sceneType', COALESCE(NULLIF(#{sceneType,jdbcType=VARCHAR}, ''), 'ALL')::text,
+                    'activityId', #{activityId,jdbcType=VARCHAR}::text,
+                    'activityName', #{activityName,jdbcType=VARCHAR}::text,
+                    'claimActivityId', #{activityId,jdbcType=VARCHAR}::text,
+                    'claimActivityName', #{activityName,jdbcType=VARCHAR}::text,
                     'operationRecords', jsonb_build_array(
                         jsonb_strip_nulls(
                             jsonb_build_object(
-                                'operationType', #{source},
-                                'operationName', #{operationName},
+                                'operationType', #{source,jdbcType=VARCHAR}::text,
+                                'operationName', #{operationName,jdbcType=VARCHAR}::text,
                                 'operatedAt', #{issuedAt}
                             )
                         )
