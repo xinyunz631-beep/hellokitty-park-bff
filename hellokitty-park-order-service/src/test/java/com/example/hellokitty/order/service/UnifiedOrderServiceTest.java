@@ -1616,6 +1616,73 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldReturnCouponWithoutPaymentRefundWhenZeroPayOrderBypassed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                mock(OrderThirdPartyService.class)
+        );
+        String orderNo = "TKT202606281448256CCD2BF9";
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 28, 14, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = zeroPayTicketOrderRow(orderNo, "WAIT_USE", "WAIT_USE", now.minusMinutes(1));
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "FASTPASS-001",
+                "TICKET",
+                "快速通",
+                "fastPass",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"visitDate\":\"2026-06-29\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", null)).thenReturn(List.of());
+        when(lifecycleMapper.findTicketInstancesByOrderNo(orderNo)).thenReturn(List.of());
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                orderNo,
+                new OrderRefundRequest(null, null, "券订单退款")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.data().get("refundAmountCent")).isEqualTo(0L);
+        verify(payClient, never()).refund(any());
+        verify(lifecycleMapper).insertRefund(
+                any(String.class),
+                eq(orderNo),
+                eq("BYPASS_ZERO2026062814190000000000"),
+                eq("TICKET"),
+                eq(0L),
+                eq("PROCESSING"),
+                eq("券订单退款"),
+                any(String.class),
+                any(String.class)
+        );
+        verify(lifecycleMapper).updateStatus(
+                eq(orderNo),
+                eq(List.of("WAIT_USE")),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
+        verify(promotionClient).refundReturnCoupons(argThat(payload ->
+                orderNo.equals(payload.get("orderNo"))
+                        && Long.valueOf(0L).equals(payload.get("refundAmountCent"))
+                        && "券订单退款".equals(payload.get("reason"))
+        ));
+    }
+
+    @Test
     void refundShouldRejectAnnualCardForUserRefund() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
