@@ -495,6 +495,42 @@ class PromotionServiceTest {
     }
 
     @Test
+    void couponPackagesShouldShowClaimedWhenUserLimitReached() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_DINING_10");
+        template.setTemplateName("餐饮券10元");
+        template.setSceneType("DINING");
+        template.setCouponType("AMOUNT");
+        template.setThresholdAmountCent(5000L);
+        template.setDiscountAmountCent(1000L);
+        template.setIssueStartAt(OffsetDateTime.parse("2026-05-19T13:21:49+08:00"));
+        template.setIssueEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        template.setValidStartAt(OffsetDateTime.parse("2026-05-19T13:21:49+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        template.setTotalStock(10000);
+        template.setIssuedStock(3);
+        template.setPerUserLimit(1);
+        template.setClaimedCount(1L);
+        repository.claimableTemplates = List.of(template);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.couponPackages(PromotionSceneType.DINING, "USER-CLAIMED");
+
+        assertThat(response.claimablePackages()).hasSize(1);
+        assertThat(response.claimablePackages().get(0).claimable()).isFalse();
+        assertThat(response.claimablePackages().get(0).reason()).isEqualTo("已领取");
+        assertThat(response.claimablePackages().get(0).coupons().get(0).reason()).isEqualTo("已领取");
+    }
+
+    @Test
     void claimCouponShouldForwardActivityIdentityToRepository() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();

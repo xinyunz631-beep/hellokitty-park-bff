@@ -1237,7 +1237,7 @@ public class PromotionService {
 
     private String claimBlockedReason(boolean limitReached, boolean stockEmpty) {
         if (limitReached) {
-            return "已达到领取上限";
+            return "已领取";
         }
         if (stockEmpty) {
             return "库存不足";
