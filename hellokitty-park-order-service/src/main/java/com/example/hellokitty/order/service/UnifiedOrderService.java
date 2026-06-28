@@ -230,6 +230,7 @@ public class UnifiedOrderService {
                     userId,
                     toJson(Map.of("sceneType", prepared.sceneType(), "channel", prepared.channel()))
             );
+            bypassPaymentWhenPayableZero(orderNo, userId, prepared, promotionSnapshotNo);
             return new OrderCreateResult(
                     loadOrder(userId, orderNo, false),
                     withPromotionSnapshot(prepared.confirmation(), promotionSnapshotNo),
@@ -239,6 +240,66 @@ public class UnifiedOrderService {
             releasePromotionQuietly(userId, promotionSnapshotNo, orderNo, "ORDER_CREATE_FAILED");
             throw exception;
         }
+    }
+
+    private void bypassPaymentWhenPayableZero(
+            String orderNo,
+            String userId,
+            PreparedOrder prepared,
+            String promotionSnapshotNo
+    ) {
+        long payableAmountCent = prepared.confirmation().payableAmountCent();
+        if (payableAmountCent > 0) {
+            return;
+        }
+        String paymentChannel = normalizeDefault(prepared.paymentChannel(), "WECHAT");
+        String payNo = nextBusinessNo(BYPASS_PAYMENT_PAY_NO_PREFIX + "ZERO");
+        int started = lifecycleMapper.updatePaymentStarted(
+                orderNo,
+                userId,
+                payNo,
+                paymentChannel,
+                payableAmountCent
+        );
+        if (started <= 0) {
+            throw new BizException("ORDER_ZERO_PAYMENT_START_FAILED", "免支付订单状态初始化失败");
+        }
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "PAYMENT_STARTED",
+                "PENDING_PAYMENT",
+                "PAYING",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "payNo", payNo,
+                        "amountCent", payableAmountCent,
+                        "bypassed", true,
+                        "reason", "ZERO_PAY_ORDER"
+                ))
+        );
+        OffsetDateTime paidAt = OffsetDateTime.now(clock);
+        int paid = lifecycleMapper.updatePaid(orderNo, payNo, paymentChannel, paidAt);
+        if (paid <= 0) {
+            throw new BizException("ORDER_ZERO_PAYMENT_PAID_FAILED", "免支付订单确认失败");
+        }
+        lifecycleMapper.updateInventoryLocks(orderNo, List.of("LOCKED"), "CONFIRMED", "ZERO_PAYMENT_BYPASSED");
+        confirmPromotion(userId, promotionSnapshotNo, orderNo, payNo, false);
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "PAYMENT_PAID",
+                "PAYING",
+                "PAID",
+                "SYSTEM",
+                "order-service",
+                toJson(jsonPayload(
+                        "payNo", payNo,
+                        "amountCent", payableAmountCent,
+                        "bypassed", true,
+                        "reason", "ZERO_PAY_ORDER"
+                ))
+        );
+        fulfillAfterPaid(orderNo, prepared.sceneType());
     }
 
     @Transactional
@@ -1521,15 +1582,25 @@ public class UnifiedOrderService {
             OrderPaymentPaidMessage message,
             boolean tolerateFailure
     ) {
-        if (!StringUtils.hasText(row.promotionSnapshotNo())) {
+        confirmPromotion(row.userId(), row.promotionSnapshotNo(), row.orderNo(), message.payNo(), tolerateFailure);
+    }
+
+    private void confirmPromotion(
+            String userId,
+            String promotionSnapshotNo,
+            String orderNo,
+            String payNo,
+            boolean tolerateFailure
+    ) {
+        if (!StringUtils.hasText(promotionSnapshotNo)) {
             return;
         }
         try {
             requireOk(promotionClient.confirm(Map.of(
-                    "userId", row.userId(),
-                    "promotionSnapshotNo", row.promotionSnapshotNo(),
-                    "orderNo", row.orderNo(),
-                    "payNo", message.payNo()
+                    "userId", userId,
+                    "promotionSnapshotNo", promotionSnapshotNo,
+                    "orderNo", orderNo,
+                    "payNo", payNo
             )), "PROMOTION_CONFIRM_FAILED");
         } catch (RuntimeException exception) {
             if (!tolerateFailure) {
@@ -1537,9 +1608,9 @@ public class UnifiedOrderService {
             }
             log.error(
                     "order.promotion.confirm.latePaid.failed orderNo={} snapshotNo={} payNo={} error={}",
-                    row.orderNo(),
-                    row.promotionSnapshotNo(),
-                    message.payNo(),
+                    orderNo,
+                    promotionSnapshotNo,
+                    payNo,
                     exception.getMessage(),
                     exception
             );
