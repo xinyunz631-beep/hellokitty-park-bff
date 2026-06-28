@@ -110,7 +110,7 @@ public class UnifiedOrderService {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS_";
+    private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS";
 
     private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
 
@@ -630,6 +630,9 @@ public class UnifiedOrderService {
         long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
                 ? row.payableAmountCent()
                 : request.refundAmountCent();
+        if (isZeroPayBypassedOrder(row)) {
+            refundAmount = 0L;
+        }
         if (!isZeroPayBypassedRefund(row, refundAmount)
                 && (refundAmount <= 0 || refundAmount > row.payableAmountCent())) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
@@ -3309,11 +3312,15 @@ public class UnifiedOrderService {
                 && row.payNo().startsWith(BYPASS_PAYMENT_PAY_NO_PREFIX);
     }
 
-    private boolean isZeroPayBypassedRefund(OrderLifecycleMapper.OrderRow row, long refundAmount) {
-        return refundAmount == 0
-                && row != null
+    private boolean isZeroPayBypassedOrder(OrderLifecycleMapper.OrderRow row) {
+        return row != null
                 && row.payableAmountCent() == 0
                 && isPaymentBypassed(row);
+    }
+
+    private boolean isZeroPayBypassedRefund(OrderLifecycleMapper.OrderRow row, long refundAmount) {
+        return refundAmount == 0
+                && isZeroPayBypassedOrder(row);
     }
 
     private ShendaBillUploadRequest shendaBillRequest(
