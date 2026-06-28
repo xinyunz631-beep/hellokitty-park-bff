@@ -5,6 +5,7 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
+import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
@@ -34,6 +35,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -172,6 +174,161 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any(String.class)
         );
+    }
+
+    @Test
+    void createShouldAutoBypassPaymentWhenCouponCoversPayableAmount() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-06-28T06:19:00Z"), ZoneId.of("Asia/Shanghai"));
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK",
+                clock
+        );
+        AtomicBoolean autoPaid = new AtomicBoolean(false);
+        OrderLifecycleMapper.OrderItemRow ticketItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"visitDate\":\"2026-06-29\",\"productCode\":\"11060\",\"skuId\":\"11060_standard\",\"skuName\":\"标准票\",\"zhiyoubaoGoodsCode\":\"ZTB-GOODS-1\"}"
+        );
+        OrderUnifiedRequest request = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                "L1",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(new OrderSelectionItem(
+                        "LINE-1",
+                        "11060",
+                        "11060_standard",
+                        "TICKET",
+                        1,
+                        Map.of("visitDate", "2026-06-29")
+                )),
+                0L,
+                List.of("COUPON-001"),
+                Map.of(),
+                "张三",
+                "13800000000",
+                ""
+        );
+
+        when(catalogMapper.findTicketItem("11060", "11060_standard", LocalDate.parse("2026-06-29")))
+                .thenReturn(new OrderCatalogMapper.CatalogItemRow(
+                        "INV-11060-11060_standard",
+                        "11060",
+                        "11060_standard",
+                        "乐园门票",
+                        "TICKET",
+                        "ticket",
+                        "brand",
+                        1L,
+                        1000,
+                        "00:00",
+                        "23:59",
+                        "{\"productCode\":\"11060\",\"skuId\":\"11060_standard\",\"skuName\":\"标准票\",\"zhiyoubaoGoodsCode\":\"ZTB-GOODS-1\"}"
+                ));
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(Map.of(
+                "originalAmountCent", 1L,
+                "freightAmountCent", 0L,
+                "discountAmountCent", 1L,
+                "freightDiscountCent", 0L,
+                "payableAmountCent", 0L,
+                "quoteSnapshotNo", "QUOTE-ZERO-PAY"
+        )));
+        when(promotionClient.lock(any())).thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-ZERO-PAY")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("confirmed", true)));
+        when(lifecycleMapper.updatePaymentStarted(
+                any(String.class),
+                eq("external-user-1"),
+                any(String.class),
+                eq("WECHAT"),
+                eq(0L)
+        )).thenReturn(1);
+        when(lifecycleMapper.updatePaid(any(String.class), any(String.class), eq("WECHAT"), any(OffsetDateTime.class)))
+                .thenAnswer(invocation -> {
+                    autoPaid.set(true);
+                    return 1;
+                });
+        when(lifecycleMapper.findOrderForUpdate(any(String.class))).thenAnswer(invocation ->
+                zeroPayTicketOrderRow(invocation.getArgument(0), "PAID", "FULFILLING", OffsetDateTime.now(clock))
+        );
+        when(lifecycleMapper.findOrder(eq("external-user-1"), any(String.class))).thenAnswer(invocation ->
+                zeroPayTicketOrderRow(
+                        invocation.getArgument(1),
+                        autoPaid.get() ? "WAIT_USE" : "PENDING_PAYMENT",
+                        autoPaid.get() ? "WAIT_USE" : "NOT_STARTED",
+                        autoPaid.get() ? OffsetDateTime.now(clock) : null
+                )
+        );
+        when(lifecycleMapper.findOrderItems(any(String.class))).thenReturn(List.of(ticketItem));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT-ZERO-PAY", "subOrderCode", "LINE-1")
+        ));
+
+        OrderCreateResult result = service.create(
+                "external-user-1",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "external-user-1",
+                request
+        );
+
+        ArgumentCaptor<String> orderNoCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> payNoCaptor = ArgumentCaptor.forClass(String.class);
+        verify(lifecycleMapper).updatePaymentStarted(
+                orderNoCaptor.capture(),
+                eq("external-user-1"),
+                payNoCaptor.capture(),
+                eq("WECHAT"),
+                eq(0L)
+        );
+        assertThat(payNoCaptor.getValue()).startsWith("BYPASS_ZERO");
+        verify(lifecycleMapper).updatePaid(
+                eq(orderNoCaptor.getValue()),
+                eq(payNoCaptor.getValue()),
+                eq("WECHAT"),
+                any(OffsetDateTime.class)
+        );
+        verify(lifecycleMapper).insertStatusEvent(
+                eq(orderNoCaptor.getValue()),
+                eq("PAYMENT_PAID"),
+                eq("PAYING"),
+                eq("PAID"),
+                eq("SYSTEM"),
+                eq("order-service"),
+                any(String.class)
+        );
+        verify(promotionClient).confirm(argThat(payload ->
+                "external-user-1".equals(payload.get("userId"))
+                        && "PROMO-ZERO-PAY".equals(payload.get("promotionSnapshotNo"))
+                        && orderNoCaptor.getValue().equals(payload.get("orderNo"))
+                        && payNoCaptor.getValue().equals(payload.get("payNo"))
+        ));
+        verify(thirdPartyService).sendZhiyoubaoCode(any());
+        assertThat(result.order().paymentStatus()).isEqualTo("paid");
+        assertThat(result.order().orderStatus()).isEqualTo("WAIT_USE");
     }
 
 
@@ -1391,7 +1548,10 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findOrderItems("TKT202606221259444A3BD06F")).thenReturn(List.of(item));
         when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of()));
         when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
-        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of("payRefundNo", "PR202606220001")));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PR202606220001",
+                "refundStatus", "SUCCESS"
+        )));
         when(thirdPartyService.sendZhiyoubaoCode(any()))
                 .thenThrow(new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", "智游宝出票失败"));
 
@@ -1903,6 +2063,45 @@ class UnifiedOrderServiceTest {
                 "{\"idCard\":\"310123199001015678\"}",
                 updatedAt.minusMinutes(10),
                 updatedAt.minusHours(1),
+                updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow zeroPayTicketOrderRow(
+            String orderNo,
+            String orderStatus,
+            String fulfillmentStatus,
+            OffsetDateTime paidAt
+    ) {
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 28, 14, 19, 0, 0, ZoneOffset.ofHours(8));
+        return new OrderLifecycleMapper.OrderRow(
+                orderNo,
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                orderStatus,
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L1",
+                1L,
+                0L,
+                1L,
+                0L,
+                0L,
+                "QUOTE-ZERO-PAY",
+                "PROMO-ZERO-PAY",
+                "[\"COUPON-001\"]",
+                paidAt == null ? "" : "BYPASS_ZERO2026062814190000000000",
+                fulfillmentStatus,
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
+                paidAt,
+                updatedAt.minusMinutes(1),
                 updatedAt
         );
     }
