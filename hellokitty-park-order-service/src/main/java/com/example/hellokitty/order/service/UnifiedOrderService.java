@@ -630,7 +630,8 @@ public class UnifiedOrderService {
         long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
                 ? row.payableAmountCent()
                 : request.refundAmountCent();
-        if (refundAmount <= 0 || refundAmount > row.payableAmountCent()) {
+        if (!isZeroPayBypassedRefund(row, refundAmount)
+                && (refundAmount <= 0 || refundAmount > row.payableAmountCent())) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
         String refundNo = nextBusinessNo("RF");
@@ -3306,6 +3307,13 @@ public class UnifiedOrderService {
         return row != null
                 && StringUtils.hasText(row.payNo())
                 && row.payNo().startsWith(BYPASS_PAYMENT_PAY_NO_PREFIX);
+    }
+
+    private boolean isZeroPayBypassedRefund(OrderLifecycleMapper.OrderRow row, long refundAmount) {
+        return refundAmount == 0
+                && row != null
+                && row.payableAmountCent() == 0
+                && isPaymentBypassed(row);
     }
 
     private ShendaBillUploadRequest shendaBillRequest(
