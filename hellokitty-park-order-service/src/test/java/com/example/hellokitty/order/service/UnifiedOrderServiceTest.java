@@ -304,7 +304,7 @@ class UnifiedOrderServiceTest {
                 eq("WECHAT"),
                 eq(0L)
         );
-        assertThat(payNoCaptor.getValue()).startsWith("BYPASS_ZERO");
+        assertThat(payNoCaptor.getValue()).startsWith("BYPASSZERO");
         verify(lifecycleMapper).updatePaid(
                 eq(orderNoCaptor.getValue()),
                 eq(payNoCaptor.getValue()),
@@ -1683,6 +1683,71 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldIgnoreRequestedAmountWhenZeroPayOrderBypassed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                mock(OrderThirdPartyService.class)
+        );
+        String orderNo = "TKT202606281907525649J222K";
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 28, 19, 8, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = zeroPayTicketOrderRow(
+                orderNo,
+                "WAIT_USE",
+                "WAIT_USE",
+                now.minusMinutes(1),
+                "BYPASSZERO202606281907525649J2222"
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "FASTPASS-001",
+                "TICKET",
+                "快速通",
+                "fastPass",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"visitDate\":\"2026-06-29\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", null)).thenReturn(List.of());
+        when(lifecycleMapper.findTicketInstancesByOrderNo(orderNo)).thenReturn(List.of());
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                orderNo,
+                new OrderRefundRequest(100L, null, "小程序券订单退款")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.data().get("refundAmountCent")).isEqualTo(0L);
+        verify(payClient, never()).refund(any());
+        verify(lifecycleMapper).insertRefund(
+                any(String.class),
+                eq(orderNo),
+                eq("BYPASSZERO202606281907525649J2222"),
+                eq("TICKET"),
+                eq(0L),
+                eq("PROCESSING"),
+                eq("小程序券订单退款"),
+                any(String.class),
+                any(String.class)
+        );
+        verify(promotionClient).refundReturnCoupons(argThat(payload ->
+                orderNo.equals(payload.get("orderNo"))
+                        && Long.valueOf(0L).equals(payload.get("refundAmountCent"))
+                        && "小程序券订单退款".equals(payload.get("reason"))
+        ));
+    }
+
+    @Test
     void refundShouldRejectAnnualCardForUserRefund() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
@@ -2140,6 +2205,22 @@ class UnifiedOrderServiceTest {
             String fulfillmentStatus,
             OffsetDateTime paidAt
     ) {
+        return zeroPayTicketOrderRow(
+                orderNo,
+                orderStatus,
+                fulfillmentStatus,
+                paidAt,
+                paidAt == null ? "" : "BYPASS_ZERO2026062814190000000000"
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow zeroPayTicketOrderRow(
+            String orderNo,
+            String orderStatus,
+            String fulfillmentStatus,
+            OffsetDateTime paidAt,
+            String payNo
+    ) {
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 6, 28, 14, 19, 0, 0, ZoneOffset.ofHours(8));
         return new OrderLifecycleMapper.OrderRow(
                 orderNo,
@@ -2160,7 +2241,7 @@ class UnifiedOrderServiceTest {
                 "QUOTE-ZERO-PAY",
                 "PROMO-ZERO-PAY",
                 "[\"COUPON-001\"]",
-                paidAt == null ? "" : "BYPASS_ZERO2026062814190000000000",
+                payNo,
                 fulfillmentStatus,
                 "NONE",
                 "张三",
