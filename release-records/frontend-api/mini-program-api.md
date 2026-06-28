@@ -227,11 +227,11 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状 JSON，不传 `userId` | `Map<String,Object>` | 促销试算；BFF 内部注入当前 token 用户；后端会从 `items` 和 `context` 推导商品/SKU/酒店/票务目标 ID 与业务日期，校验 `selectedCouponNos` 是否适用于当前订单 |
+| 优惠 | POST | `/api/bff/promotion/quote` | 登录+签名 | `PromotionQuoteRequest` 形状 JSON，不传 `userId` | `Map<String,Object>` | 促销试算；BFF 内部注入当前 token 用户；后端会从 `items` 和 `context` 推导商品/SKU/酒店/票务目标 ID 与业务日期，校验 `selectedCouponNos` 是否适用于当前订单；响应 `availableCoupons[].selected=true` 表示该券已被本次试算选中，前端应据此把券按钮渲染为 `已选` |
 | 优惠 | POST | `/api/bff/promotion/lock` | 登录+签名 | `{ "quoteSnapshotNo": "...", "orderNo": "..." }` | `Map<String,Object>` | 锁定优惠；promotion-service 校验快照属于当前 token 用户 |
 | 优惠 | POST | `/api/bff/promotion/confirm` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "payNo": "..." }` | `Map<String,Object>` | 支付成功后核销优惠；校验快照归属 |
 | 优惠 | POST | `/api/bff/promotion/release` | 登录+签名 | `{ "promotionSnapshotNo": "...", "orderNo": "...", "reason": "..." }` | `Map<String,Object>` | 取消或超时释放优惠；校验快照归属 |
-| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId`；酒店场景会按 `[checkInDate, checkOutDate)` 整段入住区间判断节假日黑名单和节假日券可用性，不再只看 `checkInDate`；后台多业态券模板若配置多个 `applicableBusinessTypes/applicableSceneTypes`，保存后会同步成 promotion `sceneType=ALL`，不再静默收窄成首项场景 |
+| 优惠 | GET | `/api/bff/promotion/coupons/available` | 登录 | query `sceneType`, `orderAmountCent=0`, `itemIds?`, `skuIds?`, `visitDate?`, `checkInDate?`, `checkOutDate?` | `Map<String,Object>` | 查询当前 token 用户可用券；BFF 转发商品/SKU/业务日期给 promotion，响应不返回 `userId`；该接口不接收 `selectedCouponNos`，前端不能用它清空本地已选状态；酒店场景会按 `[checkInDate, checkOutDate)` 整段入住区间判断节假日黑名单和节假日券可用性，不再只看 `checkInDate`；后台多业态券模板若配置多个 `applicableBusinessTypes/applicableSceneTypes`，保存后会同步成 promotion `sceneType=ALL`，不再静默收窄成首项场景 |
 | 优惠 | POST | `/api/bff/promotion/coupons/claim` | 登录+签名 | `{ "templateNo": "..." }` 或 `{ "activityId": "..." }` | `PromotionCouponClaimResponse` 或 `{ activityId, activityName, couponNos[], coupons[], successCount, failCount }` | 当前 token 用户领取 promotion 券模板；传 `activityId` 且不传 `templateNo` 时，BFF 会读取后台已发布且 `claimMethod=manualClaim` 的领券活动，展开普通券 `giftItems[]` 后逐张发券并返回本次 `couponNos[]`；活动券来源写为 `source=claimActivity/sourceName=activityName`，并同步镜像到后台 `coupon-instances` 同源券实例事实链；若活动 `claimMethod!=manualClaim`，返回稳定业务错误 `PROMOTION_CLAIM_ACTIVITY_METHOD_UNSUPPORTED`；下游业务错误会透传稳定 `code/message` |
 | 优惠 | POST | `/api/bff/promotion/coupons/exchange` | 登录+签名 | `{ "exchangeCode": "..." }` | `PromotionCouponClaimResponse` | 当前 token 用户按真实兑换码兑换；兑换码不存在、已用或过期返回稳定业务错误；下游 promotion 业务错误不再统一包装成 BFF `INTERNAL_ERROR` |
 | 优惠 | POST | `/api/bff/promotion/coupons/refund-return` | 登录+签名 | `{ "orderNo": "...", "refundNo": "...", "couponNos": ["..."], "refundAmountCent": 100, "refundType": "PARTIAL", "idempotencyKey": "...", "reason": "..." }` | `PromotionCouponRefundReturnResponse` | 退款成功后按当前 token 用户、订单号和可选 `couponNos` 精确退回已核销券；传 `idempotencyKey` 时同一用户重复提交会复用首次退券响应；响应新增 `pendingReviewCount/pendingReviewCouponNos/notReturnedCount/notReturnedCouponNos`，用于区分已返还、人工审核返还、核销后不返还三类结果 |
@@ -476,7 +476,7 @@ X-Body-Sha256
 | `paymentChannel` | 否 | 不传默认 `WECHAT` |
 | `items` | 是 | `OrderSelectionItem[]` |
 | `freightAmountCent` | 是 | 运费，单位分；非商城通常传 `0` |
-| `selectedCouponNos` | 否 | 用户选择的优惠券编号；`HOTEL` 场景可参与优惠券；为空数组或不传表示本次确认/下单不自动带券 |
+| `selectedCouponNos` | 否 | 用户选择的优惠券编号；`HOTEL` 场景可参与优惠券；为空数组或不传表示本次确认/下单不自动带券；前端点击选券后必须同步更新该集合，当前券号在集合内时按钮展示 `已选` |
 | `context` | 否 | 订单级上下文，例如 `visitDate`、`checkInDate`、`checkOutDate` |
 | `contactName` | 否 | 联系人 |
 | `contactPhone` | 否 | 联系电话 |
@@ -539,6 +539,8 @@ X-Body-Sha256
 
 - `POST /api/bff/promotion/quote`：前端不传 `userId`，即使传了也会被 BFF 用当前 token 用户覆盖。
 - `POST /api/bff/promotion/quote`、`POST /api/bff/orders/confirm`、`POST /api/bff/orders/unified`：`selectedCouponNos` 为空数组或不传时，只返回当前订单可用券列表，不自动替用户套用任何券；只有前端显式传入券号时，后端才会把对应券参与试算。
+- 前端选券 UI 必须以 `couponNo` 维护选中集合：用户点击券后立即把该券号写入 `selectedCouponNos`，按钮展示 `已选`；刷新 `POST /api/bff/promotion/quote` 或确认单后，若响应 `availableCoupons[].selected=true`，继续展示 `已选`。`GET /api/bff/promotion/coupons/available` 不接收选中券号，不能用该接口返回值覆盖清空本地已选状态。
+- 订单详情、售后列表和售后进度优惠信息必须优先使用 `selectedCoupons/appliedCoupons/lockedCoupons/releasedCoupons/refundReturnedCoupons` 对象数组展示券名，展示文案取 `displayName || couponName || couponNo`；`selectedCouponNos/appliedCouponNos/refundReturnedCouponNos` 等券号数组只作为提交、跳转和兼容兜底，不能作为新版本首选展示文案。
 - `GET /api/bff/promotion/coupons/available`：前端只传业务条件 `sceneType/orderAmountCent/itemIds/skuIds/visitDate/checkInDate/checkOutDate`，当前用户由 BFF 从 token 派生。`itemIds/skuIds` 可重复 query 或逗号分隔；后端按 `promotion_coupon_template.target_scope=ITEM/SKU` 和 `target_ids` 过滤目标商品券，整单券不受影响。管理端券模板若只传 `applicableObjectIds`，后端会在保存时推导并同步真实 `target_scope/target_ids`，不再默认写成 `ORDER`；若模板同时配置多个 `applicableBusinessTypes/applicableSceneTypes`，后端会把同源 `scene_type` 写成 `ALL`，避免多业态券被静默压成首项场景。
 - `GET /api/bff/member/coupons`、`GET /api/bff/member/coupon-packages`：前端只传业务过滤条件，当前用户由 BFF 从 token 派生。`member/coupons` 不传 `status` 时默认只返回 `AVAILABLE` 券列表；读取前会把当前 token 用户缺失在 `promotion_member_coupon`、但仍存在于 CRM 券实例表的历史券按用户懒同步。
 - `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/coupons/refund-return`：同样先以当前 token 用户做历史 CRM 券懒同步，再继续可用券过滤或退款退券，不要求前端补任何用户标识。
