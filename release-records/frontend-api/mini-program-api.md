@@ -644,3 +644,15 @@ X-Body-Sha256
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
 - `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
 - 时间字段返回 `YYYY-MM-DD HH:mm:ss`。
+
+小程序首页资源位读取补充：
+
+- 首页只按 `data[slotCode]` 读取资源位数组。当前首页运营资源位包括 `index_top_banner`、`index_nav_grid`、`index_schedule`、`index_hot_project`、`index_activity`、`index_recommend`。
+- `index_nav_grid` 图标和跳转以配置返回为准。前端不得用热玩、活动或推荐配置覆盖底部导航、首页 icon 或原有跳转路径。
+- `index_hot_project` 用于首页热玩榜单和“查看全部”列表页。卡片按 `sortOrder` 排序；`jumpParams.legacyType=ride|show` 区分游乐设施和演出，列表页需要恢复 `游乐设施/演出` Tab 并按该字段过滤；`jumpParams.likeCount` 为旧后台人气/点赞数展示值。
+- `index_hot_project` 卡片只展示接口返回的标题、图片、排序角标和必要的点赞数。`subTitle/subtitle`、`content`、`badgeText` 为空或 `null` 时前端不要渲染副标题、状态、占位文案或空白行。
+- `index_hot_project` 详情页读取 `GET /api/bff/content/mini-program/ads/{id}`。详情只使用接口返回的基础字段和 `richText/richTextHtml`；当 `richText/richTextHtml` 为空时不要追加旧 mock 图片或额外说明图。
+- `index_schedule` 首页卡片展示 `imageUrl`、`title`、`subTitle/subtitle`。节目单详情页只渲染广告详情接口返回的 `richText/richTextHtml`，图片需要 `max-width: 100%` 或等效样式，避免在小程序 WebView 内横向溢出。
+- `index_activity` 和 `index_recommend` 用于首页精选活动和精彩推荐。卡片、列表和详情都以配置返回的 `title`、`imageUrl/materialImage`、`description`、`richText/richTextHtml` 为准，不再使用前端 mock 数据；`subTitle/subtitle`、`content` 为空或 `null` 时不要渲染副标题或状态标签。
+- `GET /api/bff/content/mini-program/slots/{slotCode}/ads` 用于“查看全部”页直接读取单个资源位，返回结构仍是 `{slotCode: ads[]}`；前端需要从该 key 下取数组。
+- `jumpType=custom` 且 `jumpTarget=ad:detail` 时，前端打开现有广告详情页并传 `id`，再通过 `GET /api/bff/content/mini-program/ads/{id}` 获取详情内容。
