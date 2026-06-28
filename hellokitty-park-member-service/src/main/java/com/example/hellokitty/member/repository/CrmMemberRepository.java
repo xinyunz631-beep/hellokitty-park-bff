@@ -22,6 +22,7 @@ import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -116,7 +117,7 @@ public class CrmMemberRepository {
             return loaded.get();
         }
 
-        String memberNo = "MBR_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        String memberNo = BusinessNoGenerator.nextMemberNo();
         jdbcTemplate.update(
                 """
                         INSERT INTO crm_member_profile (
@@ -1315,7 +1316,7 @@ public class CrmMemberRepository {
         List<String> couponNos = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now();
         for (int index = 0; index < totalCoupons; index++) {
-            String couponNo = "CPN_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase();
+            String couponNo = BusinessNoGenerator.nextCouponNo();
             String couponIdempotencyKey = exchangeNo + "_" + (index + 1);
             Map<String, Object> payload = new LinkedHashMap<>(extraPayload);
             payload.put("source", "exchange");

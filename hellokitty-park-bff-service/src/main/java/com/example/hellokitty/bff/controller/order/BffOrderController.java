@@ -8,6 +8,7 @@ import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
@@ -53,7 +54,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Supplier;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -141,7 +141,6 @@ public class BffOrderController {
     ) {
         log.info("bff.order.submit sceneType={} paymentChannel={} itemCount={} createPayment={}",
                 request.sceneType(), request.paymentChannel(), request.items().size(), request.createPayment());
-        String orderNo = nextOrderNo();
         String userId = user.externalUserId();
         String sceneType = normalizeUpperDefault(request.sceneType(), "TICKET");
         String channel = normalizeUpperDefault(request.channel(), user.platform().name());
@@ -149,6 +148,7 @@ public class BffOrderController {
         if ("TICKET".equals(sceneType)) {
             return submitTicketUnified(user, request, channel, paymentChannel);
         }
+        String orderNo = BusinessNoGenerator.nextOrderNo(sceneType);
 
         Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, request);
         String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
@@ -840,12 +840,6 @@ public class BffOrderController {
             }
         }
         return "";
-    }
-
-    private String nextOrderNo() {
-        String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        return "ORD" + date + random;
     }
 
     public record BffOrderSubmitResponse(

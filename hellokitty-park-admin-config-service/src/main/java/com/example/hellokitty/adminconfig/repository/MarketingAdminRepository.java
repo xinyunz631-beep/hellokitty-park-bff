@@ -16,6 +16,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
@@ -5405,7 +5406,7 @@ public class MarketingAdminRepository {
     }
 
     private String newCouponNo() {
-        return "CP" + System.currentTimeMillis() + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        return BusinessNoGenerator.nextCouponNo();
     }
 
     private String newPackageNo(String packageId) {
