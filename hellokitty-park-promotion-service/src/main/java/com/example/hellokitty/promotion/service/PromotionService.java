@@ -2,6 +2,7 @@ package com.example.hellokitty.promotion.service;
 
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
@@ -53,7 +54,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,7 +66,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -1572,9 +1571,10 @@ public class PromotionService {
     }
 
     private String nextNo(String prefix) {
-        String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        return prefix + date + random;
+        if ("CP".equalsIgnoreCase(prefix)) {
+            return BusinessNoGenerator.nextCouponNo();
+        }
+        return BusinessNoGenerator.nextTimeRandomNo(prefix);
     }
 
     private String toJson(Object value) {

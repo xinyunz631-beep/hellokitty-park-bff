@@ -1,5 +1,6 @@
 package com.example.hellokitty.member.service;
 
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
 import com.example.hellokitty.member.dto.MemberOrderRefundSucceededMessage;
 import com.example.hellokitty.member.dto.MemberPaymentPaidMessage;
@@ -17,7 +18,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * CRM 会员成长值支付入账服务。
@@ -212,7 +212,7 @@ public class MemberGrowthService {
         if (profile != null) {
             return profile;
         }
-        String memberNo = "MBR_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
+        String memberNo = BusinessNoGenerator.nextMemberNo();
         memberGrowthMapper.insertProfileIfAbsent(memberNo, platform, appId, externalUserId);
         profile = memberGrowthMapper.lockProfileByIdentity(platform, appId, externalUserId);
         if (profile != null) {

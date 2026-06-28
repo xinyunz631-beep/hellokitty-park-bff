@@ -2,6 +2,7 @@ package com.example.hellokitty.order.service;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.OrderCancelRequest;
@@ -81,7 +82,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -5276,19 +5276,11 @@ public class UnifiedOrderService {
     }
 
     private String nextOrderNo(String sceneType) {
-        String prefix = switch (sceneType) {
-            case "TICKET" -> "TKT";
-            case "MALL" -> "MAL";
-            case "HOTEL" -> "HTL";
-            default -> "ORD";
-        };
-        return nextBusinessNo(prefix);
+        return BusinessNoGenerator.nextOrderNo(sceneType);
     }
 
     private String nextBusinessNo(String prefix) {
-        String date = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
-        return prefix + date + random;
+        return BusinessNoGenerator.nextOrderRelatedNo(prefix);
     }
 
     private record PreparedOrder(
