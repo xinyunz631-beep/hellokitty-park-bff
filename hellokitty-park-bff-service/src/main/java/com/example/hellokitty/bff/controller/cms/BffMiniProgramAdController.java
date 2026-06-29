@@ -38,9 +38,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 小程序广告登录后读取接口。
+ * 小程序广告公开读取接口。
  */
-@Tag(name = "BFF 小程序广告接口", description = "小程序页面广告登录后读取入口")
+@Tag(name = "BFF 小程序广告接口", description = "小程序页面广告公开读取入口")
 @RestController
 @RequestMapping("/api/bff/content/mini-program")
 public class BffMiniProgramAdController {
@@ -58,7 +58,7 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/ads")
-    @Operation(summary = "查询小程序广告", description = "小程序登录后读取，只返回启用页面、启用资源位、启用且在有效期内的广告；data 直接返回 slotCode -> ads[] 的资源位 map。")
+    @Operation(summary = "查询小程序广告", description = "小程序公开读取，只返回启用页面、启用资源位、启用且在有效期内的广告；data 直接返回 slotCode -> ads[] 的资源位 map。")
     @RateLimited(resource = "bff-mini-program-ads")
     public ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> ads(
             @RequestParam(required = false) String pagecode,
@@ -87,7 +87,7 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/slots/{slotCode}/ads")
-    @Operation(summary = "按资源位查询小程序广告", description = "小程序登录后按资源位读取可见广告；data 直接返回 {slotCode: ads[]}，资源位不存在或暂无可见广告时返回空数组。")
+    @Operation(summary = "按资源位查询小程序广告", description = "小程序公开按资源位读取可见广告；data 直接返回 {slotCode: ads[]}，资源位不存在或暂无可见广告时返回空数组。")
     @RateLimited(resource = "bff-mini-program-slot-ads")
     public ApiResponse<Map<String, List<BffMiniProgramAdConfigView>>> slotAds(@PathVariable String slotCode) {
         log.info("bff.content.mini-program.slot-ads slotCode={}", slotCode);
@@ -112,7 +112,7 @@ public class BffMiniProgramAdController {
     }
 
     @GetMapping("/ads/{id}")
-    @Operation(summary = "查询单个小程序广告", description = "小程序登录后读取广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务码。")
+    @Operation(summary = "查询单个小程序广告", description = "小程序公开读取广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务码。")
     @RateLimited(resource = "bff-mini-program-ad-detail")
     public ApiResponse<BffMiniProgramAdConfigDetailView> ad(@PathVariable String id) {
         log.info("bff.content.mini-program.ad-detail adNo={}", id);

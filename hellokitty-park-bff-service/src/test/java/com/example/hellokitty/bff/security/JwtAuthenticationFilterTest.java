@@ -22,16 +22,18 @@ class JwtAuthenticationFilterTest {
     );
 
     @Test
-    void shouldKeepOnlyAuthEntrypointsPublic() throws Exception {
+    void shouldKeepConfiguredEntrypointsPublic() throws Exception {
         assertPublic("POST", "/api/bff/auth/mini-program/login");
         assertPublic("POST", "/api/bff/auth/refresh");
         assertPublic("GET", "/api/bff/verifier/app/config");
+        assertPublic("GET", "/api/bff/content/mini-program/ads");
+        assertPublic("GET", "/api/bff/content/mini-program/ads/1001");
+        assertPublic("GET", "/api/bff/content/mini-program/slots/index_hot_project/ads");
 
         assertProtected("GET", "/api/bff/purchase/menus");
         assertProtected("GET", "/api/bff/purchase/resources");
-        assertProtected("GET", "/api/bff/content/mini-program/ads");
-        assertProtected("GET", "/api/bff/content/mini-program/ads/1001");
-        assertProtected("GET", "/api/bff/content/mini-program/slots/index_hot_project/ads");
+        assertProtected("GET", "/api/bff/content/mini-program/ads/1001/like");
+        assertProtected("POST", "/api/bff/content/mini-program/ads/1001/like");
     }
 
     private void assertPublic(String method, String path) throws Exception {
