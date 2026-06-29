@@ -94,9 +94,9 @@ X-Body-Sha256
 | 购票 | GET | `/api/bff/purchase/menus` | 登录 | query `sceneType=TICKET` | `List<PurchaseMenuItemView>` | 购票列表，2026-06-07 起恢复登录校验；`TICKET` 场景由票务商品映射，返回 `productType/categorySection/publishStatus` 便于旧页面展示快速通和草稿状态 |
 | 购票 | GET | `/api/bff/purchase/menus/{menuNo}` | 登录 | path `menuNo` | `PurchaseMenuItemView` | 购票详情，2026-06-07 起恢复登录校验；票务商品详情返回 `productType/categorySection/publishStatus` |
 | 购票 | GET | `/api/bff/purchase/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | 购票页资源位，2026-06-07 起恢复登录校验 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index`，兼容 `pageCode=index` | `Map<String, List<BffMiniProgramAdConfigView>>` | 小程序页面广告聚合，`data` 直接返回 `slotCode -> ads[]` 的资源位 map，只返回启用且在有效期内的数据 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `Map<String, List<BffMiniProgramAdConfigView>>` | 按资源位直接查询可见广告；`data` 固定返回 `{slotCode: ads[]}`，适用于“热玩项目查看更多”等列表页 |
-| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo/detailAdNo` | `BffMiniProgramAdConfigDetailView` | 单个小程序广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务错误 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 公开 | query `pagecode=index`，兼容 `pageCode=index` | `Map<String, List<BffMiniProgramAdConfigView>>` | 小程序页面广告聚合，`data` 直接返回 `slotCode -> ads[]` 的资源位 map，只返回启用且在有效期内的数据 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 公开 | path `slotCode=index_hot_project` | `Map<String, List<BffMiniProgramAdConfigView>>` | 按资源位直接查询可见广告；`data` 固定返回 `{slotCode: ads[]}`，适用于“热玩项目查看更多”等列表页 |
+| 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 公开 | path `id=ad.id/adNo/detailAdNo` | `BffMiniProgramAdConfigDetailView` | 单个小程序广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务错误 |
 | 园区导览 | GET | `/api/bff/content/mini-program/park-guide` | 公开 | 无 | `ParkGuidePageView` | 读取后台 `parkGuide` 内容配置，返回 `title/imageSrc/description/sections[]`；`imageSrc` 是页面主地图，`sections[]` 只返回服务分区、服务点或带业务 query 的导览入口，不包含主地图自身；用于票务“乐园导览”页，不复用受保护购票资源位接口 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
@@ -624,11 +624,14 @@ X-Body-Sha256
 
 ## 当前公开接口
 
-截至 2026-06-29，BFF 小程序前端业务公开接口有：
+截至 2026-06-30，BFF 小程序前端业务公开接口有：
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
 - `GET /api/bff/content/mini-program/park-guide`
+- `GET /api/bff/content/mini-program/ads`
+- `GET /api/bff/content/mini-program/slots/{slotCode}/ads`
+- `GET /api/bff/content/mini-program/ads/{id}`
 
 除以上公开接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 默认同时需要签名。当前免签名例外是 `POST /api/bff/files/images`、`POST /api/bff/orders/{orderNo}/confirm-receive` 和 `POST /api/bff/tickets/products/calendar-batch`。
 
@@ -641,7 +644,7 @@ X-Body-Sha256
 - 若酒店价规是含票套票，前端仍按普通酒店订单提交 `hotelId/roomTypeId/ratePlanId/checkInDate/checkOutDate`；是否在支付成功后自动拆出门票子单由后端开关控制，不新增前端入参。
 - 当前 UAT 开关默认关闭，所以酒店套票不会额外产出 `TICKET` 子单，也不会生成智游宝门票二维码；后续若业务开启该开关，再按自动拆单链路产出门票子单。
 
-小程序广告登录后读取规则：
+小程序广告公开读取规则：
 
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 只返回 `status=enabled` 的页面、资源位和广告；`data.page`、`data.slots` 不再返回，默认直接输出 `slotCode -> ads[]` 的 map。
 - `GET /api/bff/content/mini-program/ads?pagecode=index` 在广告页不存在、停用、无启用资源位或当前无可见广告时返回 `200 + {}`，不返回裸 500。
