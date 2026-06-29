@@ -385,23 +385,33 @@ public class BffFreeClaimActivityController {
 
     private Map<String, Object> claimedGiftItem(Map<String, Object> giftItem, Map<String, Object> coupon) {
         Map<String, Object> item = new LinkedHashMap<>();
+        String templateNo = giftTemplateNo(giftItem);
+        List<Map<String, Object>> couponInstances = coupon.isEmpty() ? List.of() : List.of(coupon);
         item.put("giftId", giftItem.get("giftId"));
-        item.put("templateNo", giftTemplateNo(giftItem));
-        copyIfPresent(item, giftItem, "couponTemplateId");
+        item.put("templateNo", templateNo);
+        item.put("giftObjectId", templateNo);
+        item.put("couponTemplateId", firstText(text(giftItem.get("couponTemplateId")), templateNo));
         copyIfPresent(item, giftItem, "issueBatchId");
         copyIfPresent(item, giftItem, "batchId");
         item.put("couponNo", coupon.get("couponNo"));
         item.put("coupon", coupon);
+        item.put("couponInstances", couponInstances);
+        item.put("issuedCount", couponInstances.size());
         return item;
     }
 
     private Map<String, Object> failedGiftItem(Map<String, Object> giftItem, String code, String message) {
         Map<String, Object> item = new LinkedHashMap<>();
+        String templateNo = giftTemplateNo(giftItem);
         item.put("giftId", giftItem.get("giftId"));
-        item.put("templateNo", giftTemplateNo(giftItem));
-        copyIfPresent(item, giftItem, "couponTemplateId");
+        item.put("templateNo", templateNo);
+        item.put("giftObjectId", templateNo);
+        item.put("couponTemplateId", firstText(text(giftItem.get("couponTemplateId")), templateNo));
         copyIfPresent(item, giftItem, "issueBatchId");
         copyIfPresent(item, giftItem, "batchId");
+        item.put("issuedCount", 0);
+        item.put("errorCode", code);
+        item.put("errorMessage", message);
         item.put("code", code);
         item.put("message", message);
         return item;
