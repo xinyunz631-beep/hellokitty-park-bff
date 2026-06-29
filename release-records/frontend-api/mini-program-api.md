@@ -97,6 +97,7 @@ X-Body-Sha256
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads` | 登录 | query `pagecode=index`，兼容 `pageCode=index` | `Map<String, List<BffMiniProgramAdConfigView>>` | 小程序页面广告聚合，`data` 直接返回 `slotCode -> ads[]` 的资源位 map，只返回启用且在有效期内的数据 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/slots/{slotCode}/ads` | 登录 | path `slotCode=index_hot_project` | `Map<String, List<BffMiniProgramAdConfigView>>` | 按资源位直接查询可见广告；`data` 固定返回 `{slotCode: ads[]}`，适用于“热玩项目查看更多”等列表页 |
 | 小程序广告 | GET | `/api/bff/content/mini-program/ads/{id}` | 登录 | path `id=ad.id/adNo/detailAdNo` | `BffMiniProgramAdConfigDetailView` | 单个小程序广告详情，返回统一 C 端 DTO；不可见广告返回稳定业务错误 |
+| 园区导览 | GET | `/api/bff/content/mini-program/park-guide` | 公开 | 无 | `ParkGuidePageView` | 读取后台 `parkGuide` 内容配置，返回 `title/imageSrc/description/sections[]`；用于票务“乐园导览”页，不复用受保护购票资源位接口 |
 | CMS | GET | `/api/bff/cms/resources` | 登录 | query `sceneType=TICKET`, `pageCode=PURCHASE_HOME` | `List<CmsResourceSlotView>` | CMS 资源位列表，2026-06-06 起必须登录 |
 | CMS | GET | `/api/bff/cms/resources/{slotCode}` | 登录 | path `slotCode` | `CmsResourceSlotView` | 单个 CMS 资源位，2026-06-06 起必须登录 |
 
@@ -623,12 +624,13 @@ X-Body-Sha256
 
 ## 当前公开接口
 
-截至 2026-06-09，BFF 小程序前端业务公开接口有：
+截至 2026-06-29，BFF 小程序前端业务公开接口有：
 
 - `POST /api/bff/auth/mini-program/login`
 - `POST /api/bff/auth/refresh`
+- `GET /api/bff/content/mini-program/park-guide`
 
-除以上登录/刷新接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 默认同时需要签名。当前免签名例外是 `POST /api/bff/files/images`、`POST /api/bff/orders/{orderNo}/confirm-receive` 和 `POST /api/bff/tickets/products/calendar-batch`。
+除以上公开接口外，`/api/bff/**` 小程序业务接口均不在公开白名单中，必须携带 `Authorization: Bearer <accessToken>`。其中 `GET` 接口只校验登录态，不需要签名；`POST`、`PUT`、`PATCH`、`DELETE` 默认同时需要签名。当前免签名例外是 `POST /api/bff/files/images`、`POST /api/bff/orders/{orderNo}/confirm-receive` 和 `POST /api/bff/tickets/products/calendar-batch`。
 
 小程序酒店读取规则：
 

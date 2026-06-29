@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.cms;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigDetailView;
 import com.example.hellokitty.bff.cms.BffMiniProgramAdConfigView;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -23,7 +23,7 @@ class BffMiniProgramAdControllerTest {
 
     @Test
     void adsShouldReturnSlotMapResponse() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        MenuClient adminConfigClient = mock(MenuClient.class);
         BffMiniProgramAdController controller = new BffMiniProgramAdController(
                 adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
@@ -125,7 +125,7 @@ class BffMiniProgramAdControllerTest {
 
     @Test
     void slotAdsShouldReturnSlotMapResponse() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        MenuClient adminConfigClient = mock(MenuClient.class);
         BffMiniProgramAdController controller = new BffMiniProgramAdController(
                 adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
@@ -188,7 +188,7 @@ class BffMiniProgramAdControllerTest {
 
     @Test
     void slotAdsShouldReturnEmptySlotMapWhenSlotInvisible() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        MenuClient adminConfigClient = mock(MenuClient.class);
         BffMiniProgramAdController controller = new BffMiniProgramAdController(
                 adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
@@ -205,7 +205,7 @@ class BffMiniProgramAdControllerTest {
 
     @Test
     void adShouldReturnUnifiedDetailResponse() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        MenuClient adminConfigClient = mock(MenuClient.class);
         BffMiniProgramAdController controller = new BffMiniProgramAdController(
                 adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
@@ -268,7 +268,7 @@ class BffMiniProgramAdControllerTest {
 
     @Test
     void adShouldReturnStableInvisibleCode() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        MenuClient adminConfigClient = mock(MenuClient.class);
         BffMiniProgramAdController controller = new BffMiniProgramAdController(
                 adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
