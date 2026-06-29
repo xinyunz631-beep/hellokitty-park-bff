@@ -10,6 +10,8 @@ import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
@@ -23,6 +25,7 @@ import com.example.hellokitty.promotion.repository.MockPromotionDataRepository;
 import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.NoopPromotionHolidayCache;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -81,6 +85,48 @@ class PromotionServiceTest {
         assertThat(response.appliedDiscounts())
                 .extracting("discountCode")
                 .contains("ACT_TICKET_FAMILY_PACKAGE", "CP_TICKET_BIRTHDAY_50");
+    }
+
+    @Test
+    void claimCouponShouldReturnSameCouponForSameIdempotentKey() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_FREE");
+        template.setTemplateName("免费领券");
+        template.setSceneType("MALL");
+        template.setCouponType("AMOUNT");
+        template.setThresholdAmountCent(0L);
+        template.setDiscountAmountCent(1000L);
+        template.setValidityType("FIXED");
+        template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        repository.claimableTemplates = List.of(template);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionCouponClaimResponse first = service.claimCoupon(new PromotionCouponClaimRequest(
+                "USER10001",
+                "TPL_FREE",
+                "claim_activity_001",
+                "免费领券活动",
+                "mp-key-001"
+        ));
+        PromotionCouponClaimResponse second = service.claimCoupon(new PromotionCouponClaimRequest(
+                "USER10001",
+                "TPL_FREE",
+                "claim_activity_001",
+                "免费领券活动",
+                "mp-key-001"
+        ));
+
+        assertThat(second.coupon().couponNo()).isEqualTo(first.coupon().couponNo());
+        assertThat(repository.issueCount).isEqualTo(1);
     }
 
     @Test
@@ -554,7 +600,8 @@ class PromotionServiceTest {
                 "USER-CLAIM",
                 "TPL_ACTIVITY",
                 "claim_activity_001",
-                "618 领券活动"
+                "618 领券活动",
+                null
         ));
 
         assertThat(response.coupon().couponNo()).startsWith("CP");
@@ -719,7 +766,10 @@ class PromotionServiceTest {
         private List<String> lastNotReturnedCouponNos = List.of();
         private int refundReturnInvocationCount;
         private final Map<String, Long> decreasedTemplateUsedCounts = new java.util.LinkedHashMap<>();
+        private final Map<String, PromotionCouponClaimOperationRecord> couponClaimOperations = new java.util.LinkedHashMap<>();
         private final Map<String, PromotionRefundReturnOperationRecord> refundReturnOperations = new java.util.LinkedHashMap<>();
+        private final Map<String, PromotionCouponAssetRecord> issuedCoupons = new LinkedHashMap<>();
+        private int issueCount;
         private String lastIssuedUserId;
         private String lastIssuedTemplateNo;
         private String lastIssuedSource;
@@ -764,7 +814,11 @@ class PromotionServiceTest {
 
         @Override
         public PromotionCouponAssetRecord findMemberCoupon(String userId, String couponNo, OffsetDateTime bizTime) {
-            return null;
+            PromotionCouponAssetRecord record = issuedCoupons.get(couponNo);
+            if (record == null || !userId.equals(record.getUserId())) {
+                return null;
+            }
+            return record;
         }
 
         @Override
@@ -799,16 +853,79 @@ class PromotionServiceTest {
                 String activityId,
                 String activityName
         ) {
+            issueCount++;
             lastIssuedUserId = userId;
             lastIssuedTemplateNo = template == null ? null : template.getTemplateNo();
             lastIssuedSource = source;
             lastIssuedSourceName = sourceName;
             lastIssuedActivityId = activityId;
             lastIssuedActivityName = activityName;
+            PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
+            record.setCouponNo(couponNo);
+            record.setTemplateNo(template == null ? null : template.getTemplateNo());
+            record.setCouponName(template == null ? null : template.getTemplateName());
+            record.setUserId(userId);
+            record.setSceneType(template == null ? "MALL" : template.getSceneType());
+            record.setCouponType(template == null ? "AMOUNT" : template.getCouponType());
+            record.setThresholdAmountCent(template == null ? 0L : template.getThresholdAmountCent());
+            record.setDiscountAmountCent(template == null ? 0L : template.getDiscountAmountCent());
+            record.setCouponStatus("AVAILABLE");
+            record.setIssuedAt(OffsetDateTime.now());
+            record.setValidStartAt(template == null ? null : template.getValidStartAt());
+            record.setValidEndAt(template == null ? null : template.getValidEndAt());
+            record.setSource(source);
+            record.setSourceName(sourceName);
+            issuedCoupons.put(couponNo, record);
         }
 
         @Override
         public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+        }
+
+        @Override
+        public PromotionCouponClaimOperationRecord findCouponClaimOperation(String userId, String idempotencyKey) {
+            return couponClaimOperations.get(userId + ":" + idempotencyKey);
+        }
+
+        @Override
+        public boolean createCouponClaimOperation(
+                String userId,
+                String idempotencyKey,
+                String templateNo,
+                String activityId,
+                String requestHash
+        ) {
+            String key = userId + ":" + idempotencyKey;
+            if (couponClaimOperations.containsKey(key)) {
+                return false;
+            }
+            PromotionCouponClaimOperationRecord record = new PromotionCouponClaimOperationRecord();
+            record.setUserId(userId);
+            record.setIdempotencyKey(idempotencyKey);
+            record.setTemplateNo(templateNo);
+            record.setActivityId(activityId);
+            record.setRequestHash(requestHash);
+            record.setStatus("processing");
+            couponClaimOperations.put(key, record);
+            return true;
+        }
+
+        @Override
+        public void completeCouponClaimOperation(
+                String userId,
+                String idempotencyKey,
+                String couponNo,
+                String responsePayload,
+                OffsetDateTime operatedAt
+        ) {
+            PromotionCouponClaimOperationRecord record = couponClaimOperations.get(userId + ":" + idempotencyKey);
+            if (record == null) {
+                return;
+            }
+            record.setStatus("completed");
+            record.setCouponNo(couponNo);
+            record.setResponsePayload(responsePayload);
+            record.setOperatedAt(operatedAt);
         }
 
         @Override

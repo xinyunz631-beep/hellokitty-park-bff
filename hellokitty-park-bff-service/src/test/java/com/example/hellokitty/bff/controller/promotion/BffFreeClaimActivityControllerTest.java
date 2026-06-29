@@ -1,0 +1,83 @@
+package com.example.hellokitty.bff.controller.promotion;
+
+import com.example.hellokitty.bff.client.PromotionClient;
+import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.common.api.ApiResponse;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class BffFreeClaimActivityControllerTest {
+
+    @Test
+    void claimShouldUseCurrentUserAndIgnoreFrontendIdentityFields() {
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
+                promotionClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-001",
+                MiniProgramPlatform.WECHAT,
+                "OPENID-001",
+                "wx-app",
+                "token-001",
+                Instant.parse("2026-06-29T12:00:00Z")
+        );
+        when(promotionClient.freeClaimActivity("claim_activity_001", "OPENID-001")).thenReturn(ApiResponse.ok(Map.of(
+                "activityId", "claim_activity_001",
+                "activityName", "免费领券活动",
+                "claimable", true,
+                "claimMethod", "manualClaim",
+                "claimedByCurrentMember", 0,
+                "giftItems", List.of(Map.of(
+                        "giftId", "gift_001",
+                        "giftType", "coupon",
+                        "giftObjectId", "TPL_FREE",
+                        "sendNumber", 1
+                ))
+        )));
+        when(promotionClient.claimCoupon(argThat(payload ->
+                "OPENID-001".equals(payload.get("userId"))
+                        && !payload.containsKey("memberNo")
+                        && !payload.containsKey("openId")
+                        && "claim_activity_001".equals(payload.get("activityId"))
+                        && "TPL_FREE".equals(payload.get("templateNo"))
+                        && "mp-key-001:gift_001:0".equals(payload.get("idempotentKey"))
+        ))).thenReturn(ApiResponse.ok(Map.of(
+                "coupon", Map.of(
+                        "couponNo", "CP202606290001",
+                        "templateNo", "TPL_FREE"
+                )
+        )));
+
+        ApiResponse<Map<String, Object>> response = controller.claim(
+                user,
+                "claim_activity_001",
+                Map.of(
+                        "memberNo", "MEMBER-FRONTEND",
+                        "openId", "OPENID-FRONTEND",
+                        "giftId", "gift_001",
+                        "idempotentKey", "mp-key-001"
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsEntry("claimRecordId", "mp-key-001");
+        assertThat(response.data()).containsEntry("activityId", "claim_activity_001");
+        assertThat(response.data().get("couponInstances")).asList().singleElement()
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("couponNo", "CP202606290001");
+        verify(promotionClient).freeClaimActivity("claim_activity_001", "OPENID-001");
+    }
+}

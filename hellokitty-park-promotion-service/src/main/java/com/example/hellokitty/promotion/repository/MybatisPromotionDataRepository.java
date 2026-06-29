@@ -11,6 +11,7 @@ import com.example.hellokitty.promotion.mapper.PromotionHolidayCalendarMapper;
 import com.example.hellokitty.promotion.mapper.PromotionMemberCouponMapper;
 import com.example.hellokitty.promotion.repository.model.PromotionActivityRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
@@ -192,6 +193,45 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         if (affected == 0) {
             throw new BizException("PROMOTION_COUPON_EXCHANGE_NOT_AVAILABLE", "兑换码不可用");
         }
+    }
+
+    @Override
+    public PromotionCouponClaimOperationRecord findCouponClaimOperation(String userId, String idempotencyKey) {
+        return memberCouponMapper.selectCouponClaimOperation(userId, idempotencyKey);
+    }
+
+    @Override
+    public boolean createCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String templateNo,
+            String activityId,
+            String requestHash
+    ) {
+        return memberCouponMapper.insertCouponClaimOperation(
+                userId,
+                idempotencyKey,
+                templateNo,
+                activityId,
+                requestHash
+        ) > 0;
+    }
+
+    @Override
+    public void completeCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String couponNo,
+            String responsePayload,
+            OffsetDateTime operatedAt
+    ) {
+        memberCouponMapper.completeCouponClaimOperation(
+                userId,
+                idempotencyKey,
+                couponNo,
+                responsePayload,
+                operatedAt
+        );
     }
 
     @Override

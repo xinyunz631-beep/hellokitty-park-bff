@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -107,6 +108,29 @@ public interface PromotionClient extends ModuleStatusClient {
 
     @GetMapping("/runtime/mini-program/marketing/claim-activities/{activityId}")
     ApiResponse<Map<String, Object>> miniProgramClaimActivity(@PathVariable("activityId") String activityId);
+
+    @GetMapping("/runtime/mini-program/marketing/claim-activities")
+    ApiResponse<PageResult<Map<String, Object>>> freeClaimActivities(
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "placement", required = false) String placement,
+            @RequestParam(value = "displayTab", required = false) String displayTab,
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize
+    );
+
+    @GetMapping("/runtime/mini-program/marketing/claim-activities/{activityId}")
+    ApiResponse<Map<String, Object>> freeClaimActivity(
+            @PathVariable("activityId") String activityId,
+            @RequestParam("userId") String userId
+    );
+
+    @GetMapping("/runtime/mini-program/marketing/claim-activities/{activityId}/member-records")
+    ApiResponse<PageResult<Map<String, Object>>> freeClaimActivityMemberRecords(
+            @PathVariable("activityId") String activityId,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "pageSize", defaultValue = "20") int pageSize
+    );
 
     @GetMapping("/runtime/mini-program/marketing/new-user-gift")
     ApiResponse<Map<String, Object>> currentNewUserGift(@RequestParam("memberNo") String memberNo);

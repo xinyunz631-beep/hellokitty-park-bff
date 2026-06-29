@@ -14,6 +14,8 @@ public record PromotionCouponClaimRequest(
 
         String activityId,
 
-        String activityName
+        String activityName,
+
+        String idempotentKey
 ) {
 }

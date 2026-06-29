@@ -510,6 +510,34 @@ public class MarketingRuntimeRepository {
         return new PageResult<>(total, list);
     }
 
+    public int claimActivityMemberClaimedCount(String activityId, String externalUserId) {
+        String memberNo = memberNoByExternalUserId(externalUserId);
+        if (!StringUtils.hasText(memberNo)) {
+            return 0;
+        }
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("activityId", activityId);
+        query.put("memberNo", memberNo);
+        return Math.toIntExact(Math.min(Integer.MAX_VALUE, couponInstances(query).total()));
+    }
+
+    public PageResult<MarketingRuntimeRecords.MarketingRecord> claimActivityMemberRecords(
+            String activityId,
+            String externalUserId,
+            Map<String, String> query
+    ) {
+        String memberNo = memberNoByExternalUserId(externalUserId);
+        if (!StringUtils.hasText(memberNo)) {
+            Map<String, String> safeQuery = query == null ? Map.of() : query;
+            PageWindow window = pageWindow(safeQuery);
+            return new PageResult<>(0, List.of(), window.page(), window.limit());
+        }
+        Map<String, String> next = new LinkedHashMap<>(query == null ? Map.of() : query);
+        next.put("activityId", activityId);
+        next.put("memberNo", memberNo);
+        return couponInstances(next);
+    }
+
     public MarketingRuntimeRecords.MarketingRecord couponInstance(String couponNo) {
         CouponInstanceRow row = promotionMarketingRuntimeMapper.findCouponInstanceByCouponNo(couponNo);
         if (row == null) {
@@ -3021,6 +3049,15 @@ public class MarketingRuntimeRepository {
         if (member == null || !StringUtils.hasText(trimToNull(member.externalUserId()))) {
             throw new BizException(MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE, MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE);
         }
+    }
+
+    private String memberNoByExternalUserId(String externalUserId) {
+        String normalizedExternalUserId = trimToNull(externalUserId);
+        if (normalizedExternalUserId == null) {
+            return null;
+        }
+        MemberProfileRow member = promotionMarketingRuntimeMapper.findMemberProfileByExternalUserId(normalizedExternalUserId);
+        return member == null ? null : member.memberNo();
     }
 
     private List<CouponIssueItem> resolveCouponIssueItems(List<CouponIssueItem> items, Map<String, Object> taskPayload) {

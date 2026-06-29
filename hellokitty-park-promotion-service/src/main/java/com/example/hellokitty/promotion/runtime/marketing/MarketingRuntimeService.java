@@ -120,6 +120,20 @@ public class MarketingRuntimeService {
         return marketingRuntimeRepository.couponInstances(query);
     }
 
+    @RateLimited(resource = "promotion-runtime-marketing-claim-activity-member-count")
+    public int claimActivityMemberClaimedCount(String activityId, String externalUserId) {
+        return marketingRuntimeRepository.claimActivityMemberClaimedCount(activityId, externalUserId);
+    }
+
+    @RateLimited(resource = "promotion-runtime-marketing-claim-activity-member-records")
+    public PageResult<MarketingRuntimeRecords.MarketingRecord> claimActivityMemberRecords(
+            String activityId,
+            String externalUserId,
+            Map<String, String> query
+    ) {
+        return marketingRuntimeRepository.claimActivityMemberRecords(activityId, externalUserId, query);
+    }
+
     @RateLimited(resource = "promotion-runtime-marketing-coupon-instance-detail")
     public MarketingRuntimeRecords.MarketingRecord couponInstance(String couponNo) {
         return marketingRuntimeRepository.couponInstance(couponNo);

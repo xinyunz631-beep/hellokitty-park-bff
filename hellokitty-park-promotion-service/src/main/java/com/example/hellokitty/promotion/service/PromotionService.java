@@ -40,6 +40,7 @@ import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
 import com.example.hellokitty.promotion.repository.PromotionDataRepository;
 import com.example.hellokitty.promotion.repository.PromotionHolidayCache;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import org.slf4j.Logger;
@@ -51,6 +52,9 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -406,6 +410,36 @@ public class PromotionService {
     @Transactional
     public PromotionCouponClaimResponse claimCoupon(PromotionCouponClaimRequest request) {
         OffsetDateTime bizTime = OffsetDateTime.now();
+        String idempotencyKey = normalizeCouponClaimIdempotencyKey(request.idempotentKey());
+        String requestHash = couponClaimRequestHash(request);
+        if (idempotencyKey != null) {
+            PromotionCouponClaimResponse existing = findCouponClaimIdempotentResponse(
+                    request,
+                    idempotencyKey,
+                    requestHash
+            );
+            if (existing != null) {
+                return existing;
+            }
+            boolean created = dataRepository.createCouponClaimOperation(
+                    request.userId(),
+                    idempotencyKey,
+                    request.templateNo(),
+                    request.activityId(),
+                    requestHash
+            );
+            if (!created) {
+                PromotionCouponClaimResponse concurrentResult = findCouponClaimIdempotentResponse(
+                        request,
+                        idempotencyKey,
+                        requestHash
+                );
+                if (concurrentResult != null) {
+                    return concurrentResult;
+                }
+                throw new BizException("PROMOTION_COUPON_CLAIM_PROCESSING", "优惠券领取正在处理中，请稍后重试");
+            }
+        }
         PromotionCouponTemplateRecord template = dataRepository.lockClaimableTemplate(
                 request.userId(),
                 request.templateNo(),
@@ -427,7 +461,9 @@ public class PromotionService {
         );
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
-        return new PromotionCouponClaimResponse(coupon);
+        PromotionCouponClaimResponse response = new PromotionCouponClaimResponse(coupon);
+        completeCouponClaimIdempotency(request, idempotencyKey, response, bizTime);
+        return response;
     }
 
     /**
@@ -782,6 +818,93 @@ public class PromotionService {
                 readCouponNos(operation.getNotReturnedCouponNos()),
                 operation.getOperatedAt()
         );
+    }
+
+    private PromotionCouponClaimResponse findCouponClaimIdempotentResponse(
+            PromotionCouponClaimRequest request,
+            String idempotencyKey,
+            String requestHash
+    ) {
+        PromotionCouponClaimOperationRecord operation = dataRepository.findCouponClaimOperation(
+                request.userId(),
+                idempotencyKey
+        );
+        if (operation == null) {
+            return null;
+        }
+        assertSameCouponClaimRequest(operation, request, requestHash);
+        if (!"completed".equals(operation.getStatus())) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_PROCESSING", "优惠券领取正在处理中，请稍后重试");
+        }
+        if (!StringUtils.hasText(operation.getResponsePayload())) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_IDEMPOTENCY_PAYLOAD_MISSING", "领券幂等记录缺少响应内容");
+        }
+        try {
+            return objectMapper.readValue(operation.getResponsePayload(), PromotionCouponClaimResponse.class);
+        } catch (JacksonException exception) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_IDEMPOTENCY_PAYLOAD_INVALID", "领券幂等记录解析失败");
+        }
+    }
+
+    private void completeCouponClaimIdempotency(
+            PromotionCouponClaimRequest request,
+            String idempotencyKey,
+            PromotionCouponClaimResponse response,
+            OffsetDateTime operatedAt
+    ) {
+        if (idempotencyKey == null || response == null || response.coupon() == null) {
+            return;
+        }
+        dataRepository.completeCouponClaimOperation(
+                request.userId(),
+                idempotencyKey,
+                response.coupon().couponNo(),
+                toJson(response),
+                operatedAt
+        );
+    }
+
+    private void assertSameCouponClaimRequest(
+            PromotionCouponClaimOperationRecord operation,
+            PromotionCouponClaimRequest request,
+            String requestHash
+    ) {
+        if (!Objects.equals(operation.getTemplateNo(), request.templateNo())
+                || !Objects.equals(operation.getActivityId(), request.activityId())
+                || !Objects.equals(operation.getRequestHash(), requestHash)) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_IDEMPOTENCY_CONFLICT", "领券幂等键已被不同请求使用");
+        }
+    }
+
+    private String normalizeCouponClaimIdempotencyKey(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String key = value.trim();
+        if (key.length() > 128) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_IDEMPOTENCY_KEY_TOO_LONG", "领券幂等键长度不能超过 128");
+        }
+        return key;
+    }
+
+    private String couponClaimRequestHash(PromotionCouponClaimRequest request) {
+        String fingerprint = String.join("|",
+                firstNonBlank(request.userId(), ""),
+                firstNonBlank(request.templateNo(), ""),
+                firstNonBlank(request.activityId(), ""),
+                firstNonBlank(request.activityName(), "")
+        );
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(fingerprint.getBytes(StandardCharsets.UTF_8));
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                builder.append(String.format("%02x", value));
+            }
+            return builder.toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new BizException("PROMOTION_COUPON_CLAIM_HASH_FAILED", "领券幂等请求摘要生成失败");
+        }
     }
 
     private void completeRefundReturnIdempotency(

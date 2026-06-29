@@ -557,8 +557,18 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 `/api/admin-config/marketing/**` 是后端管理平台营销中心原生接口，覆盖前端 `/customer/marketing/campaigns`、`/customer/marketing/coupons`、`/customer/marketing/coupon-packages`、`/customer/marketing/coupon-batches`、`/customer/marketing/coupon-codes`、`/customer/marketing/third-party-coupons`、`/customer/marketing/claim-activities`、`/customer/marketing/issue-tasks`、`/customer/marketing/member-coupon-assets`、`/customer/marketing/segments`、`/customer/marketing/budgets`、`/customer/marketing/mutex-schemes`。前端代理路径应使用 `/admin-config/marketing/**`，不要继续使用裸 `/marketing/**` mock 路径。
 
+`/api/admin-config/activity-center/free-claim-activities/**` 是活动中心“免费领券”新闭环前缀，底层复用既有 `admin_marketing_claim_activity` 活动事实和 CRM 券实例，不新建第二套活动表。新建接口会为 P0 固定策略补 `activityType=couponCenter/placement=couponCenter/displayTab=recommend/claimMethod=manualClaim/memberScope=all` 等默认值，旧 `/api/admin-config/marketing/claim-activities` 仍保持显式字段必填规则。
+
 | 领域 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
+| 活动中心免费领券 | GET | `/api/admin-config/activity-center/free-claim-activities` | query `activityName?/keyword?`, `activityStatus?`, `publishStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询免费领券活动卡配置 |
+| 活动中心免费领券 | GET | `/api/admin-config/activity-center/free-claim-activities/{activityId}` | path `activityId` | `MarketingRecord` | 查询活动配置、入口、礼品、统计和审计字段 |
+| 活动中心免费领券 | POST | `/api/admin-config/activity-center/free-claim-activities` | `FreeClaimActivityPayload` | `MarketingRecord` | 创建草稿免费领券活动；请求里的 `activityId/activityCode/giftItems[].giftId/pagePath/sharePath` 由后端忽略并生成，P0 固定投放和手动领取字段由新前缀补默认值 |
+| 活动中心免费领券 | PUT | `/api/admin-config/activity-center/free-claim-activities/{activityId}` | `FreeClaimActivityPayload` | `MarketingRecord` | 编辑免费领券活动；仅 `draft/paused` 允许编辑，其他状态返回 `ADMIN_ACTIVITY_CENTER_FREE_CLAIM_UPDATE_NOT_ALLOWED` |
+| 活动中心免费领券 | PATCH | `/api/admin-config/activity-center/free-claim-activities/{activityId}/operation` | `{ operationType=publish/pause/resume/end/syncStock, remark?, operator? }` | `MarketingRecord` | 发布、暂停、恢复、结束和库存同步，状态流复用营销领券活动 |
+| 活动中心免费领券 | GET | `/api/admin-config/activity-center/free-claim-activities/{activityId}/records` | query `keyword?`, `couponStatus/status?`, `memberNo?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 按活动维度查询会员领取记录，底层为 `coupon-instances?activityId=...` 同源券实例 |
+| 活动中心免费领券 | GET | `/api/admin-config/activity-center/free-claim-activities/{activityId}/effects` | path `activityId` | `MarketingRecord` | 返回活动维度券实例统计，包含 `totalCount/availableCount/lockedCount/usedCount/expiredCount/voidedCount/memberCount/packageCount/redeemRate/claimedCount/usedCount/conversionOrderCount/conversionAmount` |
+| 活动中心免费领券 | POST | `/api/admin-config/activity-center/free-claim-activities/{activityId}/publish-check` | path `activityId` | `{ passed, blockers[], warnings[] }` | 发布前检查活动名称、时间、礼品和小程序入口生成状态 |
 | 活动 | GET | `/api/admin-config/marketing/campaigns` | query `keyword?`, `publishStatus?`, `executeStatus?`, `page/current=1`, `size/pageSize=20` | `PageResult<MarketingRecord>` | 分页查询营销活动、入口、预算、目标人群和关联对象 |
 | 活动 | GET | `/api/admin-config/marketing/campaigns/{id}` | path `id=campaignId/dbId` | `MarketingRecord` | 查询营销活动详情 |
 | 活动 | POST | `/api/admin-config/marketing/campaigns` | `MarketingCampaignPayload` | `MarketingRecord` | 新增营销活动；请求里的 `campaignId/activityCode` 由后端忽略并生成，响应统一返回服务端事实 `campaignId/activityCode` |

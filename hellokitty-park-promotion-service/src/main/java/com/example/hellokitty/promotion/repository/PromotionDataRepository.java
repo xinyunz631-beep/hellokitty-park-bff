@@ -6,6 +6,7 @@ import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 
@@ -92,6 +93,33 @@ public interface PromotionDataRepository {
      * 标记兑换码已使用。
      */
     void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo);
+
+    /**
+     * 查询领券幂等记录。
+     */
+    PromotionCouponClaimOperationRecord findCouponClaimOperation(String userId, String idempotencyKey);
+
+    /**
+     * 创建领券幂等占位。
+     */
+    boolean createCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String templateNo,
+            String activityId,
+            String requestHash
+    );
+
+    /**
+     * 完成领券幂等记录。
+     */
+    void completeCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String couponNo,
+            String responsePayload,
+            OffsetDateTime operatedAt
+    );
 
     /**
      * 查询某个业务日期的节假日促销配置。
