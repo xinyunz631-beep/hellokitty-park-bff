@@ -22,8 +22,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -67,11 +69,26 @@ public class BffFreeClaimActivityController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {
-        return promotionResponse(
+        ApiResponse<PageResult<Map<String, Object>>> response = promotionResponse(
                 () -> promotionClient.freeClaimActivities(user.externalUserId(), placement, displayTab, page, pageSize),
                 "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
                 "领券活动暂不可用"
         );
+        if (response == null || !response.success() || response.data() == null) {
+            return response;
+        }
+        PageResult<Map<String, Object>> pageResult = response.data();
+        List<Map<String, Object>> list = pageResult.list()
+                .stream()
+                .map(this::decorateActivity)
+                .toList();
+        return ApiResponse.ok(new PageResult<>(
+                pageResult.total(),
+                list,
+                pageResult.page(),
+                pageResult.current(),
+                pageResult.pageSize()
+        ));
     }
 
     @GetMapping("/{activityId}")
@@ -80,11 +97,15 @@ public class BffFreeClaimActivityController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String activityId
     ) {
-        return promotionResponse(
+        ApiResponse<Map<String, Object>> response = promotionResponse(
                 () -> promotionClient.freeClaimActivity(activityId, user.externalUserId()),
                 "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
                 "领券活动暂不可用"
         );
+        if (response == null || !response.success() || response.data() == null) {
+            return response;
+        }
+        return ApiResponse.ok(decorateActivity(response.data()));
     }
 
     @PostMapping("/{activityId}/claim")
@@ -110,7 +131,7 @@ public class BffFreeClaimActivityController {
                     activityResponse == null ? "领券活动暂不可用" : activityResponse.message()
             );
         }
-        Map<String, Object> activity = activityResponse.data();
+        Map<String, Object> activity = decorateActivity(activityResponse.data());
         if (!canClaim(activity)) {
             return ApiResponse.failure(
                     "PROMOTION_CLAIM_ACTIVITY_NOT_AVAILABLE",
@@ -121,57 +142,70 @@ public class BffFreeClaimActivityController {
         if (StringUtils.hasText(claimMethod) && !"manualClaim".equals(claimMethod)) {
             return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_METHOD_UNSUPPORTED", "当前领券活动不支持手动领取");
         }
-        List<Map<String, Object>> giftItems = claimGiftItems(activity.get("giftItems"), text(body.get("giftId")));
+        String requestedGiftId = text(body.get("giftId"));
+        String claimMode = normalizeClaimMode(text(body.get("claimMode")), requestedGiftId);
+        if (claimMode == null) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_MODE_INVALID", "领取方式不支持");
+        }
+        if ("singleGift".equals(claimMode) && !StringUtils.hasText(requestedGiftId)) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_GIFT_ID_REQUIRED", "单券直领缺少 giftId");
+        }
+        List<Map<String, Object>> giftItems = claimGiftItems(activity.get("giftItems"), "singleGift".equals(claimMode) ? requestedGiftId : null);
+        if (giftItems.isEmpty() && "singleGift".equals(claimMode)) {
+            return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_GIFT_NOT_FOUND", "未找到指定可领取礼品");
+        }
         if (giftItems.isEmpty()) {
             return ApiResponse.failure("PROMOTION_CLAIM_ACTIVITY_EMPTY", "领券活动未配置可领取优惠券");
         }
-        Map<String, Object> basePayload = withCurrentUser(body, user);
-        List<Map<String, Object>> couponInstances = new java.util.ArrayList<>();
-        List<String> couponNos = new java.util.ArrayList<>();
-        for (Map<String, Object> giftItem : giftItems) {
-            String templateNo = firstText(
-                    text(giftItem.get("giftObjectId")),
-                    text(giftItem.get("couponTemplateId")),
-                    text(giftItem.get("templateNo"))
-            );
-            int sendNumber = Math.max(1, intValue(giftItem.get("sendNumber"), 1));
-            String giftIdentity = firstText(text(giftItem.get("giftId")), templateNo);
-            for (int index = 0; index < sendNumber; index++) {
-                Map<String, Object> claimPayload = new LinkedHashMap<>(basePayload);
-                claimPayload.put("templateNo", templateNo);
-                claimPayload.put("activityId", activityId);
-                claimPayload.put("activityName", activity.get("activityName"));
-                claimPayload.put("idempotentKey", idempotentKey + ":" + giftIdentity + ":" + index);
-                ApiResponse<Map<String, Object>> claimResponse = promotionResponse(
-                        () -> promotionClient.claimCoupon(claimPayload),
-                        "PROMOTION_COUPON_CLAIM_FAILED",
-                        "优惠券领取服务暂不可用"
-                );
-                if (claimResponse == null || !claimResponse.success() || claimResponse.data() == null) {
-                    return ApiResponse.failure(
-                            claimResponse == null ? "PROMOTION_COUPON_CLAIM_FAILED" : claimResponse.code(),
-                            claimResponse == null ? "优惠券领取服务暂不可用" : claimResponse.message()
-                    );
-                }
-                Map<String, Object> coupon = objectMap(claimResponse.data().get("coupon"));
-                couponInstances.add(coupon);
-                String couponNo = text(coupon.get("couponNo"));
-                if (StringUtils.hasText(couponNo)) {
-                    couponNos.add(couponNo);
-                }
-            }
+        List<Map<String, Object>> selectedGiftItems = giftItems.stream()
+                .filter(this::giftCanClaim)
+                .toList();
+        if (selectedGiftItems.isEmpty()) {
+            return ApiResponse.ok(claimResult(
+                    activity,
+                    idempotentKey,
+                    claimMode,
+                    "singleGift".equals(claimMode) ? requestedGiftId : null,
+                    List.of(),
+                    giftItems.stream().map(item -> failedGiftItem(item, "PROMOTION_CLAIM_ACTIVITY_GIFT_NOT_CLAIMABLE", firstText(text(item.get("cannotClaimReason")), "当前礼品不可领取"))).toList()
+            ));
         }
-        int claimedByCurrentMember = intValue(activity.get("claimedByCurrentMember"), 0) + couponInstances.size();
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("claimRecordId", idempotentKey);
-        result.put("activityId", activityId);
-        result.put("activityName", activity.get("activityName"));
-        result.put("couponNos", couponNos);
-        result.put("couponInstances", couponInstances);
-        result.put("claimedByCurrentMember", claimedByCurrentMember);
-        result.put("canClaim", canClaimAfter(activity, claimedByCurrentMember));
-        result.put("nextAction", Map.of("type", "myCoupons"));
-        log.info("bff.activity-center.free-claim.claim activityId={} couponCount={}", activityId, couponInstances.size());
+        Map<String, Object> basePayload = withCurrentUser(body, user);
+        List<Map<String, Object>> claimedGiftItems = new ArrayList<>();
+        List<Map<String, Object>> failedGiftItems = new ArrayList<>();
+        for (Map<String, Object> giftItem : selectedGiftItems) {
+            String templateNo = giftTemplateNo(giftItem);
+            String giftIdentity = firstText(text(giftItem.get("giftId")), templateNo);
+            Map<String, Object> claimPayload = new LinkedHashMap<>(basePayload);
+            claimPayload.put("templateNo", templateNo);
+            claimPayload.put("activityId", activityId);
+            claimPayload.put("activityName", activity.get("activityName"));
+            claimPayload.put("idempotentKey", idempotentKey + ":" + giftIdentity);
+            ApiResponse<Map<String, Object>> claimResponse = promotionResponse(
+                    () -> promotionClient.claimCoupon(claimPayload),
+                    "PROMOTION_COUPON_CLAIM_FAILED",
+                    "优惠券领取服务暂不可用"
+            );
+            if (claimResponse == null || !claimResponse.success() || claimResponse.data() == null) {
+                failedGiftItems.add(failedGiftItem(
+                        giftItem,
+                        claimResponse == null ? "PROMOTION_COUPON_CLAIM_FAILED" : claimResponse.code(),
+                        claimResponse == null ? "优惠券领取服务暂不可用" : claimResponse.message()
+                ));
+                continue;
+            }
+            Map<String, Object> coupon = objectMap(claimResponse.data().get("coupon"));
+            claimedGiftItems.add(claimedGiftItem(giftItem, coupon));
+        }
+        Map<String, Object> result = claimResult(
+                activity,
+                idempotentKey,
+                claimMode,
+                "singleGift".equals(claimMode) ? requestedGiftId : null,
+                claimedGiftItems,
+                failedGiftItems
+        );
+        log.info("bff.activity-center.free-claim.claim activityId={} couponCount={}", activityId, claimedGiftItems.size());
         return ApiResponse.ok(result);
     }
 
@@ -209,6 +243,81 @@ public class BffFreeClaimActivityController {
         return canClaim(activity) && (limit <= 0 || claimedByCurrentMember < limit);
     }
 
+    private Map<String, Object> decorateActivity(Map<String, Object> activity) {
+        Map<String, Object> view = new LinkedHashMap<>(activity == null ? Map.of() : activity);
+        boolean activityCanClaim = canClaim(view);
+        String activityReason = text(view.get("cannotClaimReason"));
+        List<Map<String, Object>> giftItems = giftItemViews(view.get("giftItems"), activityCanClaim, activityReason);
+        long claimableGiftCount = giftItems.stream().filter(this::giftCanClaim).count();
+        view.put("giftItems", giftItems);
+        view.put("claimableGiftCount", claimableGiftCount);
+        view.put("totalCouponCount", giftItems.size());
+        view.put("canClaimAll", activityCanClaim && claimableGiftCount > 0);
+        return view;
+    }
+
+    private List<Map<String, Object>> giftItemViews(Object value, boolean activityCanClaim, String activityReason) {
+        if (!(value instanceof List<?> items)) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Map.class::isInstance)
+                .map(this::objectMap)
+                .map(item -> decorateGiftItem(item, activityCanClaim, activityReason))
+                .toList();
+    }
+
+    private Map<String, Object> decorateGiftItem(Map<String, Object> item, boolean activityCanClaim, String activityReason) {
+        Map<String, Object> view = new LinkedHashMap<>(item);
+        String templateNo = giftTemplateNo(view);
+        if (StringUtils.hasText(templateNo)) {
+            view.putIfAbsent("templateNo", templateNo);
+            view.putIfAbsent("couponTemplateId", templateNo);
+            view.putIfAbsent("giftId", templateNo);
+        }
+        String displayName = firstText(
+                text(view.get("displayName")),
+                text(view.get("couponName")),
+                text(view.get("templateName")),
+                text(view.get("giftObjectName")),
+                text(view.get("giftName")),
+                templateNo
+        );
+        if (StringUtils.hasText(displayName)) {
+            view.put("displayName", displayName);
+        }
+        view.put("claimUnitCount", 1);
+        Integer remainingStock = remainingStock(view);
+        if (remainingStock != null) {
+            view.put("remainingStock", remainingStock);
+        }
+        boolean claimedByCurrentMember = giftClaimedByCurrentMember(view);
+        view.put("claimedByCurrentMember", claimedByCurrentMember);
+        String cannotClaimReason = firstText(text(view.get("cannotClaimReason")), text(view.get("unavailableReason")));
+        boolean canClaim = activityCanClaim
+                && booleanValue(view.getOrDefault("canClaim", true))
+                && StringUtils.hasText(templateNo)
+                && !claimedByCurrentMember
+                && (remainingStock == null || remainingStock > 0)
+                && couponTemplateClaimable(view);
+        if (!canClaim) {
+            cannotClaimReason = firstText(
+                    cannotClaimReason,
+                    !activityCanClaim ? activityReason : null,
+                    !StringUtils.hasText(templateNo) ? "优惠券模板缺失" : null,
+                    claimedByCurrentMember ? "当前会员已领取" : null,
+                    remainingStock != null && remainingStock <= 0 ? "礼品库存不足" : null,
+                    !couponTemplateClaimable(view) ? "优惠券模板当前不可领取" : null,
+                    "当前礼品不可领取"
+            );
+            view.put("cannotClaimReason", cannotClaimReason);
+        } else {
+            view.remove("cannotClaimReason");
+        }
+        view.put("canClaim", canClaim);
+        return view;
+    }
+
     private List<Map<String, Object>> claimGiftItems(Object value, String requestedGiftId) {
         if (!(value instanceof List<?> items)) {
             return List.of();
@@ -218,12 +327,140 @@ public class BffFreeClaimActivityController {
                 .map(this::objectMap)
                 .filter(item -> "coupon".equals(text(item.get("giftType"))))
                 .filter(item -> !StringUtils.hasText(requestedGiftId) || requestedGiftId.equals(text(item.get("giftId"))))
-                .filter(item -> StringUtils.hasText(firstText(
-                        text(item.get("giftObjectId")),
-                        text(item.get("couponTemplateId")),
-                        text(item.get("templateNo"))
-                )))
+                .filter(item -> StringUtils.hasText(giftTemplateNo(item)))
                 .toList();
+    }
+
+    private boolean giftCanClaim(Map<String, Object> giftItem) {
+        return booleanValue(giftItem.get("canClaim"));
+    }
+
+    private String normalizeClaimMode(String value, String requestedGiftId) {
+        if (!StringUtils.hasText(value)) {
+            return StringUtils.hasText(requestedGiftId) ? "singleGift" : "activityAll";
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return switch (normalized) {
+            case "activityall", "all", "activity" -> "activityAll";
+            case "singlegift", "gift", "single" -> "singleGift";
+            default -> null;
+        };
+    }
+
+    private Map<String, Object> claimResult(
+            Map<String, Object> activity,
+            String idempotentKey,
+            String claimMode,
+            String claimedGiftId,
+            List<Map<String, Object>> claimedGiftItems,
+            List<Map<String, Object>> failedGiftItems
+    ) {
+        List<Map<String, Object>> couponInstances = claimedGiftItems.stream()
+                .map(item -> objectMap(item.get("coupon")))
+                .filter(item -> !item.isEmpty())
+                .toList();
+        List<String> couponNos = couponInstances.stream()
+                .map(item -> text(item.get("couponNo")))
+                .filter(StringUtils::hasText)
+                .toList();
+        int issuedCount = couponInstances.size();
+        int claimedByCurrentMember = intValue(activity.get("claimedByCurrentMember"), 0) + issuedCount;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("claimRecordId", idempotentKey);
+        result.put("activityId", activity.get("activityId"));
+        result.put("activityName", activity.get("activityName"));
+        result.put("claimMode", claimMode);
+        result.put("claimedGiftId", claimedGiftId);
+        result.put("claimedGiftItems", claimedGiftItems);
+        result.put("failedGiftItems", failedGiftItems);
+        result.put("issuedCount", issuedCount);
+        result.put("couponNos", couponNos);
+        result.put("couponInstances", couponInstances);
+        result.put("claimedByCurrentMember", claimedByCurrentMember);
+        result.put("canClaim", canClaimAfter(activity, claimedByCurrentMember));
+        result.put("canClaimAll", booleanValue(activity.get("canClaimAll")) && result.get("canClaim").equals(Boolean.TRUE));
+        result.put("nextAction", Map.of("type", "myCoupons"));
+        return result;
+    }
+
+    private Map<String, Object> claimedGiftItem(Map<String, Object> giftItem, Map<String, Object> coupon) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("giftId", giftItem.get("giftId"));
+        item.put("templateNo", giftTemplateNo(giftItem));
+        copyIfPresent(item, giftItem, "couponTemplateId");
+        copyIfPresent(item, giftItem, "issueBatchId");
+        copyIfPresent(item, giftItem, "batchId");
+        item.put("couponNo", coupon.get("couponNo"));
+        item.put("coupon", coupon);
+        return item;
+    }
+
+    private Map<String, Object> failedGiftItem(Map<String, Object> giftItem, String code, String message) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("giftId", giftItem.get("giftId"));
+        item.put("templateNo", giftTemplateNo(giftItem));
+        copyIfPresent(item, giftItem, "couponTemplateId");
+        copyIfPresent(item, giftItem, "issueBatchId");
+        copyIfPresent(item, giftItem, "batchId");
+        item.put("code", code);
+        item.put("message", message);
+        return item;
+    }
+
+    private void copyIfPresent(Map<String, Object> target, Map<String, Object> source, String key) {
+        if (source.containsKey(key)) {
+            target.put(key, source.get(key));
+        }
+    }
+
+    private String giftTemplateNo(Map<String, Object> giftItem) {
+        return firstText(
+                text(giftItem.get("giftObjectId")),
+                text(giftItem.get("couponTemplateId")),
+                text(giftItem.get("templateNo"))
+        );
+    }
+
+    private Integer remainingStock(Map<String, Object> item) {
+        String explicit = firstText(
+                text(item.get("remainingStock")),
+                text(item.get("availableStock"))
+        );
+        if (StringUtils.hasText(explicit)) {
+            return intValue(explicit, 0);
+        }
+        int total = intValue(item.get("giftTotalCount"), -1);
+        if (total < 0) {
+            return null;
+        }
+        int used = Math.max(
+                intValue(item.get("stockOccupyCount"), 0),
+                Math.max(intValue(item.get("issuedCount"), 0), intValue(item.get("claimedCount"), 0))
+        );
+        return Math.max(0, total - used);
+    }
+
+    private boolean giftClaimedByCurrentMember(Map<String, Object> item) {
+        if (item.containsKey("claimedByCurrentMember")) {
+            Object value = item.get("claimedByCurrentMember");
+            if (value instanceof Number number) {
+                return number.intValue() > 0;
+            }
+            return booleanValue(value);
+        }
+        return intValue(item.get("currentMemberClaimedCount"), 0) > 0;
+    }
+
+    private boolean couponTemplateClaimable(Map<String, Object> item) {
+        String status = firstText(
+                text(item.get("couponTemplateStatus")),
+                text(item.get("templateStatus"))
+        );
+        if (!StringUtils.hasText(status)) {
+            return true;
+        }
+        String normalized = status.trim().toLowerCase(Locale.ROOT);
+        return Set.of("published", "enabled", "enable", "active", "normal", "正常", "启用", "上架").contains(normalized);
     }
 
     private Map<String, Object> objectMap(Object value) {

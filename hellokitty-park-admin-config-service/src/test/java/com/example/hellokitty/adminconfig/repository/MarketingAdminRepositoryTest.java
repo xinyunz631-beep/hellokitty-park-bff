@@ -844,6 +844,30 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void publishClaimActivityShouldForcePublishedAndLifecycleStatus() throws Exception {
+        Map<String, Object> payload = baseClaimActivityPayload();
+        payload.put("activityId", "claim_activity_001");
+        payload.put("activityCode", "claim_activity_001");
+        payload.put("publishStatus", "draft");
+        payload.put("activityStatus", "draft");
+        payload.put("startAt", "2026-06-01 00:00:00");
+        payload.put("endAt", "2099-06-30 00:00:00");
+        installRecordStore(Map.of(
+                key("admin_marketing_claim_activity", "claim_activity_001"),
+                payload
+        ));
+
+        Map<String, Object> response = repository.patchStatus(
+                MarketingAdminRepository.RecordType.CLAIM_ACTIVITY,
+                "claim_activity_001",
+                Map.of("operation", "publish")
+        );
+
+        assertThat(response.get("publishStatus")).isEqualTo("published");
+        assertThat(response.get("activityStatus")).isEqualTo("running");
+    }
+
+    @Test
     void createClaimActivityRejectsMissingPlacement() throws Exception {
         installRecordStore(Map.of());
 

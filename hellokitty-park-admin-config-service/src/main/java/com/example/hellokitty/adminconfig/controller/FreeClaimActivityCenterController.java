@@ -20,9 +20,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -32,6 +38,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin-config/activity-center/free-claim-activities")
 public class FreeClaimActivityCenterController {
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final MarketingAdminService marketingAdminService;
 
@@ -127,6 +139,8 @@ public class FreeClaimActivityCenterController {
         Object giftItems = activity.get("giftItems");
         if (!(giftItems instanceof List<?> items) || items.isEmpty()) {
             blockers.add("giftItems 不能为空");
+        } else {
+            appendGiftTemplateBlockers(items, blockers);
         }
         if (!StringUtils.hasText(text(activity.get("pagePath")))) {
             blockers.add("小程序活动入口未生成");
@@ -137,6 +151,124 @@ public class FreeClaimActivityCenterController {
         result.put("blockers", blockers);
         result.put("warnings", List.of());
         return ApiResponse.ok(result);
+    }
+
+    private void appendGiftTemplateBlockers(List<?> items, List<String> blockers) {
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> map)) {
+                blockers.add("giftItems 不合法");
+                continue;
+            }
+            Map<String, Object> giftItem = stringMap(map);
+            String templateNo = firstText(
+                    text(giftItem.get("giftObjectId")),
+                    text(giftItem.get("couponTemplateId")),
+                    text(giftItem.get("templateNo"))
+            );
+            if (!StringUtils.hasText(templateNo)) {
+                blockers.add("giftItems[].giftObjectId 不能为空");
+                continue;
+            }
+            MarketingAdminRecords.MarketingRecord template;
+            try {
+                template = marketingAdminService.detail(RecordType.COUPON_TEMPLATE, templateNo);
+            } catch (BizException exception) {
+                blockers.add("优惠券模板 " + templateNo + " 不存在或不可用");
+                continue;
+            }
+            if (!couponTemplateEnabled(template)) {
+                blockers.add("优惠券模板 " + templateNo + " 未启用或未上架");
+            }
+            Integer remainingStock = remainingTemplateStock(template);
+            if (remainingStock != null && remainingStock <= 0) {
+                blockers.add("优惠券模板 " + templateNo + " 库存不足");
+            }
+            if (!couponTemplateInIssueWindow(template)) {
+                blockers.add("优惠券模板 " + templateNo + " 不在可领取时间窗");
+            }
+        }
+    }
+
+    private boolean couponTemplateEnabled(Map<String, Object> template) {
+        String status = firstText(
+                text(template.get("status")),
+                text(template.get("templateStatus")),
+                text(template.get("publishStatus"))
+        );
+        if (!StringUtils.hasText(status)) {
+            return true;
+        }
+        String normalized = status.trim().toLowerCase(Locale.ROOT);
+        return List.of("enabled", "enable", "published", "active", "normal", "正常", "启用", "上架").contains(normalized);
+    }
+
+    private Integer remainingTemplateStock(Map<String, Object> template) {
+        Integer remainingStock = intOrNull(firstText(
+                text(template.get("remainingStock")),
+                text(template.get("availableStock"))
+        ));
+        if (remainingStock != null) {
+            return remainingStock;
+        }
+        Integer totalStock = intOrNull(text(template.get("totalStock")));
+        if (totalStock == null) {
+            return null;
+        }
+        Integer issuedStock = intOrNull(text(template.get("issuedStock")));
+        return Math.max(0, totalStock - (issuedStock == null ? 0 : issuedStock));
+    }
+
+    private boolean couponTemplateInIssueWindow(Map<String, Object> template) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        OffsetDateTime issueStartAt = parseTime(firstText(
+                text(template.get("issueStartAt")),
+                text(template.get("claimStartAt")),
+                text(template.get("receiveStartAt"))
+        ));
+        OffsetDateTime issueEndAt = parseTime(firstText(
+                text(template.get("issueEndAt")),
+                text(template.get("claimEndAt")),
+                text(template.get("receiveEndAt"))
+        ));
+        return (issueStartAt == null || !now.isBefore(issueStartAt))
+                && (issueEndAt == null || now.isBefore(issueEndAt));
+    }
+
+    private Map<String, Object> stringMap(Map<?, ?> map) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        map.forEach((key, value) -> result.put(String.valueOf(key), value));
+        return result;
+    }
+
+    private Integer intOrNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private OffsetDateTime parseTime(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        try {
+            return OffsetDateTime.parse(normalized);
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDateTime.parse(normalized, API_SECOND_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+            } catch (DateTimeParseException ignoredSecond) {
+                try {
+                    return LocalDateTime.parse(normalized, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+                } catch (DateTimeParseException ignoredThird) {
+                    return null;
+                }
+            }
+        }
     }
 
     private Map<String, String> normalizeListQuery(Map<String, String> query) {
@@ -184,5 +316,14 @@ public class FreeClaimActivityCenterController {
         }
         String text = String.valueOf(value).trim();
         return text.isEmpty() ? null : text;
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 }

@@ -3960,11 +3960,15 @@ public class MarketingAdminRepository {
         if (type == RecordType.CLAIM_ACTIVITY) {
             switch (operationType) {
                 case "publish" -> {
-                    payload.putIfAbsent("activityStatus", "running");
-                    payload.put("publishStatus", firstNonBlank(text(payload.get("publishStatus")), "published"));
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", claimActivityLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
                 }
                 case "pause" -> payload.putIfAbsent("activityStatus", "paused");
-                case "resume", "syncStock" -> payload.putIfAbsent("activityStatus", "running");
+                case "resume" -> {
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", claimActivityLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
+                }
+                case "syncStock" -> payload.putIfAbsent("activityStatus", "running");
                 case "end" -> payload.putIfAbsent("activityStatus", "ended");
                 default -> {
                 }
@@ -4008,6 +4012,18 @@ public class MarketingAdminRepository {
                 }
             }
         }
+    }
+
+    private String claimActivityLifecycleStatus(Map<String, Object> payload, OffsetDateTime now) {
+        OffsetDateTime startAt = parseApiTime(text(payload.get("startAt")));
+        OffsetDateTime endAt = parseApiTime(text(payload.get("endAt")));
+        if (endAt != null && !now.isBefore(endAt)) {
+            return "ended";
+        }
+        if (startAt != null && now.isBefore(startAt)) {
+            return "scheduled";
+        }
+        return "running";
     }
 
     private MarketingAdminRecords.MarketingRecord toRecord(RecordType type, MarketingRow row) {
