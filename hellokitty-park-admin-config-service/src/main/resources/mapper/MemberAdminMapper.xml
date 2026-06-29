@@ -529,7 +529,7 @@
         )
     </sql>
 
-    <sql id="ProfilePaidPurchaseOrderPredicate">
+    <sql id="ProfilePaidPurchaseOrderBasePredicate">
         o.deleted = FALSE
         AND o.paid_at IS NOT NULL
         AND o.order_status = 'PAID'
@@ -539,13 +539,17 @@
              WHERE r.order_no = o.order_no
                AND r.refund_status = 'SUCCESS'
         ), 0) &lt; o.payable_amount_cent
-        AND <include refid="ProfilePurchaseMemberPredicate"/>
         <if test="purchaseStartAt != null">
           AND o.paid_at &gt;= #{purchaseStartAt}
         </if>
         <if test="purchaseEndAt != null">
           AND o.paid_at &lt; #{purchaseEndAt}
         </if>
+    </sql>
+
+    <sql id="ProfilePaidPurchaseOrderPredicate">
+        <include refid="ProfilePaidPurchaseOrderBasePredicate"/>
+        AND <include refid="ProfilePurchaseMemberPredicate"/>
     </sql>
 
     <sql id="ProfileTicketPurchaseExistsPredicate">
@@ -579,6 +583,34 @@
              WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
                AND (<include refid="AnnualCardPurchaseExpression"/>)
         )
+    </sql>
+
+    <sql id="ProfileAnnualCardPurchaseProfileIdSelect">
+        WITH annual_purchase_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(o.user_id, '')), (NULLIF(o.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND <include refid="ProfilePaidPurchaseOrderBasePredicate"/>
+               AND (<include refid="AnnualCardPurchaseExpression"/>)
+        )
+        SELECT matched_profile.id
+          FROM (
+               SELECT p_by_member.id
+                 FROM annual_purchase_user annual_user
+                 INNER JOIN crm_member_profile p_by_member
+                         ON p_by_member.member_no = annual_user.user_key
+                WHERE p_by_member.deleted = FALSE
+               UNION
+               SELECT p_by_external.id
+                 FROM annual_purchase_user annual_user
+                 INNER JOIN crm_member_profile p_by_external
+                         ON p_by_external.external_user_id = annual_user.user_key
+                WHERE p_by_external.deleted = FALSE
+          ) matched_profile
     </sql>
 
     <sql id="ProfilePurchaseStatsJoin">
@@ -765,10 +797,14 @@
            AND NOT <include refid="ProfileFastPassPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedAnnualCard != null and hasPurchasedAnnualCard">
-           AND <include refid="ProfileAnnualCardPurchaseExistsPredicate"/>
+           AND p.id IN (
+               <include refid="ProfileAnnualCardPurchaseProfileIdSelect"/>
+           )
         </if>
         <if test="hasPurchasedAnnualCard != null and !hasPurchasedAnnualCard">
-           AND NOT <include refid="ProfileAnnualCardPurchaseExistsPredicate"/>
+           AND p.id NOT IN (
+               <include refid="ProfileAnnualCardPurchaseProfileIdSelect"/>
+           )
         </if>
     </sql>
 
