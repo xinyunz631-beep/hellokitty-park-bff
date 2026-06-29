@@ -180,6 +180,21 @@ public interface MiniProgramAdRuntimeMapper {
             @Param("updatedBy") String updatedBy
     );
 
+    int upsertAdLike(
+            @Param("likeNo") String likeNo,
+            @Param("adNo") String adNo,
+            @Param("userKey") String userKey,
+            @Param("liked") boolean liked,
+            @Param("now") OffsetDateTime now
+    );
+
+    long countAdLikes(@Param("adNo") String adNo);
+
+    long countAdLikeByUser(
+            @Param("adNo") String adNo,
+            @Param("userKey") String userKey
+    );
+
     long countPage(@Param("pageCode") String pageCode);
 
     long countSlot(@Param("pageCode") String pageCode, @Param("slotCode") String slotCode);

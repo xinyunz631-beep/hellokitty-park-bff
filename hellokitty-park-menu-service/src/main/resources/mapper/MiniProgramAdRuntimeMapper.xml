@@ -819,6 +819,45 @@
            AND deleted = FALSE
     </update>
 
+    <insert id="upsertAdLike">
+        INSERT INTO mini_program_ad_like (
+            like_no,
+            ad_no,
+            user_key,
+            liked,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{likeNo},
+            #{adNo},
+            #{userKey},
+            #{liked},
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (ad_no, user_key) DO UPDATE SET
+            liked = EXCLUDED.liked,
+            updated_at = EXCLUDED.updated_at,
+            version = mini_program_ad_like.version + 1
+    </insert>
+
+    <select id="countAdLikes" resultType="long">
+        SELECT COUNT(*)
+          FROM mini_program_ad_like
+         WHERE ad_no = #{adNo}
+           AND liked = TRUE
+    </select>
+
+    <select id="countAdLikeByUser" resultType="long">
+        SELECT COUNT(*)
+          FROM mini_program_ad_like
+         WHERE ad_no = #{adNo}
+           AND user_key = #{userKey}
+           AND liked = TRUE
+    </select>
+
     <select id="countPage" resultType="long">
         SELECT COUNT(*)
           FROM admin_mini_program_ad_page

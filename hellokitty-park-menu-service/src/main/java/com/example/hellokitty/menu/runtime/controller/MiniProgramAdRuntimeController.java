@@ -2,6 +2,8 @@ package com.example.hellokitty.menu.runtime.controller;
 
 import com.example.hellokitty.menu.runtime.content.MiniProgramAdRuntimeService;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeRequest;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeStateView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -12,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -60,5 +64,27 @@ public class MiniProgramAdRuntimeController {
     public ApiResponse<MiniProgramAdView> visibleAd(@PathVariable String id) {
         log.info("内部查询单个小程序可见广告 adNo={}", id);
         return ApiResponse.ok(miniProgramAdRuntimeService.visibleAd(id));
+    }
+
+    @GetMapping("/ads/{id}/like")
+    @Operation(summary = "查询单个小程序可见广告喜欢状态", description = "BFF 使用，返回当前用户喜欢状态和实时喜欢总数。")
+    @RateLimited(resource = "menu-runtime-http-mini-program-ad-like-state")
+    public ApiResponse<MiniProgramAdLikeStateView> adLike(
+            @PathVariable String id,
+            @RequestParam(required = false) String userKey
+    ) {
+        log.info("内部查询单个小程序可见广告喜欢状态 adNo={}", id);
+        return ApiResponse.ok(miniProgramAdRuntimeService.adLike(id, userKey));
+    }
+
+    @PostMapping("/ads/{id}/like")
+    @Operation(summary = "更新单个小程序可见广告喜欢状态", description = "BFF 使用，按服务端用户键写入喜欢/取消喜欢。")
+    @RateLimited(resource = "menu-runtime-http-mini-program-ad-like-update")
+    public ApiResponse<MiniProgramAdLikeStateView> updateAdLike(
+            @PathVariable String id,
+            @RequestBody MiniProgramAdLikeRequest request
+    ) {
+        log.info("内部更新单个小程序可见广告喜欢状态 adNo={} liked={}", id, request == null ? null : request.liked());
+        return ApiResponse.ok(miniProgramAdRuntimeService.updateAdLike(id, request));
     }
 }

@@ -22,7 +22,7 @@ import static org.mockito.Mockito.when;
 class MemberGrowthServiceTest {
 
     @Test
-    void postPaymentGrowthShouldCreateIdempotentGrowthRecord() {
+    void postPaymentGrowthShouldCreateGrowthRecordWithoutKcoinPoints() {
         MemberGrowthMapper mapper = mock(MemberGrowthMapper.class);
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         MemberGrowthService service = new MemberGrowthService(mapper, redisTemplate);
@@ -78,18 +78,19 @@ class MemberGrowthServiceTest {
         assertThat(result.posted()).isTrue();
         assertThat(result.memberNo()).isEqualTo("MBR_1");
         assertThat(result.growthValue()).isEqualTo(60L);
-        assertThat(result.pointsValue()).isEqualTo(60L);
+        assertThat(result.pointsValue()).isZero();
         ArgumentCaptor<MemberGrowthMapper.GrowthRecordInsert> recordCaptor =
                 ArgumentCaptor.forClass(MemberGrowthMapper.GrowthRecordInsert.class);
         verify(mapper).insertGrowthRecord(recordCaptor.capture());
         assertThat(recordCaptor.getValue().recordId()).isEqualTo("GROWTH_PAY_TKT202606250001");
         assertThat(recordCaptor.getValue().bizType()).isEqualTo("ticketOrder");
-        assertThat(recordCaptor.getValue().balanceAfter()).isEqualTo(70L);
+        assertThat(recordCaptor.getValue().pointsValue()).isZero();
+        assertThat(recordCaptor.getValue().balanceAfter()).isEqualTo(10L);
         ArgumentCaptor<MemberGrowthMapper.ProfileGrowthChange> changeCaptor =
                 ArgumentCaptor.forClass(MemberGrowthMapper.ProfileGrowthChange.class);
         verify(mapper).updateProfileGrowth(changeCaptor.capture());
         assertThat(changeCaptor.getValue().growthDelta()).isEqualTo(60L);
-        assertThat(changeCaptor.getValue().pointsDelta()).isEqualTo(60L);
+        assertThat(changeCaptor.getValue().pointsDelta()).isZero();
         verify(redisTemplate).delete("hellokitty:crm:member:profile:WECHAT:wx-app:openid-1");
     }
 
