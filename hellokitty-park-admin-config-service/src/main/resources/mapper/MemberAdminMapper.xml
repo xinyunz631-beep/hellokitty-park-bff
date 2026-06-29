@@ -490,7 +490,7 @@
         ps.last_paid_at,
         COALESCE(ps.ticket_purchase_count, 0) AS ticket_purchase_count,
         COALESCE(ps.fast_pass_purchase_count, 0) AS fast_pass_purchase_count,
-        COALESCE(ps.annual_card_purchase_count, 0) AS annual_card_purchase_count,
+        COALESCE(acs.annual_card_purchase_count, 0) AS annual_card_purchase_count,
         p.created_at,
         p.updated_at
     </sql>
@@ -532,7 +532,6 @@
     <sql id="ProfilePaidPurchaseOrderBasePredicate">
         o.deleted = FALSE
         AND o.paid_at IS NOT NULL
-        AND o.order_status = 'PAID'
         AND COALESCE((
             SELECT SUM(r.refund_amount_cent)
               FROM park_order_refund r
@@ -565,6 +564,39 @@
         )
     </sql>
 
+    <sql id="ProfileRefundSumCte">
+        refund_sum AS MATERIALIZED (
+            SELECT order_no, SUM(refund_amount_cent) AS refunded_amount_cent
+              FROM park_order_refund
+             WHERE refund_status = 'SUCCESS'
+             GROUP BY order_no
+        )
+    </sql>
+
+    <sql id="ProfilePurchaseFulfillmentCte">
+        purchase_fulfillment AS MATERIALIZED (
+            SELECT order_no,
+                   line_no,
+                   BOOL_OR(fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER') AS has_fast_pass,
+                   BOOL_OR(fulfillment_type = 'ANNUAL_CARD_ASSET') AS has_annual_card
+              FROM park_order_fulfillment
+             WHERE fulfillment_type IN ('LOCAL_FAST_PASS_VOUCHER', 'ANNUAL_CARD_ASSET')
+             GROUP BY order_no, line_no
+        )
+    </sql>
+
+    <sql id="ProfileJoinedPurchaseOrderBasePredicate">
+        o.deleted = FALSE
+        AND o.paid_at IS NOT NULL
+        AND COALESCE(rf.refunded_amount_cent, 0) &lt; o.payable_amount_cent
+        <if test="purchaseStartAt != null">
+          AND o.paid_at &gt;= #{purchaseStartAt}
+        </if>
+        <if test="purchaseEndAt != null">
+          AND o.paid_at &lt; #{purchaseEndAt}
+        </if>
+    </sql>
+
     <sql id="ProfileFastPassPurchaseExistsPredicate">
         EXISTS (
             SELECT 1
@@ -585,31 +617,126 @@
         )
     </sql>
 
-    <sql id="ProfileAnnualCardPurchaseProfileIdSelect">
-        WITH annual_purchase_user AS MATERIALIZED (
+    <sql id="ProfileTicketPurchaseProfileIdSelect">
+        WITH
+        <include refid="ProfileRefundSumCte"/>,
+        <include refid="ProfilePurchaseFulfillmentCte"/>,
+        ticket_purchase_user AS MATERIALIZED (
             SELECT DISTINCT buyer.user_key
               FROM park_order o
               LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN purchase_fulfillment pf
+                     ON pf.order_no = o.order_no
+                    AND (pf.line_no = oi.line_no OR pf.line_no IS NULL)
+              LEFT JOIN refund_sum rf ON rf.order_no = o.order_no
               CROSS JOIN LATERAL (
                   VALUES (NULLIF(o.user_id, '')), (NULLIF(o.external_user_id, ''))
               ) buyer(user_key)
              WHERE buyer.user_key IS NOT NULL
-               AND <include refid="ProfilePaidPurchaseOrderBasePredicate"/>
-               AND (<include refid="AnnualCardPurchaseExpression"/>)
+               AND <include refid="ProfileJoinedPurchaseOrderBasePredicate"/>
+               AND o.scene_type = 'TICKET'
+               AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+               AND NOT (
+                   COALESCE(pf.has_fast_pass, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+                   OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+               )
+               AND NOT (
+                   COALESCE(pf.has_annual_card, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'ANNUAL_CARD_ASSET'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
+               )
         )
         SELECT matched_profile.id
           FROM (
                SELECT p_by_member.id
-                 FROM annual_purchase_user annual_user
+                 FROM ticket_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_member
+                         ON p_by_member.member_no = purchase_user.user_key
+                WHERE p_by_member.deleted = FALSE
+               UNION
+               SELECT p_by_external.id
+                 FROM ticket_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_external
+                         ON p_by_external.external_user_id = purchase_user.user_key
+                WHERE p_by_external.deleted = FALSE
+                  AND p_by_external.external_user_id &lt;&gt; ''
+          ) matched_profile
+    </sql>
+
+    <sql id="ProfileFastPassPurchaseProfileIdSelect">
+        WITH
+        <include refid="ProfileRefundSumCte"/>,
+        <include refid="ProfilePurchaseFulfillmentCte"/>,
+        fast_pass_purchase_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN purchase_fulfillment pf
+                     ON pf.order_no = o.order_no
+                    AND (pf.line_no = oi.line_no OR pf.line_no IS NULL)
+              LEFT JOIN refund_sum rf ON rf.order_no = o.order_no
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(o.user_id, '')), (NULLIF(o.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND <include refid="ProfileJoinedPurchaseOrderBasePredicate"/>
+               AND (
+                   COALESCE(pf.has_fast_pass, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+                   OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+               )
+        )
+        SELECT matched_profile.id
+          FROM (
+               SELECT p_by_member.id
+                 FROM fast_pass_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_member
+                         ON p_by_member.member_no = purchase_user.user_key
+                WHERE p_by_member.deleted = FALSE
+               UNION
+               SELECT p_by_external.id
+                 FROM fast_pass_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_external
+                         ON p_by_external.external_user_id = purchase_user.user_key
+                WHERE p_by_external.deleted = FALSE
+                  AND p_by_external.external_user_id &lt;&gt; ''
+          ) matched_profile
+    </sql>
+
+    <sql id="ProfileAnnualCardPurchaseProfileIdSelect">
+        WITH annual_card_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM member_annual_card ac
+              LEFT JOIN park_order o ON o.order_no = ac.order_no AND o.deleted = FALSE
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(ac.member_no, '')), (NULLIF(ac.user_id, '')), (NULLIF(ac.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND ac.deleted = FALSE
+               <if test="purchaseStartAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &lt; #{purchaseEndAt}
+               </if>
+        )
+        SELECT matched_profile.id
+          FROM (
+               SELECT p_by_member.id
+                 FROM annual_card_user annual_user
                  INNER JOIN crm_member_profile p_by_member
                          ON p_by_member.member_no = annual_user.user_key
                 WHERE p_by_member.deleted = FALSE
                UNION
                SELECT p_by_external.id
-                 FROM annual_purchase_user annual_user
+                 FROM annual_card_user annual_user
                  INNER JOIN crm_member_profile p_by_external
                          ON p_by_external.external_user_id = annual_user.user_key
                 WHERE p_by_external.deleted = FALSE
+                  AND p_by_external.external_user_id &lt;&gt; ''
           ) matched_profile
     </sql>
 
@@ -628,12 +755,7 @@
                        WHEN <include refid="FastPassPurchaseExpression"/>
                        THEN COALESCE(oi.quantity, 1)
                        ELSE 0
-                   END), 0)::int AS fast_pass_purchase_count,
-                   COALESCE(SUM(CASE
-                       WHEN <include refid="AnnualCardPurchaseExpression"/>
-                       THEN COALESCE(oi.quantity, 1)
-                       ELSE 0
-                   END), 0)::int AS annual_card_purchase_count
+                   END), 0)::int AS fast_pass_purchase_count
               FROM park_order o
               LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
               LEFT JOIN (
@@ -644,7 +766,6 @@
               ) rf ON rf.order_no = o.order_no
              WHERE o.deleted = FALSE
                AND o.paid_at IS NOT NULL
-               AND o.order_status = 'PAID'
                AND COALESCE(rf.refunded_amount_cent, 0) &lt; o.payable_amount_cent
                AND (
                     o.user_id = p.member_no
@@ -659,6 +780,28 @@
                  AND o.paid_at &lt; #{purchaseEndAt}
                </if>
         ) ps ON TRUE
+    </sql>
+
+    <sql id="ProfileAnnualCardStatsJoin">
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS annual_card_purchase_count
+              FROM member_annual_card ac
+              LEFT JOIN park_order o ON o.order_no = ac.order_no AND o.deleted = FALSE
+             WHERE ac.deleted = FALSE
+               AND (
+                    ac.member_no = p.member_no
+                    OR ac.user_id = p.member_no
+                    OR ac.external_user_id = p.member_no
+                    OR (p.external_user_id IS NOT NULL AND ac.user_id = p.external_user_id)
+                    OR (p.external_user_id IS NOT NULL AND ac.external_user_id = p.external_user_id)
+               )
+               <if test="purchaseStartAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &lt; #{purchaseEndAt}
+               </if>
+        ) acs ON TRUE
     </sql>
 
     <sql id="ProfileFrom">
@@ -679,6 +822,7 @@
         <include refid="ProfileCouponCountJoin"/>
         LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
         <include refid="ProfilePurchaseStatsJoin"/>
+        <include refid="ProfileAnnualCardStatsJoin"/>
     </sql>
 
     <sql id="ProfileCouponCountJoin">
@@ -785,16 +929,24 @@
            AND ps.last_paid_at &lt; #{lastPaidEndAt}
         </if>
         <if test="hasPurchasedTicket != null and hasPurchasedTicket">
-           AND <include refid="ProfileTicketPurchaseExistsPredicate"/>
+           AND p.id IN (
+               <include refid="ProfileTicketPurchaseProfileIdSelect"/>
+           )
         </if>
         <if test="hasPurchasedTicket != null and !hasPurchasedTicket">
-           AND NOT <include refid="ProfileTicketPurchaseExistsPredicate"/>
+           AND p.id NOT IN (
+               <include refid="ProfileTicketPurchaseProfileIdSelect"/>
+           )
         </if>
         <if test="hasPurchasedFastPass != null and hasPurchasedFastPass">
-           AND <include refid="ProfileFastPassPurchaseExistsPredicate"/>
+           AND p.id IN (
+               <include refid="ProfileFastPassPurchaseProfileIdSelect"/>
+           )
         </if>
         <if test="hasPurchasedFastPass != null and !hasPurchasedFastPass">
-           AND NOT <include refid="ProfileFastPassPurchaseExistsPredicate"/>
+           AND p.id NOT IN (
+               <include refid="ProfileFastPassPurchaseProfileIdSelect"/>
+           )
         </if>
         <if test="hasPurchasedAnnualCard != null and hasPurchasedAnnualCard">
            AND p.id IN (

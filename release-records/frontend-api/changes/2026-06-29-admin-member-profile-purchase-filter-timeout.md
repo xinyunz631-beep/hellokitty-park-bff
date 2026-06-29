@@ -17,14 +17,20 @@ GET /api/admin-config/members/profiles?current=1&pageSize=8&hasPurchasedAnnualCa
 - 购买行为筛选 `hasPurchasedTicket/hasPurchasedFastPass/hasPurchasedAnnualCard` 改为 `EXISTS/NOT EXISTS` 过滤。
 - `countProfiles` 和分页 ID 查询阶段不再因为购买行为筛选提前加载会员购买统计 LATERAL。
 - 生产复查后，`hasPurchasedAnnualCard=true` 进一步改为从订单年卡买家集合反查会员 id，避免 49 万会员外层顺序扫描。
+- 生产再次复查发现现有 3 条年卡资产对应 2 个会员，但订单均已全额退款；`hasPurchasedAnnualCard=true` 按前端文案“买过年卡”调整为读取 `member_annual_card` 历史资产记录，不再要求订单仍为 `PAID` 且未全额退款。
+- 会员档案响应中的 `annualCardPurchaseCount` 同步按 `member_annual_card` 资产记录统计，包含已退款的历史年卡资产。
+- `hasPurchasedTicket/hasPurchasedFastPass` 也改为订单侧先计算买家集合，再反查会员 id，避免 49 万会员逐行相关子查询。
+- 门票/快速通购买筛选和购买统计的订单基础条件改为“已支付且未全额退款”，不再只认 `order_status = PAID`，已履约订单也会计入买过门票/快速通。
 - 购买统计详情仍在分页后的少量会员行上计算，响应字段不变。
 - 新增订单查询索引，覆盖会员档案购买筛选所需的 `user_id/external_user_id + paid_at` 查询形态。
 - 新增会员 `external_user_id` 反查索引，覆盖订单买家 key 到会员档案的匹配。
+- 新增订单场景支付时间索引和年卡资产创建时间索引，覆盖购买行为集合筛选。
 
 ## 前端影响
 
 - 前端不用改接口路径、请求参数或响应字段。
 - 发布 `admin-config` 并执行迁移后，会员档案中“买过年卡 + 购买统计窗口”筛选应不再超时。
+- 对生产请求 `hasPurchasedAnnualCard=true&purchaseStartAt=2026-04-01 00:00:00&purchaseEndAt=2026-06-30 00:00:00`，发布后应返回当前 2 个买过年卡的会员。
 
 ## 鉴权
 
@@ -43,6 +49,7 @@ GET /api/admin-config/members/profiles?current=1&pageSize=8&hasPurchasedAnnualCa
 - 本轮新增 Flyway：
   - `V69__optimize_member_profile_purchase_filters.sql`
   - `V70__optimize_member_profile_external_user_lookup.sql`
+  - `V71__optimize_member_profile_purchase_behavior_sets.sql`
 
 ## 待发布
 
