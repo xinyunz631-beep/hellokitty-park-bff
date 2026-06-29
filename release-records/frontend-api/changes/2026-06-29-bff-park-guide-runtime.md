@@ -40,14 +40,15 @@
 字段映射：
 
 - 页面 `title` 固定为“乐园导览”。
-- 页面 `imageSrc/description` 取排序后首个分区的图片和描述。
+- 页面 `imageSrc/description` 优先取 `placement=导览地图` 或自跳转 `/pkg-ticket/pages/park-guide/index` 的主地图记录；无主地图时再从服务分区兜底。
+- `sections[]` 只返回服务分区、服务点或带业务 query 的导览入口，不返回主地图自身。
 - 分区图片优先取 `mobileImageUrl`，其次 `imageUrl`、`coverImages[0].url`、`galleryImages[0].url`。
 - 分区跳转默认 `targetType=parkGuideArea`，`targetValue` 优先取 `targetValue`，其次 `mapAreaCode`。
 - 分区排序优先 `payload.sortOrder`，其次 `payload.priority`，再兜底配置表 `sort_order`。
 
 ## 前端接入
 
-票务“乐园导览”页直接调用 `GET /api/bff/content/mini-program/park-guide`。当 `sections` 为空时，前端可以继续展示现有“导览信息准备中”空态；有数据时按 `sections` 渲染导览图或服务分区入口。
+票务“乐园导览”页直接调用 `GET /api/bff/content/mini-program/park-guide`。主地图按 `imageSrc` 渲染；当 `sections` 为空时隐藏“服务分区”，不要把主地图补成分区卡片。
 
 ## 发布
 
