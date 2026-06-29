@@ -520,6 +520,67 @@
         OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
     </sql>
 
+    <sql id="ProfilePurchaseMemberPredicate">
+        (
+            o.user_id = p.member_no
+            OR o.external_user_id = p.member_no
+            OR (p.external_user_id IS NOT NULL AND o.user_id = p.external_user_id)
+            OR (p.external_user_id IS NOT NULL AND o.external_user_id = p.external_user_id)
+        )
+    </sql>
+
+    <sql id="ProfilePaidPurchaseOrderPredicate">
+        o.deleted = FALSE
+        AND o.paid_at IS NOT NULL
+        AND o.order_status = 'PAID'
+        AND COALESCE((
+            SELECT SUM(r.refund_amount_cent)
+              FROM park_order_refund r
+             WHERE r.order_no = o.order_no
+               AND r.refund_status = 'SUCCESS'
+        ), 0) &lt; o.payable_amount_cent
+        AND <include refid="ProfilePurchaseMemberPredicate"/>
+        <if test="purchaseStartAt != null">
+          AND o.paid_at &gt;= #{purchaseStartAt}
+        </if>
+        <if test="purchaseEndAt != null">
+          AND o.paid_at &lt; #{purchaseEndAt}
+        </if>
+    </sql>
+
+    <sql id="ProfileTicketPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND o.scene_type = 'TICKET'
+               AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+               AND NOT (<include refid="FastPassPurchaseExpression"/>)
+               AND NOT (<include refid="AnnualCardPurchaseExpression"/>)
+        )
+    </sql>
+
+    <sql id="ProfileFastPassPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND (<include refid="FastPassPurchaseExpression"/>)
+        )
+    </sql>
+
+    <sql id="ProfileAnnualCardPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND (<include refid="AnnualCardPurchaseExpression"/>)
+        )
+    </sql>
+
     <sql id="ProfilePurchaseStatsJoin">
         LEFT JOIN LATERAL (
             SELECT MAX(o.paid_at) AS last_paid_at,
@@ -612,7 +673,7 @@
         <if test="legacyBound != null">
             LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
         </if>
-        <if test="lastPaidStartAt != null or lastPaidEndAt != null or hasPurchasedTicket != null or hasPurchasedFastPass != null or hasPurchasedAnnualCard != null">
+        <if test="lastPaidStartAt != null or lastPaidEndAt != null">
             <include refid="ProfilePurchaseStatsJoin"/>
         </if>
     </sql>
@@ -692,22 +753,22 @@
            AND ps.last_paid_at &lt; #{lastPaidEndAt}
         </if>
         <if test="hasPurchasedTicket != null and hasPurchasedTicket">
-           AND COALESCE(ps.ticket_purchase_count, 0) &gt; 0
+           AND <include refid="ProfileTicketPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedTicket != null and !hasPurchasedTicket">
-           AND COALESCE(ps.ticket_purchase_count, 0) = 0
+           AND NOT <include refid="ProfileTicketPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedFastPass != null and hasPurchasedFastPass">
-           AND COALESCE(ps.fast_pass_purchase_count, 0) &gt; 0
+           AND <include refid="ProfileFastPassPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedFastPass != null and !hasPurchasedFastPass">
-           AND COALESCE(ps.fast_pass_purchase_count, 0) = 0
+           AND NOT <include refid="ProfileFastPassPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedAnnualCard != null and hasPurchasedAnnualCard">
-           AND COALESCE(ps.annual_card_purchase_count, 0) &gt; 0
+           AND <include refid="ProfileAnnualCardPurchaseExistsPredicate"/>
         </if>
         <if test="hasPurchasedAnnualCard != null and !hasPurchasedAnnualCard">
-           AND COALESCE(ps.annual_card_purchase_count, 0) = 0
+           AND NOT <include refid="ProfileAnnualCardPurchaseExistsPredicate"/>
         </if>
     </sql>
 

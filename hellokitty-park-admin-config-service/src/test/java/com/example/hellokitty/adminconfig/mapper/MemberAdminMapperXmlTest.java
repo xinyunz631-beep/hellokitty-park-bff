@@ -23,4 +23,29 @@ class MemberAdminMapperXmlTest {
                 .contains("LEFT JOIN LATERAL (")
                 .contains("mc.user_id = p.external_user_id");
     }
+
+    @Test
+    void purchaseBehaviorFiltersDoNotLoadProfilePurchaseStatsBeforePagination() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+
+        String profileCountFrom = section(mapperXml, "<sql id=\"ProfileCountFrom\">", "</sql>");
+
+        assertThat(profileCountFrom)
+                .doesNotContain("hasPurchasedTicket")
+                .doesNotContain("hasPurchasedFastPass")
+                .doesNotContain("hasPurchasedAnnualCard");
+        assertThat(mapperXml)
+                .contains("<sql id=\"ProfileAnnualCardPurchaseExistsPredicate\">")
+                .contains("<include refid=\"ProfileAnnualCardPurchaseExistsPredicate\"/>");
+    }
+
+    private static String section(String text, String start, String end) {
+        int startIndex = text.indexOf(start);
+        assertThat(startIndex).isNotNegative();
+        int endIndex = text.indexOf(end, startIndex);
+        assertThat(endIndex).isNotNegative();
+        return text.substring(startIndex, endIndex + end.length());
+    }
 }
