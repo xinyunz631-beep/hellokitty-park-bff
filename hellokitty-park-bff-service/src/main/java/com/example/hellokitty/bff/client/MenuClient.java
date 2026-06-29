@@ -1,6 +1,8 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeRequest;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeStateView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdView;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
@@ -8,6 +10,8 @@ import com.example.hellokitty.common.purchase.PurchaseMenuItemView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
@@ -47,4 +51,16 @@ public interface MenuClient extends ModuleStatusClient {
 
     @GetMapping("/runtime/content/mini-program/ads/{adNo}")
     ApiResponse<MiniProgramAdView> miniProgramAd(@PathVariable("adNo") String adNo);
+
+    @GetMapping("/runtime/content/mini-program/ads/{adNo}/like")
+    ApiResponse<MiniProgramAdLikeStateView> miniProgramAdLike(
+            @PathVariable("adNo") String adNo,
+            @RequestParam("userKey") String userKey
+    );
+
+    @PostMapping("/runtime/content/mini-program/ads/{adNo}/like")
+    ApiResponse<MiniProgramAdLikeStateView> updateMiniProgramAdLike(
+            @PathVariable("adNo") String adNo,
+            @RequestBody MiniProgramAdLikeRequest request
+    );
 }

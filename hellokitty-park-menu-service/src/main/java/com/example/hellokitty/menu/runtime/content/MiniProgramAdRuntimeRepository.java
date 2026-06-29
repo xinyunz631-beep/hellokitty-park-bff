@@ -7,6 +7,8 @@ import com.example.hellokitty.menu.mapper.MiniProgramAdRuntimeMapper.SlotRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.miniapp.MiniProgramAdFieldConfigView;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeRequest;
+import com.example.hellokitty.common.miniapp.MiniProgramAdLikeStateView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdSlotView;
@@ -20,6 +22,8 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -320,6 +324,27 @@ public class MiniProgramAdRuntimeRepository {
                 .map(this::toAdDetailView);
     }
 
+    public MiniProgramAdLikeStateView findAdLikeState(String identity, String userKey) {
+        AdRow ad = resolveVisibleAd(identity);
+        return toAdLikeState(ad, trimToNull(userKey));
+    }
+
+    @Transactional
+    public MiniProgramAdLikeStateView updateAdLike(String identity, MiniProgramAdLikeRequest request) {
+        AdRow ad = resolveVisibleAd(identity);
+        String userKey = requireText(request == null ? null : request.userKey(), "userKey");
+        boolean liked = request.liked() == null || request.liked();
+        OffsetDateTime now = OffsetDateTime.now();
+        miniProgramAdMapper.upsertAdLike(
+                "MP_AD_LIKE_" + UUID.randomUUID().toString().replace("-", ""),
+                ad.adNo(),
+                userKey,
+                liked,
+                now
+        );
+        return toAdLikeState(ad, userKey);
+    }
+
     public MiniProgramAdView upsertAd(
             String identity,
             String requestAdNo,
@@ -578,6 +603,67 @@ public class MiniProgramAdRuntimeRepository {
             throw new BizException("ADMIN_MINI_PROGRAM_AD_NOT_FOUND", "小程序广告不存在");
         }
         return ad;
+    }
+
+    private AdRow resolveVisibleAd(String identity) {
+        AdRow ad = miniProgramAdMapper.findVisibleAdRowByIdentity(normalizeCode(identity, "adId"));
+        if (ad == null) {
+            throw new BizException("MINI_PROGRAM_AD_NOT_VISIBLE", "小程序广告不存在或不可见");
+        }
+        return ad;
+    }
+
+    private MiniProgramAdLikeStateView toAdLikeState(AdRow ad, String userKey) {
+        long realLikeCount = miniProgramAdMapper.countAdLikes(ad.adNo());
+        boolean liked = StringUtils.hasText(userKey) && miniProgramAdMapper.countAdLikeByUser(ad.adNo(), userKey) > 0;
+        long total = (long) resolveJumpNumberParam(ad.jumpTarget(), "likeCount") + realLikeCount;
+        return new MiniProgramAdLikeStateView(
+                ad.id(),
+                ad.adNo(),
+                liked,
+                total > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) total
+        );
+    }
+
+    private int resolveJumpNumberParam(String value, String key) {
+        String rawValue = readQueryParam(value, key);
+        if (!StringUtils.hasText(rawValue)) {
+            return 0;
+        }
+        try {
+            int parsed = Integer.parseInt(rawValue.trim());
+            return Math.max(parsed, 0);
+        } catch (NumberFormatException exception) {
+            return 0;
+        }
+    }
+
+    private String readQueryParam(String value, String key) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String queryText = value;
+        int queryStart = value.indexOf('?');
+        if (queryStart >= 0) {
+            queryText = value.substring(queryStart + 1);
+        }
+        for (String pair : queryText.split("&")) {
+            int separator = pair.indexOf('=');
+            String rawKey = separator >= 0 ? pair.substring(0, separator) : pair;
+            if (!key.equals(decodeQueryParam(rawKey))) {
+                continue;
+            }
+            return separator >= 0 ? decodeQueryParam(pair.substring(separator + 1)) : "";
+        }
+        return null;
+    }
+
+    private String decodeQueryParam(String value) {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException exception) {
+            return value;
+        }
     }
 
     private String resolveAdNo(String identity, String requestAdNo, String adCode, String pageCode, String slotCode) {
