@@ -37,8 +37,22 @@ class MemberAdminMapperXmlTest {
                 .doesNotContain("hasPurchasedFastPass")
                 .doesNotContain("hasPurchasedAnnualCard");
         assertThat(mapperXml)
-                .contains("<sql id=\"ProfileAnnualCardPurchaseExistsPredicate\">")
-                .contains("<include refid=\"ProfileAnnualCardPurchaseExistsPredicate\"/>");
+                .contains("<sql id=\"ProfileAnnualCardPurchaseProfileIdSelect\">")
+                .contains("<include refid=\"ProfileAnnualCardPurchaseProfileIdSelect\"/>");
+    }
+
+    @Test
+    void annualCardPurchaseFilterUsesOrderDrivenProfileIdSet() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+
+        assertThat(mapperXml)
+                .contains("<sql id=\"ProfileAnnualCardPurchaseProfileIdSelect\">")
+                .contains("WITH annual_purchase_user AS MATERIALIZED")
+                .contains("CROSS JOIN LATERAL")
+                .contains("p.id IN (")
+                .contains("<include refid=\"ProfileAnnualCardPurchaseProfileIdSelect\"/>");
     }
 
     private static String section(String text, String start, String end) {
