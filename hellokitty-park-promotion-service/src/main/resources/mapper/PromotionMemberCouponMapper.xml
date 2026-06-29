@@ -77,6 +77,18 @@
         <result column="claimed_count" property="claimedCount"/>
     </resultMap>
 
+    <resultMap id="PromotionCouponClaimOperationRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord">
+        <result column="user_id" property="userId"/>
+        <result column="idempotency_key" property="idempotencyKey"/>
+        <result column="template_no" property="templateNo"/>
+        <result column="activity_id" property="activityId"/>
+        <result column="request_hash" property="requestHash"/>
+        <result column="status" property="status"/>
+        <result column="coupon_no" property="couponNo"/>
+        <result column="response_payload" property="responsePayload"/>
+        <result column="operated_at" property="operatedAt"/>
+    </resultMap>
+
     <resultMap id="PromotionRefundReturnOperationRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord">
         <result column="user_id" property="userId"/>
         <result column="idempotency_key" property="idempotencyKey"/>
@@ -819,6 +831,58 @@
             #{couponNo}
           </foreach>
         </if>
+    </update>
+
+    <select id="selectCouponClaimOperation" resultMap="PromotionCouponClaimOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            template_no,
+            activity_id,
+            request_hash,
+            status,
+            coupon_no,
+            response_payload::text AS response_payload,
+            operated_at
+        FROM promotion_coupon_claim_operation
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <insert id="insertCouponClaimOperation">
+        INSERT INTO promotion_coupon_claim_operation (
+            user_id,
+            idempotency_key,
+            template_no,
+            activity_id,
+            request_hash,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            #{userId},
+            #{idempotencyKey},
+            #{templateNo},
+            #{activityId},
+            #{requestHash},
+            'processing',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+    </insert>
+
+    <update id="completeCouponClaimOperation">
+        UPDATE promotion_coupon_claim_operation
+           SET status = 'completed',
+               coupon_no = #{couponNo},
+               response_payload = CAST(#{responsePayload} AS jsonb),
+               operated_at = #{operatedAt},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE user_id = #{userId}
+           AND idempotency_key = #{idempotencyKey}
     </update>
 
     <select id="selectRefundReturnOperation" resultMap="PromotionRefundReturnOperationRecordMap">

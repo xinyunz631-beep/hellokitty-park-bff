@@ -49,6 +49,8 @@ public interface PromotionMarketingRuntimeMapper {
 
     MemberProfileRow findMemberProfileByMemberNo(@Param("memberNo") String memberNo);
 
+    MemberProfileRow findMemberProfileByExternalUserId(@Param("externalUserId") String externalUserId);
+
     List<MemberProfileRow> findMemberProfilesByPhones(@Param("phones") List<String> phones);
 
     int upsertIssueTask(

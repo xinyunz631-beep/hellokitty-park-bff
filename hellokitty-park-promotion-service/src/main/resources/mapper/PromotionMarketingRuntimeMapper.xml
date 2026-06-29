@@ -125,6 +125,20 @@
          LIMIT 1
     </select>
 
+    <select id="findMemberProfileByExternalUserId" resultMap="MemberProfileRowMap">
+        SELECT
+            member_no,
+            nick_name AS member_name,
+            phone AS member_phone,
+            external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND external_user_id = #{externalUserId}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
     <select id="findMemberProfilesByPhones" resultMap="MemberProfileRowMap">
         SELECT
             member_no,

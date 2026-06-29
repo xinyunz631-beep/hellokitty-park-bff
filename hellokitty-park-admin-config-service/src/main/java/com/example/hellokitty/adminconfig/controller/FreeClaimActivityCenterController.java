@@ -1,0 +1,188 @@
+package com.example.hellokitty.adminconfig.controller;
+
+import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
+import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository.RecordType;
+import com.example.hellokitty.adminconfig.service.MarketingAdminService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.ratelimit.RateLimited;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 活动中心免费领券管理接口。
+ */
+@Tag(name = "后台活动中心免费领券")
+@RestController
+@RequestMapping("/api/admin-config/activity-center/free-claim-activities")
+public class FreeClaimActivityCenterController {
+
+    private final MarketingAdminService marketingAdminService;
+
+    public FreeClaimActivityCenterController(MarketingAdminService marketingAdminService) {
+        this.marketingAdminService = marketingAdminService;
+    }
+
+    @GetMapping
+    @Operation(summary = "分页查询免费领券活动")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-list")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> list(@RequestParam Map<String, String> query) {
+        return ApiResponse.ok(marketingAdminService.list(RecordType.CLAIM_ACTIVITY, normalizeListQuery(query)));
+    }
+
+    @GetMapping("/{activityId}")
+    @Operation(summary = "查询免费领券活动详情")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-detail")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> detail(@PathVariable String activityId) {
+        return ApiResponse.ok(marketingAdminService.detail(RecordType.CLAIM_ACTIVITY, activityId));
+    }
+
+    @PostMapping
+    @Operation(summary = "新增免费领券活动草稿")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-create")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> create(
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.create(RecordType.CLAIM_ACTIVITY, normalizeFreeClaimPayload(payload)));
+    }
+
+    @PutMapping("/{activityId}")
+    @Operation(summary = "编辑免费领券活动")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-update")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> update(
+            @PathVariable String activityId,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        MarketingAdminRecords.MarketingRecord current = marketingAdminService.detail(RecordType.CLAIM_ACTIVITY, activityId);
+        assertEditable(current);
+        return ApiResponse.ok(marketingAdminService.update(RecordType.CLAIM_ACTIVITY, activityId, normalizeFreeClaimPayload(payload)));
+    }
+
+    @PatchMapping("/{activityId}/operation")
+    @Operation(summary = "操作免费领券活动")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-operation")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> operate(
+            @PathVariable String activityId,
+            @RequestBody(required = false) Map<String, Object> payload
+    ) {
+        return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.CLAIM_ACTIVITY, activityId, payload == null ? Map.of() : payload));
+    }
+
+    @GetMapping("/{activityId}/records")
+    @Operation(summary = "查询免费领券活动领取记录")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-records")
+    public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> records(
+            @PathVariable String activityId,
+            @RequestParam Map<String, String> query
+    ) {
+        marketingAdminService.detail(RecordType.CLAIM_ACTIVITY, activityId);
+        Map<String, String> next = new LinkedHashMap<>(query == null ? Map.of() : query);
+        next.put("activityId", activityId);
+        return ApiResponse.ok(marketingAdminService.couponInstances(next));
+    }
+
+    @GetMapping("/{activityId}/effects")
+    @Operation(summary = "查询免费领券活动效果统计")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-effects")
+    public ApiResponse<MarketingAdminRecords.MarketingRecord> effects(@PathVariable String activityId) {
+        marketingAdminService.detail(RecordType.CLAIM_ACTIVITY, activityId);
+        MarketingAdminRecords.MarketingRecord statistics = marketingAdminService.couponInstanceStatistics(Map.of("activityId", activityId));
+        Map<String, Object> view = new LinkedHashMap<>(statistics);
+        view.put("activityId", activityId);
+        view.putIfAbsent("claimedCount", view.getOrDefault("totalCount", 0));
+        view.putIfAbsent("usedCount", view.getOrDefault("usedCount", 0));
+        view.putIfAbsent("conversionOrderCount", 0);
+        view.putIfAbsent("conversionAmount", 0);
+        return ApiResponse.ok(new MarketingAdminRecords.MarketingRecord(view));
+    }
+
+    @PostMapping("/{activityId}/publish-check")
+    @Operation(summary = "免费领券活动发布检查")
+    @RateLimited(resource = "admin-config-http-activity-center-free-claim-publish-check")
+    public ApiResponse<Map<String, Object>> publishCheck(@PathVariable String activityId) {
+        MarketingAdminRecords.MarketingRecord activity = marketingAdminService.detail(RecordType.CLAIM_ACTIVITY, activityId);
+        List<String> blockers = new ArrayList<>();
+        if (!StringUtils.hasText(text(activity.get("activityName")))) {
+            blockers.add("activityName 不能为空");
+        }
+        if (!StringUtils.hasText(text(activity.get("startAt"))) || !StringUtils.hasText(text(activity.get("endAt")))) {
+            blockers.add("活动时间不能为空");
+        }
+        Object giftItems = activity.get("giftItems");
+        if (!(giftItems instanceof List<?> items) || items.isEmpty()) {
+            blockers.add("giftItems 不能为空");
+        }
+        if (!StringUtils.hasText(text(activity.get("pagePath")))) {
+            blockers.add("小程序活动入口未生成");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("activityId", activityId);
+        result.put("passed", blockers.isEmpty());
+        result.put("blockers", blockers);
+        result.put("warnings", List.of());
+        return ApiResponse.ok(result);
+    }
+
+    private Map<String, String> normalizeListQuery(Map<String, String> query) {
+        Map<String, String> next = new LinkedHashMap<>(query == null ? Map.of() : query);
+        String activityName = text(next.get("activityName"));
+        if (StringUtils.hasText(activityName) && !StringUtils.hasText(next.get("keyword"))) {
+            next.put("keyword", activityName);
+        }
+        return next;
+    }
+
+    private Map<String, Object> normalizeFreeClaimPayload(Map<String, Object> payload) {
+        Map<String, Object> next = new LinkedHashMap<>(payload == null ? Map.of() : payload);
+        next.putIfAbsent("activityType", "couponCenter");
+        next.putIfAbsent("placement", "couponCenter");
+        next.putIfAbsent("displayTab", "recommend");
+        next.putIfAbsent("claimMethod", "manualClaim");
+        next.putIfAbsent("eligibilityType", "all");
+        next.putIfAbsent("participateLimitType", "unlimited");
+        next.putIfAbsent("giftJoinType", "wholeActivity");
+        next.putIfAbsent("giftSendType", "all");
+        next.putIfAbsent("memberScope", "all");
+        next.putIfAbsent("sortOrder", 1);
+        Object visibleStartAt = next.get("visibleStartAt");
+        if (visibleStartAt == null && next.get("startAt") != null) {
+            next.put("visibleStartAt", next.get("startAt"));
+        }
+        Object visibleEndAt = next.get("visibleEndAt");
+        if (visibleEndAt == null && next.get("endAt") != null) {
+            next.put("visibleEndAt", next.get("endAt"));
+        }
+        return next;
+    }
+
+    private void assertEditable(MarketingAdminRecords.MarketingRecord activity) {
+        String status = text(activity.get("activityStatus"));
+        if (!"draft".equals(status) && !"paused".equals(status)) {
+            throw new BizException("ADMIN_ACTIVITY_CENTER_FREE_CLAIM_UPDATE_NOT_ALLOWED", "仅草稿或暂停状态允许编辑免费领券活动");
+        }
+    }
+
+    private String text(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+}

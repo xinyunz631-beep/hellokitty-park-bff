@@ -7,6 +7,7 @@ import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord;
+import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import com.example.hellokitty.promotion.service.PromotionMockData;
@@ -29,6 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class MockPromotionDataRepository implements PromotionDataRepository {
 
     private final PromotionMockData mockData;
+
+    private final Map<String, PromotionCouponClaimOperationRecord> couponClaimOperations = new ConcurrentHashMap<>();
 
     private final Map<String, PromotionRefundReturnOperationRecord> refundReturnOperations = new ConcurrentHashMap<>();
 
@@ -130,6 +133,47 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     @Override
     public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
         throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券兑换需要真实 promotion 数据源");
+    }
+
+    @Override
+    public PromotionCouponClaimOperationRecord findCouponClaimOperation(String userId, String idempotencyKey) {
+        return couponClaimOperations.get(operationKey(userId, idempotencyKey));
+    }
+
+    @Override
+    public boolean createCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String templateNo,
+            String activityId,
+            String requestHash
+    ) {
+        PromotionCouponClaimOperationRecord record = new PromotionCouponClaimOperationRecord();
+        record.setUserId(userId);
+        record.setIdempotencyKey(idempotencyKey);
+        record.setTemplateNo(templateNo);
+        record.setActivityId(activityId);
+        record.setRequestHash(requestHash);
+        record.setStatus("processing");
+        return couponClaimOperations.putIfAbsent(operationKey(userId, idempotencyKey), record) == null;
+    }
+
+    @Override
+    public void completeCouponClaimOperation(
+            String userId,
+            String idempotencyKey,
+            String couponNo,
+            String responsePayload,
+            OffsetDateTime operatedAt
+    ) {
+        PromotionCouponClaimOperationRecord record = couponClaimOperations.get(operationKey(userId, idempotencyKey));
+        if (record == null) {
+            return;
+        }
+        record.setStatus("completed");
+        record.setCouponNo(couponNo);
+        record.setResponsePayload(responsePayload);
+        record.setOperatedAt(operatedAt);
     }
 
     @Override
