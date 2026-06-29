@@ -133,6 +133,7 @@ public class PromotionMarketingRuntimeController {
     private Map<String, Object> miniProgramActivityView(Map<String, Object> record, String userId) {
         Map<String, Object> view = miniProgramActivityView(record);
         boolean claimable = claimable(view);
+        view.put("giftItems", giftItemViews(view, userId, claimable));
         int claimedByCurrentMember = StringUtils.hasText(text(userId))
                 ? marketingRuntimeService.claimActivityMemberClaimedCount(text(view.get("activityId")), userId)
                 : 0;
@@ -149,6 +150,131 @@ public class PromotionMarketingRuntimeController {
             view.remove("cannotClaimReason");
         }
         return view;
+    }
+
+    private List<Map<String, Object>> giftItemViews(Map<String, Object> activity, String userId, boolean activityClaimable) {
+        Object rawGiftItems = activity.get("giftItems");
+        if (!(rawGiftItems instanceof List<?> items)) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Map.class::isInstance)
+                .map(this::objectMap)
+                .map(item -> decorateGiftItem(activity, item, userId, activityClaimable))
+                .toList();
+    }
+
+    private Map<String, Object> decorateGiftItem(
+            Map<String, Object> activity,
+            Map<String, Object> item,
+            String userId,
+            boolean activityClaimable
+    ) {
+        Map<String, Object> view = new LinkedHashMap<>(item);
+        String templateNo = giftTemplateNo(view);
+        if (StringUtils.hasText(templateNo)) {
+            view.putIfAbsent("templateNo", templateNo);
+            view.putIfAbsent("couponTemplateId", templateNo);
+            view.putIfAbsent("giftId", templateNo);
+        }
+        String displayName = firstText(
+                text(view.get("displayName")),
+                text(view.get("couponName")),
+                text(view.get("templateName")),
+                text(view.get("giftObjectName")),
+                text(view.get("giftName")),
+                templateNo
+        );
+        if (StringUtils.hasText(displayName)) {
+            view.put("displayName", displayName);
+        }
+        Integer remainingStock = remainingStock(view);
+        if (remainingStock != null) {
+            view.put("remainingStock", remainingStock);
+        }
+        int claimedByCurrentMember = giftClaimedByCurrentMember(
+                text(activity.get("activityId")),
+                userId,
+                templateNo,
+                view
+        );
+        view.put("claimedByCurrentMember", claimedByCurrentMember);
+        boolean canClaim = activityClaimable
+                && StringUtils.hasText(templateNo)
+                && booleanValue(view.getOrDefault("canClaim", true))
+                && claimedByCurrentMember <= 0
+                && (remainingStock == null || remainingStock > 0);
+        if (canClaim) {
+            view.remove("cannotClaimReason");
+        } else {
+            view.put("cannotClaimReason", firstText(
+                    text(view.get("cannotClaimReason")),
+                    !activityClaimable ? text(activity.get("cannotClaimReason")) : null,
+                    !StringUtils.hasText(templateNo) ? "优惠券模板缺失" : null,
+                    claimedByCurrentMember > 0 ? "当前会员已领取" : null,
+                    remainingStock != null && remainingStock <= 0 ? "礼品库存不足" : null,
+                    "当前礼品不可领取"
+            ));
+        }
+        view.put("canClaim", canClaim);
+        return view;
+    }
+
+    private int giftClaimedByCurrentMember(String activityId, String userId, String templateNo, Map<String, Object> giftItem) {
+        if (!StringUtils.hasText(text(userId)) || !StringUtils.hasText(activityId) || !StringUtils.hasText(templateNo)) {
+            return intValue(giftItem.get("claimedByCurrentMember"), intValue(giftItem.get("currentMemberClaimedCount"), 0));
+        }
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("couponTemplateId", templateNo);
+        query.put("page", "1");
+        query.put("pageSize", "1");
+        return Math.toIntExact(Math.min(
+                Integer.MAX_VALUE,
+                marketingRuntimeService.claimActivityMemberRecords(activityId, userId, query).total()
+        ));
+    }
+
+    private String giftTemplateNo(Map<String, Object> giftItem) {
+        return firstText(
+                text(giftItem.get("giftObjectId")),
+                text(giftItem.get("couponTemplateId")),
+                text(giftItem.get("templateNo"))
+        );
+    }
+
+    private Integer remainingStock(Map<String, Object> item) {
+        String explicit = firstText(
+                text(item.get("remainingStock")),
+                text(item.get("availableStock"))
+        );
+        if (StringUtils.hasText(explicit)) {
+            return intValue(explicit, 0);
+        }
+        int total = intValue(item.get("giftTotalCount"), -1);
+        if (total < 0) {
+            return null;
+        }
+        int used = Math.max(
+                intValue(item.get("stockOccupyCount"), 0),
+                Math.max(intValue(item.get("issuedCount"), 0), intValue(item.get("claimedCount"), 0))
+        );
+        return Math.max(0, total - used);
+    }
+
+    private Map<String, Object> objectMap(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            map.forEach((key, itemValue) -> result.put(String.valueOf(key), itemValue));
+            return result;
+        }
+        return Map.of();
+    }
+
+    private boolean booleanValue(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        return Boolean.parseBoolean(text(value));
     }
 
     private void copyIfPresent(Map<String, Object> target, Map<String, Object> source, String key) {
