@@ -16,6 +16,8 @@ final class ParkGuideRuntimeViews {
 
     private static final String DEFAULT_DESCRIPTION = "查看园区地图和服务分区。";
 
+    private static final String PARK_GUIDE_ROUTE = "/pkg-ticket/pages/park-guide/index";
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -23,26 +25,61 @@ final class ParkGuideRuntimeViews {
     }
 
     static ParkGuidePageView toPage(List<ConfigRow> rows, ObjectMapper objectMapper) {
-        List<ParkGuideSectionView> sections = (rows == null ? List.<ConfigRow>of() : rows)
+        List<ResolvedRow> resolvedRows = (rows == null ? List.<ConfigRow>of() : rows)
                 .stream()
-                .map(row -> toSection(row, objectMapper))
-                .sorted(Comparator.comparingInt(ParkGuideSectionView::sortOrder))
+                .map(row -> {
+                    Map<String, Object> payload = parsePayload(row.payload(), objectMapper);
+                    return new ResolvedRow(row, payload, toSection(row, payload));
+                })
+                .sorted(Comparator.comparingInt(row -> row.section().sortOrder()))
                 .toList();
-        String imageSrc = sections.stream()
-                .map(ParkGuideSectionView::imageSrc)
-                .filter(StringUtils::hasText)
+
+        ParkGuideSectionView pageMap = resolvedRows.stream()
+                .filter(ParkGuideRuntimeViews::isPageMap)
+                .map(ResolvedRow::section)
                 .findFirst()
                 .orElse(null);
-        String description = sections.stream()
-                .map(ParkGuideSectionView::description)
-                .filter(StringUtils::hasText)
-                .findFirst()
-                .orElse(DEFAULT_DESCRIPTION);
+        List<ParkGuideSectionView> sections = resolvedRows.stream()
+                .filter(row -> !isPageMap(row))
+                .map(ResolvedRow::section)
+                .toList();
+
+        String imageSrc = firstText(
+                pageMap == null ? null : pageMap.imageSrc(),
+                sections.stream()
+                        .map(ParkGuideSectionView::imageSrc)
+                        .filter(StringUtils::hasText)
+                        .findFirst()
+                        .orElse(null)
+        );
+        String description = firstText(
+                pageMap == null ? null : pageMap.description(),
+                sections.stream()
+                        .map(ParkGuideSectionView::description)
+                        .filter(StringUtils::hasText)
+                        .findFirst()
+                        .orElse(DEFAULT_DESCRIPTION)
+        );
         return new ParkGuidePageView(PAGE_TITLE, imageSrc, description, sections);
     }
 
-    private static ParkGuideSectionView toSection(ConfigRow row, ObjectMapper objectMapper) {
-        Map<String, Object> payload = parsePayload(row.payload(), objectMapper);
+    private static boolean isPageMap(ResolvedRow row) {
+        ParkGuideSectionView section = row.section();
+        String placement = text(row.payload().get("placement"));
+        String targetType = text(section.targetType());
+        String targetValue = text(section.targetValue());
+        return "导览地图".equals(placement)
+                || ("miniProgramRoute".equalsIgnoreCase(targetType) && isParkGuideRootRoute(targetValue));
+    }
+
+    private static boolean isParkGuideRootRoute(String targetValue) {
+        if (!StringUtils.hasText(targetValue)) {
+            return true;
+        }
+        return PARK_GUIDE_ROUTE.equals(targetValue.trim());
+    }
+
+    private static ParkGuideSectionView toSection(ConfigRow row, Map<String, Object> payload) {
         return new ParkGuideSectionView(
                 firstText(text(payload.get("id")), row.configId()),
                 firstText(text(payload.get("title")), row.title()),
@@ -134,6 +171,13 @@ final class ParkGuideRuntimeViews {
             String summary,
             Integer sortOrder,
             String payload
+    ) {
+    }
+
+    private record ResolvedRow(
+            ConfigRow row,
+            Map<String, Object> payload,
+            ParkGuideSectionView section
     ) {
     }
 }

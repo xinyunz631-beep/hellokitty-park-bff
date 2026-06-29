@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ParkGuideRuntimeViewsTest {
 
     @Test
-    void toPageShouldMapPublishedContentSnapshotsToParkGuideSections() {
+    void toPageShouldUseMapSnapshotAsPageImageAndExcludeItFromSections() {
         ParkGuidePageView page = ParkGuideRuntimeViews.toPage(List.of(
                 new ParkGuideRuntimeViews.ConfigRow(
                         "CONTENT_parkGuide_family",
@@ -46,19 +46,40 @@ class ParkGuideRuntimeViewsTest {
                                   "priority": 1
                                 }
                                 """
+                ),
+                new ParkGuideRuntimeViews.ConfigRow(
+                        "CONTENT_parkGuide_rainy",
+                        "雨天室内游玩路线",
+                        "雨天由客服运营按天气状态发布",
+                        30,
+                        """
+                                {
+                                  "title": "雨天室内游玩路线",
+                                  "summary": "雨天由客服运营按天气状态发布",
+                                  "imageUrl": "https://cdn.example.com/rainy.jpg",
+                                  "targetType": "miniProgramRoute",
+                                  "targetValue": "/pkg-ticket/pages/park-guide/index?route=rainy",
+                                  "priority": 3
+                                }
+                                """
                 )
         ), JsonMapper.builder().findAndAddModules().build());
 
         assertThat(page.title()).isEqualTo("乐园导览");
         assertThat(page.imageSrc()).isEqualTo("https://cdn.example.com/map.jpg");
         assertThat(page.description()).isEqualTo("园区总览");
-        assertThat(page.sections()).extracting("title").containsExactly("导览地图", "亲子服务区");
-        assertThat(page.sections().get(1)).satisfies(section -> {
+        assertThat(page.sections()).extracting("title").containsExactly("亲子服务区", "雨天室内游玩路线");
+        assertThat(page.sections().get(0)).satisfies(section -> {
             assertThat(section.id()).isEqualTo("area_family");
             assertThat(section.imageSrc()).isEqualTo("https://cdn.example.com/family-mobile.jpg");
             assertThat(section.targetType()).isEqualTo("parkGuideArea");
             assertThat(section.targetValue()).isEqualTo("area_family");
             assertThat(section.sortOrder()).isEqualTo(2);
+        });
+        assertThat(page.sections().get(1)).satisfies(section -> {
+            assertThat(section.imageSrc()).isEqualTo("https://cdn.example.com/rainy.jpg");
+            assertThat(section.targetType()).isEqualTo("miniProgramRoute");
+            assertThat(section.targetValue()).isEqualTo("/pkg-ticket/pages/park-guide/index?route=rainy");
         });
     }
 }
