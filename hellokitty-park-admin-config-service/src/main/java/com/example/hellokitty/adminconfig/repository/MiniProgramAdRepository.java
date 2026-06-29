@@ -4,6 +4,7 @@ import com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper;
 import com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper.AdRow;
 import com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper.PageRow;
 import com.example.hellokitty.adminconfig.mapper.MiniProgramAdMapper.SlotRow;
+import com.example.hellokitty.adminconfig.service.MiniProgramRichTextAdapter;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.miniapp.MiniProgramAdFieldConfigView;
@@ -364,7 +365,7 @@ public class MiniProgramAdRepository {
                 requireText(firstText(title, adName), "adName"),
                 trimToNull(subtitle),
                 trimToNull(firstText(content, badgeText)),
-                trimToNull(firstText(richText, richTextHtml)),
+                MiniProgramRichTextAdapter.adapt(firstText(richText, richTextHtml)),
                 trimToNull(firstText(imageUrl, backgroundImage, iconImage)),
                 trimToNull(firstText(mobileImageUrl, materialImage)),
                 normalizeJumpType(jumpType),
