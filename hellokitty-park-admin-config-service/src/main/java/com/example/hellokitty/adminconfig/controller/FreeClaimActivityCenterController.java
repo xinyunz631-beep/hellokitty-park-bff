@@ -26,6 +26,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -93,6 +94,16 @@ public class FreeClaimActivityCenterController {
             @PathVariable String activityId,
             @RequestBody(required = false) Map<String, Object> payload
     ) {
+        String operationType = text(payload == null ? null : payload.get("operationType"));
+        if ("publish".equals(operationType) || "resume".equals(operationType)) {
+            Map<String, Object> check = publishCheck(activityId).data();
+            if (!Boolean.TRUE.equals(check.get("passed"))) {
+                throw new BizException(
+                        "ADMIN_ACTIVITY_CENTER_FREE_CLAIM_PUBLISH_CHECK_FAILED",
+                        "活动暂不能发布：" + String.join("；", blockers(check.get("blockers")))
+                );
+            }
+        }
         return ApiResponse.ok(marketingAdminService.patchStatus(RecordType.CLAIM_ACTIVITY, activityId, payload == null ? Map.of() : payload));
     }
 
@@ -160,13 +171,50 @@ public class FreeClaimActivityCenterController {
                 continue;
             }
             Map<String, Object> giftItem = stringMap(map);
+            if (!"coupon".equals(text(giftItem.get("giftType")))) {
+                continue;
+            }
+            String batchId = firstText(
+                    text(giftItem.get("issueBatchId")),
+                    text(giftItem.get("batchId")),
+                    text(giftItem.get("giftObjectId"))
+            );
+            if (!StringUtils.hasText(batchId)) {
+                blockers.add("giftItems[].issueBatchId/batchId/giftObjectId 不能为空");
+                continue;
+            }
+            MarketingAdminRecords.MarketingRecord batch;
+            try {
+                batch = marketingAdminService.detail(RecordType.COUPON_BATCH, batchId);
+            } catch (BizException exception) {
+                blockers.add("发券批次 " + batchId + " 不存在或不可用");
+                continue;
+            }
+            if (!couponBatchEnabled(batch)) {
+                blockers.add("发券批次 " + batchId + " 未启用或未上架");
+            }
+            Integer batchRemainingStock = remainingStock(batch);
+            if (batchRemainingStock != null && batchRemainingStock <= 0) {
+                blockers.add("发券批次 " + batchId + " 库存不足");
+            }
+            if (!couponBatchInIssueWindow(batch)) {
+                blockers.add("发券批次 " + batchId + " 不在可发放时间窗");
+            }
+            if (!couponBatchSupportsMiniProgram(batch)) {
+                blockers.add("发券批次 " + batchId + " 未开放小程序渠道");
+            }
             String templateNo = firstText(
-                    text(giftItem.get("giftObjectId")),
-                    text(giftItem.get("couponTemplateId")),
-                    text(giftItem.get("templateNo"))
+                    text(batch.get("templateId")),
+                    text(batch.get("couponTemplateId")),
+                    text(batch.get("templateNo"))
             );
             if (!StringUtils.hasText(templateNo)) {
-                blockers.add("giftItems[].giftObjectId 不能为空");
+                blockers.add("发券批次 " + batchId + " 未绑定券模板");
+                continue;
+            }
+            String requestTemplateNo = firstText(text(giftItem.get("couponTemplateId")), text(giftItem.get("templateNo")));
+            if (StringUtils.hasText(requestTemplateNo) && !requestTemplateNo.equals(templateNo)) {
+                blockers.add("发券批次 " + batchId + " 绑定券模板 " + templateNo + " 与请求券模板 " + requestTemplateNo + " 不一致");
                 continue;
             }
             MarketingAdminRecords.MarketingRecord template;
@@ -189,6 +237,88 @@ public class FreeClaimActivityCenterController {
         }
     }
 
+    private List<String> blockers(Object value) {
+        if (value instanceof Collection<?> collection) {
+            return collection.stream().map(String::valueOf).toList();
+        }
+        return List.of(String.valueOf(value));
+    }
+
+    private boolean couponBatchEnabled(Map<String, Object> batch) {
+        String status = firstText(
+                text(batch.get("batchStatus")),
+                text(batch.get("status")),
+                text(batch.get("publishStatus")),
+                text(batch.get("approveStatus"))
+        );
+        if (!StringUtils.hasText(status)) {
+            return true;
+        }
+        String normalized = status.trim().toLowerCase(Locale.ROOT);
+        return List.of("enabled", "enable", "published", "active", "normal", "approved", "on_sale", "onsale", "正常", "启用", "上架", "已审批").contains(normalized);
+    }
+
+    private Integer remainingStock(Map<String, Object> payload) {
+        Integer remainingStock = intOrNull(firstText(
+                text(payload.get("remainingStock")),
+                text(payload.get("availableStock")),
+                text(payload.get("stock"))
+        ));
+        if (remainingStock != null) {
+            return remainingStock;
+        }
+        Integer totalStock = intOrNull(firstText(text(payload.get("totalStock")), text(payload.get("giftTotalCount"))));
+        if (totalStock == null) {
+            return null;
+        }
+        Integer issuedStock = intOrNull(firstText(
+                text(payload.get("issuedStock")),
+                text(payload.get("stockOccupyCount")),
+                text(payload.get("claimedCount"))
+        ));
+        return Math.max(0, totalStock - (issuedStock == null ? 0 : issuedStock));
+    }
+
+    private boolean couponBatchInIssueWindow(Map<String, Object> batch) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        OffsetDateTime issueStartAt = parseTime(firstText(
+                text(batch.get("issueStartAt")),
+                text(batch.get("claimStartAt")),
+                text(batch.get("receiveStartAt")),
+                text(batch.get("startAt"))
+        ));
+        OffsetDateTime issueEndAt = parseTime(firstText(
+                text(batch.get("issueEndAt")),
+                text(batch.get("claimEndAt")),
+                text(batch.get("receiveEndAt")),
+                text(batch.get("endAt"))
+        ));
+        return (issueStartAt == null || !now.isBefore(issueStartAt))
+                && (issueEndAt == null || now.isBefore(issueEndAt));
+    }
+
+    private boolean couponBatchSupportsMiniProgram(Map<String, Object> batch) {
+        Object value = firstNonNull(batch.get("channels"), batch.get("channel"), batch.get("availableChannels"));
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof Collection<?> collection) {
+            return collection.stream().map(String::valueOf).anyMatch(this::miniProgramChannel);
+        }
+        return miniProgramChannel(String.valueOf(value));
+    }
+
+    private boolean miniProgramChannel(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return normalized.contains("miniprogram")
+                || normalized.contains("wechat")
+                || normalized.contains("mp")
+                || value.contains("小程序");
+    }
+
     private boolean couponTemplateEnabled(Map<String, Object> template) {
         String status = firstText(
                 text(template.get("status")),
@@ -203,19 +333,7 @@ public class FreeClaimActivityCenterController {
     }
 
     private Integer remainingTemplateStock(Map<String, Object> template) {
-        Integer remainingStock = intOrNull(firstText(
-                text(template.get("remainingStock")),
-                text(template.get("availableStock"))
-        ));
-        if (remainingStock != null) {
-            return remainingStock;
-        }
-        Integer totalStock = intOrNull(text(template.get("totalStock")));
-        if (totalStock == null) {
-            return null;
-        }
-        Integer issuedStock = intOrNull(text(template.get("issuedStock")));
-        return Math.max(0, totalStock - (issuedStock == null ? 0 : issuedStock));
+        return remainingStock(template);
     }
 
     private boolean couponTemplateInIssueWindow(Map<String, Object> template) {
@@ -322,6 +440,15 @@ public class FreeClaimActivityCenterController {
         for (String value : values) {
             if (StringUtils.hasText(value)) {
                 return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private Object firstNonNull(Object... values) {
+        for (Object value : values) {
+            if (value != null) {
+                return value;
             }
         }
         return null;

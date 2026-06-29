@@ -180,6 +180,11 @@ public class BffFreeClaimActivityController {
             claimPayload.put("templateNo", templateNo);
             claimPayload.put("activityId", activityId);
             claimPayload.put("activityName", activity.get("activityName"));
+            copyIfPresent(claimPayload, giftItem, "giftId");
+            copyIfPresent(claimPayload, giftItem, "giftObjectId");
+            copyIfPresent(claimPayload, giftItem, "issueBatchId");
+            copyIfPresent(claimPayload, giftItem, "batchId");
+            copyIfPresent(claimPayload, giftItem, "couponTemplateId");
             claimPayload.put("idempotentKey", idempotentKey + ":" + giftIdentity);
             ApiResponse<Map<String, Object>> claimResponse = promotionResponse(
                     () -> promotionClient.claimCoupon(claimPayload),
@@ -273,8 +278,13 @@ public class BffFreeClaimActivityController {
         if (StringUtils.hasText(templateNo)) {
             view.putIfAbsent("templateNo", templateNo);
             view.putIfAbsent("couponTemplateId", templateNo);
-            view.putIfAbsent("giftId", templateNo);
         }
+        String batchId = giftBatchId(view);
+        if (StringUtils.hasText(batchId)) {
+            view.putIfAbsent("batchId", batchId);
+            view.putIfAbsent("issueBatchId", batchId);
+        }
+        view.putIfAbsent("giftId", firstText(text(view.get("giftId")), batchId, templateNo));
         String displayName = firstText(
                 text(view.get("displayName")),
                 text(view.get("couponName")),
@@ -389,7 +399,7 @@ public class BffFreeClaimActivityController {
         List<Map<String, Object>> couponInstances = coupon.isEmpty() ? List.of() : List.of(coupon);
         item.put("giftId", giftItem.get("giftId"));
         item.put("templateNo", templateNo);
-        item.put("giftObjectId", templateNo);
+        item.put("giftObjectId", firstText(text(giftItem.get("giftObjectId")), templateNo));
         item.put("couponTemplateId", firstText(text(giftItem.get("couponTemplateId")), templateNo));
         copyIfPresent(item, giftItem, "issueBatchId");
         copyIfPresent(item, giftItem, "batchId");
@@ -405,7 +415,7 @@ public class BffFreeClaimActivityController {
         String templateNo = giftTemplateNo(giftItem);
         item.put("giftId", giftItem.get("giftId"));
         item.put("templateNo", templateNo);
-        item.put("giftObjectId", templateNo);
+        item.put("giftObjectId", firstText(text(giftItem.get("giftObjectId")), templateNo));
         item.put("couponTemplateId", firstText(text(giftItem.get("couponTemplateId")), templateNo));
         copyIfPresent(item, giftItem, "issueBatchId");
         copyIfPresent(item, giftItem, "batchId");
@@ -424,11 +434,41 @@ public class BffFreeClaimActivityController {
     }
 
     private String giftTemplateNo(Map<String, Object> giftItem) {
-        return firstText(
-                text(giftItem.get("giftObjectId")),
+        String explicitTemplateNo = firstText(
+                text(giftItem.get("templateNo")),
                 text(giftItem.get("couponTemplateId")),
-                text(giftItem.get("templateNo"))
+                text(giftItem.get("templateId"))
         );
+        if (StringUtils.hasText(explicitTemplateNo)) {
+            return explicitTemplateNo;
+        }
+        String giftObjectId = text(giftItem.get("giftObjectId"));
+        if (StringUtils.hasText(text(giftItem.get("issueBatchId")))
+                || StringUtils.hasText(text(giftItem.get("batchId")))
+                || looksLikeBatchId(giftObjectId)) {
+            return null;
+        }
+        return giftObjectId;
+    }
+
+    private String giftBatchId(Map<String, Object> giftItem) {
+        String explicitBatchId = firstText(
+                text(giftItem.get("issueBatchId")),
+                text(giftItem.get("batchId"))
+        );
+        if (StringUtils.hasText(explicitBatchId)) {
+            return explicitBatchId;
+        }
+        String giftObjectId = text(giftItem.get("giftObjectId"));
+        return looksLikeBatchId(giftObjectId) ? giftObjectId : null;
+    }
+
+    private boolean looksLikeBatchId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return normalized.startsWith("batch_") || normalized.startsWith("coupon_batch_");
     }
 
     private Integer remainingStock(Map<String, Object> item) {

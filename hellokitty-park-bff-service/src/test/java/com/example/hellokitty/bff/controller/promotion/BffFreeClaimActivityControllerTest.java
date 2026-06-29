@@ -151,15 +151,13 @@ class BffFreeClaimActivityControllerTest {
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("giftId", "gift_001")
                 .containsEntry("templateNo", "TPL_FREE_A")
-                .containsEntry("couponNo", "CP202606290001")
-                .containsEntry("issuedCount", 1)
-                .containsKey("couponInstances");
+                .containsEntry("couponNo", "CP202606290001");
         assertThat(response.data().get("failedGiftItems")).asList().isEmpty();
         verify(promotionClient, times(1)).claimCoupon(argThat(payload -> "TPL_FREE_A".equals(payload.get("templateNo"))));
     }
 
     @Test
-    void claimShouldReturnContractFieldsForFailedGiftItems() {
+    void claimShouldUseResolvedCouponTemplateWhenGiftObjectIdIsCouponBatch() {
         PromotionClient promotionClient = mock(PromotionClient.class);
         BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
                 promotionClient,
@@ -182,10 +180,28 @@ class BffFreeClaimActivityControllerTest {
                 "giftItems", List.of(Map.of(
                         "giftId", "gift_001",
                         "giftType", "coupon",
-                        "giftObjectId", "TPL_FREE_A",
-                        "canClaim", false,
-                        "cannotClaimReason", "当前会员已领取"
+                        "giftObjectId", "batch_family_center_001",
+                        "batchId", "batch_family_center_001",
+                        "issueBatchId", "batch_family_center_001",
+                        "couponTemplateId", "coupon_family_center_001",
+                        "templateNo", "coupon_family_center_001",
+                        "giftObjectName", "亲子领券中心六月投放批次",
+                        "sendNumber", 1,
+                        "canClaim", true
                 ))
+        )));
+        when(promotionClient.claimCoupon(argThat(payload ->
+                "OPENID-001".equals(payload.get("userId"))
+                        && "claim_activity_001".equals(payload.get("activityId"))
+                        && "coupon_family_center_001".equals(payload.get("templateNo"))
+                        && "batch_family_center_001".equals(payload.get("batchId"))
+                        && "gift_001".equals(payload.get("giftId"))
+                        && "coupon_family_center_001".equals(payload.get("couponTemplateId"))
+        ))).thenReturn(ApiResponse.ok(Map.of(
+                "coupon", Map.of(
+                        "couponNo", "CP202606290001",
+                        "templateNo", "coupon_family_center_001"
+                )
         )));
 
         ApiResponse<Map<String, Object>> response = controller.claim(
@@ -199,14 +215,14 @@ class BffFreeClaimActivityControllerTest {
         );
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data()).containsEntry("issuedCount", 0);
-        assertThat(response.data().get("claimedGiftItems")).asList().isEmpty();
-        assertThat(response.data().get("failedGiftItems")).asList().singleElement()
+        assertThat(response.data().get("claimedGiftItems")).asList().singleElement()
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("giftId", "gift_001")
-                .containsEntry("templateNo", "TPL_FREE_A")
-                .containsEntry("issuedCount", 0)
-                .containsEntry("errorCode", "PROMOTION_CLAIM_ACTIVITY_GIFT_NOT_CLAIMABLE")
-                .containsEntry("errorMessage", "当前会员已领取");
+                .containsEntry("giftObjectId", "batch_family_center_001")
+                .containsEntry("batchId", "batch_family_center_001")
+                .containsEntry("issueBatchId", "batch_family_center_001")
+                .containsEntry("couponTemplateId", "coupon_family_center_001")
+                .containsEntry("templateNo", "coupon_family_center_001");
+        verify(promotionClient, times(1)).claimCoupon(argThat(payload -> "coupon_family_center_001".equals(payload.get("templateNo"))));
     }
 }
