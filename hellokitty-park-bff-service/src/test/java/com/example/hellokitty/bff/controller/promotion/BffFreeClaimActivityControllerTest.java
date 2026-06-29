@@ -151,8 +151,62 @@ class BffFreeClaimActivityControllerTest {
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("giftId", "gift_001")
                 .containsEntry("templateNo", "TPL_FREE_A")
-                .containsEntry("couponNo", "CP202606290001");
+                .containsEntry("couponNo", "CP202606290001")
+                .containsEntry("issuedCount", 1)
+                .containsKey("couponInstances");
         assertThat(response.data().get("failedGiftItems")).asList().isEmpty();
         verify(promotionClient, times(1)).claimCoupon(argThat(payload -> "TPL_FREE_A".equals(payload.get("templateNo"))));
+    }
+
+    @Test
+    void claimShouldReturnContractFieldsForFailedGiftItems() {
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
+                promotionClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-001",
+                MiniProgramPlatform.WECHAT,
+                "OPENID-001",
+                "wx-app",
+                "token-001",
+                Instant.parse("2026-06-29T12:00:00Z")
+        );
+        when(promotionClient.freeClaimActivity("claim_activity_001", "OPENID-001")).thenReturn(ApiResponse.ok(Map.of(
+                "activityId", "claim_activity_001",
+                "activityName", "免费领券活动",
+                "claimable", true,
+                "claimMethod", "manualClaim",
+                "claimedByCurrentMember", 0,
+                "giftItems", List.of(Map.of(
+                        "giftId", "gift_001",
+                        "giftType", "coupon",
+                        "giftObjectId", "TPL_FREE_A",
+                        "canClaim", false,
+                        "cannotClaimReason", "当前会员已领取"
+                ))
+        )));
+
+        ApiResponse<Map<String, Object>> response = controller.claim(
+                user,
+                "claim_activity_001",
+                Map.of(
+                        "claimMode", "singleGift",
+                        "giftId", "gift_001",
+                        "idempotentKey", "mp-key-001"
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsEntry("issuedCount", 0);
+        assertThat(response.data().get("claimedGiftItems")).asList().isEmpty();
+        assertThat(response.data().get("failedGiftItems")).asList().singleElement()
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("giftId", "gift_001")
+                .containsEntry("templateNo", "TPL_FREE_A")
+                .containsEntry("issuedCount", 0)
+                .containsEntry("errorCode", "PROMOTION_CLAIM_ACTIVITY_GIFT_NOT_CLAIMABLE")
+                .containsEntry("errorMessage", "当前会员已领取");
     }
 }
