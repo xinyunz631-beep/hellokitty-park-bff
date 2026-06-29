@@ -78,7 +78,7 @@ public class MemberGrowthService {
         if (growthValue <= 0) {
             return GrowthPostingResult.skipped(orderNo, "GROWTH_VALUE_ZERO");
         }
-        long pointsValue = calculatePointsValue(growthValue, scheme);
+        long pointsValue = 0L;
         OffsetDateTime occurredAt = firstNonNull(message.paidAt(), order.paidAt(), order.createdAt(), OffsetDateTime.now(DEFAULT_ZONE));
         MemberGrowthMapper.GrowthRecordInsert record = new MemberGrowthMapper.GrowthRecordInsert(
                 growthRecordId(orderNo),
@@ -231,16 +231,6 @@ public class MemberGrowthService {
                 : 100L;
         long units = Math.max(0L, paidAmountCent) / baseAmountCent;
         return units * Math.max(0L, scheme.growthValue());
-    }
-
-    private long calculatePointsValue(long growthValue, MemberGrowthMapper.GrowthSchemeRow scheme) {
-        if (!scheme.pointsLinked()) {
-            return 0L;
-        }
-        double multiplier = scheme.pointsMultiplier() != null && scheme.pointsMultiplier() > 0
-                ? scheme.pointsMultiplier()
-                : 1.0D;
-        return Math.max(0L, Math.round(growthValue * multiplier));
     }
 
     private long prorateRefundValue(long originalValue, long refundAmountCent, long payableAmountCent, boolean finalRefund) {
