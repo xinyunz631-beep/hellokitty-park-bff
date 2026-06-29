@@ -1,6 +1,6 @@
 package com.example.hellokitty.bff.controller.ticket;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
@@ -32,7 +32,7 @@ class BffTicketControllerTest {
 
     @Test
     void calendarBatchShouldNormalizeReadonlyBatchRequest() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        OrderClient adminConfigClient = mock(OrderClient.class);
         BffTicketController controller = new BffTicketController(adminConfigClient);
         AuthenticatedUser user = new AuthenticatedUser(
                 "subject-1",
@@ -84,7 +84,7 @@ class BffTicketControllerTest {
 
     @Test
     void calendarBatchShouldRejectTooLargeDateRange() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        OrderClient adminConfigClient = mock(OrderClient.class);
         BffTicketController controller = new BffTicketController(adminConfigClient);
 
         assertThatThrownBy(() -> controller.calendarBatch(
@@ -103,7 +103,7 @@ class BffTicketControllerTest {
 
     @Test
     void quoteShouldAllowFutureVisitDateAfterCurrentDailySaleWindow() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        OrderClient adminConfigClient = mock(OrderClient.class);
         BffTicketController controller = new BffTicketController(adminConfigClient, AFTER_DAILY_SALE_CLOCK);
         when(adminConfigClient.miniProgramTicketProduct("11060"))
                 .thenReturn(ApiResponse.ok(product("11060", "00:00", "16:00")));
@@ -140,7 +140,7 @@ class BffTicketControllerTest {
 
     @Test
     void quoteShouldRejectTodayAfterCurrentDailySaleWindow() {
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        OrderClient adminConfigClient = mock(OrderClient.class);
         BffTicketController controller = new BffTicketController(adminConfigClient, AFTER_DAILY_SALE_CLOCK);
         when(adminConfigClient.miniProgramTicketProduct("11060"))
                 .thenReturn(ApiResponse.ok(product("11060", "00:00", "16:00")));

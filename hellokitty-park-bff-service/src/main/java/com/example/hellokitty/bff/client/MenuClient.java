@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.content.ParkGuidePageView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdLikeRequest;
 import com.example.hellokitty.common.miniapp.MiniProgramAdLikeStateView;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
@@ -42,6 +43,9 @@ public interface MenuClient extends ModuleStatusClient {
 
     @GetMapping("/runtime/cms/resources/{slotCode}")
     ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
+
+    @GetMapping("/runtime/content/park-guide")
+    ApiResponse<ParkGuidePageView> parkGuide();
 
     @GetMapping("/runtime/content/mini-program/ads")
     ApiResponse<MiniProgramAdPageAdsResponse> miniProgramAds(@RequestParam("pagecode") String pagecode);
