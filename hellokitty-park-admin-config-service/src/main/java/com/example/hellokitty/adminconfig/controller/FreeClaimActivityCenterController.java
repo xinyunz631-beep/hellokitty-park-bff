@@ -144,14 +144,22 @@ public class FreeClaimActivityCenterController {
         if (!StringUtils.hasText(text(activity.get("activityName")))) {
             blockers.add("activityName 不能为空");
         }
-        if (!StringUtils.hasText(text(activity.get("startAt"))) || !StringUtils.hasText(text(activity.get("endAt")))) {
+        String activityStartAtText = text(activity.get("startAt"));
+        String activityEndAtText = text(activity.get("endAt"));
+        OffsetDateTime activityStartAt = parseTime(activityStartAtText);
+        OffsetDateTime activityEndAt = parseTime(activityEndAtText);
+        if (!StringUtils.hasText(activityStartAtText) || !StringUtils.hasText(activityEndAtText)) {
             blockers.add("活动时间不能为空");
+        } else if (activityStartAt == null || activityEndAt == null) {
+            blockers.add("活动时间格式不合法");
+        } else if (activityEndAt.isBefore(activityStartAt)) {
+            blockers.add("活动结束时间不能早于开始时间");
         }
         Object giftItems = activity.get("giftItems");
         if (!(giftItems instanceof List<?> items) || items.isEmpty()) {
             blockers.add("giftItems 不能为空");
         } else {
-            appendGiftTemplateBlockers(items, blockers);
+            appendGiftTemplateBlockers(items, blockers, activityStartAt, activityEndAt);
         }
         if (!StringUtils.hasText(text(activity.get("pagePath")))) {
             blockers.add("小程序活动入口未生成");
@@ -164,7 +172,12 @@ public class FreeClaimActivityCenterController {
         return ApiResponse.ok(result);
     }
 
-    private void appendGiftTemplateBlockers(List<?> items, List<String> blockers) {
+    private void appendGiftTemplateBlockers(
+            List<?> items,
+            List<String> blockers,
+            OffsetDateTime activityStartAt,
+            OffsetDateTime activityEndAt
+    ) {
         for (Object item : items) {
             if (!(item instanceof Map<?, ?> map)) {
                 blockers.add("giftItems 不合法");
@@ -197,7 +210,7 @@ public class FreeClaimActivityCenterController {
             if (batchRemainingStock != null && batchRemainingStock <= 0) {
                 blockers.add("发券批次 " + batchId + " 库存不足");
             }
-            if (!couponBatchInIssueWindow(batch)) {
+            if (!couponBatchInIssueWindow(batch, activityStartAt, activityEndAt)) {
                 blockers.add("发券批次 " + batchId + " 不在可发放时间窗");
             }
             if (!couponBatchSupportsMiniProgram(batch)) {
@@ -231,7 +244,7 @@ public class FreeClaimActivityCenterController {
             if (remainingStock != null && remainingStock <= 0) {
                 blockers.add("优惠券模板 " + templateNo + " 库存不足");
             }
-            if (!couponTemplateInIssueWindow(template)) {
+            if (!couponTemplateInIssueWindow(template, activityStartAt, activityEndAt)) {
                 blockers.add("优惠券模板 " + templateNo + " 不在可领取时间窗");
             }
         }
@@ -255,7 +268,10 @@ public class FreeClaimActivityCenterController {
             return true;
         }
         String normalized = status.trim().toLowerCase(Locale.ROOT);
-        return List.of("enabled", "enable", "published", "active", "normal", "approved", "on_sale", "onsale", "正常", "启用", "上架", "已审批").contains(normalized);
+        return List.of(
+                "enabled", "enable", "published", "active", "normal", "approved", "running", "pending",
+                "scheduled", "on_sale", "onsale", "正常", "启用", "上架", "已审批", "运行中", "待开始", "待生效", "排期中"
+        ).contains(normalized);
     }
 
     private Integer remainingStock(Map<String, Object> payload) {
@@ -279,8 +295,11 @@ public class FreeClaimActivityCenterController {
         return Math.max(0, totalStock - (issuedStock == null ? 0 : issuedStock));
     }
 
-    private boolean couponBatchInIssueWindow(Map<String, Object> batch) {
-        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+    private boolean couponBatchInIssueWindow(
+            Map<String, Object> batch,
+            OffsetDateTime activityStartAt,
+            OffsetDateTime activityEndAt
+    ) {
         OffsetDateTime issueStartAt = parseTime(firstText(
                 text(batch.get("issueStartAt")),
                 text(batch.get("claimStartAt")),
@@ -293,8 +312,7 @@ public class FreeClaimActivityCenterController {
                 text(batch.get("receiveEndAt")),
                 text(batch.get("endAt"))
         ));
-        return (issueStartAt == null || !now.isBefore(issueStartAt))
-                && (issueEndAt == null || now.isBefore(issueEndAt));
+        return issueWindowOverlapsActivity(issueStartAt, issueEndAt, activityStartAt, activityEndAt);
     }
 
     private boolean couponBatchSupportsMiniProgram(Map<String, Object> batch) {
@@ -336,8 +354,11 @@ public class FreeClaimActivityCenterController {
         return remainingStock(template);
     }
 
-    private boolean couponTemplateInIssueWindow(Map<String, Object> template) {
-        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+    private boolean couponTemplateInIssueWindow(
+            Map<String, Object> template,
+            OffsetDateTime activityStartAt,
+            OffsetDateTime activityEndAt
+    ) {
         OffsetDateTime issueStartAt = parseTime(firstText(
                 text(template.get("issueStartAt")),
                 text(template.get("claimStartAt")),
@@ -348,8 +369,20 @@ public class FreeClaimActivityCenterController {
                 text(template.get("claimEndAt")),
                 text(template.get("receiveEndAt"))
         ));
-        return (issueStartAt == null || !now.isBefore(issueStartAt))
-                && (issueEndAt == null || now.isBefore(issueEndAt));
+        return issueWindowOverlapsActivity(issueStartAt, issueEndAt, activityStartAt, activityEndAt);
+    }
+
+    private boolean issueWindowOverlapsActivity(
+            OffsetDateTime issueStartAt,
+            OffsetDateTime issueEndAt,
+            OffsetDateTime activityStartAt,
+            OffsetDateTime activityEndAt
+    ) {
+        if (activityStartAt == null || activityEndAt == null) {
+            return true;
+        }
+        return (issueStartAt == null || !activityEndAt.isBefore(issueStartAt))
+                && (issueEndAt == null || !issueEndAt.isBefore(activityStartAt));
     }
 
     private Map<String, Object> stringMap(Map<?, ?> map) {
