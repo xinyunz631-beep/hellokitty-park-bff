@@ -617,8 +617,7 @@
         )
     </sql>
 
-    <sql id="ProfileTicketPurchaseProfileIdSelect">
-        WITH
+    <sql id="ProfileTicketPurchaseUserCtes">
         <include refid="ProfileRefundSumCte"/>,
         <include refid="ProfilePurchaseFulfillmentCte"/>,
         ticket_purchase_user AS MATERIALIZED (
@@ -648,21 +647,30 @@
                    OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
                )
         )
-        SELECT matched_profile.id
-          FROM (
-               SELECT p_by_member.id
-                 FROM ticket_purchase_user purchase_user
-                 INNER JOIN crm_member_profile p_by_member
-                         ON p_by_member.member_no = purchase_user.user_key
-                WHERE p_by_member.deleted = FALSE
-               UNION
-               SELECT p_by_external.id
-                 FROM ticket_purchase_user purchase_user
-                 INNER JOIN crm_member_profile p_by_external
-                         ON p_by_external.external_user_id = purchase_user.user_key
-                WHERE p_by_external.deleted = FALSE
-                  AND p_by_external.external_user_id &lt;&gt; ''
-          ) matched_profile
+    </sql>
+
+    <sql id="ProfileTicketPurchaseProfileIdSelect">
+        WITH
+        <include refid="ProfileTicketPurchaseUserCtes"/>
+        SELECT p_match.id
+          FROM crm_member_profile p_match
+         WHERE p_match.deleted = FALSE
+           AND (
+                p_match.member_no IN (SELECT user_key FROM ticket_purchase_user)
+                OR p_match.external_user_id IN (SELECT user_key FROM ticket_purchase_user)
+           )
+    </sql>
+
+    <sql id="ProfileTicketPurchasedMatchedProfileCte">
+        matched_profile AS MATERIALIZED (
+            SELECT p.id, p.updated_at
+            <include refid="ProfileCountFrom"/>
+            <include refid="ProfileBaseFilters"/>
+              AND (
+                   p.member_no IN (SELECT user_key FROM ticket_purchase_user)
+                   OR p.external_user_id IN (SELECT user_key FROM ticket_purchase_user)
+              )
+        )
     </sql>
 
     <sql id="ProfileFastPassPurchaseProfileIdSelect">
@@ -854,7 +862,7 @@
         </if>
     </sql>
 
-    <sql id="ProfileFilters">
+    <sql id="ProfileBaseFilters">
         WHERE p.deleted = FALSE
         <if test="keyword != null or memberNoKeyword != null or phoneKeyword != null">
            AND (
@@ -928,6 +936,9 @@
         <if test="lastPaidEndAt != null">
            AND ps.last_paid_at &lt; #{lastPaidEndAt}
         </if>
+    </sql>
+
+    <sql id="ProfilePurchaseBehaviorFilters">
         <if test="hasPurchasedTicket != null and hasPurchasedTicket">
            AND p.id IN (
                <include refid="ProfileTicketPurchaseProfileIdSelect"/>
@@ -960,25 +971,61 @@
         </if>
     </sql>
 
+    <sql id="ProfileFilters">
+        <include refid="ProfileBaseFilters"/>
+        <include refid="ProfilePurchaseBehaviorFilters"/>
+    </sql>
+
     <select id="countProfiles" resultType="long">
-        SELECT COUNT(*)
-        <include refid="ProfileCountFrom"/>
-        <include refid="ProfileFilters"/>
+        <choose>
+            <when test="hasPurchasedTicket != null and hasPurchasedTicket and hasPurchasedFastPass == null and hasPurchasedAnnualCard == null">
+                WITH
+                <include refid="ProfileTicketPurchaseUserCtes"/>,
+                <include refid="ProfileTicketPurchasedMatchedProfileCte"/>
+                SELECT COUNT(*)
+                  FROM matched_profile
+            </when>
+            <otherwise>
+                SELECT COUNT(*)
+                <include refid="ProfileCountFrom"/>
+                <include refid="ProfileFilters"/>
+            </otherwise>
+        </choose>
     </select>
 
     <select id="findProfileRows" resultMap="MemberProfileRowMap">
-        WITH page_profile AS (
-            SELECT p.id
-            <include refid="ProfileCountFrom"/>
-            <include refid="ProfileFilters"/>
-             ORDER BY p.updated_at DESC, p.id DESC
-             LIMIT #{limit} OFFSET #{offset}
-        )
-        SELECT <include refid="ProfileColumns"/>
-          FROM crm_member_profile p
-          INNER JOIN page_profile page ON page.id = p.id
-        <include refid="ProfileDetailJoins"/>
-         ORDER BY p.updated_at DESC, p.id DESC
+        <choose>
+            <when test="hasPurchasedTicket != null and hasPurchasedTicket and hasPurchasedFastPass == null and hasPurchasedAnnualCard == null">
+                WITH
+                <include refid="ProfileTicketPurchaseUserCtes"/>,
+                <include refid="ProfileTicketPurchasedMatchedProfileCte"/>,
+                page_profile AS (
+                    SELECT id
+                      FROM matched_profile
+                     ORDER BY updated_at DESC, id DESC
+                     LIMIT #{limit} OFFSET #{offset}
+                )
+                SELECT <include refid="ProfileColumns"/>
+                  FROM crm_member_profile p
+                  INNER JOIN page_profile page ON page.id = p.id
+                <include refid="ProfileDetailJoins"/>
+                 ORDER BY p.updated_at DESC, p.id DESC
+            </when>
+            <otherwise>
+                WITH page_profile AS (
+                    SELECT p.id
+                    <include refid="ProfileCountFrom"/>
+                    <include refid="ProfileFilters"/>
+                     ORDER BY p.updated_at DESC, p.id DESC
+                     LIMIT #{limit} OFFSET #{offset}
+                )
+                SELECT <include refid="ProfileColumns"/>
+                  FROM crm_member_profile p
+                  INNER JOIN page_profile page ON page.id = p.id
+                <include refid="ProfileDetailJoins"/>
+                 ORDER BY p.updated_at DESC, p.id DESC
+            </otherwise>
+        </choose>
     </select>
 
     <select id="findProfileRowByMemberNo" resultMap="MemberProfileRowMap">

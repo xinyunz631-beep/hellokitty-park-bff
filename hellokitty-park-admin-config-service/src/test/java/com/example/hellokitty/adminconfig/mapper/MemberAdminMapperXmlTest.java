@@ -55,6 +55,21 @@ class MemberAdminMapperXmlTest {
                 "<sql id=\"ProfileTicketPurchaseProfileIdSelect\">",
                 "</sql>"
         );
+        String ticketPurchaseUserCtes = section(
+                mapperXml,
+                "<sql id=\"ProfileTicketPurchaseUserCtes\">",
+                "</sql>"
+        );
+        String ticketPurchasedMatchedProfileCte = section(
+                mapperXml,
+                "<sql id=\"ProfileTicketPurchasedMatchedProfileCte\">",
+                "</sql>"
+        );
+        String findProfileRows = section(
+                mapperXml,
+                "<select id=\"findProfileRows\"",
+                "</select>"
+        );
         String fastPassProfileIdSelect = section(
                 mapperXml,
                 "<sql id=\"ProfileFastPassPurchaseProfileIdSelect\">",
@@ -71,11 +86,23 @@ class MemberAdminMapperXmlTest {
                 "</sql>"
         );
 
-        assertThat(ticketProfileIdSelect)
+        assertThat(ticketPurchaseUserCtes)
                 .contains("ticket_purchase_user AS MATERIALIZED")
                 .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")
                 .contains("<include refid=\"ProfileJoinedPurchaseOrderBasePredicate\"/>")
                 .doesNotContain("ProfilePaidPurchaseOrderBasePredicate");
+        assertThat(ticketProfileIdSelect)
+                .contains("<include refid=\"ProfileTicketPurchaseUserCtes\"/>")
+                .contains("p_match.member_no IN (SELECT user_key FROM ticket_purchase_user)")
+                .contains("p_match.external_user_id IN (SELECT user_key FROM ticket_purchase_user)");
+        assertThat(ticketPurchasedMatchedProfileCte)
+                .contains("matched_profile AS MATERIALIZED")
+                .contains("<include refid=\"ProfileBaseFilters\"/>")
+                .contains("p.member_no IN (SELECT user_key FROM ticket_purchase_user)");
+        assertThat(findProfileRows)
+                .contains("<include refid=\"ProfileTicketPurchasedMatchedProfileCte\"/>")
+                .contains("FROM matched_profile")
+                .contains("ORDER BY updated_at DESC, id DESC");
         assertThat(fastPassProfileIdSelect)
                 .contains("fast_pass_purchase_user AS MATERIALIZED")
                 .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")
