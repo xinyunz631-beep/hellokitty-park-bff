@@ -37,20 +37,62 @@ class MemberAdminMapperXmlTest {
                 .doesNotContain("hasPurchasedFastPass")
                 .doesNotContain("hasPurchasedAnnualCard");
         assertThat(mapperXml)
+                .contains("<sql id=\"ProfileTicketPurchaseProfileIdSelect\">")
+                .contains("<include refid=\"ProfileTicketPurchaseProfileIdSelect\"/>")
+                .contains("<sql id=\"ProfileFastPassPurchaseProfileIdSelect\">")
+                .contains("<include refid=\"ProfileFastPassPurchaseProfileIdSelect\"/>")
                 .contains("<sql id=\"ProfileAnnualCardPurchaseProfileIdSelect\">")
                 .contains("<include refid=\"ProfileAnnualCardPurchaseProfileIdSelect\"/>");
     }
 
     @Test
-    void annualCardPurchaseFilterUsesOrderDrivenProfileIdSet() throws Exception {
+    void purchaseBehaviorFiltersUseDrivenProfileIdSets() throws Exception {
         String mapperXml = Files.readString(Path.of(
                 "src/main/resources/mapper/MemberAdminMapper.xml"
         ));
+        String ticketProfileIdSelect = section(
+                mapperXml,
+                "<sql id=\"ProfileTicketPurchaseProfileIdSelect\">",
+                "</sql>"
+        );
+        String fastPassProfileIdSelect = section(
+                mapperXml,
+                "<sql id=\"ProfileFastPassPurchaseProfileIdSelect\">",
+                "</sql>"
+        );
+        String annualCardProfileIdSelect = section(
+                mapperXml,
+                "<sql id=\"ProfileAnnualCardPurchaseProfileIdSelect\">",
+                "</sql>"
+        );
+        String paidPurchaseBasePredicate = section(
+                mapperXml,
+                "<sql id=\"ProfilePaidPurchaseOrderBasePredicate\">",
+                "</sql>"
+        );
 
-        assertThat(mapperXml)
-                .contains("<sql id=\"ProfileAnnualCardPurchaseProfileIdSelect\">")
-                .contains("WITH annual_purchase_user AS MATERIALIZED")
+        assertThat(ticketProfileIdSelect)
+                .contains("ticket_purchase_user AS MATERIALIZED")
+                .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")
+                .contains("<include refid=\"ProfileJoinedPurchaseOrderBasePredicate\"/>")
+                .doesNotContain("ProfilePaidPurchaseOrderBasePredicate");
+        assertThat(fastPassProfileIdSelect)
+                .contains("fast_pass_purchase_user AS MATERIALIZED")
+                .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")
+                .contains("<include refid=\"ProfileJoinedPurchaseOrderBasePredicate\"/>")
+                .doesNotContain("ProfilePaidPurchaseOrderBasePredicate");
+
+        assertThat(annualCardProfileIdSelect)
+                .contains("WITH annual_card_user AS MATERIALIZED")
+                .contains("FROM member_annual_card ac")
+                .contains("COALESCE(o.paid_at, ac.created_at)")
                 .contains("CROSS JOIN LATERAL")
+                .doesNotContain("ProfilePaidPurchaseOrderBasePredicate");
+        assertThat(paidPurchaseBasePredicate)
+                .doesNotContain("o.order_status = 'PAID'");
+        assertThat(mapperXml)
+                .contains("<sql id=\"ProfileAnnualCardStatsJoin\">")
+                .contains("COALESCE(acs.annual_card_purchase_count, 0) AS annual_card_purchase_count")
                 .contains("p.id IN (")
                 .contains("<include refid=\"ProfileAnnualCardPurchaseProfileIdSelect\"/>");
     }
