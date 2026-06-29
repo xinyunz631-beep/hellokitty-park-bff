@@ -280,7 +280,8 @@ public class MiniProgramAdRuntimeRepository {
                 : miniProgramAdMapper.findAdRowsByPageCode(normalizedPageCode);
         Map<String, List<MiniProgramAdView>> adsBySlot = new LinkedHashMap<>();
         for (AdRow ad : ads) {
-            adsBySlot.computeIfAbsent(ad.slotCode(), ignored -> new ArrayList<>()).add(toAdView(ad));
+            MiniProgramAdView adView = visibleOnly ? toRuntimeAdView(ad) : toAdView(ad);
+            adsBySlot.computeIfAbsent(ad.slotCode(), ignored -> new ArrayList<>()).add(adView);
         }
         List<MiniProgramPageSlotAdsView> slotViews = slots.stream()
                 .map(slot -> new MiniProgramPageSlotAdsView(
@@ -315,13 +316,13 @@ public class MiniProgramAdRuntimeRepository {
         }
         return miniProgramAdMapper.findVisibleAdRowsBySlotCode(normalizedSlotCode)
                 .stream()
-                .map(this::toAdView)
+                .map(this::toRuntimeAdView)
                 .toList();
     }
 
     public Optional<MiniProgramAdView> findVisibleAd(String identity) {
         return Optional.ofNullable(miniProgramAdMapper.findVisibleAdRowByIdentity(normalizeCode(identity, "adId")))
-                .map(this::toAdDetailView);
+                .map(this::toRuntimeAdDetailView);
     }
 
     public MiniProgramAdLikeStateView findAdLikeState(String identity, String userKey) {
@@ -500,19 +501,34 @@ public class MiniProgramAdRuntimeRepository {
         return toAdView(row, null, null);
     }
 
+    private MiniProgramAdView toRuntimeAdView(AdRow row) {
+        return toAdView(row, null, null, true);
+    }
+
     private MiniProgramAdView toAdDetailView(AdRow row) {
         MiniProgramAdPageView page = findPage(row.pageCode()).orElse(null);
         MiniProgramAdSlotView slot = findSlot(row.slotCode()).orElse(null);
         return toAdView(row, page, slot);
     }
 
+    private MiniProgramAdView toRuntimeAdDetailView(AdRow row) {
+        MiniProgramAdPageView page = findPage(row.pageCode()).orElse(null);
+        MiniProgramAdSlotView slot = findSlot(row.slotCode()).orElse(null);
+        return toAdView(row, page, slot, true);
+    }
+
     private MiniProgramAdView toAdView(AdRow row, MiniProgramAdPageView page, MiniProgramAdSlotView slot) {
+        return toAdView(row, page, slot, false);
+    }
+
+    private MiniProgramAdView toAdView(AdRow row, MiniProgramAdPageView page, MiniProgramAdSlotView slot, boolean exposeLiveLikeCount) {
+        String jumpTarget = exposeLiveLikeCount ? exposeLiveLikeCount(row) : row.jumpTarget();
         String jumpPath = switch (row.jumpType() == null ? "" : row.jumpType()) {
-            case "currentMiniProgram", "otherMiniProgram" -> row.jumpTarget();
+            case "currentMiniProgram", "otherMiniProgram" -> jumpTarget;
             default -> null;
         };
-        String jumpUrl = "h5".equals(row.jumpType()) ? row.jumpTarget() : null;
-        String jumpCustomValue = "custom".equals(row.jumpType()) ? row.jumpTarget() : null;
+        String jumpUrl = "h5".equals(row.jumpType()) ? jumpTarget : null;
+        String jumpCustomValue = "custom".equals(row.jumpType()) ? jumpTarget : null;
         return new MiniProgramAdView(
                 row.id(),
                 row.adNo(),
@@ -536,7 +552,7 @@ public class MiniProgramAdRuntimeRepository {
                 row.mobileImageUrl(),
                 row.imageUrl(),
                 row.jumpType(),
-                row.jumpTarget(),
+                jumpTarget,
                 jumpPath,
                 row.jumpMiniProgramAppId(),
                 row.jumpMiniProgramAppId(),
@@ -614,15 +630,26 @@ public class MiniProgramAdRuntimeRepository {
     }
 
     private MiniProgramAdLikeStateView toAdLikeState(AdRow ad, String userKey) {
-        long realLikeCount = miniProgramAdMapper.countAdLikes(ad.adNo());
         boolean liked = StringUtils.hasText(userKey) && miniProgramAdMapper.countAdLikeByUser(ad.adNo(), userKey) > 0;
-        long total = (long) resolveJumpNumberParam(ad.jumpTarget(), "likeCount") + realLikeCount;
         return new MiniProgramAdLikeStateView(
                 ad.id(),
                 ad.adNo(),
                 liked,
-                total > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) total
+                resolveLiveLikeCount(ad)
         );
+    }
+
+    private String exposeLiveLikeCount(AdRow ad) {
+        if (readQueryParam(ad.jumpTarget(), "likeCount") == null) {
+            return ad.jumpTarget();
+        }
+        return replaceQueryParam(ad.jumpTarget(), "likeCount", String.valueOf(resolveLiveLikeCount(ad)));
+    }
+
+    private int resolveLiveLikeCount(AdRow ad) {
+        long realLikeCount = miniProgramAdMapper.countAdLikes(ad.adNo());
+        long total = (long) resolveJumpNumberParam(ad.jumpTarget(), "likeCount") + realLikeCount;
+        return total > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) total;
     }
 
     private int resolveJumpNumberParam(String value, String key) {
@@ -656,6 +683,28 @@ public class MiniProgramAdRuntimeRepository {
             return separator >= 0 ? decodeQueryParam(pair.substring(separator + 1)) : "";
         }
         return null;
+    }
+
+    private String replaceQueryParam(String value, String key, String replacement) {
+        if (!StringUtils.hasText(value)) {
+            return value;
+        }
+        int queryStart = value.indexOf('?');
+        String prefix = queryStart >= 0 ? value.substring(0, queryStart + 1) : "";
+        String queryText = queryStart >= 0 ? value.substring(queryStart + 1) : value;
+        String[] pairs = queryText.split("&", -1);
+        boolean replaced = false;
+        for (int index = 0; index < pairs.length; index++) {
+            String pair = pairs[index];
+            int separator = pair.indexOf('=');
+            String rawKey = separator >= 0 ? pair.substring(0, separator) : pair;
+            if (!key.equals(decodeQueryParam(rawKey))) {
+                continue;
+            }
+            pairs[index] = rawKey + "=" + replacement;
+            replaced = true;
+        }
+        return replaced ? prefix + String.join("&", pairs) : value;
     }
 
     private String decodeQueryParam(String value) {
