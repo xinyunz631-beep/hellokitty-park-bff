@@ -2,6 +2,7 @@ package com.example.hellokitty.promotion.runtime.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import com.example.hellokitty.promotion.runtime.marketing.MarketingRuntimeRecords;
 import com.example.hellokitty.promotion.runtime.marketing.MarketingRuntimeRepository.RecordType;
@@ -171,18 +172,27 @@ public class PromotionMarketingRuntimeController {
             boolean activityClaimable
     ) {
         Map<String, Object> view = new LinkedHashMap<>(item);
-        String templateNo = giftTemplateNo(view);
-        if (StringUtils.hasText(templateNo)) {
-            view.putIfAbsent("templateNo", templateNo);
-            view.putIfAbsent("couponTemplateId", templateNo);
-            view.putIfAbsent("giftId", templateNo);
+        String batchId = giftBatchId(view);
+        Map<String, Object> batch = couponBatch(batchId);
+        String templateNo = giftTemplateNo(view, batch);
+        if (StringUtils.hasText(batchId)) {
+            view.putIfAbsent("batchId", batchId);
+            view.putIfAbsent("issueBatchId", batchId);
         }
+        if (StringUtils.hasText(templateNo)) {
+            view.put("templateNo", templateNo);
+            view.put("couponTemplateId", templateNo);
+        }
+        view.putIfAbsent("giftId", firstText(text(view.get("giftId")), batchId, templateNo));
         String displayName = firstText(
                 text(view.get("displayName")),
                 text(view.get("couponName")),
                 text(view.get("templateName")),
                 text(view.get("giftObjectName")),
                 text(view.get("giftName")),
+                text(batch.get("couponName")),
+                text(batch.get("templateName")),
+                text(batch.get("batchName")),
                 templateNo
         );
         if (StringUtils.hasText(displayName)) {
@@ -234,12 +244,61 @@ public class PromotionMarketingRuntimeController {
         ));
     }
 
-    private String giftTemplateNo(Map<String, Object> giftItem) {
-        return firstText(
-                text(giftItem.get("giftObjectId")),
-                text(giftItem.get("couponTemplateId")),
-                text(giftItem.get("templateNo"))
+    private String giftTemplateNo(Map<String, Object> giftItem, Map<String, Object> batch) {
+        String batchTemplateNo = firstText(
+                text(batch.get("templateId")),
+                text(batch.get("couponTemplateId")),
+                text(batch.get("templateNo"))
         );
+        if (StringUtils.hasText(batchTemplateNo)) {
+            return batchTemplateNo;
+        }
+        String explicitTemplateNo = firstText(
+                text(giftItem.get("templateNo")),
+                text(giftItem.get("couponTemplateId")),
+                text(giftItem.get("templateId"))
+        );
+        if (StringUtils.hasText(explicitTemplateNo)) {
+            return explicitTemplateNo;
+        }
+        String giftObjectId = text(giftItem.get("giftObjectId"));
+        if (StringUtils.hasText(text(giftItem.get("issueBatchId")))
+                || StringUtils.hasText(text(giftItem.get("batchId")))
+                || looksLikeBatchId(giftObjectId)) {
+            return null;
+        }
+        return giftObjectId;
+    }
+
+    private String giftBatchId(Map<String, Object> giftItem) {
+        String explicitBatchId = firstText(
+                text(giftItem.get("issueBatchId")),
+                text(giftItem.get("batchId"))
+        );
+        if (StringUtils.hasText(explicitBatchId)) {
+            return explicitBatchId;
+        }
+        String giftObjectId = text(giftItem.get("giftObjectId"));
+        return looksLikeBatchId(giftObjectId) ? giftObjectId : null;
+    }
+
+    private Map<String, Object> couponBatch(String batchId) {
+        if (!StringUtils.hasText(batchId)) {
+            return Map.of();
+        }
+        try {
+            return objectMap(marketingRuntimeService.detail(RecordType.COUPON_BATCH, batchId));
+        } catch (BizException exception) {
+            return Map.of();
+        }
+    }
+
+    private boolean looksLikeBatchId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalized.startsWith("batch_") || normalized.startsWith("coupon_batch_");
     }
 
     private Integer remainingStock(Map<String, Object> item) {

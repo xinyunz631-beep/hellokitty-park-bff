@@ -237,13 +237,18 @@ public class BffPromotionController {
         List<Map<String, Object>> coupons = new java.util.ArrayList<>();
         List<String> couponNos = new java.util.ArrayList<>();
         for (Map<String, Object> giftItem : giftItems) {
-            String templateNo = firstText(text(giftItem.get("giftObjectId")), text(giftItem.get("couponTemplateId")), text(giftItem.get("templateNo")));
+            String templateNo = giftTemplateNo(giftItem);
             int sendNumber = Math.max(1, intValue(giftItem.get("sendNumber"), 1));
             for (int index = 0; index < sendNumber; index++) {
                 Map<String, Object> claimPayload = new LinkedHashMap<>(payload);
                 claimPayload.put("templateNo", templateNo);
                 claimPayload.put("activityId", activityId);
                 claimPayload.put("activityName", activity.get("activityName"));
+                copyIfPresent(claimPayload, giftItem, "giftId");
+                copyIfPresent(claimPayload, giftItem, "giftObjectId");
+                copyIfPresent(claimPayload, giftItem, "issueBatchId");
+                copyIfPresent(claimPayload, giftItem, "batchId");
+                copyIfPresent(claimPayload, giftItem, "couponTemplateId");
                 ApiResponse<Map<String, Object>> claimResponse = promotionResponse(
                         () -> promotionClient.claimCoupon(claimPayload),
                         "PROMOTION_COUPON_CLAIM_FAILED",
@@ -281,12 +286,40 @@ public class BffPromotionController {
                 .filter(Map.class::isInstance)
                 .map(item -> objectMap(item))
                 .filter(item -> "coupon".equals(text(item.get("giftType"))))
-                .filter(item -> StringUtils.hasText(firstText(
-                        text(item.get("giftObjectId")),
-                        text(item.get("couponTemplateId")),
-                        text(item.get("templateNo"))
-                )))
+                .filter(item -> StringUtils.hasText(giftTemplateNo(item)))
                 .toList();
+    }
+
+    private String giftTemplateNo(Map<String, Object> giftItem) {
+        String explicitTemplateNo = firstText(
+                text(giftItem.get("templateNo")),
+                text(giftItem.get("couponTemplateId")),
+                text(giftItem.get("templateId"))
+        );
+        if (StringUtils.hasText(explicitTemplateNo)) {
+            return explicitTemplateNo;
+        }
+        String giftObjectId = text(giftItem.get("giftObjectId"));
+        if (StringUtils.hasText(text(giftItem.get("issueBatchId")))
+                || StringUtils.hasText(text(giftItem.get("batchId")))
+                || looksLikeBatchId(giftObjectId)) {
+            return null;
+        }
+        return giftObjectId;
+    }
+
+    private boolean looksLikeBatchId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalized.startsWith("batch_") || normalized.startsWith("coupon_batch_");
+    }
+
+    private void copyIfPresent(Map<String, Object> target, Map<String, Object> source, String key) {
+        if (source.containsKey(key)) {
+            target.put(key, source.get(key));
+        }
     }
 
     @SuppressWarnings("unchecked")
