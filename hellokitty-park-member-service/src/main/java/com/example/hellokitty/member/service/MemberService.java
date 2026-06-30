@@ -52,6 +52,7 @@ public class MemberService {
         return crmMemberRepository.findProfile(identity);
     }
 
+    @Transactional
     @RateLimited(resource = "member-service-crm-profile-update")
     public CrmMemberProfileView updateProfile(CrmMemberProfileSaveRequest request) {
         return crmMemberRepository.updateProfile(request.identity(), request.profile());

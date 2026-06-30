@@ -29,6 +29,14 @@ public interface ShendaMallInventorySyncMapper {
             @Param("stock") int stock
     );
 
+    int updateProductSkuSnapshot(
+            @Param("spuId") String spuId,
+            @Param("skuId") String skuId,
+            @Param("productCode") String productCode,
+            @Param("barcode") String barcode,
+            @Param("stock") int stock
+    );
+
     int countMatchingLocalItem(
             @Param("spuId") String spuId,
             @Param("skuId") String skuId,

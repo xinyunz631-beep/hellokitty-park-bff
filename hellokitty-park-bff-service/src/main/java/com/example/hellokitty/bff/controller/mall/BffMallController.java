@@ -1,9 +1,13 @@
 package com.example.hellokitty.bff.controller.mall;
 
+import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
+import com.example.hellokitty.common.miniapp.MiniProgramAdView;
+import com.example.hellokitty.common.miniapp.MiniProgramPageSlotAdsView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,11 +40,16 @@ public class BffMallController {
     private static final Logger log = LoggerFactory.getLogger(BffMallController.class);
 
     private static final int SOURCE_SIZE = 500;
+    private static final String HOME_AD_PAGE_CODE = "index";
+    private static final String HOME_TOP_BANNER_SLOT_CODE = "legacy_shop_home_banner";
+    private static final String HOME_SECONDARY_BANNER_SLOT_CODE = "legacy_shop_home_secondary_ad";
 
     private final OrderClient orderClient;
+    private final MenuClient menuClient;
 
-    public BffMallController(OrderClient orderClient) {
+    public BffMallController(OrderClient orderClient, MenuClient menuClient) {
         this.orderClient = orderClient;
+        this.menuClient = menuClient;
     }
 
     @GetMapping("/home")
@@ -64,12 +73,14 @@ public class BffMallController {
                 "mall.gifts",
                 orderClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
         ));
+        Map<String, List<Map<String, Object>>> adSlots = mallHomeAdSlots();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("categories", categories);
         data.put("recommendations", recommendations);
         data.put("products", products.stream().limit(20).toList());
         data.put("gifts", gifts);
-        data.put("banners", List.of());
+        data.put("banners", adSlots.getOrDefault(HOME_TOP_BANNER_SLOT_CODE, List.of()));
+        data.put("secondaryBanners", adSlots.getOrDefault(HOME_SECONDARY_BANNER_SLOT_CODE, List.of()));
         data.put("quickEntries", List.of());
         return ApiResponse.ok(data);
     }
@@ -199,6 +210,59 @@ public class BffMallController {
             throw new BizException("BFF_MALL_SOURCE_UNAVAILABLE", response == null ? "order runtime 服务无响应" : response.message());
         }
         return response.data();
+    }
+
+    private Map<String, List<Map<String, Object>>> mallHomeAdSlots() {
+        try {
+            ApiResponse<MiniProgramAdPageAdsResponse> response = menuClient.miniProgramAds(HOME_AD_PAGE_CODE);
+            if (response == null || !response.success() || response.data() == null || response.data().slots() == null) {
+                log.warn("bff.mall.home.ads.unavailable message={}", response == null ? "menu runtime 服务无响应" : response.message());
+                return Map.of();
+            }
+            Map<String, List<Map<String, Object>>> slots = new LinkedHashMap<>();
+            for (MiniProgramPageSlotAdsView slot : response.data().slots()) {
+                if (slot == null || !hasText(slot.slotCode())) {
+                    continue;
+                }
+                String slotCode = slot.slotCode();
+                if (!HOME_TOP_BANNER_SLOT_CODE.equals(slotCode) && !HOME_SECONDARY_BANNER_SLOT_CODE.equals(slotCode)) {
+                    continue;
+                }
+                List<Map<String, Object>> ads = (slot.ads() == null ? List.<MiniProgramAdView>of() : slot.ads())
+                        .stream()
+                        .filter(this::visibleAd)
+                        .sorted(Comparator.comparingInt(MiniProgramAdView::sortOrder))
+                        .map(this::mallHomeBanner)
+                        .filter(row -> hasText(text(row.get("imageUrl"))))
+                        .toList();
+                slots.put(slotCode, ads);
+            }
+            return slots;
+        } catch (RuntimeException ex) {
+            log.warn("bff.mall.home.ads.failed", ex);
+            return Map.of();
+        }
+    }
+
+    private boolean visibleAd(MiniProgramAdView ad) {
+        return ad != null && status(ad.status(), "enabled");
+    }
+
+    private Map<String, Object> mallHomeBanner(MiniProgramAdView ad) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", firstText(ad.adNo(), ad.adCode(), ad.id()));
+        row.put("bannerId", firstText(ad.adNo(), ad.adCode(), ad.id()));
+        row.put("title", text(ad.title()));
+        row.put("subtitle", text(ad.subtitle()));
+        row.put("imageUrl", firstText(ad.backgroundImage(), ad.imageUrl(), ad.materialImage(), ad.mobileImageUrl(), ad.iconImage()));
+        row.put("path", firstText(ad.jumpPath(), ad.jumpTarget(), ad.jumpUrl()));
+        row.put("targetPath", firstText(ad.jumpPath(), ad.jumpTarget(), ad.jumpUrl()));
+        row.put("jumpType", text(ad.jumpType()));
+        row.put("jumpTarget", text(ad.jumpTarget()));
+        row.put("jumpPath", text(ad.jumpPath()));
+        row.put("jumpUrl", text(ad.jumpUrl()));
+        row.put("sortOrder", ad.sortOrder());
+        return row;
     }
 
     private List<Map<String, Object>> visibleProducts(List<Map<String, Object>> rows) {
@@ -406,6 +470,15 @@ public class BffMallController {
 
     private String text(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private String normalize(String value) {
