@@ -157,6 +157,9 @@ public class MiniProgramAuthService {
             throw new BizException("MINI_PROGRAM_PHONE_MISSING", "小程序手机号授权未返回可绑定手机号");
         }
 
+        if (beforeProfile == null || !StringUtils.hasText(beforeProfile.memberNo())) {
+            beforeProfile = ensureProfile(user);
+        }
         ApiResponse<CrmMemberProfileView> response = memberClient.updateProfile(new CrmMemberProfileSaveRequest(
                 identity(user),
                 new CrmMemberProfileUpdateRequest(
@@ -183,8 +186,9 @@ public class MiniProgramAuthService {
 
         CrmMemberProfileView profile = response.data();
         boolean registeredNow = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
+        boolean legacyProfileAutoBound = registeredNow && isLegacyProfileAutoBound(beforeProfile, profile);
         Map<String, Object> newUserGift = registeredNow
-                ? triggerNewUserGift(profile)
+                ? (legacyProfileAutoBound ? currentNewUserGift(profile) : triggerNewUserGift(profile))
                 : currentNewUserGift(profile);
         return new MiniProgramPhoneAuthorizeResponse(
                 phoneNumber.platform(),
@@ -196,6 +200,27 @@ public class MiniProgramAuthService {
                 registeredNow,
                 newUserGift
         );
+    }
+
+    private CrmMemberProfileView ensureProfile(AuthenticatedUser user) {
+        ApiResponse<CrmMemberProfileView> response = memberClient.profile(identity(user));
+        if (response == null || !response.success() || response.data() == null) {
+            throw new BizException(
+                    response == null
+                            ? "CRM_MEMBER_PROFILE_UNAVAILABLE"
+                            : firstText(response.code(), "CRM_MEMBER_PROFILE_QUERY_FAILED"),
+                    response == null ? "会员资料服务暂不可用" : firstText(response.message(), "查询会员资料失败")
+            );
+        }
+        return response.data();
+    }
+
+    private boolean isLegacyProfileAutoBound(CrmMemberProfileView beforeProfile, CrmMemberProfileView profile) {
+        return beforeProfile != null
+                && profile != null
+                && StringUtils.hasText(beforeProfile.memberNo())
+                && StringUtils.hasText(profile.memberNo())
+                && !beforeProfile.memberNo().equals(profile.memberNo());
     }
 
     public Map<String, Object> currentNewUserGift(AuthenticatedUser user) {
