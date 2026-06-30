@@ -109,6 +109,57 @@ public class PromotionMockData {
                 70
         ));
         activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L1_98",
+                PromotionSceneType.MALL,
+                "初级会员购物9.8折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                98,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
+        ));
+        activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L2_92",
+                PromotionSceneType.MALL,
+                "中级会员购物9.2折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                92,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
+        ));
+        activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L3_88",
+                PromotionSceneType.MALL,
+                "高级会员购物8.8折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                88,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
+        ));
+        activities.add(new PromotionActivity(
                 "ACT_DINING_MAIN_5_OFF",
                 PromotionSceneType.DINING,
                 "主食每份立减5元",

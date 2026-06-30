@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.controller.order;
 
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
@@ -7,6 +8,8 @@ import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderCancelRequest;
@@ -118,17 +121,21 @@ public class BffOrderController {
 
     private final PayClient payClient;
 
+    private final MemberClient memberClient;
+
     private final ObjectMapper objectMapper;
 
     public BffOrderController(
             OrderClient orderClient,
             PromotionClient promotionClient,
             PayClient payClient,
+            MemberClient memberClient,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
         this.promotionClient = promotionClient;
         this.payClient = payClient;
+        this.memberClient = memberClient;
         this.objectMapper = objectMapper;
     }
 
@@ -139,18 +146,19 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody OrderSubmitRequest request
     ) {
+        OrderSubmitRequest effectiveRequest = withResolvedMemberLevel(user, request);
         log.info("bff.order.submit sceneType={} paymentChannel={} itemCount={} createPayment={}",
-                request.sceneType(), request.paymentChannel(), request.items().size(), request.createPayment());
+                effectiveRequest.sceneType(), effectiveRequest.paymentChannel(), effectiveRequest.items().size(), effectiveRequest.createPayment());
         String userId = user.externalUserId();
-        String sceneType = normalizeUpperDefault(request.sceneType(), "TICKET");
-        String channel = normalizeUpperDefault(request.channel(), user.platform().name());
-        String paymentChannel = normalizeUpperDefault(request.paymentChannel(), "WECHAT");
+        String sceneType = normalizeUpperDefault(effectiveRequest.sceneType(), "TICKET");
+        String channel = normalizeUpperDefault(effectiveRequest.channel(), user.platform().name());
+        String paymentChannel = normalizeUpperDefault(effectiveRequest.paymentChannel(), "WECHAT");
         if ("TICKET".equals(sceneType)) {
-            return submitTicketUnified(user, request, channel, paymentChannel);
+            return submitTicketUnified(user, effectiveRequest, channel, paymentChannel);
         }
         String orderNo = BusinessNoGenerator.nextOrderNo(sceneType);
 
-        Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, request);
+        Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, effectiveRequest);
         String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
 
         Map<String, Object> lock = callPromotionLock(userId, quoteSnapshotNo, orderNo);
@@ -163,10 +171,10 @@ public class BffOrderController {
                 user.appId(),
                 user.externalUserId(),
                 sceneType,
-                request.memberLevel(),
+                effectiveRequest.memberLevel(),
                 channel,
                 paymentChannel,
-                request.items(),
+                effectiveRequest.items(),
                 number(quote, "originalAmountCent"),
                 number(quote, "freightAmountCent"),
                 number(quote, "discountAmountCent"),
@@ -174,11 +182,11 @@ public class BffOrderController {
                 number(quote, "payableAmountCent"),
                 quoteSnapshotNo,
                 promotionSnapshotNo,
-                request.selectedCouponNos(),
-                request.context(),
-                request.contactName(),
-                request.contactPhone(),
-                request.remark()
+                effectiveRequest.selectedCouponNos(),
+                effectiveRequest.context(),
+                effectiveRequest.contactName(),
+                effectiveRequest.contactPhone(),
+                effectiveRequest.remark()
         );
 
         OrderView order;
@@ -195,7 +203,7 @@ public class BffOrderController {
         }
 
         Map<String, Object> prepay = null;
-        if (!Boolean.FALSE.equals(request.createPayment()) && order.payableAmountCent() > 0) {
+        if (!Boolean.FALSE.equals(effectiveRequest.createPayment()) && order.payableAmountCent() > 0) {
             prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
         }
         return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
@@ -263,9 +271,10 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody OrderUnifiedRequest request
     ) {
-        log.info("bff.order.confirm sceneType={} itemCount={}", request.sceneType(), request.items().size());
+        OrderUnifiedRequest effectiveRequest = withResolvedMemberLevel(user, request);
+        log.info("bff.order.confirm sceneType={} itemCount={}", effectiveRequest.sceneType(), effectiveRequest.items().size());
         return orderResponse(
-                () -> orderClient.confirm(user.externalUserId(), request),
+                () -> orderClient.confirm(user.externalUserId(), effectiveRequest),
                 "ORDER_CONFIRM_FAILED",
                 "订单确认失败"
         );
@@ -278,14 +287,15 @@ public class BffOrderController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody OrderUnifiedRequest request
     ) {
-        log.info("bff.order.create.unified sceneType={} itemCount={}", request.sceneType(), request.items().size());
+        OrderUnifiedRequest effectiveRequest = withResolvedMemberLevel(user, request);
+        log.info("bff.order.create.unified sceneType={} itemCount={}", effectiveRequest.sceneType(), effectiveRequest.items().size());
         try {
             OrderCreateResult result = requireOk(orderClient.createUnified(
                     user.externalUserId(),
                     user.platform().name(),
                     user.appId(),
                     user.externalUserId(),
-                    request
+                    effectiveRequest
             ), "ORDER_CREATE_FAILED");
             return ApiResponse.ok(new BffOrderCreateResponse(
                     BffOrderViews.order(result.order()),
@@ -544,6 +554,73 @@ public class BffOrderController {
         payload.put("channelOpenId", user.externalUserId());
         payload.put("payerId", user.externalUserId());
         return payload;
+    }
+
+    private OrderSubmitRequest withResolvedMemberLevel(AuthenticatedUser user, OrderSubmitRequest request) {
+        String memberLevel = firstText(request.memberLevel());
+        if (!StringUtils.hasText(memberLevel)) {
+            memberLevel = currentMemberLevel(user);
+        }
+        if (!StringUtils.hasText(memberLevel) || memberLevel.equals(request.memberLevel())) {
+            return request;
+        }
+        return new OrderSubmitRequest(
+                request.sceneType(),
+                memberLevel,
+                request.channel(),
+                request.paymentChannel(),
+                request.items(),
+                request.freightAmountCent(),
+                request.selectedCouponNos(),
+                request.context(),
+                request.contactName(),
+                request.contactPhone(),
+                request.remark(),
+                request.createPayment()
+        );
+    }
+
+    private OrderUnifiedRequest withResolvedMemberLevel(AuthenticatedUser user, OrderUnifiedRequest request) {
+        String memberLevel = firstText(request.memberLevel());
+        if (!StringUtils.hasText(memberLevel)) {
+            memberLevel = currentMemberLevel(user);
+        }
+        if (!StringUtils.hasText(memberLevel) || memberLevel.equals(request.memberLevel())) {
+            return request;
+        }
+        return new OrderUnifiedRequest(
+                request.sceneType(),
+                memberLevel,
+                request.channel(),
+                request.paymentChannel(),
+                request.items(),
+                request.freightAmountCent(),
+                request.selectedCouponNos(),
+                request.context(),
+                request.contactName(),
+                request.contactPhone(),
+                request.remark()
+        );
+    }
+
+    private String currentMemberLevel(AuthenticatedUser user) {
+        if (user == null) {
+            return "";
+        }
+        try {
+            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+            if (response == null || !response.success() || response.data() == null) {
+                return "";
+            }
+            return firstText(response.data().levelCode());
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.member-level.resolve-failed externalUserId={}", user.externalUserId(), exception);
+            return "";
+        }
+    }
+
+    private CrmMemberIdentity identity(AuthenticatedUser user) {
+        return new CrmMemberIdentity(user.platform().name(), user.appId(), user.externalUserId());
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {
