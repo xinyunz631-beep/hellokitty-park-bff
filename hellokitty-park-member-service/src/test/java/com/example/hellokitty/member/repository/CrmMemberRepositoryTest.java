@@ -2,6 +2,8 @@ package com.example.hellokitty.member.repository;
 
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
@@ -18,11 +20,15 @@ import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -189,6 +195,98 @@ class CrmMemberRepositoryTest {
         assertThat(resolved.levelName()).isEqualTo("高级会员");
     }
 
+    @Test
+    void updateProfileShouldAutoBindLegacyProfileWhenPhoneAlreadyBelongsToLegacyMember() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+
+        AtomicBoolean legacyIdentityAssigned = new AtomicBoolean(false);
+        CrmMemberIdentity identity = new CrmMemberIdentity("WECHAT", "wx-app", "openid-new");
+        CrmMemberProfileView current = profile("MBR_NEW", "wx-app", "openid-new", null);
+        CrmMemberProfileView legacyBefore = profile("MBR_LEGACY", "LEGACY_IMPORT", "LEGACY:LP0001", "15618789180");
+        CrmMemberProfileView legacyAfter = profile("MBR_LEGACY", "wx-app", "openid-new", "15618789180");
+
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.platform = ?") && sql.contains("p.external_user_id = ?")),
+                any(RowMapper.class),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new")
+        )).thenAnswer(invocation -> legacyIdentityAssigned.get() ? legacyAfter : current);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15618789180")
+        )).thenReturn(legacyBefore);
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(level("L1", "初级会员", 1, 0, "")));
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("app_id = 'MERGED'")),
+                eq("MBR_NEW")
+        )).thenReturn(1);
+        doAnswer(invocation -> {
+            legacyIdentityAssigned.set(true);
+            return 1;
+        }).when(jdbcTemplate).update(
+                argThat(sql -> sql != null
+                        && sql.contains("platform = ?")
+                        && sql.contains("phone_country_code = ?")
+                        && sql.contains("WHERE member_no = ?")),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new"),
+                isNull(),
+                isNull(),
+                eq("86"),
+                eq("15618789180"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("MBR_LEGACY")
+        );
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
+                eq("MBR_LEGACY"),
+                eq("15618789180"),
+                eq("LEGACY_15618789180")
+        )).thenReturn(1);
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_stat")),
+                eq("MBR_LEGACY")
+        )).thenReturn(1);
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        CrmMemberProfileView result = repository.updateProfile(
+                identity,
+                new CrmMemberProfileUpdateRequest(null, null, "15618789180", null, null, null, null, null, null, null)
+        );
+
+        assertThat(result.memberNo()).isEqualTo("MBR_LEGACY");
+        assertThat(result.phone()).isEqualTo("15618789180");
+        assertThat(legacyIdentityAssigned).isTrue();
+        verify(jdbcTemplate).queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15618789180")
+        );
+    }
+
     private CrmMemberProfileView profile(long growthValue) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
         return new CrmMemberProfileView(
@@ -218,6 +316,44 @@ class CrmMemberRepositoryTest {
                 "中级会员",
                 6000L,
                 128L,
+                0,
+                0,
+                0L,
+                "ENABLED",
+                now,
+                now
+        );
+    }
+
+    private CrmMemberProfileView profile(String memberNo, String appId, String externalUserId, String phone) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
+        return new CrmMemberProfileView(
+                memberNo,
+                "WECHAT",
+                appId,
+                externalUserId,
+                "微信用户",
+                "",
+                phone,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "L1",
+                "初级会员",
+                1,
+                "#FFC23D",
+                null,
+                0,
+                null,
+                null,
+                null,
+                0L,
                 0,
                 0,
                 0L,

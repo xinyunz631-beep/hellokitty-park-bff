@@ -18,7 +18,7 @@
                OR (#{productCode} &lt;&gt; '' AND EXISTS (
                    SELECT 1 FROM admin_mall_product p
                     WHERE p.deleted = FALSE
-                      AND p.product_code = #{productCode}
+                      AND (p.product_code = #{productCode} OR p.linked_biz_id = #{productCode})
                       AND p.spu_id = i.spu_id
                ))
                OR (#{barcode} &lt;&gt; '' AND EXISTS (
@@ -42,9 +42,69 @@
                (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND spu_id = #{spuId} AND sku_id = #{skuId})
                OR (#{productCode} &lt;&gt; '' AND spu_id IN (
                    SELECT spu_id FROM admin_mall_product
-                    WHERE deleted = FALSE AND product_code = #{productCode}
+                    WHERE deleted = FALSE AND (product_code = #{productCode} OR linked_biz_id = #{productCode})
                ))
                OR (#{barcode} &lt;&gt; '' AND barcode = #{barcode})
+           )
+    </update>
+
+    <update id="updateProductSkuSnapshot">
+        UPDATE admin_mall_product p
+           SET skus = (
+                   SELECT jsonb_agg(
+                              CASE
+                                  WHEN (
+                                      (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND p.spu_id = #{spuId} AND (sku ->> 'skuId') = #{skuId})
+                                      OR (#{productCode} &lt;&gt; '' AND (p.product_code = #{productCode} OR p.linked_biz_id = #{productCode}))
+                                      OR (#{barcode} &lt;&gt; '' AND EXISTS (
+                                          SELECT 1 FROM admin_mall_sku s
+                                           WHERE s.deleted = FALSE
+                                             AND s.spu_id = p.spu_id
+                                             AND s.sku_id = (sku ->> 'skuId')
+                                             AND s.barcode = #{barcode}
+                                      ))
+                                  )
+                                      THEN jsonb_set(
+                                          sku,
+                                          '{stock}',
+                                          to_jsonb(CAST(#{stock} AS integer)),
+                                          TRUE
+                                      )
+                                  ELSE sku
+                              END
+                              ORDER BY ord
+                          )
+                     FROM jsonb_array_elements(COALESCE(p.skus, '[]'::jsonb)) WITH ORDINALITY AS item(sku, ord)
+               ),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE p.deleted = FALSE
+           AND jsonb_array_length(COALESCE(p.skus, '[]'::jsonb)) &gt; 0
+           AND (
+               (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND p.spu_id = #{spuId})
+               OR (#{productCode} &lt;&gt; '' AND (p.product_code = #{productCode} OR p.linked_biz_id = #{productCode}))
+               OR (#{barcode} &lt;&gt; '' AND EXISTS (
+                   SELECT 1 FROM admin_mall_sku s
+                    WHERE s.deleted = FALSE
+                      AND s.spu_id = p.spu_id
+                      AND s.barcode = #{barcode}
+               ))
+           )
+           AND EXISTS (
+               SELECT 1
+                 FROM jsonb_array_elements(COALESCE(p.skus, '[]'::jsonb)) AS item(sku)
+                WHERE (
+                    (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND p.spu_id = #{spuId} AND (sku ->> 'skuId') = #{skuId})
+                    OR (#{productCode} &lt;&gt; '' AND (p.product_code = #{productCode} OR p.linked_biz_id = #{productCode}))
+                    OR (#{barcode} &lt;&gt; '' AND EXISTS (
+                        SELECT 1 FROM admin_mall_sku s
+                         WHERE s.deleted = FALSE
+                           AND s.spu_id = p.spu_id
+                           AND s.sku_id = (sku ->> 'skuId')
+                           AND s.barcode = #{barcode}
+                    ))
+                )
+                  AND COALESCE(NULLIF(sku ->> 'stock', '')::int, -1) &lt;&gt; #{stock}
            )
     </update>
 
@@ -55,7 +115,7 @@
          WHERE s.deleted = FALSE
            AND (
                (#{spuId} &lt;&gt; '' AND #{skuId} &lt;&gt; '' AND s.spu_id = #{spuId} AND s.sku_id = #{skuId})
-               OR (#{productCode} &lt;&gt; '' AND p.product_code = #{productCode})
+               OR (#{productCode} &lt;&gt; '' AND (p.product_code = #{productCode} OR p.linked_biz_id = #{productCode}))
                OR (#{barcode} &lt;&gt; '' AND s.barcode = #{barcode})
            )
     </select>

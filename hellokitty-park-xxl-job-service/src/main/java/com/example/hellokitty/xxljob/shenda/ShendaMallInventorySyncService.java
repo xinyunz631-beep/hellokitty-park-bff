@@ -159,7 +159,14 @@ public class ShendaMallInventorySyncService {
                 text(item.barcode()),
                 item.stock()
         );
-        return Math.max(inventoryUpdated, skuUpdated);
+        int productSnapshotUpdated = mapper.updateProductSkuSnapshot(
+                text(item.spuId()),
+                text(item.skuId()),
+                text(item.productCode()),
+                text(item.barcode()),
+                item.stock()
+        );
+        return Math.max(productSnapshotUpdated, Math.max(inventoryUpdated, skuUpdated));
     }
 
     private List<ShendaMallInventoryItem> mallItems(String methodName, String storageCode, String locationCode) {
