@@ -2,7 +2,7 @@
 
 ## 背景
 
-POS 后续只切换域名，不调整原有旧 CRM mobileapi 表单协议。生产网关入口参考 `https://dms.hellokittypark.cn`，网关/nginx 需要将 `/mobileapi/control/*` 和 `/control/mobileapi/*` 转发到 `hellokitty-park-thirdparty-service`。
+POS 后续只切换域名，不调整原有旧 CRM mobileapi 表单协议。生产网关入口参考 `https://ty.hellokittypark.cn`，网关/nginx 需要将 `/mobileapi/control/*` 和 `/control/mobileapi/*` 转发到 `hellokitty-park-thirdparty-service`。
 
 ## 接口
 
@@ -23,6 +23,12 @@ Nacos Data ID `hellokitty-park-thirdparty-service.yaml` 新增：
 - `hellokitty.thirdparty.pos-mobile-api.token-ttl`
 
 密码只配置 SHA-256 小写十六进制摘要，不配置明文。
+
+## 生产配置处理
+
+- 2026-06-30 已从 POS 日志确认旧系统登录账号口径，生产 Nacos 已补充 `pos-mobile-api` 配置，密码仅保存 SHA-256 摘要。
+- 2026-06-30 已在 `ty.hellokittypark.cn` 的 nginx 配置中加入 `/mobileapi/control/*` 与 `/control/mobileapi/*` 到 `hkp_thirdparty` 的转发，配置备份：`/etc/nginx/conf.d/zz-hellokitty-ty-ssl.conf.bak-pos-mobileapi-20260630185733`。
+- 生产 Nacos 配置变更前备份：`/tmp/hellokitty-thirdparty-service-nacos-20260630185715.yaml`。
 
 ## 发布模块
 
