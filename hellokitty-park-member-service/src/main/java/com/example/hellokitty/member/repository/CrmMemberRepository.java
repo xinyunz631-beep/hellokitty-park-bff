@@ -6,6 +6,7 @@ import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
@@ -523,11 +524,13 @@ public class CrmMemberRepository {
         OffsetDateTime slotStart = resolveMemberCodeSlotStart(now);
         String expectedQrContent = buildMemberCodeToken(profile.memberNo(), slotStart);
         String redisKey = CrmRedisKeys.memberCode(profile.memberNo());
+        Duration ttl = resolveMemberCodeCacheTtl(now, slotStart);
         Optional<CrmMemberCodeView> cached = readOne(redisKey, CrmMemberCodeView.class);
         if (cached.isPresent()
                 && expectedQrContent.equals(cached.get().qrContent())
                 && cached.get().updatedAt() != null
                 && !cached.get().updatedAt().isBefore(slotStart)) {
+            writeOne(CrmRedisKeys.memberCodeReverse(expectedQrContent), toResolveView(profile), ttl);
             return cached.get();
         }
 
@@ -539,8 +542,29 @@ public class CrmMemberRepository {
                 legacyBind.map(LegacyBindRow::legacyMemberNo).orElse(null),
                 slotStart
         );
-        writeOne(redisKey, view, resolveMemberCodeCacheTtl(now, slotStart));
+        writeOne(redisKey, view, ttl);
+        writeOne(CrmRedisKeys.memberCodeReverse(expectedQrContent), toResolveView(profile), ttl);
         return view;
+    }
+
+    public CrmMemberCodeResolveView resolveMemberCode(String qrContent) {
+        String normalized = normalizeText(qrContent, "qrContent");
+        Optional<CrmMemberCodeResolveView> cached = readOne(
+                CrmRedisKeys.memberCodeReverse(normalized),
+                CrmMemberCodeResolveView.class
+        );
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        if (normalized.startsWith(MEMBER_CODE_TOKEN_PREFIX)) {
+            throw new BizException("CRM_MEMBER_CODE_EXPIRED", "会员码已过期，请刷新会员码后重试");
+        }
+        CrmMemberProfileView profile = loadProfileByMemberNo(normalized)
+                .or(() -> loadProfileByLegacyMemberNo(normalized))
+                .orElseThrow(() -> new BizException("CRM_MEMBER_CODE_NOT_FOUND", "会员不存在或会员码无效"));
+        CrmMemberCodeResolveView resolved = toResolveView(profile);
+        writeOne(CrmRedisKeys.memberCodeReverse(normalized), resolved);
+        return resolved;
     }
 
     public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
@@ -822,6 +846,66 @@ public class CrmMemberRepository {
         } catch (EmptyResultDataAccessException ex) {
             return Optional.empty();
         }
+    }
+
+    private Optional<CrmMemberProfileView> loadProfileByMemberNo(String memberNo) {
+        try {
+            CrmMemberProfileView base = jdbcTemplate.queryForObject(
+                    """
+                            SELECT p.member_no, p.platform, p.app_id, p.external_user_id, p.nick_name, p.avatar_url,
+                                   p.phone, p.id_card_no, p.birthday, p.gender, p.region_code, p.region_name,
+                                   p.car_plate_no, p.online_store_url, p.member_scheme_id, p.member_scheme_name,
+                                   p.level_code, p.growth_value, COALESCE(p.points_balance, 0) AS points_balance, p.status,
+                                   p.created_at, p.updated_at,
+                                   COALESCE(s.favorite_count, 0) AS favorite_count,
+                                   COALESCE(s.coupon_count, 0) AS coupon_count,
+                                   COALESCE(s.distribution_amount_cent, 0) AS distribution_amount_cent
+                              FROM crm_member_profile p
+                              LEFT JOIN crm_member_stat s ON s.member_no = p.member_no
+                             WHERE p.member_no = ?
+                               AND p.deleted = FALSE
+                            """,
+                    this::mapProfile,
+                    memberNo
+            );
+            return Optional.ofNullable(withLevelInfo(base));
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<CrmMemberProfileView> loadProfileByLegacyMemberNo(String legacyMemberNo) {
+        try {
+            String memberNo = jdbcTemplate.queryForObject(
+                    """
+                            SELECT member_no
+                              FROM crm_legacy_member_bind
+                             WHERE legacy_member_no = ?
+                               AND bind_status = 'BOUND'
+                             ORDER BY updated_at DESC
+                             LIMIT 1
+                            """,
+                    String.class,
+                    legacyMemberNo
+            );
+            return StringUtils.hasText(memberNo) ? loadProfileByMemberNo(memberNo) : Optional.empty();
+        } catch (EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private CrmMemberCodeResolveView toResolveView(CrmMemberProfileView profile) {
+        return new CrmMemberCodeResolveView(
+                profile.memberNo(),
+                profile.platform(),
+                profile.appId(),
+                profile.externalUserId(),
+                profile.nickName(),
+                profile.phone(),
+                profile.idCardNo(),
+                profile.levelCode(),
+                profile.levelName()
+        );
     }
 
     private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile) {

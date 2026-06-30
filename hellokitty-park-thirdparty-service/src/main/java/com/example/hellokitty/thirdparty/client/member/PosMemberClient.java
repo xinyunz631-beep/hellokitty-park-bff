@@ -1,0 +1,21 @@
+package com.example.hellokitty.thirdparty.client.member;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * POS 兼容接口调用会员服务的内部客户端。
+ */
+@FeignClient(name = "hellokitty-park-member-service", path = "/api/member")
+public interface PosMemberClient {
+
+    /**
+     * 反解小程序会员码，得到 POS 试算所需的会员身份。
+     */
+    @PostMapping("/crm/member-code/resolve")
+    ApiResponse<CrmMemberCodeResolveView> resolveMemberCode(@RequestBody CrmMemberCodeResolveRequest request);
+}

@@ -9,6 +9,8 @@ import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
@@ -113,6 +115,11 @@ public class MemberService {
     @RateLimited(resource = "member-service-crm-member-code")
     public CrmMemberCodeView memberCode(CrmMemberIdentity identity) {
         return crmMemberRepository.memberCode(identity);
+    }
+
+    @RateLimited(resource = "member-service-crm-member-code-resolve")
+    public CrmMemberCodeResolveView resolveMemberCode(CrmMemberCodeResolveRequest request) {
+        return crmMemberRepository.resolveMemberCode(request.qrContent());
     }
 
     @RateLimited(resource = "member-service-crm-legacy-bind")
