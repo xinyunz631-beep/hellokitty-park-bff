@@ -153,6 +153,34 @@ class PromotionServiceTest {
     }
 
     @Test
+    void mallQuoteShouldApplyMemberLevelDiscountFromActivityPercent() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "L1",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "H5MALL_PRODUCT_10707067101", PromotionItemType.SKU, "三丽鸥美乐蒂公仔泡泡枪", "TOY", "HELLOKITTY", 7900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "H5MALL_PRODUCT_10906070700", PromotionItemType.SKU, "MM三丽鸥系列卡尼太空杯720ML", "CUP", "HELLOKITTY", 7900, 2, Map.of())
+                ),
+                1000,
+                List.of(),
+                Map.of("province", "Shanghai")
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(4474);
+        assertThat(response.freightDiscountCent()).isEqualTo(1000);
+        assertThat(response.payableAmountCent()).isEqualTo(20226);
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode", "discountAmountCent")
+                .contains(
+                        tuple("ACT_MALL_ORDER_200_30", 3000L),
+                        tuple("ACT_MALL_MEMBER_L1_98", 474L),
+                        tuple("ACT_MALL_FREE_FREIGHT", 1000L)
+                );
+    }
+
+    @Test
     void diningQuoteShouldApplyItemPackageOrderCouponAndDeliveryDiscount() {
         PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
                 PromotionSceneType.DINING,

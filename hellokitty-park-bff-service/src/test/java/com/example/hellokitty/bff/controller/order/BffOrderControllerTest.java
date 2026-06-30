@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.controller.order;
 
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
 import com.example.hellokitty.bff.client.PromotionClient;
@@ -8,6 +9,7 @@ import com.example.hellokitty.bff.order.BffOrderRejectedCouponView;
 import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
@@ -15,9 +17,11 @@ import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
@@ -51,6 +55,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -153,6 +158,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -208,6 +214,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -267,6 +274,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -313,6 +321,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -386,6 +395,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -446,6 +456,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -524,6 +535,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -568,6 +580,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -616,6 +629,7 @@ class BffOrderControllerTest {
                 orderClient,
                 promotionClient,
                 payClient,
+                mock(MemberClient.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -695,8 +709,124 @@ class BffOrderControllerTest {
         verify(promotionClient).orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1");
     }
 
+    @Test
+    void confirmShouldResolveMissingMemberLevelFromCurrentProfile() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                memberClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-30T13:30:00Z")
+        );
+        OrderSelectionItem item = new OrderSelectionItem(
+                "LINE-1",
+                "H5MALL_PRODUCT_10707067101",
+                "SKU-1",
+                "SKU",
+                1,
+                Map.of()
+        );
+        OrderConfirmResponse confirmation = new OrderConfirmResponse(
+                "MALL",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(),
+                7900L,
+                1000L,
+                158L,
+                0L,
+                8742L,
+                "QUOTE-MALL-L2",
+                Map.of("quoteSnapshotNo", "QUOTE-MALL-L2"),
+                Map.of(),
+                List.of(),
+                OffsetDateTime.parse("2026-06-30T21:30:00+08:00")
+        );
+        when(memberClient.findProfile(any())).thenReturn(ApiResponse.ok(memberProfile("L2")));
+        when(orderClient.confirm(
+                eq("external-user-1"),
+                argThat(request -> request.sceneType() == OrderSceneType.MALL
+                        && "L2".equals(request.memberLevel())
+                        && request.freightAmountCent() == 1000L)
+        )).thenReturn(ApiResponse.ok(confirmation));
+
+        ApiResponse<OrderConfirmResponse> response = controller.confirm(
+                user,
+                new OrderUnifiedRequest(
+                        OrderSceneType.MALL,
+                        null,
+                        "MINI_PROGRAM",
+                        "WECHAT",
+                        List.of(item),
+                        1000L,
+                        List.of(),
+                        Map.of(),
+                        "张三",
+                        "13800000000",
+                        ""
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().quoteSnapshotNo()).isEqualTo("QUOTE-MALL-L2");
+        verify(memberClient).findProfile(any());
+        verify(orderClient).confirm(
+                eq("external-user-1"),
+                argThat(request -> "L2".equals(request.memberLevel()))
+        );
+    }
+
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt);
+    }
+
+    private CrmMemberProfileView memberProfile(String levelCode) {
+        return new CrmMemberProfileView(
+                "MBR-TEST-001",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "external-user-1",
+                "微信用户",
+                null,
+                "13800000000",
+                null,
+                null,
+                "UNKNOWN",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                levelCode,
+                "测试会员",
+                2,
+                "#F06292",
+                null,
+                6000L,
+                null,
+                null,
+                null,
+                0L,
+                0,
+                0,
+                0L,
+                "ENABLED",
+                OffsetDateTime.parse("2026-06-30T21:30:00+08:00"),
+                OffsetDateTime.parse("2026-06-30T21:30:00+08:00")
+        );
     }
 
     private OrderView buildOrder(

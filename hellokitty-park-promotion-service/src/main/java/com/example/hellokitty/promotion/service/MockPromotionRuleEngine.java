@@ -72,6 +72,13 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
             long itemAmount,
             List<PromotionCandidate> candidates
     ) {
+        if (matchesMallMemberDiscount(request, activity)) {
+            long discount = percentDiscount(itemAmount, activity.discountPercent(), activity.maxDiscountCent());
+            if (discount > 0) {
+                candidates.add(toCandidate(activity, discount, false, allLineNos(request)));
+            }
+            return;
+        }
         if ("ACT_MALL_ORDER_200_30".equals(activity.activityNo()) && itemAmount >= activity.thresholdAmountCent()) {
             candidates.add(toCandidate(activity, activity.discountAmountCent(), false, allLineNos(request)));
             return;
@@ -81,6 +88,17 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
                 && request.freightAmountCent() >= 0) {
             candidates.add(toCandidate(activity, request.freightAmountCent(), true, List.of()));
         }
+    }
+
+    private boolean matchesMallMemberDiscount(PromotionQuoteRequest request, PromotionActivity activity) {
+        if (!StringUtils.hasText(request.memberLevel())
+                || !StringUtils.hasText(activity.activityNo())
+                || activity.discountPercent() <= 0
+                || activity.discountPercent() >= 100) {
+            return false;
+        }
+        String expectedPrefix = "ACT_MALL_MEMBER_" + request.memberLevel().trim().toUpperCase() + "_";
+        return activity.activityNo().startsWith(expectedPrefix);
     }
 
     private void addDiningCandidate(
