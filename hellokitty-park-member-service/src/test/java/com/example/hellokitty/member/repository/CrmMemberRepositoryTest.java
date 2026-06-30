@@ -1,11 +1,14 @@
 package com.example.hellokitty.member.repository;
 
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -152,6 +155,40 @@ class CrmMemberRepositoryTest {
         assertThat(ttl).isLessThanOrEqualTo(Duration.ofSeconds(14));
     }
 
+    @Test
+    void resolveMemberCodeShouldUseReverseTokenCache() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        JsonMapper objectMapper = JsonMapper.builder().findAndAddModules().build();
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                redisTemplate,
+                objectMapper
+        );
+        String token = "MEMBER_CODE_TOKEN:7f8d9a";
+        CrmMemberCodeResolveView cached = new CrmMemberCodeResolveView(
+                "MBR_1",
+                "WECHAT",
+                "wx-app",
+                "openid-1",
+                "测试用户",
+                "13800000000",
+                "411***********2639",
+                "L2",
+                "高级会员"
+        );
+        when(valueOperations.get(CrmRedisKeys.memberCodeReverse(token)))
+                .thenReturn(writeJson(objectMapper, cached));
+
+        CrmMemberCodeResolveView resolved = repository.resolveMemberCode(token);
+
+        assertThat(resolved.memberNo()).isEqualTo("MBR_1");
+        assertThat(resolved.externalUserId()).isEqualTo("openid-1");
+        assertThat(resolved.levelName()).isEqualTo("高级会员");
+    }
+
     private CrmMemberProfileView profile(long growthValue) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
         return new CrmMemberProfileView(
@@ -205,5 +242,13 @@ class CrmMemberRepositoryTest {
                 now,
                 now
         );
+    }
+
+    private String writeJson(JsonMapper objectMapper, Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 }

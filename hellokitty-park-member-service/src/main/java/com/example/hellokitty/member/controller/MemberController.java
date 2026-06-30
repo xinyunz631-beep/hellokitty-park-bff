@@ -9,6 +9,8 @@ import com.example.hellokitty.common.crm.CrmMemberAddressActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberAddressView;
 import com.example.hellokitty.common.crm.CrmMemberCenterView;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmMemberCodeView;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteActionRequest;
 import com.example.hellokitty.common.crm.CrmMemberFavoriteSaveRequest;
@@ -196,6 +198,18 @@ public class MemberController {
     public ApiResponse<CrmMemberCodeView> memberCode(@Valid @RequestBody CrmMemberIdentity identity) {
         log.info("member.crm.member-code platform={} appId={}", identity.platform(), identity.appId());
         return ApiResponse.ok(memberService.memberCode(identity));
+    }
+
+    /**
+     * 反解小程序会员码，供 POS 兼容接口按扫码内容定位会员身份。
+     */
+    @PostMapping("/crm/member-code/resolve")
+    @Operation(summary = "反解会员码", description = "供 thirdparty POS 兼容接口使用，将小程序会员码反解为内部会员身份。")
+    public ApiResponse<CrmMemberCodeResolveView> resolveMemberCode(
+            @Valid @RequestBody CrmMemberCodeResolveRequest request
+    ) {
+        log.info("member.crm.member-code.resolve");
+        return ApiResponse.ok(memberService.resolveMemberCode(request));
     }
 
     /**

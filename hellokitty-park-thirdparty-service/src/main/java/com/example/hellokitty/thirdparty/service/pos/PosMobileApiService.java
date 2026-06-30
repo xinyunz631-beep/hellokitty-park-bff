@@ -1,0 +1,525 @@
+package com.example.hellokitty.thirdparty.service.pos;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
+import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
+import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
+import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
+import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
+import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * POS 旧 CRM mobileapi 兼容服务。
+ */
+@Service
+public class PosMobileApiService {
+
+    private static final Logger log = LoggerFactory.getLogger(PosMobileApiService.class);
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final PosMobileApiProperties properties;
+
+    private final PosMobileApiSessionRepository sessionRepository;
+
+    private final PosMobileOrderRepository orderRepository;
+
+    private final PosMemberClient memberClient;
+
+    private final PosPromotionClient promotionClient;
+
+    private final PosMobileRequestMapper requestMapper;
+
+    public PosMobileApiService(
+            PosMobileApiProperties properties,
+            PosMobileApiSessionRepository sessionRepository,
+            PosMobileOrderRepository orderRepository,
+            PosMemberClient memberClient,
+            PosPromotionClient promotionClient,
+            PosMobileRequestMapper requestMapper
+    ) {
+        this.properties = properties;
+        this.sessionRepository = sessionRepository;
+        this.orderRepository = orderRepository;
+        this.memberClient = memberClient;
+        this.promotionClient = promotionClient;
+        this.requestMapper = requestMapper;
+    }
+
+    public Map<String, Object> login(MultiValueMap<String, String> form) {
+        ensureEnabled();
+        String username = requireText(first(form, "USERNAME"), "USERNAME 不能为空");
+        String password = requireText(first(form, "PASSWORD"), "PASSWORD 不能为空");
+        if (!username.equals(properties.getUsername())
+                || !PosMobileHash.sha256(password).equalsIgnoreCase(defaultText(properties.getPasswordSha256()))) {
+            throw new BizException("POS_LOGIN_FAILED", "用户名或密码错误");
+        }
+        String token = nextExternalLoginKey();
+        sessionRepository.save(
+                PosMobileHash.sha256(token),
+                username,
+                OffsetDateTime.now().plus(properties.getTokenTtl())
+        );
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("cors.isCorsRequest", false);
+        response.put("_TOKEN_", token);
+        response.put("_AUTO_LOGIN_LOGOUT_", true);
+        response.put("externalLoginKey", token);
+        response.put("_LOGIN_PASSED_", "TRUE");
+        log.info("thirdparty.pos.mobileapi.login.success username={}", username);
+        return response;
+    }
+
+    public Map<String, Object> tryCalcOrder(MultiValueMap<String, String> form) {
+        authenticate(form);
+        CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        Map<String, Object> quote = quote(form, member);
+        return quoteResponse(form, member, quote);
+    }
+
+    public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
+        authenticate(form);
+        String orderId = requireText(first(form, "billNum"), "billNum 不能为空");
+        return orderRepository.findOrder(orderId)
+                .map(PosMobileOrderRecord::confirmResponse)
+                .filter(response -> !response.isEmpty())
+                .orElseGet(() -> confirmNewOrder(form, orderId));
+    }
+
+    public Map<String, Object> tryCalcReturnGoods(MultiValueMap<String, String> form) {
+        authenticate(form);
+        String orderId = requireText(first(form, "orderId"), "orderId 不能为空");
+        PosMobileOrderRecord order = orderRepository.findOrder(orderId)
+                .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
+        return returnQuoteResponse(order, first(form, "productInfo"));
+    }
+
+    public Map<String, Object> confirmReturnGoods(MultiValueMap<String, String> form) {
+        authenticate(form);
+        String orderId = requireText(first(form, "orderId"), "orderId 不能为空");
+        String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
+        String requestHash = PosMobileHash.sha256(orderId + "|" + productInfo);
+        return orderRepository.findReturnResponse(requestHash)
+                .orElseGet(() -> confirmNewReturn(orderId, productInfo, requestHash));
+    }
+
+    private Map<String, Object> confirmNewOrder(MultiValueMap<String, String> form, String orderId) {
+        CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        Map<String, Object> quote = quote(form, member);
+        String quoteSnapshotNo = requireText(text(quote.get("quoteSnapshotNo")), "促销试算快照为空");
+        Map<String, Object> lock = requireOk(promotionClient.lock(Map.of(
+                "userId", member.externalUserId(),
+                "quoteSnapshotNo", quoteSnapshotNo,
+                "orderNo", orderId
+        )), "POS_PROMOTION_LOCK_FAILED");
+        String promotionSnapshotNo = requireText(text(lock.get("promotionSnapshotNo")), "促销锁定快照为空");
+        requireOk(promotionClient.confirm(Map.of(
+                "userId", member.externalUserId(),
+                "promotionSnapshotNo", promotionSnapshotNo,
+                "orderNo", orderId,
+                "payNo", orderId
+        )), "POS_PROMOTION_CONFIRM_FAILED");
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("_EVENT_MESSAGE_", "下单成功");
+        response.put("orderId", orderId);
+        orderRepository.saveOrder(new PosMobileOrderRecord(
+                orderId,
+                member.memberNo(),
+                member.externalUserId(),
+                first(form, "partyId"),
+                first(form, "productStoreId"),
+                first(form, "storeType"),
+                quoteSnapshotNo,
+                promotionSnapshotNo,
+                first(form, "productInfo"),
+                quoteResponse(form, member, quote),
+                response
+        ));
+        log.info("thirdparty.pos.mobileapi.confirm-order.success orderId={}", orderId);
+        return response;
+    }
+
+    private Map<String, Object> confirmNewReturn(String orderId, String productInfo, String requestHash) {
+        PosMobileOrderRecord order = orderRepository.findOrder(orderId)
+                .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
+        Map<String, Object> response = returnQuoteResponse(order, productInfo);
+        String returnId = "RET" + System.currentTimeMillis();
+        requireOk(promotionClient.refundReturnCoupons(Map.of(
+                "userId", order.userId(),
+                "orderNo", orderId,
+                "refundNo", returnId,
+                "refundAmountCent", amountCent(response.get("nowReturnAmount")),
+                "refundType", "Y".equals(response.get("isFull")) ? "FULL" : "PARTIAL",
+                "idempotencyKey", requestHash,
+                "reason", "POS 退货"
+        )), "POS_PROMOTION_REFUND_RETURN_FAILED");
+        response.put("returnId", returnId);
+        response.put("_EVENT_MESSAGE_", "退货成功！");
+        orderRepository.saveReturn(returnId, orderId, requestHash, productInfo, response);
+        log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={}", orderId, returnId);
+        return response;
+    }
+
+    private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
+        return requireOk(
+                promotionClient.quote(requestMapper.toQuotePayload(form, member)),
+                "POS_PROMOTION_QUOTE_FAILED"
+        );
+    }
+
+    private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
+                                              CrmMemberCodeResolveView member,
+                                              Map<String, Object> quote) {
+        List<PosMobileProductLine> lines = requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
+        Map<String, Allocation> allocations = allocations(quote);
+        Map<String, Object> response = new LinkedHashMap<>();
+        long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));
+        long discountAmountCent = longValue(quote.get("discountAmountCent"), 0L);
+        long payableAmountCent = longValue(quote.get("payableAmountCent"), Math.max(0, productAmountCent - discountAmountCent));
+        response.put("cors.isCorsRequest", false);
+        response.put("favorable", yuan(discountAmountCent));
+        response.put("checkOutPaymentId", "EXT_OFFLINE");
+        response.put("availActCoin", 0);
+        response.put("availCardCoin", 0);
+        response.put("yetActCoin", BigDecimal.ZERO);
+        response.put("yetCardCoin", BigDecimal.ZERO);
+        response.put("amount", yuan(payableAmountCent));
+        response.put("paymentMethodList", paymentMethodList());
+        response.put("paymentMethod", Map.of(
+                "paymentMethodId", "EXT_OFFLINE",
+                "description", "线下支付"
+        ));
+        response.put("productPromoCodeList", couponList(quote, false));
+        response.put("usePromoList", usePromoList(quote));
+        response.put("partyMessage", partyMessage(member));
+        response.put("productPromoCode", couponList(quote, true));
+        response.put("canUseKCoin", yuan(payableAmountCent));
+        response.put("productAmount", yuan(productAmountCent));
+        response.put("KCoinOffsetAmount", BigDecimal.ZERO);
+        response.put("productList", productList(lines, allocations));
+        return response;
+    }
+
+    private Map<String, Object> returnQuoteResponse(PosMobileOrderRecord order, String productInfo) {
+        List<ReturnLine> returnLines = parseReturnLines(productInfo);
+        List<Map<String, Object>> productList = listValue(order.quoteResponse().get("productList"));
+        Map<String, Map<String, Object>> originalByLine = new LinkedHashMap<>();
+        for (Map<String, Object> item : productList) {
+            originalByLine.put(text(item.get("shendaRowNo")), item);
+        }
+        long exactCent = 0L;
+        List<Map<String, Object>> refundList = new ArrayList<>();
+        Map<String, Integer> returnedQuantityByLine = new LinkedHashMap<>();
+        for (ReturnLine returnLine : returnLines) {
+            Map<String, Object> original = originalByLine.get(returnLine.lineNo());
+            if (original == null) {
+                original = productList.stream()
+                        .filter(item -> returnLine.productId().equals(text(item.get("productId"))))
+                        .findFirst()
+                            .orElseThrow(() -> new BizException("POS_RETURN_PRODUCT_NOT_FOUND", "退货商品不存在"));
+            }
+            if (returnLine.quantity() <= 0) {
+                throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货数量必须大于 0");
+            }
+            String originalLineNo = text(original.get("shendaRowNo"));
+            int originalQuantity = intValue(original.get("quantity"), returnLine.quantity());
+            long lineAmountCent = amountCent(original.get("itemAmount"));
+            long refundCent = BigDecimal.valueOf(lineAmountCent)
+                    .divide(BigDecimal.valueOf(originalQuantity), 0, RoundingMode.HALF_UP)
+                    .multiply(BigDecimal.valueOf(returnLine.quantity()))
+                    .longValue();
+            exactCent += refundCent;
+            returnedQuantityByLine.merge(originalLineNo, returnLine.quantity(), Integer::sum);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("shendaRowNo", originalLineNo);
+            item.put("amount", yuan(refundCent));
+            item.put("quantity", returnLine.quantity());
+            item.put("productId", returnLine.productId());
+            refundList.add(item);
+        }
+        boolean full = !originalByLine.isEmpty() && originalByLine.entrySet().stream()
+                .allMatch(entry -> returnedQuantityByLine.getOrDefault(entry.getKey(), 0)
+                        >= intValue(entry.getValue().get("quantity"), 0));
+        long roundedCent = BigDecimal.valueOf(exactCent)
+                .movePointLeft(2)
+                .setScale(0, RoundingMode.DOWN)
+                .movePointRight(2)
+                .longValue();
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("cors.isCorsRequest", false);
+        response.put("nowReturnAmount", yuan(roundedCent));
+        response.put("coupon", BigDecimal.ZERO);
+        response.put("orderId", order.orderId());
+        response.put("refundList", refundList);
+        response.put("actCoin", 0);
+        response.put("totalAmount", yuan(roundedCent));
+        response.put("adjustment", yuan(exactCent - roundedCent));
+        response.put("cardCoin", 0);
+        response.put("isFull", full ? "Y" : "N");
+        return response;
+    }
+
+    private void authenticate(MultiValueMap<String, String> form) {
+        ensureEnabled();
+        String externalLoginKey = requireText(first(form, "externalLoginKey"), "externalLoginKey 不能为空");
+        if (!sessionRepository.touchIfValid(PosMobileHash.sha256(externalLoginKey))) {
+            throw new BizException("POS_SESSION_INVALID", "登录已过期，请重新登录");
+        }
+    }
+
+    private CrmMemberCodeResolveView resolveMember(String partyId) {
+        return requireOk(
+                memberClient.resolveMemberCode(new CrmMemberCodeResolveRequest(requireText(partyId, "partyId 不能为空"))),
+                "POS_MEMBER_CODE_RESOLVE_FAILED"
+        );
+    }
+
+    private <T> T requireOk(ApiResponse<T> response, String code) {
+        if (response == null || !response.success()) {
+            throw new BizException(code, response == null ? "内部服务调用失败" : response.message());
+        }
+        return response.data();
+    }
+
+    private Map<String, Object> partyMessage(CrmMemberCodeResolveView member) {
+        Map<String, Object> party = new LinkedHashMap<>();
+        party.put("partyIdNumber", maskIdCard(member.idCardNo()));
+        party.put("partyName", member.memberName());
+        party.put("contactNumber", maskPhone(member.phone()));
+        return party;
+    }
+
+    private List<Map<String, Object>> productList(List<PosMobileProductLine> lines, Map<String, Allocation> allocations) {
+        return lines.stream()
+                .map(line -> {
+                    Allocation allocation = allocations.get(line.lineNo());
+                    long itemAmountCent = allocation == null ? line.amountCent() : allocation.payableAmountCent();
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("shendaRowNo", line.lineNo());
+                    item.put("quantity", line.quantity());
+                    item.put("parentProductId", "");
+                    item.put("productId", line.productId());
+                    item.put("productFeatureList", List.of());
+                    item.put("itemAmount", yuan(itemAmountCent));
+                    item.put("price", yuan(BigDecimal.valueOf(itemAmountCent)
+                            .divide(BigDecimal.valueOf(line.quantity()), 0, RoundingMode.HALF_UP)
+                            .longValue()));
+                    item.put("imageUrl", "");
+                    item.put("isPromo", "N");
+                    item.put("productName", allocation == null || !StringUtils.hasText(allocation.itemName())
+                            ? line.productId()
+                            : allocation.itemName());
+                    return item;
+                })
+                .toList();
+    }
+
+    private Map<String, Allocation> allocations(Map<String, Object> quote) {
+        Map<String, Allocation> result = new LinkedHashMap<>();
+        for (Map<String, Object> item : listValue(quote.get("itemAllocations"))) {
+            String lineNo = text(item.get("lineNo"));
+            if (StringUtils.hasText(lineNo)) {
+                result.put(lineNo, new Allocation(
+                        text(item.get("itemName")),
+                        longValue(item.get("payableAmountCent"), longValue(item.get("originalAmountCent"), 0L))
+                ));
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> couponList(Map<String, Object> quote, boolean selectedOnly) {
+        List<Map<String, Object>> coupons = new ArrayList<>();
+        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
+            boolean selected = Boolean.TRUE.equals(coupon.get("selected"));
+            if (selectedOnly && !selected) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("productPromoRuleId", "");
+            item.put("productPromoCodeId", text(coupon.get("couponNo")));
+            item.put("description", text(coupon.get("couponName")));
+            item.put("productPromoId", text(coupon.get("templateNo")));
+            item.put("type", "discount");
+            item.put("useTimeIn", Boolean.TRUE.equals(coupon.get("available")) ? "Y" : "N");
+            item.put("productPromoName", text(coupon.get("couponName")));
+            item.put("promoCodeType", 1);
+            item.put("isOfflinePromo", "Y");
+            item.put("value", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
+            item.put("price", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
+            item.put("tag", text(coupon.get("reason")));
+            coupons.add(item);
+        }
+        return coupons;
+    }
+
+    private List<Map<String, Object>> usePromoList(Map<String, Object> quote) {
+        List<Map<String, Object>> discounts = new ArrayList<>();
+        for (Map<String, Object> discount : listValue(quote.get("appliedDiscounts"))) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("description", text(discount.get("discountName")));
+            item.put("favorable", yuan(-longValue(discount.get("discountAmountCent"), 0L)));
+            item.put("productPromoId", text(discount.get("discountCode")));
+            discounts.add(item);
+        }
+        return discounts;
+    }
+
+    private List<Map<String, Object>> paymentMethodList() {
+        return List.of(
+                Map.of("description", "活动币支付", "paymentMethodTypeId", "ACTCOIN_PAY"),
+                Map.of("description", "卡币支付", "paymentMethodTypeId", "CARDCOIN_PAY"),
+                Map.of("description", "线下支付", "paymentMethodTypeId", "EXT_OFFLINE")
+        );
+    }
+
+    private List<ReturnLine> parseReturnLines(String productInfo) {
+        String text = requireText(productInfo, "productInfo 不能为空");
+        List<ReturnLine> lines = new ArrayList<>();
+        for (String rawLine : text.split("@@")) {
+            if (!StringUtils.hasText(rawLine)) {
+                continue;
+            }
+            String[] parts = rawLine.split(",");
+            if (parts.length < 2) {
+                throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细格式错误");
+            }
+            String lineNo = parts.length >= 3 && StringUtils.hasText(parts[2])
+                    ? parts[2].trim()
+                    : String.valueOf(lines.size() + 1);
+            lines.add(new ReturnLine(
+                    requireText(parts[0], "退货商品 ID 不能为空"),
+                    intValue(parts[1], 0),
+                    lineNo
+            ));
+        }
+        if (lines.isEmpty()) {
+            throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细不能为空");
+        }
+        return lines;
+    }
+
+    private long sumOriginalAmount(List<PosMobileProductLine> lines) {
+        return lines.stream().mapToLong(PosMobileProductLine::amountCent).sum();
+    }
+
+    private void ensureEnabled() {
+        if (!properties.isEnabled()) {
+            throw new BizException("POS_MOBILE_API_DISABLED", "POS mobileapi 兼容接口未启用");
+        }
+        if (!StringUtils.hasText(properties.getUsername()) || !StringUtils.hasText(properties.getPasswordSha256())) {
+            throw new BizException("POS_MOBILE_API_NOT_CONFIGURED", "POS mobileapi 登录配置不完整");
+        }
+    }
+
+    private String nextExternalLoginKey() {
+        byte[] bytes = new byte[16];
+        SECURE_RANDOM.nextBytes(bytes);
+        return "EL" + HexFormat.of().formatHex(bytes);
+    }
+
+    private String first(MultiValueMap<String, String> form, String key) {
+        return form == null ? null : form.getFirst(key);
+    }
+
+    private String requireText(String value, String message) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("POS_MOBILE_API_REQUEST_INVALID", message);
+        }
+        return value.trim();
+    }
+
+    private String defaultText(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private long longValue(Object value, long fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (StringUtils.hasText(String.valueOf(value))) {
+            return new BigDecimal(String.valueOf(value)).longValue();
+        }
+        return fallback;
+    }
+
+    private int intValue(Object value, int fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (StringUtils.hasText(String.valueOf(value))) {
+            return new BigDecimal(String.valueOf(value)).intValue();
+        }
+        return fallback;
+    }
+
+    private BigDecimal yuan(long cent) {
+        return BigDecimal.valueOf(cent, 2).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private long amountCent(Object amount) {
+        if (amount instanceof Number number) {
+            return BigDecimal.valueOf(number.doubleValue()).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValue();
+        }
+        return new BigDecimal(text(amount)).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> listValue(Object value) {
+        if (value instanceof List<?> list) {
+            return (List<Map<String, Object>>) list;
+        }
+        return List.of();
+    }
+
+    private String maskPhone(String phone) {
+        if (!StringUtils.hasText(phone) || phone.length() < 7) {
+            return phone;
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    private String maskIdCard(String idCardNo) {
+        if (!StringUtils.hasText(idCardNo) || idCardNo.length() < 8) {
+            return idCardNo;
+        }
+        return idCardNo.substring(0, 3)
+                + "***********"
+                + idCardNo.substring(idCardNo.length() - 4).toUpperCase(Locale.ROOT);
+    }
+
+    private record Allocation(String itemName, long payableAmountCent) {
+    }
+
+    private record ReturnLine(String productId, int quantity, String lineNo) {
+    }
+}
