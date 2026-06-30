@@ -62,7 +62,9 @@ public class MemberService {
     public CrmMemberCenterView center(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = crmMemberRepository.findOrCreateProfile(identity);
         List<CrmMemberLevelRuleView> levels = crmMemberRepository.findActiveLevels(profile.memberSchemeId(), profile.levelCode());
-        List<CrmMemberBenefitView> benefits = crmMemberRepository.findActiveBenefits(profile.memberSchemeId(), profile.levelCode());
+        List<CrmMemberBenefitView> benefits = levels.stream()
+                .flatMap(level -> crmMemberRepository.findActiveBenefits(profile.memberSchemeId(), level.levelCode()).stream())
+                .toList();
         return new CrmMemberCenterView(profile, levels, benefits);
     }
 
