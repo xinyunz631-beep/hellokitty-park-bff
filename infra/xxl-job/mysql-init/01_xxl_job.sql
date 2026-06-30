@@ -163,7 +163,7 @@ INSERT INTO `xxl_job_info` (`id`, `job_group`, `job_desc`, `add_time`, `update_t
                             `executor_handler`, `executor_param`, `executor_block_strategy`, `executor_timeout`,
                             `executor_fail_retry_count`, `glue_type`, `glue_source`, `glue_remark`, `glue_updatetime`,
                             `child_jobid`)
-VALUES (2, 1, 'Close unpaid orders after 30 minutes', NOW(), NOW(), 'codex', '',
+VALUES (2, 1, 'Close unpaid orders after 30 minutes', NOW(), NOW(), 'hellokitty', '',
         'CRON', '0 0 1 * * ?', 'DO_NOTHING', 'FIRST',
         'orderUnpaidTimeoutCloseJobHandler', '30', 'SERIAL_EXECUTION', 300, 0,
         'BEAN', '', 'Local order unpaid timeout close job', NOW(), '')
