@@ -323,6 +323,9 @@ public class BffOrderController {
             if (!List.of("PENDING_PAYMENT", "PAYING").contains(order.orderStatus())) {
                 return ApiResponse.failure("ORDER_PAYMENT_NOT_ALLOWED", "当前订单状态不允许发起支付");
             }
+            if ("PAYING".equals(order.orderStatus())) {
+                return ApiResponse.failure("ORDER_PAYMENT_CANCEL_REQUIRED", "上一次支付未完成，请取消订单后重新提交");
+            }
             Map<String, Object> prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, appId)), "PAY_PREPAY_FAILED");
             String payNo = text(prepay, "payNo");
             OrderView paidOrder = requireOk(orderClient.paymentStarted(

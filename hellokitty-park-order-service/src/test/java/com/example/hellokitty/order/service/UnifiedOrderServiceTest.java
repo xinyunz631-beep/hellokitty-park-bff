@@ -2,6 +2,7 @@ package com.example.hellokitty.order.service;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
@@ -635,6 +636,74 @@ class UnifiedOrderServiceTest {
         assertThat(view.payNo()).isEqualTo("PAY202606220001");
         verify(lifecycleMapper, never()).updatePaymentStarted(any(), any(), any(), any(), eq(13600L));
         verify(lifecycleMapper, never()).insertStatusEvent(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void cancelShouldReleaseLocksAndPromotionForPayingOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, mock(OrderThirdPartyService.class));
+        OffsetDateTime now = OffsetDateTime.of(2026, 6, 30, 23, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202606220001",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "PAYING",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                13600L,
+                0L,
+                0L,
+                0L,
+                13600L,
+                "quote-1",
+                "promotion-1",
+                "[\"CPN202606300001\"]",
+                "PAY202606220001",
+                "PENDING",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
+                now.plusMinutes(20),
+                now.minusHours(1),
+                now
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+
+        OrderOperationResponse response = service.cancel(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderCancelRequest("USER_PAYMENT_CANCEL")
+        );
+
+        assertThat(response.status()).isEqualTo("CANCELED");
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                eq(List.of("PENDING_PAYMENT", "PAYING")),
+                eq("CANCELED"),
+                eq("CANCELED"),
+                eq(null),
+                any()
+        );
+        verify(lifecycleMapper).updateInventoryLocks(
+                "TKT202606220001",
+                List.of("LOCKED"),
+                "RELEASED",
+                "USER_PAYMENT_CANCEL"
+        );
+        verify(promotionClient).release(argThat(payload ->
+                "external-user-1".equals(payload.get("userId"))
+                        && "promotion-1".equals(payload.get("promotionSnapshotNo"))
+                        && "TKT202606220001".equals(payload.get("orderNo"))
+                        && "USER_PAYMENT_CANCEL".equals(payload.get("reason"))
+        ));
     }
 
     @Test
