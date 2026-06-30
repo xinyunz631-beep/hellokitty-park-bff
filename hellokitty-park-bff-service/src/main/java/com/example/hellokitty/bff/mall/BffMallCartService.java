@@ -48,7 +48,7 @@ public class BffMallCartService {
 
     private static final String CART_PREFIX = "hellokitty:bff:mall:cart:";
 
-    private static final Duration CART_TTL = Duration.ofDays(90);
+    private static final Duration CART_TTL = Duration.ofDays(7);
 
     private static final int SOURCE_SIZE = 500;
 

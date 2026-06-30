@@ -148,6 +148,9 @@ public class AdminSystemConfigRepository {
         view.put("summary", row.summary());
         view.put("sortOrder", row.sortOrder());
         view.put("publishStatus", row.publishStatus());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.publishStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "publishStatus");
         view.put("channels", readList(row.channels()));
         view.put("effectiveAt", formatDate(row.effectiveAt()));
         view.put("expiredAt", row.expiredAt() == null ? null : formatDate(row.expiredAt()));

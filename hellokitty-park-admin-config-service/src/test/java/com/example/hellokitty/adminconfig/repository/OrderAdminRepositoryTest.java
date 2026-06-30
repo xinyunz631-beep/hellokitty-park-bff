@@ -6,6 +6,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
@@ -587,6 +588,50 @@ class OrderAdminRepositoryTest {
         assertThat(todoItems).hasSize(1);
         assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
+    }
+
+    @Test
+    void orderCouponsExposeChineseStatusFieldsAndKeepRawCodes() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderCouponSnapshots("ORD-1")).thenReturn(List.of(new CouponSnapshotRow(
+                "CP-1",
+                "TPL-1",
+                "K币礼品兑换凭证",
+                "AVAILABLE",
+                "TICKET",
+                10000L,
+                5000L,
+                "claim",
+                "领券",
+                "returned",
+                OffsetDateTime.parse("2026-06-27T19:26:00+08:00"),
+                null,
+                null,
+                OffsetDateTime.parse("2026-12-31T23:59:00+08:00")
+        )));
+
+        Map<String, Object> response = repository.orderCoupons("ORD-1");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> snapshots = (List<Map<String, Object>>) response.get("couponSnapshots");
+        assertThat(snapshots).singleElement().satisfies(item -> {
+            assertThat(item.get("couponStatus")).isEqualTo("可用");
+            assertThat(item.get("couponStatusCode")).isEqualTo("AVAILABLE");
+            assertThat(item.get("couponStatusDisplay")).isEqualTo("可用");
+            assertThat(item.get("sceneTypeDisplay")).isEqualTo("票务");
+            assertThat(item.get("refundReturnStatus")).isEqualTo("已返还");
+            assertThat(item.get("refundReturnStatusCode")).isEqualTo("returned");
+            assertThat(item.get("refundReturnStatusDisplay")).isEqualTo("已返还");
+            assertThat(item.get("sourceDisplay")).isEqualTo("领券");
+        });
     }
 
     private OrderRow orderRow(

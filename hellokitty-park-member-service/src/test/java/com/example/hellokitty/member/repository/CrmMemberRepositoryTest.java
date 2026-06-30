@@ -162,6 +162,14 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
+    void addressCacheTtlShouldBeFiveMinutes() throws Exception {
+        java.lang.reflect.Field field = CrmMemberRepository.class.getDeclaredField("ADDRESS_CACHE_TTL");
+        field.setAccessible(true);
+
+        assertThat(field.get(null)).isEqualTo(Duration.ofMinutes(5));
+    }
+
+    @Test
     void resolveMemberCodeShouldUseReverseTokenCache() {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")

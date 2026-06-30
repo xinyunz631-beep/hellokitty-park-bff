@@ -124,6 +124,28 @@ class MemberAdminMapperXmlTest {
                 .contains("<include refid=\"ProfileAnnualCardPurchaseProfileIdSelect\"/>");
     }
 
+    @Test
+    void profileCouponHoldingsFallbackAmountAndThresholdToTemplatePayload() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+        String couponHoldingSelect = section(
+                mapperXml,
+                "<select id=\"findProfileCouponHoldingRows\"",
+                "</select>"
+        );
+
+        assertThat(couponHoldingSelect)
+                .contains("tpl.payload ->> 'amountText'")
+                .contains("tpl.payload ->> 'discountText'")
+                .contains("tpl.payload ->> 'discountAmountCent'")
+                .contains("tpl.payload ->> 'amountCent'")
+                .contains("tpl.payload ->> 'thresholdText'")
+                .contains("tpl.payload ->> 'useThresholdText'")
+                .contains("tpl.payload ->> 'thresholdAmountCent'")
+                .contains("tpl.payload ->> 'minSpendCent'");
+    }
+
     private static String section(String text, String start, String end) {
         int startIndex = text.indexOf(start);
         assertThat(startIndex).isNotNegative();

@@ -1306,6 +1306,9 @@ public class OrderAdminRepository {
         view.put("amountCent", row.amountCent());
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("routePath", row.routePath());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.orderStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "todoType", "businessType");
         return view;
     }
 
@@ -1357,26 +1360,39 @@ public class OrderAdminRepository {
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
         view.put("remark", firstText(remark, ""));
+        AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus", "operatorType");
         return view;
     }
 
     private Map<String, Object> toCouponSnapshot(CouponSnapshotRow row) {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        String couponStatusCode = row.couponStatus();
+        String couponStatusDisplay = AdminDisplayLabels.couponStatus(couponStatusCode);
+        String refundReturnStatusCode = firstText(row.refundReturnStatus(), "none");
+        String refundReturnStatusDisplay = AdminDisplayLabels.refundReturnStatus(refundReturnStatusCode);
         view.put("couponNo", row.couponNo());
         view.put("templateNo", row.templateNo());
         view.put("couponTemplateId", row.templateNo());
         view.put("couponName", row.couponName());
-        view.put("couponStatus", row.couponStatus());
+        view.put("couponStatusCode", couponStatusCode);
+        view.put("couponStatus", couponStatusDisplay);
+        view.put("couponStatusDisplay", couponStatusDisplay);
         view.put("sceneType", row.sceneType());
         view.put("thresholdAmountCent", row.thresholdAmountCent());
         view.put("discountAmountCent", row.discountAmountCent());
         view.put("source", row.source());
         view.put("sourceName", row.sourceName());
-        view.put("refundReturnStatus", row.refundReturnStatus());
+        view.put("refundReturnStatusCode", refundReturnStatusCode);
+        view.put("refundReturnStatus", refundReturnStatusDisplay);
+        view.put("refundReturnStatusDisplay", refundReturnStatusDisplay);
         view.put("issuedAt", formatTime(row.issuedAt()));
         view.put("lockedAt", formatTime(row.lockedAt()));
         view.put("usedAt", formatTime(row.usedAt()));
         view.put("expiredAt", formatTime(row.expiredAt()));
+        AdminDisplayLabels.addDisplayFields(view, "sceneType", "source");
+        if (StringUtils.hasText(row.sourceName())) {
+            view.put("sourceDisplay", row.sourceName());
+        }
         return view;
     }
 
@@ -1390,6 +1406,7 @@ public class OrderAdminRepository {
         view.put("channel", paymentChannelName(row.channel()));
         view.put("remark", firstText(row.remark(), ""));
         view.put("occurredAt", formatTime(row.occurredAt()));
+        AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus");
         return view;
     }
 
@@ -1408,6 +1425,7 @@ public class OrderAdminRepository {
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("processor", row.processor());
         view.put("handleRemark", row.handleRemark());
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "riskStatus");
         return view;
     }
 
@@ -1435,6 +1453,8 @@ public class OrderAdminRepository {
         view.put("fileSizeBytes", row.fileSizeBytes());
         view.put("fileSize", row.fileSizeBytes());
         view.put("failureReason", row.failureReason());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
         return view;
     }
 
@@ -1466,6 +1486,7 @@ public class OrderAdminRepository {
         view.put("exceptionReason", row.exceptionReason());
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("refundedAt", formatTime(row.refundedAt()));
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "channel", "paymentStatus", "refundStatus", "reconciliationStatus");
         return view;
     }
 
@@ -1503,6 +1524,7 @@ public class OrderAdminRepository {
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("remark", row.remark());
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "frontendOrderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         return view;
     }
 
@@ -1518,6 +1540,7 @@ public class OrderAdminRepository {
         view.put("gateName", row.gateName());
         view.put("verifiedAt", formatTime(row.verifiedAt()));
         view.put("refundStatus", row.refundStatus());
+        AdminDisplayLabels.addDisplayFields(view, "verificationStatus", "refundStatus");
         return view;
     }
 
@@ -1534,6 +1557,7 @@ public class OrderAdminRepository {
         view.put("stayStatus", row.stayStatus());
         view.put("paidAmountCent", row.paidAmountCent());
         view.put("refundStatus", row.refundStatus());
+        AdminDisplayLabels.addDisplayFields(view, "stayStatus", "refundStatus");
         return view;
     }
 
@@ -1593,6 +1617,8 @@ public class OrderAdminRepository {
         view.put("operator", operatorByBusiness(row.businessType()));
         view.put("riskFlags", riskFlags(row));
         view.put("operationLogs", operationLogs(row));
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
+        AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
         if ("mall".equals(row.businessType())) {
             view.put("items", items.stream().map(MallRuntimeSanitizer::sanitizeObjectMap).toList());
         }
@@ -1617,6 +1643,7 @@ public class OrderAdminRepository {
         view.put("giftText", text(attributes.get("giftText")));
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
+        AdminDisplayLabels.addDisplayFields(view, "fulfillmentStatus");
         return "mall".equals(order.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
@@ -1675,6 +1702,7 @@ public class OrderAdminRepository {
         view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.putIfAbsent("progress", List.of());
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
@@ -1694,6 +1722,7 @@ public class OrderAdminRepository {
         view.putIfAbsent("traces", List.of());
         view.putIfAbsent("operator", row.operator());
         view.put("updatedAt", formatTime(row.updatedAt()));
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "logisticsStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
@@ -1711,6 +1740,7 @@ public class OrderAdminRepository {
         view.putIfAbsent("anonymous", false);
         view.putIfAbsent("createdAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "reviewStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 

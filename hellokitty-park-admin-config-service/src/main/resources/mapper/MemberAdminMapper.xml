@@ -1171,8 +1171,40 @@
                    WHEN 'VOIDED' THEN 'voided'
                    ELSE LOWER(c.coupon_status)
                END AS coupon_status,
-               COALESCE(NULLIF(c.extra_payload ->> 'amountText', ''), NULLIF(c.extra_payload ->> 'discountText', ''), '-') AS amount_text,
-               COALESCE(NULLIF(c.extra_payload ->> 'thresholdText', ''), NULLIF(c.extra_payload ->> 'useThresholdText', ''), '-') AS threshold_text,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'amountText', ''),
+                   NULLIF(c.extra_payload ->> 'discountText', ''),
+                   NULLIF(tpl.payload ->> 'amountText', ''),
+                   NULLIF(tpl.payload ->> 'discountText', ''),
+                   CASE
+                       WHEN COALESCE(NULLIF(tpl.payload ->> 'discountAmountCent', ''), NULLIF(tpl.payload ->> 'amountCent', ''), NULLIF(tpl.payload ->> 'faceValueCent', '')) ~ '^[0-9]+$'
+                           THEN CONCAT('￥', regexp_replace(to_char((COALESCE(NULLIF(tpl.payload ->> 'discountAmountCent', ''), NULLIF(tpl.payload ->> 'amountCent', ''), NULLIF(tpl.payload ->> 'faceValueCent', ''))::numeric / 100), 'FM999999999990.00'), '\.00$', ''))
+                       WHEN NULLIF(tpl.payload ->> 'amount', '') IS NOT NULL
+                           THEN CONCAT('￥', NULLIF(tpl.payload ->> 'amount', ''))
+                       WHEN NULLIF(tpl.payload ->> 'discountAmount', '') IS NOT NULL
+                           THEN CONCAT('￥', NULLIF(tpl.payload ->> 'discountAmount', ''))
+                       ELSE NULL
+                   END,
+                   '-'
+               ) AS amount_text,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'thresholdText', ''),
+                   NULLIF(c.extra_payload ->> 'useThresholdText', ''),
+                   NULLIF(tpl.payload ->> 'thresholdText', ''),
+                   NULLIF(tpl.payload ->> 'useThresholdText', ''),
+                   CASE
+                       WHEN COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', '')) ~ '^[0-9]+$'
+                           THEN CASE
+                               WHEN COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', ''))::numeric > 0
+                                   THEN CONCAT('满 ￥', regexp_replace(to_char((COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', ''))::numeric / 100), 'FM999999999990.00'), '\.00$', ''), ' 可用')
+                               ELSE '无门槛'
+                           END
+                       WHEN NULLIF(tpl.payload ->> 'thresholdAmount', '') IS NOT NULL
+                           THEN CONCAT('满 ￥', NULLIF(tpl.payload ->> 'thresholdAmount', ''), ' 可用')
+                       ELSE NULL
+                   END,
+                   '-'
+               ) AS threshold_text,
                COALESCE(
                    NULLIF(c.extra_payload ->> 'validityText', ''),
                    CASE

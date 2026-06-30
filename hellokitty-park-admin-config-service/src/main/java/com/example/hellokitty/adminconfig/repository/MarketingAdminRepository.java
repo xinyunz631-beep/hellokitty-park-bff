@@ -865,6 +865,7 @@ public class MarketingAdminRepository {
         view.put("taskStatus", completedRecord.get("taskStatus"));
         view.put("syncStatus", completedRecord.get("syncStatus"));
         view.put("createdAt", formatTime(now));
+        AdminDisplayLabels.addDisplayFields(view, "taskStatus", "syncStatus");
         return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(view));
     }
 
@@ -1568,6 +1569,7 @@ public class MarketingAdminRepository {
         view.put("giftItems", payload.get("giftItems") instanceof List<?> ? payload.get("giftItems") : decorateNewUserGiftItems(activityPayload, couponNoList(row.couponNos())));
         view.put("issuedAt", firstText(text(payload.get("issuedAt")), formatTime(row.createdAt())));
         view.put("popupStatus", firstText(row.popupStatus(), "pending"));
+        AdminDisplayLabels.addDisplayFields(view, "popupStatus");
         return sanitizeMarketingResponse(view);
     }
 
@@ -4169,6 +4171,7 @@ public class MarketingAdminRepository {
         String couponNo = text(view.get("couponNo"));
         Map<String, Object> payload = view.get("payload") instanceof Map<?, ?> map ? stringMap(map) : Map.of();
         view.put("recipientStatus", firstText(text(view.get("recipientStatus")), text(view.get("status"))));
+        AdminDisplayLabels.addDisplayFields(view, "recipientStatus");
         view.put("failureReason", firstText(text(view.get("failureReason")), text(view.get("failReason"))));
         view.put("retryCount", Math.max(0, intValue(firstNonNull(payload.get("retryCount"), view.get("retryCount")), 0)));
         view.put("couponNos", StringUtils.hasText(couponNo) ? List.of(couponNo) : List.of());
@@ -4265,6 +4268,7 @@ public class MarketingAdminRepository {
         view.put("packageId", firstText(text(view.get("packageId")), text(view.get("packageCode"))));
         view.put("packageName", firstText(text(view.get("packageName")), text(view.get("couponPackageName"))));
         view.put("couponStatus", row.couponStatus());
+        AdminDisplayLabels.addDisplayFields(view, "couponStatus");
         view.put("claimAt", nullableTime(row.claimAt()));
         view.put("lockedAt", nullableTime(row.lockedAt()));
         view.put("redeemedAt", nullableTime(row.redeemedAt()));
@@ -4278,6 +4282,7 @@ public class MarketingAdminRepository {
         view.put("deviceId", firstText(text(view.get("deviceId")), text(view.get("verifierDeviceNo"))));
         view.put("operatorName", firstText(text(view.get("operatorName")), text(view.get("verifierName")), text(view.get("operator"))));
         view.put("refundReturnStatus", firstText(text(view.get("refundReturnStatus")), "none"));
+        AdminDisplayLabels.addDisplayFields(view, "source", "businessType", "refundReturnStatus");
         view.put("operationRecords", listValue(view.get("operationRecords")));
         view.put("createdAt", nullableTime(row.createdAt()));
         view.put("updatedAt", nullableTime(row.updatedAt()));
@@ -4330,6 +4335,7 @@ public class MarketingAdminRepository {
         view.put("sourceName", firstPayloadText(rows, "sourceName", "issueSceneName"));
         view.put("couponNos", couponNos);
         view.put("packageStatus", packageStatus(rows));
+        AdminDisplayLabels.addDisplayFields(view, "source", "packageStatus");
         view.put("claimAt", nullableTime(claimAt));
         view.put("expiredAt", nullableTime(expiredAt));
         view.put("operationRecords", operationRecords);
@@ -4344,6 +4350,8 @@ public class MarketingAdminRepository {
         view.put("couponCode", row.couponCode());
         view.put("couponName", row.couponName());
         view.put("status", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.verificationStatus(row.status()));
         view.put("operatorName", row.operatorName());
         view.put("deviceNo", row.deviceNo());
         view.put("vendorCode", row.vendorCode());
@@ -4388,6 +4396,9 @@ public class MarketingAdminRepository {
         view.put("exportFormat", exportFormat);
         view.put("status", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "exportType", "taskStatus");
         view.put("totalCount", row.totalCount());
         view.put("fileName", taskName + "." + exportFormat);
         view.put("filters", readPayload(row.filters()));
@@ -4491,6 +4502,7 @@ public class MarketingAdminRepository {
         result.put("skippedCount", issueResult.skippedCount());
         result.put("taskStatus", taskRecord.get("taskStatus"));
         result.put("syncStatus", taskRecord.get("syncStatus"));
+        AdminDisplayLabels.addDisplayFields(result, "taskStatus", "syncStatus");
         result.put("createdAt", formatTime(now));
         return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(result));
     }

@@ -1250,6 +1250,9 @@ public class TicketAdminRepository {
         view.put("resendCount", row.resendCount());
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.couponStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "refundStatus", "channel");
         if (withOperationLogs) {
             List<Map<String, Object>> logs = ticketAdminMapper.findTicketInstanceOperationLogs(row.ticketNo())
                     .stream()
@@ -1275,6 +1278,7 @@ public class TicketAdminRepository {
         view.put("reason", row.reason());
         view.put("remark", row.remark());
         view.put("operatedAt", formatTime(row.operatedAt()));
+        AdminDisplayLabels.addDisplayFields(view, "operationType", "operationStatus", "operatorType", "beforeStatus", "afterStatus");
         return view;
     }
 
@@ -1284,6 +1288,8 @@ public class TicketAdminRepository {
         view.put("couponCode", row.ticketNo());
         view.put("couponName", row.productName());
         view.put("status", toFrontendVerificationStatus(row.operationStatus()));
+        view.put("statusCode", toFrontendVerificationStatus(row.operationStatus()));
+        view.put("statusDisplay", AdminDisplayLabels.verificationStatus(row.operationStatus()));
         view.put("operatorName", row.operatorName());
         view.put("verifiedAt", formatTime(row.operatedAt()));
         view.put("message", firstText(row.remark(), row.reason(), "核销成功"));
@@ -1293,6 +1299,7 @@ public class TicketAdminRepository {
         view.put("verifyPoint", row.verifyPoint());
         view.put("beforeStatus", row.beforeStatus());
         view.put("afterStatus", row.afterStatus());
+        AdminDisplayLabels.addDisplayFields(view, "beforeStatus", "afterStatus");
         return view;
     }
 

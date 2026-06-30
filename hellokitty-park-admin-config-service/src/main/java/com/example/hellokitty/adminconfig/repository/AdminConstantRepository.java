@@ -368,12 +368,17 @@ public class AdminConstantRepository {
             row.put("value", current.value());
             row.put("extra", parseJson(current.extra()));
             row.put("status", current.status());
+            row.put("statusCode", current.status());
+            row.put("statusDisplay", AdminDisplayLabels.commonStatus(current.status()));
             row.put("resolvedFrom", "current");
             return row;
         }
         row.put("label", valueOrDefault(trimToNull(str(reference.get("labelSnapshot"))), trimToNull(str(reference.get("label")))));
         row.put("value", valueOrDefault(trimToNull(str(reference.get("valueSnapshot"))), trimToNull(str(reference.get("value")))));
-        row.put("status", current == null ? "MISSING" : current.status());
+        String status = current == null ? "MISSING" : current.status();
+        row.put("status", status);
+        row.put("statusCode", status);
+        row.put("statusDisplay", AdminDisplayLabels.commonStatus(status));
         row.put("resolvedFrom", "snapshot");
         return row;
     }
@@ -440,12 +445,15 @@ public class AdminConstantRepository {
         data.put("sceneCode", row.sceneCode());
         data.put("configType", row.configType());
         data.put("controlType", row.controlType());
+        AdminDisplayLabels.addDisplayFields(data, "configType", "controlType");
         data.put("allowCustomItem", row.allowCustomItem());
         data.put("allowDelete", row.allowDelete());
         data.put("linkable", row.linkable());
         data.put("defaultLinked", row.defaultLinked());
         data.put("systemBuiltIn", row.systemBuiltIn());
         data.put("status", row.status());
+        data.put("statusCode", row.status());
+        data.put("statusDisplay", AdminDisplayLabels.commonStatus(row.status()));
         data.put("sortOrder", row.sortOrder());
         data.put("remark", row.remark());
         data.put("itemCount", row.itemCount());
@@ -468,6 +476,8 @@ public class AdminConstantRepository {
         data.put("defaultFlag", row.defaultFlag());
         data.put("systemBuiltIn", row.systemBuiltIn());
         data.put("status", row.status());
+        data.put("statusCode", row.status());
+        data.put("statusDisplay", AdminDisplayLabels.commonStatus(row.status()));
         data.put("sortOrder", row.sortOrder());
         data.put("remark", row.remark());
         data.put("referenceCount", row.referenceCount());
@@ -481,6 +491,7 @@ public class AdminConstantRepository {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("referenceId", row.referenceId());
         data.put("sourceType", row.sourceType());
+        AdminDisplayLabels.addDisplayFields(data, "sourceType");
         data.put("sourceId", row.sourceId());
         data.put("sourceName", row.sourceName());
         data.put("groupCode", row.groupCode());
