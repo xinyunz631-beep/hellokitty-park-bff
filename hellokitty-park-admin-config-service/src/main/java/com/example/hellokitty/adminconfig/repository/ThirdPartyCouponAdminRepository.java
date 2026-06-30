@@ -559,6 +559,7 @@ public class ThirdPartyCouponAdminRepository {
         view.put("batchName", batch.batchName());
         view.put("batchStatus", batch.batchStatus());
         view.put("uploadStatus", batch.uploadStatus());
+        AdminDisplayLabels.addDisplayFields(view, "batchStatus", "uploadStatus");
         view.put("totalCount", row.totalCount());
         view.put("availableCount", row.availableCount());
         view.put("lockedCount", row.lockedCount());
@@ -842,6 +843,9 @@ public class ThirdPartyCouponAdminRepository {
         view.put("templateStatus", row.templateStatus());
         view.put("status", row.templateStatus());
         view.put("publishStatus", row.publishStatus());
+        view.put("statusCode", row.templateStatus());
+        view.put("statusDisplay", AdminDisplayLabels.publishStatus(row.templateStatus()));
+        AdminDisplayLabels.addDisplayFields(view, "couponType", "templateStatus", "publishStatus");
         view.put("faceValueCent", row.faceValueCent());
         view.put("salePriceCent", row.salePriceCent());
         view.put("validStartAt", formatTime(row.validStartAt()));
@@ -875,6 +879,9 @@ public class ThirdPartyCouponAdminRepository {
         view.put("status", row.batchStatus());
         view.put("uploadStatus", row.uploadStatus());
         view.put("taskStatus", row.uploadStatus());
+        view.put("statusCode", row.batchStatus());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.batchStatus()));
+        AdminDisplayLabels.addDisplayFields(view, "batchStatus", "uploadStatus", "taskStatus");
         view.put("totalCount", row.totalCount());
         view.put("importTotal", row.totalCount());
         view.put("successCount", row.successCount());
@@ -903,6 +910,9 @@ public class ThirdPartyCouponAdminRepository {
         view.put("status", row.status());
         view.put("uploadStatus", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "uploadStatus", "taskStatus");
         view.put("totalCount", row.totalCount());
         view.put("importTotal", row.totalCount());
         view.put("successCount", row.successCount());
@@ -932,6 +942,9 @@ public class ThirdPartyCouponAdminRepository {
         view.put("externalCouponNo", row.externalCouponNo());
         view.put("codeStatus", row.codeStatus());
         view.put("status", row.codeStatus());
+        view.put("statusCode", row.codeStatus());
+        view.put("statusDisplay", AdminDisplayLabels.couponStatus(row.codeStatus()));
+        AdminDisplayLabels.addDisplayFields(view, "codeStatus");
         view.put("validStartAt", formatTime(row.validStartAt()));
         view.put("validEndAt", formatTime(row.validEndAt()));
         view.put("operator", row.operator());
@@ -951,6 +964,9 @@ public class ThirdPartyCouponAdminRepository {
         view.put("exportFormat", row.exportFormat());
         view.put("status", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "taskStatus");
         view.put("downloadUrl", row.downloadUrl());
         view.put("filePath", row.filePath());
         view.put("fileSizeBytes", row.fileSizeBytes());

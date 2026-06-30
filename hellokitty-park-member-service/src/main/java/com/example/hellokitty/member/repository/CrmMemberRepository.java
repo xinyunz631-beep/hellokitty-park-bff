@@ -64,6 +64,8 @@ public class CrmMemberRepository {
 
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
 
+    private static final Duration ADDRESS_CACHE_TTL = Duration.ofMinutes(5);
+
     private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
     private static final String MEMBER_CODE_TOKEN_PREFIX = "MEMBER_CODE_TOKEN:";
@@ -448,7 +450,7 @@ public class CrmMemberRepository {
                 this::mapAddress,
                 profile.memberNo()
         );
-        writeList(redisKey, addresses);
+        writeOne(redisKey, addresses, ADDRESS_CACHE_TTL);
         return addresses;
     }
 

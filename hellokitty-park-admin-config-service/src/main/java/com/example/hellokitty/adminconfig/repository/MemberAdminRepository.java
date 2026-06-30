@@ -356,6 +356,8 @@ public class MemberAdminRepository {
         view.put("targetLevelCode", row.levelCode());
         view.put("targetLevelName", row.levelName());
         view.put("targetStatus", row.status());
+        view.put("targetStatusCode", row.status());
+        view.put("targetStatusDisplay", AdminDisplayLabels.packageStatus(row.status()));
         view.put("targetBlacklistFlag", row.blacklistFlag());
         view.put("targetCreatedAt", formatTime(row.createdAt()));
         view.put("targetCards", List.of(toCardAssetMap(row)));
@@ -2021,6 +2023,7 @@ public class MemberAdminRepository {
         view.put("cardNo", cardNo);
         view.put("cardSchemeName", defaultText(row.firstCardBrandName(), "会员余额资产"));
         view.put("cardType", "storedValue");
+        AdminDisplayLabels.addDisplayFields(view, "cardType");
         view.put("planName", firstText(row.memberSchemeName(), row.levelName(), "会员方案"));
         view.put("brandName", defaultText(row.firstCardBrandName(), "Hello Kitty Park"));
         view.put("levelName", row.levelName());
@@ -2037,6 +2040,8 @@ public class MemberAdminRepository {
         view.put("validUntil", null);
         view.put("validityText", "长期有效");
         view.put("state", cardState(row));
+        view.put("stateCode", cardState(row));
+        view.put("stateDisplay", AdminDisplayLabels.packageStatus(cardState(row)));
         view.put("stateUpdatedAt", formatTime(row.updatedAt()));
         return view;
     }
@@ -2057,6 +2062,7 @@ public class MemberAdminRepository {
                     view.put("transactionType", row.operationType());
                     view.put("type", row.operationType());
                     view.put("source", "merchantAdmin");
+                    AdminDisplayLabels.addDisplayFields(view, "transactionType", "type", "source");
                     view.put("storeName", text(payload.get("targetStoreName")));
                     view.put("occurredAt", formatTime(row.changedAt()));
                     view.put("amountCent", amount);
@@ -2081,6 +2087,7 @@ public class MemberAdminRepository {
                     view.put("recordId", row.changeNo());
                     view.put("operationNo", row.changeNo());
                     view.put("operationType", text(payload.get("operationType")));
+                    AdminDisplayLabels.addDisplayFields(view, "operationType");
                     view.put("cardNo", text(payload.get("cardNo")));
                     view.put("operatorName", row.operatorName());
                     view.put("operatedAt", formatTime(row.changedAt()));
@@ -2616,6 +2623,9 @@ public class MemberAdminRepository {
         view.put("exportFormat", exportFormat);
         view.put("status", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "exportType", "taskStatus");
         view.put("fileName", taskName + "." + exportFormat);
         view.put("timeRangeStartAt", formatTime(row.timeRangeStartAt()));
         view.put("timeRangeEndAt", formatTime(row.timeRangeEndAt()));
@@ -2684,6 +2694,9 @@ public class MemberAdminRepository {
         view.put("fileUrl", row.fileUrl());
         view.put("status", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "importType", "taskStatus");
         view.put("totalCount", row.totalCount());
         view.put("successCount", row.successCount());
         view.put("failCount", row.failCount());
@@ -2710,6 +2723,9 @@ public class MemberAdminRepository {
         view.put("fileUrl", row.fileUrl());
         view.put("status", row.status());
         view.put("taskStatus", row.status());
+        view.put("statusCode", row.status());
+        view.put("statusDisplay", AdminDisplayLabels.taskStatus(row.status()));
+        AdminDisplayLabels.addDisplayFields(view, "adjustmentType", "taskStatus");
         view.put("memberSchemeId", text(submitPayload.get("memberSchemeId")));
         view.put("memberSchemeName", text(submitPayload.get("memberSchemeName")));
         view.put("rechargeStoreId", text(submitPayload.get("rechargeStoreId")));
@@ -2744,6 +2760,7 @@ public class MemberAdminRepository {
         view.put("schemeId", row.schemeId());
         view.put("schemeName", row.schemeName());
         view.put("schemeStatus", row.schemeStatus());
+        AdminDisplayLabels.addDisplayFields(view, "schemeStatus");
         view.put("effectiveAt", formatTime(row.effectiveAt()));
         view.put("expiredAt", formatTime(row.expiredAt()));
         view.put("growthPolicy", readMap(row.growthPolicy()));
