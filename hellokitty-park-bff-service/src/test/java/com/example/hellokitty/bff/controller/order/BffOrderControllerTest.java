@@ -206,6 +206,49 @@ class BffOrderControllerTest {
     }
 
     @Test
+    void payShouldRejectExistingPayingOrderWithoutCreatingNewPrepay() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                mock(MemberClient.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-30T15:00:00Z")
+        );
+        OrderView payingOrder = buildOrder(
+                "TKT20260630230000ABCDEF01",
+                "TICKET",
+                "PAYING",
+                OffsetDateTime.parse("2026-06-30T23:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-30T23:00:01+08:00")
+        );
+
+        when(orderClient.detail("TKT20260630230000ABCDEF01", "external-user-1"))
+                .thenReturn(ApiResponse.ok(payingOrder));
+
+        ApiResponse<BffOrderController.BffOrderPaymentResponse> response = controller.pay(
+                user,
+                "TKT20260630230000ABCDEF01",
+                new OrderPaymentRequest("wechat", "wx72b9e08ce45d3e79")
+        );
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("ORDER_PAYMENT_CANCEL_REQUIRED");
+        verify(payClient, never()).prepay(any());
+        verify(orderClient, never()).paymentStarted(any(), any(), any());
+    }
+
+    @Test
     void listShouldAggregateOrdersWhenSceneTypeAll() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
