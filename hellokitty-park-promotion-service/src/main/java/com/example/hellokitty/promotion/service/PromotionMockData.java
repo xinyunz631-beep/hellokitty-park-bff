@@ -94,11 +94,11 @@ public class PromotionMockData {
         activities.add(new PromotionActivity(
                 "ACT_MALL_FREE_FREIGHT",
                 PromotionSceneType.MALL,
-                "乐园商城满99包邮",
+                "乐园商城满200包邮",
                 "FREIGHT_REDUCTION",
                 "FREIGHT",
                 "",
-                9900,
+                20000,
                 0,
                 0,
                 0,

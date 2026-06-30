@@ -78,7 +78,7 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
         }
         if ("ACT_MALL_FREE_FREIGHT".equals(activity.activityNo())
                 && itemAmount >= activity.thresholdAmountCent()
-                && request.freightAmountCent() > 0) {
+                && request.freightAmountCent() >= 0) {
             candidates.add(toCandidate(activity, request.freightAmountCent(), true, List.of()));
         }
     }

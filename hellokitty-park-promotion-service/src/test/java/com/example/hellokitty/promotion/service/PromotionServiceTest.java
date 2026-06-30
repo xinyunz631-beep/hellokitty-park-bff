@@ -376,6 +376,36 @@ class PromotionServiceTest {
     }
 
     @Test
+    void mallFreeFreightShouldApplyWhenFreightAmountIsZero() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                "VIP",
+                "WECHAT",
+                List.of(new PromotionQuoteItem(
+                        "L1",
+                        "SKU_KITTY_COMBO",
+                        PromotionItemType.SKU,
+                        "HelloKitty 礼盒",
+                        "GIFT",
+                        "HELLOKITTY",
+                        20000,
+                        1,
+                        Map.of()
+                )),
+                0,
+                null,
+                Map.of("province", "Shanghai")
+        ));
+
+        assertThat(response.freightAmountCent()).isZero();
+        assertThat(response.freightDiscountCent()).isZero();
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .contains("ACT_MALL_FREE_FREIGHT");
+    }
+
+    @Test
     void holidayUnavailableShouldRejectPromotionQuote() {
         PromotionQuoteRequest request = new PromotionQuoteRequest(
                 PromotionSceneType.DINING,
@@ -583,6 +613,9 @@ class PromotionServiceTest {
         template.setTemplateNo("TPL_ACTIVITY");
         template.setTemplateName("活动券");
         template.setSceneType("MALL");
+        template.setCouponType("AMOUNT");
+        template.setThresholdAmountCent(0L);
+        template.setDiscountAmountCent(1000L);
         template.setValidityType("FIXED");
         template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
         template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
