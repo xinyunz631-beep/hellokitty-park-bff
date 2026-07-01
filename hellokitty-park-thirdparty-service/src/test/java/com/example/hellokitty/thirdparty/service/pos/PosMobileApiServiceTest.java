@@ -55,6 +55,8 @@ class PosMobileApiServiceTest {
         PosMemberClient memberClient = mock(PosMemberClient.class);
         when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
                 .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 100L)));
         PosPromotionClient promotionClient = mock(PosPromotionClient.class);
         when(promotionClient.quote(any()))
                 .thenReturn(ApiResponse.ok(quote()));
@@ -66,6 +68,9 @@ class PosMobileApiServiceTest {
         assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("100.00");
         assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("60.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("40.00");
+        assertThat((BigDecimal) response.get("availCardCoin")).isEqualByComparingTo("100.00");
+        assertThat((BigDecimal) response.get("canUseKCoin")).isEqualByComparingTo("40.00");
+        assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("0.00");
         assertThat(response.get("paymentMethodList")).asList().hasSize(3);
         assertThat(response.get("productPromoCode")).asList().hasSize(1);
         @SuppressWarnings("unchecked")
@@ -77,6 +82,33 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void tryCalcOrderShouldApplySelectedCardCoinAmount() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 100L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(quote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("cardCoin", "15.00");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("25.00");
+        assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("15.00");
+        assertThat((BigDecimal) response.get("KCoinOffsetAmount")).isEqualByComparingTo("15.00");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
+        assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("CARDCOIN_PAY");
+    }
+
+    @Test
     void confirmReturnGoodsShouldBeIdempotentAndReturnCoupons() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -84,7 +116,12 @@ class PosMobileApiServiceTest {
         when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
         when(orderRepository.findOrder("CYPOS-1")).thenReturn(Optional.of(orderRecord()));
         PosPromotionClient promotionClient = mock(PosPromotionClient.class);
-        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("675M9FKD"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
         PosMobileApiService service = service(sessionRepository, orderRepository,
                 mock(PosMemberClient.class), promotionClient);
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
@@ -96,6 +133,9 @@ class PosMobileApiServiceTest {
 
         assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("退货成功！");
         assertThat(response.get("isFull")).isEqualTo("Y");
+        assertThat(response.get("coupon")).isEqualTo(1);
+        assertThat(response.get("couponReturnStatus")).isEqualTo("returned");
+        assertThat(response.get("returnedCouponNos")).isEqualTo(List.of("675M9FKD"));
         verify(promotionClient).refundReturnCoupons(any());
         verify(orderRepository).saveReturn(anyString(), eq("CYPOS-1"), anyString(), eq("20300015905,1,1"), any());
     }
