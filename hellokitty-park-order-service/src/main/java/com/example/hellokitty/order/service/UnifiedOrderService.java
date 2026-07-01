@@ -118,6 +118,12 @@ public class UnifiedOrderService {
 
     private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
 
+    private static final List<String> TICKET_ISSUE_FAILURE_ACTIVE_STATUSES = List.of(
+            "PAID",
+            "FULFILLING",
+            "WAIT_USE"
+    );
+
     private final OrderCatalogMapper catalogMapper;
 
     private final OrderLifecycleMapper lifecycleMapper;
@@ -3138,7 +3144,7 @@ public class UnifiedOrderService {
         );
         lifecycleMapper.updateStatus(
                 row.orderNo(),
-                List.of("PAID", "FULFILLING"),
+                TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
                 "FULFILLING",
                 "FAILED",
                 null,
@@ -3170,7 +3176,7 @@ public class UnifiedOrderService {
                     "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
             lifecycleMapper.updateStatus(
                     row.orderNo(),
-                    List.of("PAID", "FULFILLING"),
+                    TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
                     "CLOSED",
                     "FAILED",
                     null,
@@ -3214,6 +3220,7 @@ public class UnifiedOrderService {
                     "amountCent", row.payableAmountCent(),
                     "reason", "ZHIYOUBAO_ISSUE_FAILED"
             )), "PAY_REFUND_FAILED");
+            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund);
             Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
             String payRefundStatus = payRefundStatus(payRefund);
             if (!payRefundSucceeded(payRefundStatus)) {
@@ -3227,7 +3234,7 @@ public class UnifiedOrderService {
                 if (!payRefundFailed(payRefundStatus)) {
                     lifecycleMapper.updateStatus(
                             row.orderNo(),
-                            List.of("PAID", "FULFILLING"),
+                            TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
                             "REFUNDING",
                             "FAILED",
                             "PROCESSING",
@@ -3266,7 +3273,7 @@ public class UnifiedOrderService {
                     "ZHIYOUBAO_ISSUE_FAILED");
             lifecycleMapper.updateStatus(
                     row.orderNo(),
-                    List.of("PAID", "FULFILLING"),
+                    TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
                     "REFUNDED",
                     "FAILED",
                     "REFUNDED",
