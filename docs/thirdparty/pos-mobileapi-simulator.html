@@ -464,6 +464,26 @@
 
       <section style="margin-top: 16px;">
         <div class="section-title">
+          <span>餐饮券专项测试</span>
+          <button class="primary" type="button" id="diningCouponTestBtn">跑餐饮券确认</button>
+        </div>
+        <div class="section-body">
+          <div class="flow">
+            <div class="step"><strong>1 登录</strong><span>刷新 externalLoginKey。</span></div>
+            <div class="step"><strong>2 餐饮试算</strong><span>dinRoom + 餐饮商品。</span></div>
+            <div class="step"><strong>3 自动选券</strong><span>取第一张可用券。</span></div>
+            <div class="step"><strong>4 带券试算</strong><span>确认券抵扣金额。</span></div>
+            <div class="step"><strong>5 下单确认</strong><span>触发深大正向单。</span></div>
+          </div>
+          <div class="actions">
+            <button type="button" id="diningCouponSampleBtn">填入餐饮券样例</button>
+          </div>
+          <div class="hint">专项测试只跑餐饮券确认链路，不执行退货；如已手动填写 productPromoCodeId，会优先使用手动券号。</div>
+        </div>
+      </section>
+
+      <section style="margin-top: 16px;">
+        <div class="section-title">
           <span>请求记录</span>
           <div class="toolbar">
             <button class="ghost" type="button" id="clearLogBtn">清空</button>
@@ -498,6 +518,13 @@
       returnProductInfo: "20100066527,1,1"
     };
 
+    const diningCouponSample = {
+      productStoreId: "001",
+      storeType: "dinRoom",
+      productInfo: "20100066527,1,50.00,1@@",
+      returnProductInfo: "20100066527,1,1"
+    };
+
     const operationPath = {
       login: "login",
       tryCalcOrder: "tryCalcOrder",
@@ -521,6 +548,10 @@
       return "HKPPOS" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(2, 14);
     }
 
+    function nowDiningBillNum() {
+      return "HKPPOSDIN" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(2, 14);
+    }
+
     function applySample() {
       Object.entries(sample).forEach(([key, value]) => {
         if ($(key)) $(key).value = value;
@@ -530,6 +561,22 @@
       setStatus("未执行");
       setTokenStatus(false);
       clearResults();
+    }
+
+    function applyDiningCouponSample(options = {}) {
+      $("productStoreId").value = diningCouponSample.productStoreId;
+      $("storeType").value = diningCouponSample.storeType;
+      $("productInfo").value = diningCouponSample.productInfo;
+      $("returnProductInfo").value = diningCouponSample.returnProductInfo;
+      $("cardCoin").value = "";
+      $("actCoin").value = "";
+      if (!options.preserveCoupon) {
+        $("productPromoCodeId").value = "";
+      }
+      $("traceId").value = "HKP-POS-DINING-" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+      $("billNum").value = nowDiningBillNum();
+      state.lastQuote = null;
+      setStatus("已填入餐饮券样例", "warn");
     }
 
     function baseUrl() {
@@ -873,6 +920,54 @@
       }
     }
 
+    function firstCouponId(payload) {
+      const lists = [];
+      if (Array.isArray(payload && payload.productPromoCode)) {
+        lists.push(payload.productPromoCode);
+      }
+      if (Array.isArray(payload && payload.productPromoCodeList)) {
+        lists.push(payload.productPromoCodeList);
+      }
+      for (const list of lists) {
+        const coupon = list.find((item) => item && item.productPromoCodeId);
+        if (coupon && coupon.productPromoCodeId) {
+          return coupon.productPromoCodeId;
+        }
+      }
+      return "";
+    }
+
+    function ensureCouponSelected(payload) {
+      const selected = $("productPromoCodeId").value.trim();
+      if (selected) {
+        return selected;
+      }
+      const couponNo = firstCouponId(payload);
+      if (!couponNo) {
+        throw new Error("餐饮试算未返回可用券，无法继续确认餐饮券订单");
+      }
+      $("productPromoCodeId").value = couponNo;
+      return couponNo;
+    }
+
+    async function runDiningCouponTest() {
+      try {
+        $("diningCouponTestBtn").disabled = true;
+        applyDiningCouponSample({ preserveCoupon: true });
+        await callOperation("login");
+        const quote = await callOperation("tryCalcOrder");
+        const couponNo = ensureCouponSelected(quote);
+        setStatus("已选餐饮券 " + couponNo, "warn");
+        await callOperation("tryCalcOrder");
+        await callOperation("confirmOrder");
+        setStatus("餐饮券专项测试完成", "ok");
+      } catch {
+        setStatus("餐饮券专项测试中断", "bad");
+      } finally {
+        $("diningCouponTestBtn").disabled = false;
+      }
+    }
+
     async function copyText(text) {
       await navigator.clipboard.writeText(text);
     }
@@ -890,6 +985,8 @@
     $("returnConfirmBtn").addEventListener("click", () => callOperation("confirmReturnGoods").catch(() => undefined));
     $("kcoinPayBtn").addEventListener("click", () => runKcoinPayQuote().catch(() => undefined));
     $("runAllBtn").addEventListener("click", runFullChain);
+    $("diningCouponSampleBtn").addEventListener("click", () => applyDiningCouponSample());
+    $("diningCouponTestBtn").addEventListener("click", runDiningCouponTest);
     $("clearLogBtn").addEventListener("click", clearResults);
     $("copyLogBtn").addEventListener("click", () => copyText(allLogText()).catch(() => undefined));
     $("copyLoginCurlBtn").addEventListener("click", () => copyText(curlFor("login")).catch(() => undefined));
