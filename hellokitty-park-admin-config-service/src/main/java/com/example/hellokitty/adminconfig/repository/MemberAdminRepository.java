@@ -1795,7 +1795,9 @@ public class MemberAdminRepository {
         return new ProfileView(
                 row.memberNo(),
                 defaultText(row.memberType(), "member"),
+                AdminDisplayLabels.memberType(defaultText(row.memberType(), "member")),
                 row.platform(),
+                AdminDisplayLabels.memberPlatform(row.platform()),
                 row.appId(),
                 maskSensitiveId(row.externalUserId()),
                 defaultText(row.nickName(), "微信用户"),
@@ -1809,9 +1811,11 @@ public class MemberAdminRepository {
                 formatDate(row.birthday()),
                 formatTime(row.birthdayUpdatedAt()),
                 row.gender(),
+                AdminDisplayLabels.memberGender(row.gender()),
                 row.regionCode(),
                 row.regionName(),
                 row.sourceChannel(),
+                AdminDisplayLabels.memberSourceChannel(row.sourceChannel()),
                 row.memberSchemeId(),
                 row.memberSchemeName(),
                 row.joinStoreId(),
@@ -1844,13 +1848,14 @@ public class MemberAdminRepository {
                 row.giftBalanceCent(),
                 row.frozenBalanceCent(),
                 row.distributionAmountCent(),
-                readList(row.memberTags(), STRING_LIST_TYPE, List.of()),
+                displayMemberTags(row.memberTags()),
                 readList(row.segmentTags(), STRING_LIST_TYPE, List.of()),
                 readList(row.riskFlags(), STRING_LIST_TYPE, List.of()),
                 row.blacklistFlag(),
                 row.legacyBound(),
                 row.legacyMemberNo(),
                 row.status(),
+                AdminDisplayLabels.memberProfileStatus(row.status()),
                 formatTime(row.lastVisitAt()),
                 formatTime(row.lastOrderAt()),
                 formatTime(row.registeredAt()),
@@ -1880,6 +1885,15 @@ public class MemberAdminRepository {
                 formatTime(row.createdAt()),
                 formatTime(row.updatedAt())
         );
+    }
+
+    private List<String> displayMemberTags(String memberTags) {
+        return readList(memberTags, STRING_LIST_TYPE, List.<String>of())
+                .stream()
+                .filter(StringUtils::hasText)
+                .map(AdminDisplayLabels::memberTag)
+                .filter(StringUtils::hasText)
+                .toList();
     }
 
     private List<Map<String, Object>> annualCards(String memberNo) {

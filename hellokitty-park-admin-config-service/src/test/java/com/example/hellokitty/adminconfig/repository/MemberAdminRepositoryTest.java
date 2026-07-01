@@ -169,6 +169,98 @@ class MemberAdminRepositoryTest {
     }
 
     @Test
+    void findProfilesShouldExposeBackendDisplayLabelsForMemberEnums() {
+        when(mapper.countProfiles(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull()
+        )).thenReturn(1L);
+        when(mapper.findProfileRows(
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(20),
+                eq(0)
+        )).thenReturn(List.of(memberProfileRow(
+                "MBR-HKP-TAG",
+                "86",
+                "13800138000",
+                "legacyImport",
+                "[\"legacyImport\",\"CRM会员\"]",
+                "ENABLED"
+        )));
+
+        var page = repository.findProfiles(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                20
+        );
+
+        assertThat(page.total()).isEqualTo(1L);
+        assertThat(page.list()).singleElement().satisfies(profile -> {
+            assertThat(profile.memberTypeDisplay()).isEqualTo("会员");
+            assertThat(profile.platformDisplay()).isEqualTo("微信");
+            assertThat(profile.sourceChannelDisplay()).isEqualTo("老会员导入");
+            assertThat(profile.statusDisplay()).isEqualTo("正常");
+            assertThat(profile.memberTags()).containsExactly("老会员导入", "CRM会员");
+        });
+    }
+
+    @Test
     void createProfileExportStreamsCsvRowsByBatch() throws Exception {
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(1).run();
@@ -827,6 +919,17 @@ class MemberAdminRepositoryTest {
     }
 
     private MemberProfileRow memberProfileRow(String memberNo, String phoneCountryCode, String phone) {
+        return memberProfileRow(memberNo, phoneCountryCode, phone, "offlineManual", null, "active");
+    }
+
+    private MemberProfileRow memberProfileRow(
+            String memberNo,
+            String phoneCountryCode,
+            String phone,
+            String sourceChannel,
+            String memberTags,
+            String status
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T16:00:00+08:00");
         return new MemberProfileRow(
                 memberNo,
@@ -847,7 +950,7 @@ class MemberAdminRepositoryTest {
                 null,
                 null,
                 null,
-                "offlineManual",
+                sourceChannel,
                 null,
                 null,
                 null,
@@ -879,13 +982,13 @@ class MemberAdminRepositoryTest {
                 null,
                 null,
                 0L,
-                null,
+                memberTags,
                 null,
                 null,
                 false,
                 false,
                 null,
-                "active",
+                status,
                 null,
                 null,
                 now,
