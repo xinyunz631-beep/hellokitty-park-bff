@@ -378,7 +378,7 @@ class CrmMemberRepositoryTest {
 
         assertThatThrownBy(() -> repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180")))
                 .isInstanceOf(BizException.class)
-                .hasMessage("当前会员已绑定该手机号")
+                .hasMessage("手机号一致,无需绑定")
                 .extracting("code")
                 .isEqualTo("CRM_LEGACY_BIND_CURRENT_MEMBER");
         verify(jdbcTemplate, never()).update(
