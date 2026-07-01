@@ -435,6 +435,7 @@
           <div class="actions">
             <button type="button" id="quoteBtn">2. 订单试算</button>
             <button type="button" id="quoteWithCouponBtn">3. 带券再试算</button>
+            <button type="button" id="kcoinPayBtn">K币支付</button>
             <button type="button" id="confirmBtn">4. 下单确认</button>
             <button type="button" id="returnQuoteBtn">5. 退货试算</button>
             <button type="button" id="returnConfirmBtn">6. 退货确认</button>
@@ -828,6 +829,31 @@
         .replace(/'/g, "&#39;");
     }
 
+    function decimalAmount(value) {
+      if (value === undefined || value === null || value === "") {
+        return 0;
+      }
+      const amount = Number(String(value).replace(/,/g, ""));
+      return Number.isFinite(amount) ? amount : 0;
+    }
+
+    async function runKcoinPayQuote() {
+      const firstQuote = state.lastQuote || await callOperation("tryCalcOrder");
+      const quote = firstQuote || state.lastQuote || {};
+      const canUseKCoin = decimalAmount(quote.canUseKCoin);
+      const amount = decimalAmount(quote.amount);
+      const kcoinPayAmount = Math.min(
+        canUseKCoin > 0 ? canUseKCoin : amount,
+        amount > 0 ? amount : canUseKCoin
+      );
+      if (kcoinPayAmount <= 0) {
+        setStatus("当前试算无可用K币支付金额", "bad");
+        return;
+      }
+      $("cardCoin").value = kcoinPayAmount.toFixed(2);
+      await callOperation("tryCalcOrder");
+    }
+
     async function runFullChain() {
       try {
         $("runAllBtn").disabled = true;
@@ -862,6 +888,7 @@
     $("confirmBtn").addEventListener("click", () => callOperation("confirmOrder").catch(() => undefined));
     $("returnQuoteBtn").addEventListener("click", () => callOperation("tryCalcReturnGoods").catch(() => undefined));
     $("returnConfirmBtn").addEventListener("click", () => callOperation("confirmReturnGoods").catch(() => undefined));
+    $("kcoinPayBtn").addEventListener("click", () => runKcoinPayQuote().catch(() => undefined));
     $("runAllBtn").addEventListener("click", runFullChain);
     $("clearLogBtn").addEventListener("click", clearResults);
     $("copyLogBtn").addEventListener("click", () => copyText(allLogText()).catch(() => undefined));
