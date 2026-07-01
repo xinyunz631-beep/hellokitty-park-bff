@@ -131,6 +131,13 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="AuxiliaryStatusRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AuxiliaryStatusRow">
+        <constructor>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <sql id="OrderColumns">
         order_no,
         user_id,
@@ -308,6 +315,36 @@
                order_status IN ('PENDING_PAYMENT', 'PAYING')
                AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
            )
+    </select>
+
+    <select id="findLatestAftersaleStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT aftersale_status AS status,
+               updated_at
+          FROM admin_order_aftersale
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestLogisticsStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT logistics_status AS status,
+               updated_at
+          FROM admin_order_logistics
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestReviewStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT review_status AS status,
+               updated_at
+          FROM admin_order_review
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
     </select>
 
     <select id="findUserOrderNos" resultType="java.lang.String">
