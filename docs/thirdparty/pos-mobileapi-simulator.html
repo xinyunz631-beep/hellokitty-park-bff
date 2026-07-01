@@ -435,6 +435,8 @@
           <div class="actions">
             <button type="button" id="quoteBtn">2. 订单试算</button>
             <button type="button" id="quoteWithCouponBtn">3. 带券再试算</button>
+            <button type="button" id="diningCouponSampleInlineBtn">填餐饮券样例</button>
+            <button class="primary" type="button" id="diningCouponTestInlineBtn">餐饮券测试</button>
             <button type="button" id="kcoinPayBtn">K币支付</button>
             <button type="button" id="confirmBtn">4. 下单确认</button>
             <button type="button" id="returnQuoteBtn">5. 退货试算</button>
@@ -984,6 +986,8 @@
     $("returnQuoteBtn").addEventListener("click", () => callOperation("tryCalcReturnGoods").catch(() => undefined));
     $("returnConfirmBtn").addEventListener("click", () => callOperation("confirmReturnGoods").catch(() => undefined));
     $("kcoinPayBtn").addEventListener("click", () => runKcoinPayQuote().catch(() => undefined));
+    $("diningCouponSampleInlineBtn").addEventListener("click", () => applyDiningCouponSample());
+    $("diningCouponTestInlineBtn").addEventListener("click", runDiningCouponTest);
     $("runAllBtn").addEventListener("click", runFullChain);
     $("diningCouponSampleBtn").addEventListener("click", () => applyDiningCouponSample());
     $("diningCouponTestBtn").addEventListener("click", runDiningCouponTest);
