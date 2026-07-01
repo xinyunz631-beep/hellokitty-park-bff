@@ -76,6 +76,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -416,6 +417,7 @@ public class UnifiedOrderService {
         );
     }
 
+    @Transactional
     public OrderStatusSnapshotView statusSnapshot(String userId, String orderNo) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
         ensureOwned(row, userId);
@@ -907,14 +909,24 @@ public class UnifiedOrderService {
         if ("TICKET".equals(row.sceneType())) {
             updateTicketFulfillmentsAfterRefund(row, payloadMapOf(refund.thirdpartyPayload()));
         }
-        lifecycleMapper.updateStatus(
+        int updated = lifecycleMapper.updateStatus(
                 row.orderNo(),
-                List.of(row.orderStatus()),
+                processingRefundCompletionFromStatuses(row.orderStatus()),
                 refundStatus,
                 "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
                 refundStatus,
                 null
         );
+        if (updated <= 0) {
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    List.of(),
+                    refundStatus,
+                    "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                    refundStatus,
+                    null
+            );
+        }
         refundReturnPromotionQuietly(
                 row.userId(),
                 row.orderNo(),
@@ -3604,12 +3616,12 @@ public class UnifiedOrderService {
             long signedQuantity = refund ? -item.quantity() : item.quantity();
             long signedAmount = refund ? -item.amountCent() : item.amountCent();
             Map<String, Object> line = new LinkedHashMap<>();
-            line.put("goodscode", firstNonBlank(
+            line.put("goodscode", normalizeShendaGoodsCode(firstNonBlank(
                     attributes.get("shendaGoodsCode"),
                     attributes.get("productCode"),
                     attributes.get("skuId"),
                     item.itemId()
-            ));
+            )));
             line.put("GoodsCount", signedQuantity);
             line.put("sellprice", yuan(item.unitPriceCent()));
             line.put("rebate", yuan(refund ? -lineDiscount : lineDiscount));
@@ -3662,6 +3674,32 @@ public class UnifiedOrderService {
                 itemStorage,
                 shendaDefaultStorageCode
         );
+    }
+
+    private List<String> processingRefundCompletionFromStatuses(String currentStatus) {
+        LinkedHashSet<String> statuses = new LinkedHashSet<>();
+        if (StringUtils.hasText(currentStatus)) {
+            statuses.add(currentStatus);
+        }
+        statuses.add("REFUND_REQUESTED");
+        statuses.add("REFUNDING");
+        statuses.add("FULFILLING");
+        statuses.add("PAID");
+        return List.copyOf(statuses);
+    }
+
+    private String normalizeShendaGoodsCode(String goodsCode) {
+        if (!StringUtils.hasText(goodsCode)) {
+            return goodsCode;
+        }
+        String normalized = goodsCode.trim();
+        if (normalized.startsWith("H5MALL_CODE_")) {
+            return normalized.substring("H5MALL_CODE_".length());
+        }
+        if (normalized.startsWith("H5MALL_PRODUCT_")) {
+            return normalized.substring("H5MALL_PRODUCT_".length());
+        }
+        return normalized;
     }
 
     private Map<String, Object> shendaRequestPayload(ShendaBillUploadRequest request) {
