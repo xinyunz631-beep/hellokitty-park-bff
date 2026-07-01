@@ -4764,6 +4764,7 @@ public class UnifiedOrderService {
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
         );
+        context = enrichLogisticsContext(row, context);
         return new OrderView(
                 row.orderNo(),
                 row.userId(),
@@ -4793,6 +4794,72 @@ public class UnifiedOrderService {
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private Map<String, String> enrichLogisticsContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context
+    ) {
+        Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
+        if (row == null || !"MALL".equalsIgnoreCase(row.sceneType())) {
+            return enriched;
+        }
+
+        OrderLifecycleMapper.LogisticsDetailRow logistics = lifecycleMapper.findLatestLogisticsDetail(row.orderNo());
+        if (logistics == null) {
+            return enriched;
+        }
+
+        Map<String, Object> payload = payloadMapOf(logistics.payload());
+        String companyName = firstNonBlank(
+                textValue(payload.get("companyName")),
+                textValue(payload.get("deliveryCompany")),
+                textValue(payload.get("logisticsCompany")),
+                textValue(payload.get("expressCompany")),
+                textValue(payload.get("courierCompany"))
+        );
+        String trackingNumber = firstNonBlank(
+                logistics.trackingNumber(),
+                textValue(payload.get("trackingNumber")),
+                textValue(payload.get("waybillNo")),
+                textValue(payload.get("logisticsNo")),
+                textValue(payload.get("deliveryNo")),
+                textValue(payload.get("expressNo"))
+        );
+        String statusText = firstNonBlank(
+                logistics.statusText(),
+                textValue(payload.get("statusText")),
+                textValue(payload.get("logisticsStatusText")),
+                textValue(payload.get("deliveryStatusText")),
+                textValue(payload.get("shipmentStatusText")),
+                textValue(payload.get("trackingStatusText"))
+        );
+        String status = firstNonBlank(
+                logistics.status(),
+                textValue(payload.get("logisticsStatus"))
+        );
+
+        putIfText(enriched, "deliveryCompany", companyName);
+        putIfText(enriched, "logisticsCompany", companyName);
+        putIfText(enriched, "expressCompany", companyName);
+        putIfText(enriched, "courierCompany", companyName);
+        putIfText(enriched, "trackingNumber", trackingNumber);
+        putIfText(enriched, "waybillNo", trackingNumber);
+        putIfText(enriched, "logisticsNo", trackingNumber);
+        putIfText(enriched, "deliveryNo", trackingNumber);
+        putIfText(enriched, "expressNo", trackingNumber);
+        putIfText(enriched, "logisticsStatus", status);
+        putIfText(enriched, "logisticsStatusText", statusText);
+        putIfText(enriched, "deliveryStatusText", statusText);
+        putIfText(enriched, "shipmentStatusText", statusText);
+        putIfText(enriched, "trackingStatusText", statusText);
+        if (logistics.updatedAt() != null) {
+            enriched.put("logisticsUpdatedAt", logistics.updatedAt().toString());
+        }
+        if (payload.get("traces") != null) {
+            enriched.put("logisticsTraces", toJson(payload.get("traces")));
+        }
+        return enriched;
     }
 
     private Map<String, String> enrichAftersaleFailureContext(
