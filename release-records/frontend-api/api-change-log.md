@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-01 | [管理端新人注册礼改为五张券配置](changes/2026-07-01-admin-new-user-gift-five-coupons.md) | 后端管理平台、hkp-admin | 行为修复/校验口径调整/无新增路径 | `/api/admin-config/marketing/new-user-gifts/**` | 新人注册礼保存、编辑、发布等配置动作从刚好 3 张券改为刚好 5 张券；错误文案同步为五张券；管理端列表展示前 5 个礼品项 | 本地 `admin-config,promotion -am compile` 和 `hkp-admin tsc --noEmit` 通过；待发布 `admin-config,promotion,hkp-admin` |
 | 2026-07-01 | [小程序商城商品详情收藏状态回显](changes/2026-07-01-bff-mall-product-favorite-state.md) | 小程序、hkp-mp | 响应字段补齐/前端回显修复/无新增路径 | `/api/bff/mall/products/{spuId}`、`/api/bff/mall/favorites` | 商品详情响应新增 `favorited`；前端用该字段初始化收藏图标，收藏/取消收藏成功后立即同步回显 | 本地 `BffMallControllerTest`、小程序 `typecheck`、分包边界和页面约束校验通过；待发布 `bff` 并上传 `hkp-mp` |
 | 2026-07-01 | [老会员绑定按手机号命中会员档案](changes/2026-07-01-bff-legacy-bind-legacy-only.md) | 小程序、hkp-mp | 行为修复/错误码补充/无新增路径 | `/api/bff/crm/legacy-bind` | 查不到会员手机号返回 `CRM_LEGACY_MEMBER_NOT_FOUND/未查询到会员信息`；手机号属于当前会员返回 `CRM_LEGACY_BIND_CURRENT_MEMBER/当前会员已绑定该手机号`；命中其它会员时绑定当前登录身份到目标会员档案 | 本地 `CrmMemberRepositoryTest` 覆盖，`member,bff -am compile` 通过；待发布 `member,bff` |
 | 2026-07-01 | [小程序支付取消后订单取消闭环](changes/2026-07-01-bff-order-payment-cancel-flow.md) | 小程序、hkp-mp | 行为修复/错误码补充/无新增路径 | `/api/bff/orders/{orderNo}/pay`、`/api/bff/orders/{orderNo}/cancel` | 微信支付面板点 `X` 后前端调用取消订单并清本地待支付快照；再次提交重新生成新订单号；后端对旧 `PAYING` 单重复支付返回 `ORDER_PAYMENT_CANCEL_REQUIRED`，不再新建预支付流水 | 本地 BFF/order 定向测试通过；小程序 `check-payment-cancel-flow` 通过；待发布 `bff,order` 并上传 `hkp-mp` |
