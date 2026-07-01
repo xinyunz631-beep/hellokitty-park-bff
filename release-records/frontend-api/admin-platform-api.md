@@ -272,8 +272,8 @@
 | 人工退款 | POST | `/api/admin-config/orders/{id}/manual-refund` | `amountCent`, `reason`, `refundMethod?`, `remark?`, `operator?` | `{ orderNo, aftersale }` | 创建 `admin_order_aftersale` 待审核退款申请，不伪造支付网关退款成功 |
 | 优惠券追溯 | GET | `/api/admin-config/orders/{id}/coupons` | path `id=orderNo/dbId` | `{ orderNo, couponSnapshots[] }` | 按订单 `selectedCouponNos` 追溯会员券和券模板；模板缺失时仍返回券号快照 |
 | 支付流水 | GET | `/api/admin-config/orders/{id}/payment-events` | path `id=orderNo/dbId` | `{ orderNo, paymentEvents[] }` | 聚合订单支付状态、退款记录和支付/退款/取消状态事件 |
-| 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason` | 业务错误 | 旧订单维度风险标签路径未接入 V32 风险记录表，仍返回 `ADMIN_ORDER_RISK_STORAGE_REQUIRED`，不伪造成功 |
-| 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 读取 `admin_order_risk`，时间按风险关联订单时间或创建时间过滤 |
+| 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason`, `operator?` | `OrderRiskRecord` | 按订单号生成确定性 `RISK-ORDER-{orderNo}`，写入或更新 `admin_order_risk` 手动风险记录 |
+| 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 查询前按明确时间窗把退款/售后风险候选同步入 `admin_order_risk`，再按风险关联订单时间或创建时间过滤 |
 | 订单风险 | PATCH | `/api/admin-config/orders/risks/{riskId}` | `riskStatus`, `handleRemark`, `operator?` | `OrderRiskRecord` | 更新 `admin_order_risk` 的处理状态、处理人和处理说明 |
 | 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后记录，读取 `admin_order_aftersale` 并补充 `park_order_refund` 真实退款派生行，时间按售后/退款申请时间过滤 |
 | 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请；退款售后审核通过/完成时会触发订单退款链路 |
@@ -308,7 +308,7 @@
 - 人工退款接口只创建售后待审核单，`amountCent` 不能超过可退金额；真正退款由售后审核通过/完成触发订单退款链路推进。
 - `PATCH /orders/aftersales/{id}/audit` 当 `aftersaleType=refund` 且 `aftersaleStatus=approved/completed` 时，会调用订单服务统一退款接口，订单服务继续处理支付原路退款、票务退票、库存释放和 promotion 退款退券；审核响应会回填 `refundStatus/orderRefundStatus/backendRefundNo/refundNo/payRefundNo/orderRefundAmountCent/orderRefundResult` 等后端事实字段。
 - 前端仍可提交 `refundMethod/refundStatus` 作为审核表单字段，但服务端退款事实以订单服务返回为准；如果订单服务退款失败，审核接口返回 `ADMIN_ORDER_REFUND_FAILED`，不会只把售后单伪标为退款成功。
-- 风险列表和风险处理读取/更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
+- 风险列表读取 `admin_order_risk` 前会按 `startAt/endAt` 同步退款/售后风险候选；自动风险使用 `RISK-ORDER-{orderNo}` 幂等 upsert，已 `resolved/ignored` 的风险不会被自动重开。风险处理更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
 - 订单中心导出创建写入 `admin_order_export_task`，`exportType` 支持 `orders/reconciliation`；`filters_snapshot` 保存原始 nested `filters`，`columns_snapshot` 保存 `columns`，并按请求 `columns` 顺序生成 CSV/XLSX。导出文件首行输出中文表头，内部字段 key 仅用于取值，不直接展示给运营。
 - 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；商城物流待发货从 `park_order_fulfillment` 的 `MALL_DELIVERY` 派生，处理时物化到 `admin_order_logistics`；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性，并按住离日期区间交叉过滤。没有对应记录时返回 `PageResult(total=0,list=[])`。
 - 订单状态按真实生命周期映射为 `pendingPayment/paid/fulfilling/fulfilled/cancelled/refunding/refunded/closed`；`paymentStatus` 会根据 `refund_status` 返回 `refunding/refunded`，不再把退款中订单兜底成 `paid`。

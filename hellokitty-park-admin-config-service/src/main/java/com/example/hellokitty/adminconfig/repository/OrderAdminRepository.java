@@ -644,6 +644,7 @@ public class OrderAdminRepository {
         TimeWindow timeWindow = timeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        syncOrderRiskCandidates(normalizedBusinessType, timeWindow);
         WorkbenchSummaryRow summary = orderAdminMapper.workbenchSummary(
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
@@ -850,13 +851,43 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> updateRisk(String identity, Map<String, Object> request) {
-        resolveOrder(identity);
+        OrderRow order = resolveOrder(identity);
         Map<String, Object> payload = mutable(request);
-        normalizeOptional(text(payload.get("riskLevel")), ORDER_RISK_LEVELS,
+        String riskLevel = normalizeOptional(text(payload.get("riskLevel")), ORDER_RISK_LEVELS,
                 "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
-        normalizeOptional(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
+        String riskStatus = normalizeOptional(text(payload.get("riskStatus")), ORDER_RISK_STATUSES,
                 "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
-        throw new BizException("ADMIN_ORDER_RISK_STORAGE_REQUIRED", "风险标签、等级和处理状态需要订单风险表支持，当前不能伪造风险处理成功");
+        List<String> riskFlags = stringList(payload.get("riskFlags"));
+        String riskTitle = limitText(firstText(text(payload.get("riskTitle")), riskFlags.isEmpty() ? null : riskFlags.get(0), "人工风险关注"), 160);
+        String riskReason = limitText(firstText(text(payload.get("reason")), text(payload.get("riskReason")), String.join("、", riskFlags), "人工标记风险"), 1024);
+        String status = firstText(riskStatus, "pending");
+        String level = firstText(riskLevel, "medium");
+        String operator = operator(payload);
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String riskId = orderRiskId(order.orderNo());
+        int affected = orderAdminMapper.upsertManualOrderRisk(
+                riskId,
+                order.orderNo(),
+                order.businessType(),
+                level,
+                status,
+                riskTitle,
+                riskReason,
+                memberText(order),
+                riskAmountCent(order),
+                order.createdAt(),
+                operator,
+                writeJson(manualRiskPayload(order, riskFlags, riskReason, operator)),
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_RISK_NOT_FOUND", "订单风险记录不存在");
+        }
+        OrderRiskRow updated = orderAdminMapper.findOrderRiskByIdentity(riskId);
+        if (updated == null) {
+            throw new BizException("ADMIN_ORDER_RISK_NOT_FOUND", "订单风险记录不存在");
+        }
+        return toOrderRisk(updated);
     }
 
     public Map<String, Object> updateRiskRecord(String riskId, Map<String, Object> request) {
@@ -901,6 +932,7 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_RISK_LEVEL_INVALID", "风险等级不合法");
         String normalizedRiskStatus = normalizeOptional(riskStatus, ORDER_RISK_STATUSES,
                 "ADMIN_ORDER_RISK_STATUS_INVALID", "风险状态不合法");
+        syncOrderRiskCandidates(normalizedBusinessType, timeWindow);
         long total = orderAdminMapper.countOrderRisks(
                 normalizedKeyword,
                 normalizedBusinessType,
@@ -923,6 +955,18 @@ public class OrderAdminRepository {
                 .map(this::toOrderRisk)
                 .toList();
         return new PageResult<>(total, list);
+    }
+
+    private void syncOrderRiskCandidates(String businessType, TimeWindow timeWindow) {
+        if (timeWindow.startAt() == null || timeWindow.endExclusive() == null) {
+            return;
+        }
+        orderAdminMapper.upsertOrderRiskCandidates(
+                businessType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
     }
 
     public PageResult<Map<String, Object>> reconciliation(
@@ -2456,6 +2500,37 @@ public class OrderAdminRepository {
         return flags;
     }
 
+    private String orderRiskId(String orderNo) {
+        return "RISK-ORDER-" + requireIdentity(orderNo);
+    }
+
+    private long riskAmountCent(OrderRow order) {
+        if (order.refundAmountCent() > 0) {
+            return order.refundAmountCent();
+        }
+        return Math.max(order.payableAmountCent(), 0);
+    }
+
+    private String memberText(OrderRow order) {
+        String name = maskName(firstText(order.contactName(), memberNo(order.userId()), "会员"));
+        String phone = maskPhone(order.contactPhone());
+        return limitText(StringUtils.hasText(phone) ? name + " / " + phone : name, 160);
+    }
+
+    private Map<String, Object> manualRiskPayload(OrderRow order, List<String> riskFlags, String riskReason, String operator) {
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("source", "manual");
+        payload.put("riskFlags", riskFlags);
+        payload.put("reason", riskReason);
+        payload.put("operator", operator);
+        payload.put("orderStatus", order.orderStatus());
+        payload.put("frontendOrderStatus", order.frontendOrderStatus());
+        payload.put("paymentStatus", order.paymentStatus());
+        payload.put("refundStatus", order.refundStatus());
+        payload.put("refundAmountCent", order.refundAmountCent());
+        return payload;
+    }
+
     private String statusAction(String status) {
         return switch (status) {
             case "approved" -> "审核通过";
@@ -2575,6 +2650,13 @@ public class OrderAdminRepository {
             return value;
         }
         return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+    }
+
+    private String limitText(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 
     private String maskName(String value) {

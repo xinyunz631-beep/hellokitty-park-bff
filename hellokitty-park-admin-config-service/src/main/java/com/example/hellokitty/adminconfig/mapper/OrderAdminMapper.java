@@ -292,6 +292,29 @@ public interface OrderAdminMapper {
 
     OrderRiskRow findOrderRiskByIdentity(@Param("identity") String identity);
 
+    int upsertOrderRiskCandidates(
+            @Param("businessType") String businessType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("now") OffsetDateTime now
+    );
+
+    int upsertManualOrderRisk(
+            @Param("riskId") String riskId,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType,
+            @Param("riskLevel") String riskLevel,
+            @Param("riskStatus") String riskStatus,
+            @Param("riskTitle") String riskTitle,
+            @Param("riskReason") String riskReason,
+            @Param("memberText") String memberText,
+            @Param("amountCent") long amountCent,
+            @Param("orderCreatedAt") OffsetDateTime orderCreatedAt,
+            @Param("operator") String operator,
+            @Param("riskPayload") String riskPayload,
+            @Param("now") OffsetDateTime now
+    );
+
     int updateOrderRisk(
             @Param("riskId") String riskId,
             @Param("riskStatus") String riskStatus,

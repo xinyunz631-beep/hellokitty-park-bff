@@ -326,7 +326,7 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void updateRiskRequiresStorage() {
+    void updateRiskUpsertsManualRiskRecord() {
         when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
                 "PAID",
                 "paid",
@@ -336,16 +336,48 @@ class OrderAdminRepositoryTest {
                 null,
                 null
         ));
+        when(mapper.upsertManualOrderRisk(
+                eq("RISK-ORDER-ORD-1"),
+                eq("ORD-1"),
+                eq("mall"),
+                eq("low"),
+                eq("processing"),
+                eq("人工关注"),
+                eq("客服关注"),
+                eq("张* / 138****8000"),
+                eq(10000L),
+                any(),
+                eq("风控A"),
+                anyString(),
+                any()
+        )).thenReturn(1);
+        when(mapper.findOrderRiskByIdentity("RISK-ORDER-ORD-1")).thenReturn(orderRiskRow("RISK-ORDER-ORD-1", "processing"));
 
-        assertThatThrownBy(() -> repository.updateRisk("ORD-1", Map.of(
+        Map<String, Object> response = repository.updateRisk("ORD-1", Map.of(
                 "riskFlags", List.of("人工关注"),
                 "riskLevel", "low",
                 "riskStatus", "processing",
-                "reason", "客服关注"
-        )))
-                .isInstanceOf(BizException.class)
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_ORDER_RISK_STORAGE_REQUIRED");
+                "reason", "客服关注",
+                "operator", "风控A"
+        ));
+
+        verify(mapper).upsertManualOrderRisk(
+                eq("RISK-ORDER-ORD-1"),
+                eq("ORD-1"),
+                eq("mall"),
+                eq("low"),
+                eq("processing"),
+                eq("人工关注"),
+                eq("客服关注"),
+                eq("张* / 138****8000"),
+                eq(10000L),
+                any(),
+                eq("风控A"),
+                anyString(),
+                any()
+        );
+        assertThat(response.get("riskId")).isEqualTo("RISK-ORDER-ORD-1");
+        assertThat(response.get("riskStatus")).isEqualTo("processing");
     }
 
     @Test
@@ -381,6 +413,10 @@ class OrderAdminRepositoryTest {
                 startCaptor.capture(), endCaptor.capture());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:31:00+08:00"));
+        verify(mapper).upsertOrderRiskCandidates(eq("ticket"),
+                eq(OffsetDateTime.parse("2026-06-12T09:00:00+08:00")),
+                eq(OffsetDateTime.parse("2026-06-12T09:31:00+08:00")),
+                any());
     }
 
     @Test
@@ -682,9 +718,13 @@ class OrderAdminRepositoryTest {
     }
 
     private OrderRiskRow orderRiskRow(String status) {
+        return orderRiskRow("RISK-1", status);
+    }
+
+    private OrderRiskRow orderRiskRow(String riskId, String status) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
         return new OrderRiskRow(
-                "RISK-1",
+                riskId,
                 "ORD-1",
                 "ticket",
                 "high",
