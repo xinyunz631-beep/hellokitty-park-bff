@@ -17,7 +17,7 @@
 - 手机号查到的会员档案就是当前登录会员时，不写 `crm_legacy_member_bind`，返回：
   - `success=false`
   - `code=CRM_LEGACY_BIND_CURRENT_MEMBER`
-  - `message=当前会员已绑定该手机号`
+  - `message=手机号一致,无需绑定`
 - 命中其它会员档案时复用手机号授权自动绑定口径：
   - 软删除当前微信/支付宝临时档案。
   - 将当前登录身份绑定到查询命中的会员档案。
@@ -30,7 +30,7 @@
 
 - 路径、请求字段和成功响应字段不变。
 - 小程序老会员绑定页需要按 `CRM_LEGACY_MEMBER_NOT_FOUND` 展示“未查询到会员信息”或同义提示，不应当进入绑定成功态。
-- 小程序老会员绑定页需要按 `CRM_LEGACY_BIND_CURRENT_MEMBER` 展示“当前会员已绑定该手机号”或同义提示，不应当进入绑定成功态。
+- 小程序老会员绑定页需要按 `CRM_LEGACY_BIND_CURRENT_MEMBER` 展示“手机号一致,无需绑定”或同义提示，不应当进入绑定成功态。
 
 ## 验证
 
