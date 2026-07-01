@@ -30,6 +30,16 @@ public class PosMobileApiProperties {
      */
     private Duration tokenTtl = Duration.ofMinutes(30);
 
+    /**
+     * POS 餐饮券深大上报默认场所编码。
+     */
+    private String shendaLocationCode = "";
+
+    /**
+     * POS 餐饮券深大上报默认仓库编码。
+     */
+    private String shendaStorageCode = "";
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -60,5 +70,21 @@ public class PosMobileApiProperties {
 
     public void setTokenTtl(Duration tokenTtl) {
         this.tokenTtl = tokenTtl;
+    }
+
+    public String getShendaLocationCode() {
+        return shendaLocationCode;
+    }
+
+    public void setShendaLocationCode(String shendaLocationCode) {
+        this.shendaLocationCode = shendaLocationCode;
+    }
+
+    public String getShendaStorageCode() {
+        return shendaStorageCode;
+    }
+
+    public void setShendaStorageCode(String shendaStorageCode) {
+        this.shendaStorageCode = shendaStorageCode;
     }
 }

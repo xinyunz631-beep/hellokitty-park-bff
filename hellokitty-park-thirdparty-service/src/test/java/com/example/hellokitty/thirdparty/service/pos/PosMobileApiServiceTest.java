@@ -3,9 +3,12 @@ package com.example.hellokitty.thirdparty.service.pos;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -140,20 +143,78 @@ class PosMobileApiServiceTest {
         verify(orderRepository).saveReturn(anyString(), eq("CYPOS-1"), anyString(), eq("20300015905,1,1"), any());
     }
 
+    @Test
+    void confirmOrderShouldUploadSelectedDiningCouponApplicableProductToShenda() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("CYPOS-DINING-1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(diningCouponQuote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-DINING-1")));
+        when(promotionClient.confirm(any()))
+                .thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("billNum", "CYPOS-DINING-1");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
+        ShendaBillUploadRequest request = requestCaptor.getValue();
+        assertThat(request.billNo()).isEqualTo("CYPOS-DINING-1");
+        assertThat(request.locationCode()).isEqualTo("001");
+        assertThat(request.storageCode()).isEqualTo("001041");
+        assertThat(request.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("20100066527");
+            assertThat(goods.get("GoodsCount")).isEqualTo(1);
+            assertThat(goods.get("sellprice")).isEqualTo("50.00");
+            assertThat(goods.get("PaySum")).isEqualTo("50.00");
+        });
+        assertThat(request.payInfo()).singleElement().satisfies(pay -> {
+            assertThat(pay.get("PayTypeCode")).isEqualTo("25");
+            assertThat(pay.get("PaySum")).isEqualTo("50.00");
+        });
+    }
+
     private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
                                         PosMobileOrderRepository orderRepository,
                                         PosMemberClient memberClient,
                                         PosPromotionClient promotionClient) {
+        return service(sessionRepository, orderRepository, memberClient, promotionClient, mock(ShendaMobileApiClient.class));
+    }
+
+    private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
+                                        PosMobileOrderRepository orderRepository,
+                                        PosMemberClient memberClient,
+                                        PosPromotionClient promotionClient,
+                                        ShendaMobileApiClient shendaMobileApiClient) {
         PosMobileApiProperties properties = new PosMobileApiProperties();
         properties.setEnabled(true);
         properties.setUsername("system");
         properties.setPasswordSha256(PosMobileHash.sha256("choicelean"));
+        properties.setShendaStorageCode("001041");
         return new PosMobileApiService(
                 properties,
                 sessionRepository,
                 orderRepository,
                 memberClient,
                 promotionClient,
+                shendaMobileApiClient,
                 new PosMobileRequestMapper()
         );
     }
@@ -208,6 +269,40 @@ class PosMobileApiServiceTest {
                         "discountCode", "10580",
                         "discountName", "冰激凌促销",
                         "discountAmountCent", 5000L
+                ))
+        );
+    }
+
+    private Map<String, Object> diningCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-DINING-1",
+                "originalAmountCent", 10000L,
+                "discountAmountCent", 5000L,
+                "payableAmountCent", 5000L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemName", "餐饮兑换商品",
+                        "originalAmountCent", 10000L,
+                        "discountAmountCent", 5000L,
+                        "payableAmountCent", 5000L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "675M9FKD",
+                        "templateNo", "10580",
+                        "couponName", "餐饮兑换券",
+                        "sceneType", "DINING",
+                        "couponType", "gift",
+                        "targetScope", "ITEM",
+                        "targetIds", List.of("20100066527"),
+                        "discountAmountCent", 5000L,
+                        "available", true,
+                        "selected", true
+                )),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "10580",
+                        "discountName", "餐饮兑换券",
+                        "discountAmountCent", 5000L,
+                        "couponNo", "675M9FKD"
                 ))
         );
     }

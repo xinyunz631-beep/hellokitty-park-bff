@@ -22,6 +22,8 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -377,14 +379,46 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
                 record.getCouponName(),
                 record.getUserId(),
                 PromotionSceneType.valueOf(record.getSceneType()),
+                defaultText(record.getCouponType()),
                 value(record.getThresholdAmountCent()),
                 value(record.getDiscountAmountCent()),
                 record.getMutualGroupCode(),
+                defaultText(record.getTargetScope()),
+                readTargetIds(record.getTargetIdsJson()),
                 Boolean.TRUE.equals(record.getStackable()),
                 Boolean.TRUE.equals(record.getHolidayAvailable()),
                 record.getValidEndAt(),
                 CouponStatus.valueOf(record.getCouponStatus())
         );
+    }
+
+    private List<String> readTargetIds(String targetIdsJson) {
+        if (!StringUtils.hasText(targetIdsJson)) {
+            return List.of();
+        }
+        String text = targetIdsJson.trim();
+        if ("[]".equals(text) || "{}".equals(text)) {
+            return List.of();
+        }
+        if (text.startsWith("[") && text.endsWith("]")) {
+            text = text.substring(1, text.length() - 1);
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (String item : text.split(",")) {
+            String normalized = item.trim();
+            if (normalized.startsWith("\"") && normalized.endsWith("\"") && normalized.length() >= 2) {
+                normalized = normalized.substring(1, normalized.length() - 1);
+            }
+            normalized = normalized.replace("\\\"", "\"").trim();
+            if (StringUtils.hasText(normalized)) {
+                ids.add(normalized);
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    private String defaultText(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private long value(Long value) {

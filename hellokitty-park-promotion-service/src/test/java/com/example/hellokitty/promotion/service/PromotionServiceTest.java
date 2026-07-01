@@ -208,6 +208,64 @@ class PromotionServiceTest {
     }
 
     @Test
+    void quoteShouldExposeSelectedCouponTargetIds() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(new MemberCoupon(
+                "CP_DINING_TARGET",
+                "TPL_DINING_TARGET",
+                "餐饮兑换券",
+                "openid-1",
+                PromotionSceneType.DINING,
+                "gift",
+                0,
+                5000,
+                "COUPON_DINING",
+                "ITEM",
+                List.of("20100066527"),
+                false,
+                true,
+                OffsetDateTime.now().plusDays(1),
+                CouponStatus.AVAILABLE
+        ));
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.DINING,
+                "openid-1",
+                "NORMAL",
+                "POS",
+                List.of(new PromotionQuoteItem(
+                        "1",
+                        "20100066527",
+                        PromotionItemType.DISH,
+                        "餐饮兑换商品",
+                        null,
+                        null,
+                        5000,
+                        1,
+                        Map.of()
+                )),
+                0,
+                List.of("CP_DINING_TARGET"),
+                Map.of()
+        ));
+
+        assertThat(response.availableCoupons()).singleElement().satisfies(coupon -> {
+            assertThat(coupon.selected()).isTrue();
+            assertThat(coupon.couponType()).isEqualTo("gift");
+            assertThat(coupon.targetScope()).isEqualTo("ITEM");
+            assertThat(coupon.targetIds()).containsExactly("20100066527");
+        });
+    }
+
+    @Test
     void lockAndConfirmShouldMoveSnapshotToUsed() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
@@ -854,6 +912,7 @@ class PromotionServiceTest {
         private PromotionSceneType lastBackfillSceneType;
         private List<PromotionCouponAssetRecord> memberCoupons = List.of();
         private List<PromotionCouponTemplateRecord> claimableTemplates = List.of();
+        private List<MemberCoupon> coupons = List.of();
         private Map<LocalDate, PromotionHolidayInfo> holidays = Map.of();
         private List<PromotionCouponAssetRecord> usedCoupons = List.of();
         private List<String> lastRefundReturnedCouponNos = List.of();
@@ -886,7 +945,7 @@ class PromotionServiceTest {
                 boolean holidayMode,
                 List<String> targetIds
         ) {
-            return List.of();
+            return coupons;
         }
 
         @Override

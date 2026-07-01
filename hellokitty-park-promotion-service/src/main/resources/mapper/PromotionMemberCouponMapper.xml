@@ -10,9 +10,12 @@
         <result column="coupon_name" property="couponName"/>
         <result column="user_id" property="userId"/>
         <result column="scene_type" property="sceneType"/>
+        <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="target_scope" property="targetScope"/>
+        <result column="target_ids_json" property="targetIdsJson"/>
         <result column="stackable" property="stackable"/>
         <result column="holiday_available" property="holidayAvailable"/>
         <result column="valid_end_at" property="validEndAt"/>
@@ -112,9 +115,12 @@
             ct.template_name AS coupon_name,
             mc.user_id,
             mc.scene_type,
+            ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
             ct.mutual_group_code,
+            ct.target_scope,
+            COALESCE(ct.target_ids::text, '[]') AS target_ids_json,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
             CASE
