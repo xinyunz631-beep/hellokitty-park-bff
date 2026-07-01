@@ -718,7 +718,7 @@ public class UnifiedOrderService {
                     OffsetDateTime.now()
             );
         }
-        if (!"TICKET".equals(row.sceneType())) {
+        if (requiresShendaBill(row)) {
             completedPayload.put("shenda", refundShendaAfterPay(row, items, refundNo, refundAmount));
         }
         lifecycleMapper.updateRefund(
@@ -895,7 +895,7 @@ public class UnifiedOrderService {
         String refundStatus = refund.refundAmountCent() >= row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
         Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
         payload.put("pay", payRefund == null ? Map.of() : payRefund);
-        if (!"TICKET".equals(row.sceneType())) {
+        if (requiresShendaBill(row)) {
             payload.put("shenda", refundShendaAfterPay(row, items, refund.refundNo(), refund.refundAmountCent()));
         }
         lifecycleMapper.updateRefund(
@@ -2209,7 +2209,6 @@ public class UnifiedOrderService {
                 "order-service",
                 toJson(Map.of("fulfillmentType", "HOTEL_BOOKING"))
         );
-        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
     }
 
     private void createHotelPackageTicketOrderIfNeeded(
@@ -3090,6 +3089,10 @@ public class UnifiedOrderService {
             long refundAmountCent
     ) {
         return uploadShendaBillOrCompensate(row, items, "shenda.refundBill", refundNo, refundAmountCent, true);
+    }
+
+    private boolean requiresShendaBill(OrderLifecycleMapper.OrderRow row) {
+        return row != null && "MALL".equalsIgnoreCase(row.sceneType());
     }
 
     private Map<String, Object> uploadShendaBillOrFail(
