@@ -10,6 +10,9 @@ import com.example.hellokitty.bff.crm.BffCrmGrowthView;
 import com.example.hellokitty.bff.crm.BffCrmMemberProfileView;
 import com.example.hellokitty.bff.crm.BffCrmViews;
 import com.example.hellokitty.bff.mall.BffMallFavoriteService;
+import com.example.hellokitty.bff.miniprogram.MiniProgramIdentityClient;
+import com.example.hellokitty.bff.miniprogram.MiniProgramPhoneCredential;
+import com.example.hellokitty.bff.miniprogram.MiniProgramPhoneNumber;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
@@ -26,6 +29,7 @@ import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -63,11 +67,18 @@ public class BffCrmController {
 
     private final MemberClient memberClient;
     private final BffMallFavoriteService bffMallFavoriteService;
+    private final MiniProgramIdentityClient miniProgramIdentityClient;
     private final ObjectMapper objectMapper;
 
-    public BffCrmController(MemberClient memberClient, BffMallFavoriteService bffMallFavoriteService, ObjectMapper objectMapper) {
+    public BffCrmController(
+            MemberClient memberClient,
+            BffMallFavoriteService bffMallFavoriteService,
+            MiniProgramIdentityClient miniProgramIdentityClient,
+            ObjectMapper objectMapper
+    ) {
         this.memberClient = memberClient;
         this.bffMallFavoriteService = bffMallFavoriteService;
+        this.miniProgramIdentityClient = miniProgramIdentityClient;
         this.objectMapper = objectMapper;
     }
 
@@ -171,14 +182,23 @@ public class BffCrmController {
 
     @PostMapping("/legacy-bind")
     @RateLimited(resource = "bff-crm-legacy-bind")
-    @Operation(summary = "绑定老会员", description = "小程序老会员绑定页使用，按手机号绑定老会员档案。")
+    @Operation(summary = "绑定老会员", description = "小程序老会员绑定页使用，按微信手机号授权 code 服务端换取手机号并绑定老会员档案。")
     public ApiResponse<BffCrmLegacyMemberBindView> bindLegacyMember(
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CrmLegacyBindSubmitRequest request
     ) {
         log.info("bff.crm.legacy-bind platform={} appId={}", user.platform(), user.appId());
         try {
-            return mapLegacyBindResponse(memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), request.phone())));
+            MiniProgramPhoneNumber phoneNumber = miniProgramIdentityClient.getPhoneNumber(
+                    user.platform(),
+                    user.appId(),
+                    new MiniProgramPhoneCredential(request.code(), request.response(), request.encryptedData(), request.sign(), request.signType())
+            );
+            String profilePhone = phoneNumber == null ? null : phoneNumber.profilePhone();
+            if (!StringUtils.hasText(profilePhone)) {
+                throw new BizException("MINI_PROGRAM_PHONE_MISSING", "小程序手机号授权未返回可绑定手机号");
+            }
+            return mapLegacyBindResponse(memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), profilePhone)));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "CRM_LEGACY_BIND_UNAVAILABLE", "老会员绑定服务暂不可用");
         }
@@ -340,8 +360,16 @@ public class BffCrmController {
     }
 
     public record CrmLegacyBindSubmitRequest(
-            @NotBlank(message = "手机号不能为空")
-            String phone
+            @NotBlank(message = "手机号授权 code 不能为空")
+            String code,
+
+            String response,
+
+            String encryptedData,
+
+            String sign,
+
+            String signType
     ) {
     }
 }
