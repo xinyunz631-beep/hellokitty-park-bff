@@ -2,6 +2,8 @@ package com.example.hellokitty.bff.controller.mall;
 
 import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.mall.BffMallFavoriteService;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
@@ -13,6 +15,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -46,10 +49,12 @@ public class BffMallController {
 
     private final OrderClient orderClient;
     private final MenuClient menuClient;
+    private final BffMallFavoriteService bffMallFavoriteService;
 
-    public BffMallController(OrderClient orderClient, MenuClient menuClient) {
+    public BffMallController(OrderClient orderClient, MenuClient menuClient, BffMallFavoriteService bffMallFavoriteService) {
         this.orderClient = orderClient;
         this.menuClient = menuClient;
+        this.bffMallFavoriteService = bffMallFavoriteService;
     }
 
     @GetMapping("/home")
@@ -139,13 +144,18 @@ public class BffMallController {
     @GetMapping("/products/{spuId}")
     @Operation(summary = "查询商城商品详情", description = "仅允许读取后台已发布、在售且小程序可见的商品。")
     @RateLimited(resource = "bff-mall-product-detail")
-    public ApiResponse<Map<String, Object>> product(@PathVariable String spuId) {
+    public ApiResponse<Map<String, Object>> product(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String spuId
+    ) {
         log.info("bff.mall.product spuId={}", spuId);
         Map<String, Object> data = requireOk(orderClient.miniProgramMallProduct(spuId));
         if (!visibleProduct(data)) {
             throw new BizException("BFF_MALL_PRODUCT_NOT_AVAILABLE", "商城商品未发布、未在售或未开放小程序渠道");
         }
-        return ApiResponse.ok(copy(data));
+        Map<String, Object> result = copy(data);
+        result.put("favorited", bffMallFavoriteService.isFavorited(user, productIdentity(result, spuId)));
+        return ApiResponse.ok(result);
     }
 
     @GetMapping("/recommendations")
@@ -353,6 +363,10 @@ public class BffMallController {
 
     private boolean matchesProductIdentity(Map<String, Object> row, Set<String> ids) {
         return equalsAnySet(ids, row.get("spuId"), row.get("productCode"), row.get("id"));
+    }
+
+    private String productIdentity(Map<String, Object> row, String fallback) {
+        return firstText(text(row.get("spuId")), text(row.get("productCode")), text(row.get("id")), fallback);
     }
 
     private List<Map<String, Object>> sortProducts(List<Map<String, Object>> rows, String sort) {
