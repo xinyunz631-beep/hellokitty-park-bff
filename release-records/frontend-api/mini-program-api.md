@@ -423,7 +423,7 @@ X-Body-Sha256
 | `recordId` | 当前会员这次触发记录 ID |
 | `popupTitle` / `popupSubtitle` / `popupButtonText` / `popupImageUrl` | 弹窗展示文案和图片 |
 | `couponNos` | 本次实际发到会员名下的券号列表，顺序和 `giftItems[]` 对齐 |
-| `giftItems[]` | 固定 3 项展示礼品；每项返回 `couponTemplateId/couponName/imageUrl/amountText/thresholdText/validityText/couponNo` |
+| `giftItems[]` | 按新人礼配置项数返回展示礼品；每项返回 `couponTemplateId/couponName/displayName/templateName/imageUrl/amountText/thresholdText/validityText/couponNo`，其中 `couponName/displayName/templateName` 优先来自真实券模板，不再使用运营礼品名 `giftObjectName` |
 | `popupStatus` | `pending` 或 `shown` |
 
 ### `BffImageUploadResponse`

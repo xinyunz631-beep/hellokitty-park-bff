@@ -1286,9 +1286,10 @@ public class MarketingRuntimeRepository {
             Map<String, Object> item = new LinkedHashMap<>(giftItems.get(index));
             String couponTemplateId = firstText(text(item.get("giftObjectId")), text(item.get("couponTemplateId")));
             Map<String, Object> templatePayload = cachedRecordPayload(templateCache, RecordType.COUPON_TEMPLATE, couponTemplateId);
+            String templateTitle = firstText(title(RecordType.COUPON_TEMPLATE, templatePayload), text(templatePayload.get("couponCode")), couponTemplateId);
             Map<String, Object> issueItemPayload = new LinkedHashMap<>(item);
             issueItemPayload.put("couponTemplateId", couponTemplateId);
-            issueItemPayload.put("couponTemplateName", firstText(text(item.get("giftObjectName")), title(RecordType.COUPON_TEMPLATE, templatePayload), couponTemplateId));
+            issueItemPayload.put("couponTemplateName", firstText(templateTitle, text(item.get("giftObjectName")), couponTemplateId));
             issueItemPayload.put("batchId", firstText(text(item.get("batchId")), text(templatePayload.get("batchId")), "batch_default"));
             issueItemPayload.put("activityId", activityRow.recordId());
             issueItemPayload.put("activityName", firstText(text(activityPayload.get("activityName")), activityRow.recordId()));
@@ -1488,7 +1489,7 @@ public class MarketingRuntimeRepository {
         view.put("popupImageUrl", firstText(text(payload.get("popupImageUrl")), text(activityPayload.get("popupImageUrl"))));
         view.put("couponNos", couponNoList(row.couponNos()));
         view.put("packageNo", row.packageNo());
-        view.put("giftItems", payload.get("giftItems") instanceof List<?> ? payload.get("giftItems") : decorateNewUserGiftItems(activityPayload, couponNoList(row.couponNos())));
+        view.put("giftItems", decorateNewUserGiftItems(activityPayload, couponNoList(row.couponNos())));
         view.put("issuedAt", firstText(text(payload.get("issuedAt")), formatTime(row.createdAt())));
         view.put("popupStatus", firstText(row.popupStatus(), "pending"));
         return sanitizeMarketingResponse(view);
@@ -1497,10 +1498,28 @@ public class MarketingRuntimeRepository {
     private List<Map<String, Object>> decorateNewUserGiftItems(Map<String, Object> activityPayload, List<String> couponNos) {
         List<Map<String, Object>> items = newUserGiftGiftItems(activityPayload);
         List<Map<String, Object>> decorated = new ArrayList<>();
+        Map<String, Map<String, Object>> templateCache = new HashMap<>();
         for (int index = 0; index < items.size(); index++) {
             Map<String, Object> item = new LinkedHashMap<>(items.get(index));
-            item.put("couponTemplateId", firstText(text(item.get("giftObjectId")), text(item.get("couponTemplateId"))));
-            item.put("couponName", firstText(text(item.get("giftObjectName")), text(item.get("couponName"))));
+            String couponTemplateId = firstText(text(item.get("giftObjectId")), text(item.get("couponTemplateId")));
+            Map<String, Object> templatePayload = cachedRecordPayload(templateCache, RecordType.COUPON_TEMPLATE, couponTemplateId);
+            String templateTitle = firstText(title(RecordType.COUPON_TEMPLATE, templatePayload), text(templatePayload.get("couponCode")), couponTemplateId);
+            String giftObjectName = text(item.get("giftObjectName"));
+            String configuredCouponName = text(item.get("couponName"));
+            String couponName = firstText(
+                    sameText(configuredCouponName, giftObjectName) ? null : configuredCouponName,
+                    text(item.get("templateName")),
+                    templateTitle,
+                    giftObjectName
+            );
+            String amountText = firstText(text(item.get("amountText")), "");
+            item.put("couponTemplateId", couponTemplateId);
+            item.put("couponName", couponName);
+            item.put("displayName", firstText(text(item.get("displayName")), couponName));
+            item.put("templateName", firstText(text(item.get("templateName")), templateTitle));
+            if (sameText(amountText, giftObjectName) || sameText(amountText, configuredCouponName)) {
+                item.put("amountText", buildCouponAmountText(templatePayload));
+            }
             item.put("imageUrl", firstText(text(item.get("giftImageUrl")), text(item.get("imageUrl"))));
             item.put("couponNo", index < couponNos.size() ? couponNos.get(index) : null);
             decorated.add(sanitizeMarketingResponse(item));
@@ -4602,6 +4621,12 @@ public class MarketingRuntimeRepository {
             }
         }
         return "";
+    }
+
+    private boolean sameText(String left, String right) {
+        String normalizedLeft = trimToNull(left);
+        String normalizedRight = trimToNull(right);
+        return normalizedLeft != null && normalizedLeft.equals(normalizedRight);
     }
 
     private String firstNonBlank(String... values) {
