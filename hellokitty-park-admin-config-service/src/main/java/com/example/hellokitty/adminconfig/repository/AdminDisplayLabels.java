@@ -55,6 +55,12 @@ final class AdminDisplayLabels {
             case "exportType", "importType", "adjustmentType", "cardType" -> objectType(value);
             case "transactionType", "type" -> operationType(value);
             case "couponType", "packageType", "giftType" -> couponType(value);
+            case "memberType" -> memberType(value);
+            case "platform" -> memberPlatform(value);
+            case "gender" -> memberGender(value);
+            case "sourceChannel" -> memberSourceChannel(value);
+            case "memberTag" -> memberTag(value);
+            case "memberProfileStatus" -> memberProfileStatus(value);
             case "source", "issueSource", "sourceType" -> source(value);
             case "channel", "payMethod", "relateChannel" -> channel(value);
             case "operationType", "eventType" -> operationType(value);
@@ -335,6 +341,72 @@ final class AdminDisplayLabels {
             case "exchange" -> "兑换券";
             case "ticket" -> "门票券";
             case "gift" -> "礼品券";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberType(String value) {
+        return switch (key(value)) {
+            case "visitor" -> "普通游客";
+            case "member" -> "会员";
+            case "paidmember" -> "付费会员";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberPlatform(String value) {
+        return switch (key(value)) {
+            case "wechat", "weixin" -> "微信";
+            case "wechatminiprogram", "miniprogram" -> "微信小程序";
+            case "h5" -> "H5";
+            case "offline" -> "线下";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberGender(String value) {
+        return switch (key(value)) {
+            case "male", "m" -> "男";
+            case "female", "f" -> "女";
+            case "unknown" -> "未知";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberSourceChannel(String value) {
+        return switch (key(value)) {
+            case "miniprogram" -> "小程序";
+            case "admin" -> "管理端";
+            case "wechat", "weixin" -> "微信生态";
+            case "ota" -> "OTA 渠道";
+            case "offline" -> "线下场景";
+            case "offlinemanual", "manual" -> "线下手工补录";
+            case "import", "groupimport" -> "批量导入";
+            case "legacyimport" -> "老会员导入";
+            case "corporate" -> "企业客户";
+            case "merchantservice" -> "商户服务";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberTag(String value) {
+        return switch (key(value)) {
+            case "legacyimport" -> "老会员导入";
+            case "groupimport" -> "批量导入";
+            case "offlinemanual" -> "线下手工补录";
+            case "miniprogram" -> "小程序";
+            case "wechat", "weixin" -> "微信生态";
+            case "corporate" -> "企业客户";
+            case "merchantservice" -> "商户服务";
+            default -> fallback(value);
+        };
+    }
+
+    static String memberProfileStatus(String value) {
+        return switch (key(value)) {
+            case "active", "enabled", "normal" -> "正常";
+            case "silent" -> "沉默";
+            case "disabled", "disable", "inactive" -> "停用";
             default -> fallback(value);
         };
     }
