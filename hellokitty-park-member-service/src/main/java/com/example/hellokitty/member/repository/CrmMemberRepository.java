@@ -715,20 +715,20 @@ public class CrmMemberRepository {
 
     public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
         String phone = normalizeText(request.phone(), "phone");
-        CrmMemberProfileView legacyProfile = loadProfileByPhone(DEFAULT_PHONE_COUNTRY_CODE, phone)
-                .filter(this::isLegacyImportProfile)
-                .orElseThrow(() -> new BizException("CRM_LEGACY_MEMBER_NOT_FOUND", "未查询到老会员信息"));
+        CrmMemberProfileView targetProfile = loadProfileByPhone(DEFAULT_PHONE_COUNTRY_CODE, phone)
+                .orElseThrow(() -> new BizException("CRM_LEGACY_MEMBER_NOT_FOUND", "未查询到会员信息"));
         CrmMemberProfileView current = findOrCreateProfile(request.identity());
-        CrmMemberProfileView profile = current.memberNo().equals(legacyProfile.memberNo())
-                ? legacyProfile
-                : autoBindLegacyProfile(
-                        request.identity(),
-                        new CrmMemberProfileUpdateRequest(null, null, phone, null, null, null, null, null, null, null),
-                        current,
-                        legacyProfile,
-                        phone
-                );
-        String legacyMemberNo = resolveLegacyMemberNo(legacyProfile);
+        if (current.memberNo().equals(targetProfile.memberNo())) {
+            throw new BizException("CRM_LEGACY_BIND_CURRENT_MEMBER", "当前会员已绑定该手机号");
+        }
+        CrmMemberProfileView profile = autoBindLegacyProfile(
+                request.identity(),
+                new CrmMemberProfileUpdateRequest(null, null, phone, null, null, null, null, null, null, null),
+                current,
+                targetProfile,
+                phone
+        );
+        String legacyMemberNo = resolveLegacyMemberNo(targetProfile);
         return new CrmLegacyMemberBindView(
                 profile.memberNo(),
                 legacyMemberNo,
