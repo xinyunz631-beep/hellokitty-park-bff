@@ -1640,6 +1640,121 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldRefundMixedTicketOrderWhenZhiyoubaoFailsAfterLocalFulfillment() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 1, 19, 45, 53, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT2026070119454670285222J",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "ob7513fb5vN_2SF-bngc9tYyuG7Y",
+                "TICKET",
+                "PAYING",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L1",
+                132100L,
+                0L,
+                100L,
+                0L,
+                132000L,
+                "QUOTE20260701194546",
+                "PROMO20260701194546",
+                "[\"CP3MWGQRRAPPGYG4RQJQR8UM\"]",
+                "PAY20260701194546cf7bc70a4476",
+                "LOCKED",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
+                paidAt.minusSeconds(1),
+                paidAt.minusSeconds(8),
+                paidAt.minusSeconds(1)
+        );
+        OrderLifecycleMapper.OrderItemRow localFastPass = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "TICKET_FAST_PASS_SIGHTSEEING_TRAIN",
+                "TICKET",
+                "欢乐漂流快速通",
+                "fastPass",
+                "brand",
+                4800L,
+                1,
+                4800L,
+                "{\"visitDate\":\"2026-07-03\",\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.OrderItemRow zhiyoubaoTicket = new OrderLifecycleMapper.OrderItemRow(
+                "2",
+                "11156",
+                "TICKET",
+                "【夏日特辑】暑期夜公园畅玩",
+                "ticket",
+                "brand",
+                9900L,
+                1,
+                9900L,
+                "{\"visitDate\":\"2026-07-03\",\"productType\":\"night\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT2026070119454670285222J")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                eq("TKT2026070119454670285222J"),
+                eq("PAY20260701194546cf7bc70a4476"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT2026070119454670285222J"))
+                .thenReturn(List.of(localFastPass, zhiyoubaoTicket));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of()));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR2026070119455558cbee65e25b",
+                "refundStatus", "PROCESSING"
+        )));
+        when(payClient.queryRefund(any(String.class))).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR2026070119455558cbee65e25b",
+                "refundStatus", "SUCCESS"
+        )));
+        when(thirdPartyService.sendZhiyoubaoCode(any()))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "sendCode",
+                        "6",
+                        "无销售码价格或价格已禁用",
+                        "",
+                        Map.of("code", "6", "description", "无销售码价格或价格已禁用")
+                ));
+        when(lifecycleMapper.findFulfillments("TKT2026070119454670285222J", "TICKET", null))
+                .thenReturn(List.of());
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260701194546cf7bc70a4476",
+                "TKT2026070119454670285222J",
+                "WECHAT",
+                "4200003126202607013352081015",
+                132000L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(payClient).queryRefund(any(String.class));
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT2026070119454670285222J"),
+                eq(List.of("PAID", "FULFILLING", "WAIT_USE")),
+                eq("REFUNDED"),
+                eq("FAILED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
+        verify(promotionClient).refundReturnCoupons(any());
+    }
+
+    @Test
     void refundShouldRejectHotelPackageChildTicketOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
