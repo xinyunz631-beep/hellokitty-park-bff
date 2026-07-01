@@ -3,6 +3,7 @@ package com.example.hellokitty.xxljob.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * 深大商城/酒店库存同步配置。
@@ -21,6 +22,14 @@ public class ShendaMallInventorySyncProperties {
     private String locationCode = "";
 
     private int goodsCodeLimit = 500;
+
+    private List<String> mallGoodsTypeCodes = List.of("10702");
+
+    private List<String> diningGoodsTypeCodes = List.of();
+
+    private List<String> mallLocationCodes = List.of("001", "001045");
+
+    private List<String> diningLocationCodes = List.of("002");
 
     private Duration connectTimeout = Duration.ofSeconds(3);
 
@@ -72,6 +81,38 @@ public class ShendaMallInventorySyncProperties {
 
     public void setGoodsCodeLimit(int goodsCodeLimit) {
         this.goodsCodeLimit = goodsCodeLimit;
+    }
+
+    public List<String> getMallGoodsTypeCodes() {
+        return mallGoodsTypeCodes;
+    }
+
+    public void setMallGoodsTypeCodes(List<String> mallGoodsTypeCodes) {
+        this.mallGoodsTypeCodes = mallGoodsTypeCodes;
+    }
+
+    public List<String> getDiningGoodsTypeCodes() {
+        return diningGoodsTypeCodes;
+    }
+
+    public void setDiningGoodsTypeCodes(List<String> diningGoodsTypeCodes) {
+        this.diningGoodsTypeCodes = diningGoodsTypeCodes;
+    }
+
+    public List<String> getMallLocationCodes() {
+        return mallLocationCodes;
+    }
+
+    public void setMallLocationCodes(List<String> mallLocationCodes) {
+        this.mallLocationCodes = mallLocationCodes;
+    }
+
+    public List<String> getDiningLocationCodes() {
+        return diningLocationCodes;
+    }
+
+    public void setDiningLocationCodes(List<String> diningLocationCodes) {
+        this.diningLocationCodes = diningLocationCodes;
     }
 
     public Duration getConnectTimeout() {

@@ -12,10 +12,13 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,10 @@ public class ShendaMallInventorySyncService {
     private static final String STORAGE_COUNT_METHOD = "getStorageCountInfo";
 
     private static final String DISABLED_METHOD = "disabled";
+
+    private static final String BUSINESS_SCENE_MALL = "MALL";
+
+    private static final String BUSINESS_SCENE_DINING = "DINING";
 
     private static final Set<String> GOODS_CODE_METHODS = Set.of(
             "getJxcGoodsInfoByGoodsCode",
@@ -96,12 +103,14 @@ public class ShendaMallInventorySyncService {
         int updatedCount = 0;
         int skippedCount = 0;
         for (ShendaMallInventoryItem item : items) {
-            if (!matchesLocalItem(item)) {
+            if (!ensureLocalMallItem(methodName, item)) {
                 skippedCount++;
                 continue;
             }
             matchedCount++;
-            updatedCount += updateStockIfChanged(item);
+            if (item.stockPresent()) {
+                updatedCount += updateStockIfChanged(item);
+            }
         }
         return new SyncStats(
                 items.size(),
@@ -178,7 +187,7 @@ public class ShendaMallInventorySyncService {
                         methodName,
                         client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, goodsCode))
                 );
-                items.addAll(extractMallItems(fields));
+                items.addAll(extractMallItems(fields, methodName, locationCode));
             }
             return items;
         }
@@ -186,7 +195,7 @@ public class ShendaMallInventorySyncService {
                 methodName,
                 client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, ""))
         );
-        return extractMallItems(fields);
+        return extractMallItems(fields, methodName, locationCode);
     }
 
     private boolean matchesLocalItem(ShendaMallInventoryItem item) {
@@ -215,11 +224,49 @@ public class ShendaMallInventorySyncService {
         return count > 0;
     }
 
-    private List<ShendaMallInventoryItem> extractMallItems(Map<String, Object> fields) {
+    private boolean ensureLocalMallItem(String methodName, ShendaMallInventoryItem item) {
+        String productCode = text(item.productCode());
+        if (!StringUtils.hasText(productCode)) {
+            return false;
+        }
+        if (StringUtils.hasText(item.businessScene()) && StringUtils.hasText(item.goodsName())) {
+            mapper.upsertShendaGoodsMaster(
+                    productCode,
+                    text(item.goodsName()),
+                    text(item.goodsType()),
+                    text(item.externalFid()),
+                    text(item.model()),
+                    item.sellPriceCent(),
+                    text(item.brandName()),
+                    text(item.businessScene()),
+                    text(methodName),
+                    text(item.rawPayload())
+            );
+        }
+        if (!matchesLocalItem(item)) {
+            mapper.upsertMallProductFromShendaMaster(productCode, item.stock(), item.stockPresent());
+            mapper.upsertMallSkuFromShendaMaster(productCode, item.stock(), item.stockPresent());
+            mapper.upsertMallInventoryFromShendaMaster(productCode, item.stock(), item.stockPresent());
+        }
+        return matchesLocalItem(item);
+    }
+
+    private List<ShendaMallInventoryItem> extractMallItems(
+            Map<String, Object> fields,
+            String methodName,
+            String locationCode
+    ) {
         Object payload = firstValue(fields, "DATA", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
         List<Map<String, Object>> rows = normalizeRows(payload);
         List<ShendaMallInventoryItem> items = new ArrayList<>();
         for (Map<String, Object> row : rows) {
+            String productCode = text(firstValue(row, "productCode", "goodsCode", "GOODSCODE", "itemCode", "barcode"));
+            String goodsName = text(firstValue(row, "goodsName", "GOODSNAME", "productName", "name", "title"));
+            String goodsType = text(firstValue(row, "goodsType", "GOODSTYPE", "typeCode", "TYPECODE"));
+            String externalFid = text(firstValue(row, "externalFid", "fid", "FID"));
+            String model = text(firstValue(row, "model", "MODEL", "spec", "specification"));
+            String brandName = text(firstValue(row, "brandName", "brand", "BRAND"));
+            String businessScene = resolveBusinessScene(row, locationClassifyingMethod(methodName) ? locationCode : "", goodsType);
             Object stockValue = firstValue(
                     row,
                     "stock",
@@ -231,21 +278,39 @@ public class ShendaMallInventorySyncService {
                     "leftCount",
                     "LEFTCOUNT"
             );
-            if (stockValue == null) {
+            boolean stockPresent = stockValue != null;
+            if (!stockPresent
+                    && !StringUtils.hasText(goodsName)
+                    && !StringUtils.hasText(goodsType)
+                    && !StringUtils.hasText(externalFid)) {
                 continue;
             }
-            int stock = nonNegativeInt(stockValue);
+            if (StringUtils.hasText(goodsName) && !StringUtils.hasText(businessScene)) {
+                log.debug("shenda.inventory.sync.skip.unsupported-goods methodName={} productCode={} goodsType={}",
+                        methodName, productCode, goodsType);
+                continue;
+            }
+            int stock = stockPresent ? nonNegativeInt(stockValue) : 0;
             items.add(new ShendaMallInventoryItem(
                     text(firstValue(row, "inventoryId", "inventory_id", "storeSkuId")),
                     text(firstValue(row, "spuId", "spu_id", "productId", "goodsId")),
                     text(firstValue(row, "skuId", "sku_id", "skuCode", "skuNo")),
-                    text(firstValue(row, "productCode", "goodsCode", "GOODSCODE", "itemCode", "barcode")),
+                    productCode,
                     text(firstValue(row, "barcode", "barCode", "goodsBarcode", "BARCODE")),
+                    goodsName,
+                    goodsType,
+                    externalFid,
+                    model,
+                    amountCent(firstValue(row, "sellPrice", "SELLPRICE", "price", "PRICE")),
+                    brandName,
+                    businessScene,
+                    writeJson(row),
                     "",
                     "",
                     "",
                     "",
-                    stock
+                    stock,
+                    stockPresent
             ));
         }
         return items;
@@ -277,6 +342,14 @@ public class ShendaMallInventorySyncService {
                     "",
                     "",
                     "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    0,
+                    "",
+                    "",
+                    "",
                     firstNonBlank(
                             text(firstValue(row, "hotelId", "hotel_id", "hotelCode", "hotelNo")),
                             inventoryPart(inventoryParts, 0)
@@ -293,10 +366,87 @@ public class ShendaMallInventorySyncService {
                             text(firstValue(row, "inventoryDate", "inventory_date", "date", "bizDate", "roomDate", "KCRQ", "kcrq")),
                             inventoryPart(inventoryParts, 3)
                     ),
-                    availableStock
+                    availableStock,
+                    true
             ));
         }
         return items;
+    }
+
+    private String resolveBusinessScene(Map<String, Object> row, String fallbackLocationCode, String goodsType) {
+        String explicitScene = text(firstValue(
+                row,
+                "businessScene",
+                "business_scene",
+                "scene",
+                "SCENE",
+                "category",
+                "CATEGORY"
+        ));
+        String mappedScene = mapBusinessScene(explicitScene);
+        if (StringUtils.hasText(mappedScene)) {
+            return mappedScene;
+        }
+        String rowLocationCode = firstNonBlank(
+                text(firstValue(row, "locationCode", "LOCATIONCODE", "v_sLocationCode")),
+                fallbackLocationCode
+        );
+        if (normalizedSet(properties.getDiningLocationCodes()).contains(rowLocationCode)) {
+            return BUSINESS_SCENE_DINING;
+        }
+        if (normalizedSet(properties.getMallLocationCodes()).contains(rowLocationCode)) {
+            return BUSINESS_SCENE_MALL;
+        }
+        String normalizedGoodsType = text(goodsType);
+        if (normalizedSet(properties.getDiningGoodsTypeCodes()).contains(normalizedGoodsType)) {
+            return BUSINESS_SCENE_DINING;
+        }
+        if (normalizedSet(properties.getMallGoodsTypeCodes()).contains(normalizedGoodsType)) {
+            return BUSINESS_SCENE_MALL;
+        }
+        return "";
+    }
+
+    private boolean locationClassifyingMethod(String methodName) {
+        return "getLocationGoodsInfo".equals(methodName)
+                || "getLocationGoodsSellPrice".equals(methodName)
+                || "getAllGoodsSellPrice".equals(methodName);
+    }
+
+    private String mapBusinessScene(String value) {
+        String text = text(value);
+        if (!StringUtils.hasText(text)) {
+            return "";
+        }
+        if ("DINING".equalsIgnoreCase(text)
+                || "restaurant".equalsIgnoreCase(text)
+                || "catering".equalsIgnoreCase(text)
+                || text.contains("餐饮")) {
+            return BUSINESS_SCENE_DINING;
+        }
+        if ("MALL".equalsIgnoreCase(text) || "mall".equalsIgnoreCase(text) || text.contains("商城") || text.contains("商品")) {
+            return BUSINESS_SCENE_MALL;
+        }
+        return "";
+    }
+
+    private Set<String> normalizedSet(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> result = new HashSet<>();
+        for (String value : values) {
+            if (!StringUtils.hasText(value)) {
+                continue;
+            }
+            for (String token : value.split(",")) {
+                String text = text(token);
+                if (StringUtils.hasText(text)) {
+                    result.add(text);
+                }
+            }
+        }
+        return result;
     }
 
     private List<Map<String, Object>> normalizeRows(Object payload) {
@@ -412,6 +562,29 @@ public class ShendaMallInventorySyncService {
             return Math.max(0, Integer.parseInt(String.valueOf(value).trim()));
         } catch (NumberFormatException exception) {
             return 0;
+        }
+    }
+
+    private long amountCent(Object value) {
+        String raw = text(value);
+        if (!StringUtils.hasText(raw)) {
+            return 0;
+        }
+        try {
+            return new BigDecimal(raw)
+                    .movePointRight(2)
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValue();
+        } catch (NumberFormatException exception) {
+            return 0;
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value == null ? Map.of() : value);
+        } catch (JacksonException exception) {
+            throw new BizException("XXL_SHENDA_INVENTORY_PARSE_FAILED", "深大商品原始数据序列化失败");
         }
     }
 
