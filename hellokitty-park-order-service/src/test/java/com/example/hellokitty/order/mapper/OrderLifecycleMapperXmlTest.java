@@ -34,4 +34,18 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
         }
     }
+
+    @Test
+    void statusSnapshotAuxiliaryQueriesShouldBeMapped() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("<resultMap id=\"AuxiliaryStatusRowMap\"");
+            assertThat(xml).contains("<arg column=\"status\" javaType=\"java.lang.String\"/>");
+            assertThat(xml).contains("<select id=\"findLatestAftersaleStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+            assertThat(xml).contains("<select id=\"findLatestLogisticsStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+            assertThat(xml).contains("<select id=\"findLatestReviewStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+        }
+    }
 }
