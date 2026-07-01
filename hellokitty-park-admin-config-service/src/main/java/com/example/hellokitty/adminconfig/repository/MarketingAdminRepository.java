@@ -87,6 +87,8 @@ public class MarketingAdminRepository {
 
     private static final String NEW_USER_GIFT_FIELD_INVALID_CODE = "ADMIN_NEW_USER_GIFT_FIELD_INVALID";
 
+    private static final int NEW_USER_GIFT_REQUIRED_ITEM_COUNT = 5;
+
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -2418,14 +2420,14 @@ public class MarketingAdminRepository {
             payload.remove("couponPackageName");
         }
         Object rawGiftItems = payload.get("giftItems");
-        if (!(rawGiftItems instanceof List<?> giftItems) || giftItems.size() != 3) {
-            throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置三张券");
+        if (!(rawGiftItems instanceof List<?> giftItems) || giftItems.size() != NEW_USER_GIFT_REQUIRED_ITEM_COUNT) {
+            throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置五张券");
         }
         Map<String, Map<String, Object>> templateCache = new HashMap<>();
         List<Map<String, Object>> sanitizedItems = new ArrayList<>();
         for (Object rawGiftItem : giftItems) {
             if (!(rawGiftItem instanceof Map<?, ?> map)) {
-                throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置三张券");
+                throw new BizException("ADMIN_NEW_USER_GIFT_ITEMS_INVALID", "新人礼必须刚好配置五张券");
             }
             Map<String, Object> item = new LinkedHashMap<>(stringMap(map));
             String couponTemplateId = requireFieldText(item, "giftObjectId", NEW_USER_GIFT_FIELD_REQUIRED_CODE);
