@@ -172,6 +172,8 @@ class ShendaMallInventorySyncServiceTest {
 
         when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
                 .thenReturn(storageCountResponse("20100066527", 7));
+        when(client.callMethod("getJxcGoodsInfoByGoodsCode", Map.of("v_sGoodsCode", "20100066527")))
+                .thenReturn(goodsInfoResponse("20100066527", "库存同步补录商品", "10701", "28.50"));
         when(mapper.countMatchingLocalItem("", "", "20100066527", "")).thenReturn(0, 1);
         when(mapper.updateInventoryRecord("", "", "", "20100066527", "", 7)).thenReturn(1);
 
@@ -180,6 +182,19 @@ class ShendaMallInventorySyncServiceTest {
         assertThat(result.mallFetchedCount()).isEqualTo(1);
         assertThat(result.mallMatchedCount()).isEqualTo(1);
         assertThat(result.mallUpdatedCount()).isEqualTo(1);
+        verify(client).callMethod("getJxcGoodsInfoByGoodsCode", Map.of("v_sGoodsCode", "20100066527"));
+        verify(mapper).upsertShendaGoodsMaster(
+                eq("20100066527"),
+                eq("库存同步补录商品"),
+                eq("10701"),
+                eq("291048"),
+                eq(""),
+                eq(2850L),
+                eq(""),
+                eq("MALL"),
+                eq("getJxcGoodsInfoByGoodsCode"),
+                anyString()
+        );
         verify(mapper).upsertMallProductFromShendaMaster("20100066527", 7, true);
         verify(mapper).upsertMallSkuFromShendaMaster("20100066527", 7, true);
         verify(mapper).upsertMallInventoryFromShendaMaster("20100066527", 7, true);

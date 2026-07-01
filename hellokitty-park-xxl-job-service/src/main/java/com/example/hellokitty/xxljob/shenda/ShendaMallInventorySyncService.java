@@ -41,6 +41,8 @@ public class ShendaMallInventorySyncService {
 
     private static final String STORAGE_COUNT_METHOD = "getStorageCountInfo";
 
+    private static final String GOODS_DETAIL_METHOD = "getJxcGoodsInfoByGoodsCode";
+
     private static final String DISABLED_METHOD = "disabled";
 
     private static final String BUSINESS_SCENE_MALL = "MALL";
@@ -48,7 +50,7 @@ public class ShendaMallInventorySyncService {
     private static final String BUSINESS_SCENE_DINING = "DINING";
 
     private static final Set<String> GOODS_CODE_METHODS = Set.of(
-            "getJxcGoodsInfoByGoodsCode",
+            GOODS_DETAIL_METHOD,
             "getLocationGoodsSellPrice",
             "getAllGoodsSellPrice"
     );
@@ -230,20 +232,13 @@ public class ShendaMallInventorySyncService {
             return false;
         }
         if (StringUtils.hasText(item.businessScene()) && StringUtils.hasText(item.goodsName())) {
-            mapper.upsertShendaGoodsMaster(
-                    productCode,
-                    text(item.goodsName()),
-                    text(item.goodsType()),
-                    text(item.externalFid()),
-                    text(item.model()),
-                    item.sellPriceCent(),
-                    text(item.brandName()),
-                    text(item.businessScene()),
-                    text(methodName),
-                    text(item.rawPayload())
-            );
+            upsertGoodsMaster(methodName, item);
         }
-        if (!matchesLocalItem(item)) {
+        boolean localExists = matchesLocalItem(item);
+        if (!localExists && STORAGE_COUNT_METHOD.equals(methodName)) {
+            hydrateMallGoodsMasterByCode(productCode);
+        }
+        if (!localExists) {
             mapper.upsertMallProductFromShendaMaster(productCode, item.stock(), item.stockPresent());
             mapper.upsertMallSkuFromShendaMaster(productCode, item.stock(), item.stockPresent());
             mapper.upsertMallInventoryFromShendaMaster(productCode, item.stock(), item.stockPresent());
@@ -251,10 +246,52 @@ public class ShendaMallInventorySyncService {
         return matchesLocalItem(item);
     }
 
+    private void hydrateMallGoodsMasterByCode(String productCode) {
+        try {
+            Map<String, Object> fields = successfulFields(
+                    GOODS_DETAIL_METHOD,
+                    client.callMethod(GOODS_DETAIL_METHOD, mallMethodParams(GOODS_DETAIL_METHOD, "", "", productCode))
+            );
+            for (ShendaMallInventoryItem detail : extractMallItems(fields, GOODS_DETAIL_METHOD, "", BUSINESS_SCENE_MALL)) {
+                if (productCode.equals(text(detail.productCode()))
+                        && StringUtils.hasText(detail.goodsName())
+                        && StringUtils.hasText(detail.businessScene())) {
+                    upsertGoodsMaster(GOODS_DETAIL_METHOD, detail);
+                }
+            }
+        } catch (RuntimeException exception) {
+            log.warn("shenda.inventory.sync.detail-load-failed productCode={}", productCode, exception);
+        }
+    }
+
+    private void upsertGoodsMaster(String methodName, ShendaMallInventoryItem item) {
+        mapper.upsertShendaGoodsMaster(
+                text(item.productCode()),
+                text(item.goodsName()),
+                text(item.goodsType()),
+                text(item.externalFid()),
+                text(item.model()),
+                item.sellPriceCent(),
+                text(item.brandName()),
+                text(item.businessScene()),
+                text(methodName),
+                text(item.rawPayload())
+        );
+    }
+
     private List<ShendaMallInventoryItem> extractMallItems(
             Map<String, Object> fields,
             String methodName,
             String locationCode
+    ) {
+        return extractMallItems(fields, methodName, locationCode, "");
+    }
+
+    private List<ShendaMallInventoryItem> extractMallItems(
+            Map<String, Object> fields,
+            String methodName,
+            String locationCode,
+            String forcedBusinessScene
     ) {
         Object payload = firstValue(fields, "DATA", "data", "rows", "list", "items", "OUTPARAMS", "outParams");
         List<Map<String, Object>> rows = normalizeRows(payload);
@@ -266,7 +303,10 @@ public class ShendaMallInventorySyncService {
             String externalFid = text(firstValue(row, "externalFid", "fid", "FID"));
             String model = text(firstValue(row, "model", "MODEL", "spec", "specification"));
             String brandName = text(firstValue(row, "brandName", "brand", "BRAND"));
-            String businessScene = resolveBusinessScene(row, locationClassifyingMethod(methodName) ? locationCode : "", goodsType);
+            String businessScene = firstNonBlank(
+                    forcedBusinessScene,
+                    resolveBusinessScene(row, locationClassifyingMethod(methodName) ? locationCode : "", goodsType)
+            );
             Object stockValue = firstValue(
                     row,
                     "stock",
