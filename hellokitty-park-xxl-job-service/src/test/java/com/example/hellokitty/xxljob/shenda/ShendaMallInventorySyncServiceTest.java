@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -66,6 +68,124 @@ class ShendaMallInventorySyncServiceTest {
         verify(client, never()).callMethod(eq("HOTEL_ROOM_STOCK_QUERY"), eq(Map.of()));
     }
 
+    @Test
+    void syncMallShouldInsertMallGoodsMasterAndLocalProduct() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("getJxcGoodsInfo");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getJxcGoodsInfo", Map.of()))
+                .thenReturn(goodsInfoResponse("20100066527", "Hello Kitty 发箍", "10702", "50.00"));
+        when(mapper.countMatchingLocalItem("", "", "20100066527", "")).thenReturn(0, 1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isEqualTo(1);
+        assertThat(result.mallMatchedCount()).isEqualTo(1);
+        assertThat(result.mallUpdatedCount()).isZero();
+        assertThat(result.mallSkippedCount()).isZero();
+        verify(mapper).upsertShendaGoodsMaster(
+                eq("20100066527"),
+                eq("Hello Kitty 发箍"),
+                eq("10702"),
+                eq("291048"),
+                eq(""),
+                eq(5000L),
+                eq(""),
+                eq("MALL"),
+                eq("getJxcGoodsInfo"),
+                anyString()
+        );
+        verify(mapper).upsertMallProductFromShendaMaster("20100066527", 0, false);
+        verify(mapper).upsertMallSkuFromShendaMaster("20100066527", 0, false);
+        verify(mapper).upsertMallInventoryFromShendaMaster("20100066527", 0, false);
+        verify(mapper, never()).updateInventoryRecord(anyString(), anyString(), anyString(), anyString(), anyString(), eq(0));
+    }
+
+    @Test
+    void syncMallShouldInsertDiningGoodsWhenTypeConfigured() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("getJxcGoodsInfo");
+        properties.setHotelMethodName("disabled");
+        properties.setDiningGoodsTypeCodes(List.of("20901"));
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getJxcGoodsInfo", Map.of()))
+                .thenReturn(goodsInfoResponse("DINING001", "餐饮兑换商品", "20901", "18"));
+        when(mapper.countMatchingLocalItem("", "", "DINING001", "")).thenReturn(0, 1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isEqualTo(1);
+        assertThat(result.mallMatchedCount()).isEqualTo(1);
+        verify(mapper).upsertShendaGoodsMaster(
+                eq("DINING001"),
+                eq("餐饮兑换商品"),
+                eq("20901"),
+                eq("291048"),
+                eq(""),
+                eq(1800L),
+                eq(""),
+                eq("DINING"),
+                eq("getJxcGoodsInfo"),
+                anyString()
+        );
+        verify(mapper).upsertMallProductFromShendaMaster("DINING001", 0, false);
+    }
+
+    @Test
+    void syncMallShouldSkipUnsupportedGoodsType() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("getJxcGoodsInfo");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getJxcGoodsInfo", Map.of()))
+                .thenReturn(goodsInfoResponse("HOTEL001", "酒店套餐", "99999", "188"));
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isZero();
+        assertThat(result.mallMatchedCount()).isZero();
+        verify(mapper, never()).upsertShendaGoodsMaster(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyLong(),
+                anyString(), anyString(), anyString(), anyString()
+        );
+        verify(mapper, never()).upsertMallProductFromShendaMaster(anyString(), eq(0), eq(false));
+    }
+
+    @Test
+    void syncMallShouldCreateLocalProductFromMasterBeforeStockUpdate() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setStorageCode("001041");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+                .thenReturn(storageCountResponse("20100066527", 7));
+        when(mapper.countMatchingLocalItem("", "", "20100066527", "")).thenReturn(0, 1);
+        when(mapper.updateInventoryRecord("", "", "", "20100066527", "", 7)).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isEqualTo(1);
+        assertThat(result.mallMatchedCount()).isEqualTo(1);
+        assertThat(result.mallUpdatedCount()).isEqualTo(1);
+        verify(mapper).upsertMallProductFromShendaMaster("20100066527", 7, true);
+        verify(mapper).upsertMallSkuFromShendaMaster("20100066527", 7, true);
+        verify(mapper).upsertMallInventoryFromShendaMaster("20100066527", 7, true);
+        verify(mapper).updateInventoryRecord("", "", "", "20100066527", "", 7);
+    }
+
     private ShendaMallInventorySyncService service(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
@@ -87,6 +207,23 @@ class ShendaMallInventorySyncServiceTest {
                                 "GOODSCODE", goodsCode,
                                 "STORAGECODE", "001041",
                                 "LEFTCOUNT", String.valueOf(leftCount)
+                        ))
+                )
+        );
+    }
+
+    private Map<String, Object> goodsInfoResponse(String goodsCode, String goodsName, String goodsType, String sellPrice) {
+        return Map.of(
+                "SUCCESS", "True",
+                "DATA", Map.of(
+                        "v_sRet", "True",
+                        "v_sMsg", "访问成功",
+                        "DATA", List.of(Map.of(
+                                "FID", "291048",
+                                "GOODSCODE", goodsCode,
+                                "GOODSNAME", goodsName,
+                                "GOODSTYPE", goodsType,
+                                "SELLPRICE", sellPrice
                         ))
                 )
         );

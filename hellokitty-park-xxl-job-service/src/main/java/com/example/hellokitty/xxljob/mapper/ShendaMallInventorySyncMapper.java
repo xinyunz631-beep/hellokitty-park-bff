@@ -12,6 +12,37 @@ import java.util.List;
 @Mapper
 public interface ShendaMallInventorySyncMapper {
 
+    int upsertShendaGoodsMaster(
+            @Param("goodsCode") String goodsCode,
+            @Param("goodsName") String goodsName,
+            @Param("goodsType") String goodsType,
+            @Param("externalFid") String externalFid,
+            @Param("model") String model,
+            @Param("sellPriceCent") long sellPriceCent,
+            @Param("brandName") String brandName,
+            @Param("businessScene") String businessScene,
+            @Param("sourceMethod") String sourceMethod,
+            @Param("rawPayload") String rawPayload
+    );
+
+    int upsertMallProductFromShendaMaster(
+            @Param("productCode") String productCode,
+            @Param("stock") int stock,
+            @Param("stockPresent") boolean stockPresent
+    );
+
+    int upsertMallSkuFromShendaMaster(
+            @Param("productCode") String productCode,
+            @Param("stock") int stock,
+            @Param("stockPresent") boolean stockPresent
+    );
+
+    int upsertMallInventoryFromShendaMaster(
+            @Param("productCode") String productCode,
+            @Param("stock") int stock,
+            @Param("stockPresent") boolean stockPresent
+    );
+
     int updateInventoryRecord(
             @Param("inventoryId") String inventoryId,
             @Param("spuId") String spuId,

@@ -9,10 +9,19 @@ public record ShendaMallInventoryItem(
         String skuId,
         String productCode,
         String barcode,
+        String goodsName,
+        String goodsType,
+        String externalFid,
+        String model,
+        long sellPriceCent,
+        String brandName,
+        String businessScene,
+        String rawPayload,
         String hotelId,
         String roomTypeId,
         String ratePlanId,
         String inventoryDate,
-        int stock
+        int stock,
+        boolean stockPresent
 ) {
 }

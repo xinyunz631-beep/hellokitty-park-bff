@@ -45,7 +45,7 @@ public class MallAdminRepository {
 
     private static final Set<String> PRODUCT_TYPES = Set.of("normal", "exchange", "gift", "virtual");
 
-    private static final Set<String> BUSINESS_SCOPES = Set.of("mall", "ticket", "hotel", "member", "marketing");
+    private static final Set<String> BUSINESS_SCOPES = Set.of("mall", "ticket", "hotel", "member", "marketing", "dining");
 
     private static final Set<String> SALE_STATUSES = Set.of("onSale", "offSale", "soldOut", "preSale");
 

@@ -4,6 +4,274 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper">
 
+    <insert id="upsertShendaGoodsMaster">
+        INSERT INTO admin_shenda_goods_master (
+            goods_code, goods_name, goods_type, external_fid, model, sell_price_cent, brand_name,
+            business_scene, source_method, source_trace_id, raw_payload, pulled_at, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{goodsCode}, #{goodsName}, #{goodsType}, #{externalFid}, #{model}, #{sellPriceCent}, #{brandName},
+            #{businessScene}, #{sourceMethod}, '', CAST(#{rawPayload} AS jsonb), CURRENT_TIMESTAMP, 'shenda-import',
+            'shenda-import', 'shenda-import', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0
+        )
+        ON CONFLICT (goods_code) DO UPDATE SET
+            goods_name = EXCLUDED.goods_name,
+            goods_type = EXCLUDED.goods_type,
+            external_fid = EXCLUDED.external_fid,
+            model = EXCLUDED.model,
+            sell_price_cent = CASE
+                WHEN EXCLUDED.sell_price_cent &gt; 0 THEN EXCLUDED.sell_price_cent
+                ELSE admin_shenda_goods_master.sell_price_cent
+            END,
+            brand_name = EXCLUDED.brand_name,
+            business_scene = EXCLUDED.business_scene,
+            source_method = EXCLUDED.source_method,
+            raw_payload = EXCLUDED.raw_payload,
+            pulled_at = CURRENT_TIMESTAMP,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_shenda_goods_master.version + 1
+    </insert>
+
+    <insert id="upsertMallProductFromShendaMaster">
+        INSERT INTO admin_mall_product (
+            spu_id, product_code, title, subtitle, category_ids, brand_name, character_name,
+            merchant_id, merchant_name, product_type, business_scope, linked_biz_id, linked_biz_title,
+            linked_biz_rule_text, member_level_codes, points_price, shelf_status, health_flags,
+            fulfillment_methods, tags, sales_text, min_price, max_price, market_min_price, market_max_price,
+            sale_status, main_image_url, gallery_images, detail_images, detail_html, share_title, share_image_url,
+            service_phone, param_groups, limit_per_order, limit_per_member, can_refund, can_after_sale,
+            after_sale_rule, coupon_ids, promotion_text, recommend_product_ids, spec_groups, skus,
+            shipping_rule, audit_records, ticket_product_codes, ticket_bundle_rules, publish_status,
+            channels, operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        )
+        SELECT g.goods_code,
+               g.goods_code,
+               g.goods_name,
+               NULL,
+               '[]'::jsonb,
+               NULLIF(g.brand_name, ''),
+               NULL,
+               'shenda',
+               '深大',
+               'normal',
+               CASE WHEN g.business_scene = 'DINING' THEN 'dining' ELSE 'mall' END,
+               g.goods_code,
+               g.goods_name,
+               CASE WHEN g.goods_type &lt;&gt; '' THEN CONCAT('深大商品类型 ', g.goods_type) ELSE '' END,
+               '[]'::jsonb,
+               NULL,
+               'missing',
+               '["missingImage","missingShelf"]'::jsonb,
+               CASE WHEN g.business_scene = 'DINING' THEN '["none"]'::jsonb ELSE '["express"]'::jsonb END,
+               CASE WHEN g.business_scene = 'DINING' THEN '["深大同步","餐饮"]'::jsonb ELSE '["深大同步","商城"]'::jsonb END,
+               NULL,
+               g.sell_price_cent,
+               g.sell_price_cent,
+               NULLIF(g.sell_price_cent, 0),
+               NULLIF(g.sell_price_cent, 0),
+               'offSale',
+               '',
+               '[]'::jsonb,
+               '[]'::jsonb,
+               '',
+               NULL,
+               NULL,
+               NULL,
+               jsonb_build_object(
+                   'shendaGoodsType', g.goods_type,
+                   'shendaFid', g.external_fid,
+                   'model', g.model
+               ),
+               1,
+               NULL,
+               TRUE,
+               TRUE,
+               NULL,
+               '[]'::jsonb,
+               NULL,
+               '[]'::jsonb,
+               '[]'::jsonb,
+               jsonb_build_array(jsonb_build_object(
+                   'skuId', g.goods_code,
+                   'skuCode', g.goods_code,
+                   'optionIds', '{}'::jsonb,
+                   'skuText', COALESCE(NULLIF(g.model, ''), '默认规格'),
+                   'price', g.sell_price_cent,
+                   'marketPrice', g.sell_price_cent,
+                   'stock', CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+                   'totalStock', CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+                   'soldStock', 0,
+                   'lockedStock', 0,
+                   'safetyStock', 0,
+                   'barcode', '',
+                   'warehouseId', 'parkStore',
+                   'channel', 'miniProgram',
+                   'saleStatus', 'offSale'
+               )),
+               CASE
+                   WHEN g.business_scene = 'DINING'
+                       THEN '{"shippingMode":"none","freightAmount":0,"supportedRegionKeywords":[],"unsupportedRegionKeywords":[]}'::jsonb
+                   ELSE '{"shippingMode":"express","freightAmount":0,"supportedRegionKeywords":[],"unsupportedRegionKeywords":[]}'::jsonb
+               END,
+               '[]'::jsonb,
+               '[]'::jsonb,
+               '[]'::jsonb,
+               'draft',
+               '["miniProgram"]'::jsonb,
+               'shenda-import',
+               'shenda-import',
+               'shenda-import',
+               CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP,
+               FALSE,
+               0
+          FROM admin_shenda_goods_master g
+         WHERE g.deleted = FALSE
+           AND g.business_scene IN ('MALL', 'DINING')
+           AND g.goods_code = #{productCode}
+        ON CONFLICT (product_code) DO UPDATE SET
+            title = EXCLUDED.title,
+            brand_name = EXCLUDED.brand_name,
+            merchant_id = EXCLUDED.merchant_id,
+            merchant_name = EXCLUDED.merchant_name,
+            business_scope = EXCLUDED.business_scope,
+            linked_biz_id = EXCLUDED.linked_biz_id,
+            linked_biz_title = EXCLUDED.linked_biz_title,
+            linked_biz_rule_text = EXCLUDED.linked_biz_rule_text,
+            param_groups = EXCLUDED.param_groups,
+            min_price = EXCLUDED.min_price,
+            max_price = EXCLUDED.max_price,
+            market_min_price = EXCLUDED.market_min_price,
+            market_max_price = EXCLUDED.market_max_price,
+            skus = CASE
+                WHEN jsonb_array_length(COALESCE(admin_mall_product.skus, '[]'::jsonb)) = 0 THEN EXCLUDED.skus
+                ELSE admin_mall_product.skus
+            END,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_mall_product.version + 1
+    </insert>
+
+    <insert id="upsertMallSkuFromShendaMaster">
+        INSERT INTO admin_mall_sku (
+            spu_id, sku_id, sku_code, option_ids, sku_text, image_url, price, market_price,
+            cost_price, stock, total_stock, sold_stock, locked_stock, safety_stock, barcode,
+            weight, volume_text, gift_text, limit_per_order, pre_sale_ship_at, warehouse_id,
+            channel, sale_status, operator_name, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        )
+        SELECT p.spu_id,
+               g.goods_code,
+               g.goods_code,
+               '{}'::jsonb,
+               COALESCE(NULLIF(g.model, ''), '默认规格'),
+               NULL,
+               g.sell_price_cent,
+               NULLIF(g.sell_price_cent, 0),
+               NULL,
+               CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+               CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+               0,
+               0,
+               0,
+               '',
+               NULL,
+               NULL,
+               NULL,
+               1,
+               NULL,
+               'parkStore',
+               'miniProgram',
+               'offSale',
+               'shenda-import',
+               'shenda-import',
+               'shenda-import',
+               CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP,
+               FALSE,
+               0
+          FROM admin_shenda_goods_master g
+          JOIN admin_mall_product p ON p.product_code = g.goods_code AND p.deleted = FALSE
+         WHERE g.deleted = FALSE
+           AND g.business_scene IN ('MALL', 'DINING')
+           AND g.goods_code = #{productCode}
+        ON CONFLICT (spu_id, sku_id) DO UPDATE SET
+            sku_code = EXCLUDED.sku_code,
+            sku_text = EXCLUDED.sku_text,
+            price = EXCLUDED.price,
+            market_price = EXCLUDED.market_price,
+            stock = CASE WHEN #{stockPresent} THEN EXCLUDED.stock ELSE admin_mall_sku.stock END,
+            total_stock = CASE
+                WHEN #{stockPresent} THEN GREATEST(admin_mall_sku.total_stock, EXCLUDED.total_stock)
+                ELSE admin_mall_sku.total_stock
+            END,
+            warehouse_id = EXCLUDED.warehouse_id,
+            channel = EXCLUDED.channel,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_mall_sku.version + 1
+    </insert>
+
+    <insert id="upsertMallInventoryFromShendaMaster">
+        INSERT INTO admin_mall_inventory_record (
+            inventory_id, spu_id, sku_id, warehouse_id, channel, price, stock, total_stock,
+            sold_stock, locked_stock, safety_stock, sale_status, shipping_mode, freight_amount,
+            free_shipping_threshold, pickup_store_id, supported_region_keywords, unsupported_region_keywords,
+            reason_text, operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        )
+        SELECT CONCAT(p.spu_id, '_', g.goods_code),
+               p.spu_id,
+               g.goods_code,
+               'parkStore',
+               'miniProgram',
+               g.sell_price_cent,
+               CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+               CASE WHEN #{stockPresent} THEN #{stock} ELSE 0 END,
+               0,
+               0,
+               0,
+               'offSale',
+               CASE WHEN g.business_scene = 'DINING' THEN 'none' ELSE 'express' END,
+               0,
+               NULL,
+               NULL,
+               '[]'::jsonb,
+               '[]'::jsonb,
+               NULL,
+               'shenda-import',
+               'shenda-import',
+               'shenda-import',
+               CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP,
+               FALSE,
+               0
+          FROM admin_shenda_goods_master g
+          JOIN admin_mall_product p ON p.product_code = g.goods_code AND p.deleted = FALSE
+         WHERE g.deleted = FALSE
+           AND g.business_scene IN ('MALL', 'DINING')
+           AND g.goods_code = #{productCode}
+        ON CONFLICT (inventory_id) DO UPDATE SET
+            price = EXCLUDED.price,
+            stock = CASE WHEN #{stockPresent} THEN EXCLUDED.stock ELSE admin_mall_inventory_record.stock END,
+            total_stock = CASE
+                WHEN #{stockPresent} THEN GREATEST(admin_mall_inventory_record.total_stock, EXCLUDED.total_stock)
+                ELSE admin_mall_inventory_record.total_stock
+            END,
+            shipping_mode = EXCLUDED.shipping_mode,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_mall_inventory_record.version + 1
+    </insert>
+
     <update id="updateInventoryRecord">
         UPDATE admin_mall_inventory_record i
            SET stock = #{stock},
@@ -156,9 +424,9 @@
 
     <select id="listShendaMallGoodsCodes" resultType="java.lang.String">
         SELECT goods_code
-          FROM admin_shenda_goods_master
+         FROM admin_shenda_goods_master
          WHERE deleted = FALSE
-           AND business_scene = 'MALL'
+           AND business_scene IN ('MALL', 'DINING')
            AND goods_code &lt;&gt; ''
          ORDER BY updated_at DESC, id DESC
          LIMIT #{limit}
