@@ -572,6 +572,40 @@ class PromotionServiceTest {
     }
 
     @Test
+    void shendaUploadFailureRefundShouldReturnManualReviewCouponsImmediately() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("CP-SHENDA-001", "TPL-MANUAL", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "USER-REFUND",
+                "ORDER-REFUND-001",
+                "RF2026070121591298885222W",
+                null,
+                15984L,
+                "FULL",
+                "order-refund-return-RF2026070121591298885222W",
+                "SHENDA_ORDER_UPLOAD_FAILED"
+        ));
+
+        assertThat(response.returnedCount()).isEqualTo(1);
+        assertThat(response.returnedCouponNos()).containsExactly("CP-SHENDA-001");
+        assertThat(response.pendingReviewCount()).isZero();
+        assertThat(response.pendingReviewCouponNos()).isEmpty();
+        assertThat(repository.lastRefundReturnedCouponNos).containsExactly("CP-SHENDA-001");
+        assertThat(repository.lastPendingReviewCouponNos).isEmpty();
+    }
+
+    @Test
     void couponPackagesShouldReturnOwnedPackageInstances() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");

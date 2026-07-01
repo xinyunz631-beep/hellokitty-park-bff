@@ -640,7 +640,11 @@ public class PromotionService {
             return response;
         }
 
-        RefundReturnBuckets buckets = resolveRefundReturnBuckets(usedCoupons, isPartialRefund(request.refundType()));
+        RefundReturnBuckets buckets = resolveRefundReturnBuckets(
+                usedCoupons,
+                isPartialRefund(request.refundType()),
+                shouldForceReturnCoupons(request)
+        );
         List<String> returnedCouponNos = couponNos(buckets.returnedCoupons());
         List<String> pendingReviewCouponNos = couponNos(buckets.pendingReviewCoupons());
         List<String> notReturnedCouponNos = couponNos(buckets.notReturnedCoupons());
@@ -930,12 +934,17 @@ public class PromotionService {
 
     private RefundReturnBuckets resolveRefundReturnBuckets(
             List<PromotionCouponAssetRecord> usedCoupons,
-            boolean partialRefund
+            boolean partialRefund,
+            boolean forceReturn
     ) {
         List<PromotionCouponAssetRecord> returnedCoupons = new ArrayList<>();
         List<PromotionCouponAssetRecord> pendingReviewCoupons = new ArrayList<>();
         List<PromotionCouponAssetRecord> notReturnedCoupons = new ArrayList<>();
         for (PromotionCouponAssetRecord coupon : usedCoupons) {
+            if (forceReturn) {
+                returnedCoupons.add(coupon);
+                continue;
+            }
             RefundReturnPolicy policy = normalizeRefundReturnPolicy(coupon.getRefundReturnPolicy());
             switch (policy) {
                 case RETURN_ON_FULL_REFUND -> {
@@ -951,6 +960,12 @@ public class PromotionService {
             }
         }
         return new RefundReturnBuckets(returnedCoupons, pendingReviewCoupons, notReturnedCoupons);
+    }
+
+    private boolean shouldForceReturnCoupons(PromotionCouponRefundReturnRequest request) {
+        return request != null
+                && StringUtils.hasText(request.reason())
+                && "SHENDA_ORDER_UPLOAD_FAILED".equalsIgnoreCase(request.reason().trim());
     }
 
     private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {

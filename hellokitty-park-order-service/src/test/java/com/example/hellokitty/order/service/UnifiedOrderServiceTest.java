@@ -15,6 +15,7 @@ import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
@@ -972,7 +973,7 @@ class UnifiedOrderServiceTest {
                 6900L,
                 1,
                 6900L,
-                "{\"productCode\":\"11002067975\",\"skuId\":\"H5MALL_SKU_11002067975\",\"warehouseId\":\"parkStore\"}"
+                "{\"productCode\":\"H5MALL_CODE_11002067975\",\"skuId\":\"H5MALL_SKU_11002067975\",\"warehouseId\":\"parkStore\"}"
         );
 
         when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(paying, paid);
@@ -1044,6 +1045,11 @@ class UnifiedOrderServiceTest {
                 eq("order-service"),
                 argThat(payload -> payload.contains("未找到编码为：11002067975的商品"))
         );
+        ArgumentCaptor<ShendaBillUploadRequest> shendaRequestCaptor = ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(thirdPartyService, times(2)).uploadShendaBill(shendaRequestCaptor.capture());
+        assertThat(shendaRequestCaptor.getAllValues().get(0).goodsInfo())
+                .singleElement()
+                .satisfies(line -> assertThat(line.get("goodscode")).isEqualTo("11002067975"));
     }
 
     @Test
@@ -1094,7 +1100,50 @@ class UnifiedOrderServiceTest {
         );
         verify(lifecycleMapper).updateStatus(
                 eq("TKT202606220001"),
-                eq(List.of("REFUNDING")),
+                argThat(statuses -> statuses.contains("REFUNDING") && statuses.contains("FULFILLING")),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
+    }
+
+    @Test
+    void statusSnapshotShouldSyncProcessingRefundWithRefundingAllowedWhenLoadedOrderStatusIsStale() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, mock(OrderThirdPartyService.class));
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 1, 22, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow stale = ticketOrderRow("FULFILLING", "FAILED", "PROCESSING", updatedAt);
+        OrderLifecycleMapper.OrderRow refunded = ticketOrderRow("REFUNDED", "REFUNDED", "REFUNDED", updatedAt.plusMinutes(1));
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001"))
+                .thenReturn(stale)
+                .thenReturn(refunded);
+        when(lifecycleMapper.findLatestRefund("TKT202606220001")).thenReturn(new OrderLifecycleMapper.RefundRow(
+                "RF2026070121591298885222W",
+                "PROCESSING",
+                13600L,
+                "SHENDA_ORDER_UPLOAD_FAILED",
+                null,
+                "{}"
+        ));
+        when(payClient.queryRefund("RF2026070121591298885222W")).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR202607012159137CEC9EB61D0B",
+                "refundStatus", "SUCCESS"
+        )));
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202606220001")).thenReturn(List.of());
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 1)));
+
+        OrderStatusSnapshotView snapshot = service.statusSnapshot("external-user-1", "TKT202606220001");
+
+        assertThat(snapshot.orderStatus()).isEqualTo("REFUNDED");
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                argThat(statuses -> statuses.contains("FULFILLING") && statuses.contains("REFUNDING")),
                 eq("REFUNDED"),
                 eq("REFUNDED"),
                 eq("REFUNDED"),
