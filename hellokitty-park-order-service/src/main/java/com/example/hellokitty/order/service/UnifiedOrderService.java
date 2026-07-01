@@ -3512,7 +3512,7 @@ public class UnifiedOrderService {
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
-            if (isAnnualCardFulfillment(fulfillment)) {
+            if (isAnnualCardFulfillment(fulfillment) || isFailedTicketFulfillment(fulfillment)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
@@ -3569,6 +3569,13 @@ public class UnifiedOrderService {
 
     private boolean isLocalFastPassFulfillment(OrderLifecycleMapper.FulfillmentRow fulfillment) {
         return fulfillment != null && "LOCAL_FAST_PASS_VOUCHER".equals(fulfillment.fulfillmentType());
+    }
+
+    private boolean isFailedTicketFulfillment(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        if (fulfillment == null) {
+            return false;
+        }
+        return List.of("FAILED", "FAIL").contains(firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT));
     }
 
     private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
