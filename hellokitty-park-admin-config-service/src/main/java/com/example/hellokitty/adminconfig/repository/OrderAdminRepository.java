@@ -1351,9 +1351,19 @@ public class OrderAdminRepository {
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("routePath", row.routePath());
         view.put("statusCode", row.status());
-        view.put("statusDisplay", AdminDisplayLabels.orderStatus(row.status()));
+        view.put("statusDisplay", workbenchStatusDisplay(row.todoType(), row.status()));
         AdminDisplayLabels.addDisplayFields(view, "todoType", "businessType");
         return view;
+    }
+
+    private String workbenchStatusDisplay(String todoType, String status) {
+        return switch (todoType) {
+            case "aftersale" -> AdminDisplayLabels.aftersaleStatus(status);
+            case "fulfillment" -> AdminDisplayLabels.logisticsStatus(status);
+            case "review" -> AdminDisplayLabels.reviewStatus(status);
+            case "payment", "order", "risk" -> AdminDisplayLabels.orderStatus(status);
+            default -> AdminDisplayLabels.displayForField("status", status);
+        };
     }
 
     private String normalizeWorkbenchTodoTitle(String status, String title) {
