@@ -124,6 +124,11 @@ public class UnifiedOrderService {
             "WAIT_USE"
     );
 
+    private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
+            "PAID",
+            "FULFILLING"
+    );
+
     private final OrderCatalogMapper catalogMapper;
 
     private final OrderLifecycleMapper lifecycleMapper;
@@ -2741,7 +2746,14 @@ public class UnifiedOrderService {
                 "order-service",
                 toJson(Map.of("fulfillmentType", "MALL_DELIVERY"))
         );
-        uploadShendaBillOrCompensate(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
+        try {
+            uploadShendaBillOrFail(row, items, "shenda.uploadBill", row.orderNo(), row.payableAmountCent(), false);
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "深大单据上报失败");
+            markMallShendaUploadFailed(row, fulfillmentNo, errorMessage);
+            refundAfterMallShendaUploadFailure(row, items, errorMessage);
+            throw new BizException("ORDER_SHENDA_BILL_REJECTED", errorMessage);
+        }
     }
 
     private ZhiyoubaoSendCodeRequest ticketSendCodeRequest(
@@ -3068,6 +3080,17 @@ public class UnifiedOrderService {
         return uploadShendaBillOrCompensate(row, items, "shenda.refundBill", refundNo, refundAmountCent, true);
     }
 
+    private Map<String, Object> uploadShendaBillOrFail(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String operation,
+            String billNo,
+            long amountCent,
+            boolean refund
+    ) {
+        return uploadShendaBill(row, items, operation, billNo, amountCent, refund, true);
+    }
+
     private Map<String, Object> uploadShendaBillOrCompensate(
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
@@ -3076,12 +3099,25 @@ public class UnifiedOrderService {
             long amountCent,
             boolean refund
     ) {
+        return uploadShendaBill(row, items, operation, billNo, amountCent, refund, false);
+    }
+
+    private Map<String, Object> uploadShendaBill(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String operation,
+            String billNo,
+            long amountCent,
+            boolean refund,
+            boolean failAfterCompensation
+    ) {
         ShendaBillUploadRequest request = shendaBillRequest(row, items, billNo, amountCent, refund);
+        ShendaMobileApiResponse response = null;
         try {
-            ShendaMobileApiResponse response = thirdPartyService.uploadShendaBill(request);
+            response = thirdPartyService.uploadShendaBill(request);
             if (!shendaAccepted(response)) {
                 throw new BizException("ORDER_SHENDA_BILL_REJECTED",
-                        response == null ? "深大单据上报失败" : response.errorMessage().orElse("深大单据上报失败"));
+                        shendaErrorMessage(response));
             }
             Map<String, Object> payload = shendaPayload(response);
             lifecycleMapper.insertStatusEvent(
@@ -3097,7 +3133,10 @@ public class UnifiedOrderService {
         } catch (RuntimeException exception) {
             String errorMessage = firstNonBlank(exception.getMessage(), "深大单据上报失败");
             Map<String, Object> requestPayload = shendaRequestPayload(request);
-            recordThirdPartyCompensation(row, "SHENDA", operation, billNo, requestPayload, null, errorMessage);
+            Map<String, Object> responsePayload = response == null
+                    ? null
+                    : jsonPayload("vendor", "SHENDA", "status", "REJECTED", "fields", response.fields());
+            recordThirdPartyCompensation(row, "SHENDA", operation, billNo, requestPayload, responsePayload, errorMessage);
             lifecycleMapper.insertStatusEvent(
                     row.orderNo(),
                     refund ? "SHENDA_REFUND_COMPENSATION_REQUIRED" : "SHENDA_ORDER_COMPENSATION_REQUIRED",
@@ -3114,6 +3153,9 @@ public class UnifiedOrderService {
             );
             log.error("order.shenda.compensation.required orderNo={} operation={} billNo={} error={}",
                     row.orderNo(), operation, billNo, errorMessage, exception);
+            if (failAfterCompensation) {
+                throw exception;
+            }
             return jsonPayload(
                     "vendor", "SHENDA",
                     "operation", operation,
@@ -3121,6 +3163,201 @@ public class UnifiedOrderService {
                     "billNo", billNo,
                     "error", errorMessage
             );
+        }
+    }
+
+    private void markMallShendaUploadFailed(
+            OrderLifecycleMapper.OrderRow row,
+            String fulfillmentNo,
+            String errorMessage
+    ) {
+        String resolvedError = firstNonBlank(errorMessage, "深大单据上报失败");
+        Map<String, Object> payload = jsonPayload(
+                "vendor", "SHENDA",
+                "operation", "shenda.uploadBill",
+                "status", "FAILED",
+                "error", resolvedError
+        );
+        lifecycleMapper.updateFulfillment(
+                fulfillmentNo,
+                "FAILED",
+                row.orderNo(),
+                null,
+                toJson(payload),
+                resolvedError
+        );
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                MALL_SHENDA_FAILURE_ACTIVE_STATUSES,
+                "FULFILLING",
+                "FAILED",
+                null,
+                null
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "SHENDA_ORDER_UPLOAD_FAILED",
+                "FULFILLING",
+                "FULFILLING",
+                "SYSTEM",
+                "order-service",
+                toJson(payload)
+        );
+    }
+
+    private void refundAfterMallShendaUploadFailure(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String shendaError
+    ) {
+        String resolvedError = firstNonBlank(shendaError, "深大单据上报失败");
+        Map<String, Object> thirdpartyPayload = jsonPayload(
+                "vendor", "SHENDA",
+                "status", "ORDER_UPLOAD_FAILED",
+                "error", resolvedError
+        );
+        if (isPaymentBypassed(row)) {
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "RELEASED",
+                    "SHENDA_ORDER_UPLOAD_FAILED_PAYMENT_BYPASSED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    MALL_SHENDA_FAILURE_ACTIVE_STATUSES,
+                    "CLOSED",
+                    "FAILED",
+                    null,
+                    null
+            );
+            refundReturnPromotionQuietly(
+                    row.userId(),
+                    row.orderNo(),
+                    null,
+                    row.payableAmountCent(),
+                    "SHENDA_ORDER_UPLOAD_FAILED_PAYMENT_BYPASSED"
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "SHENDA_ORDER_UPLOAD_FAILED_PAYMENT_BYPASSED",
+                    "FULFILLING",
+                    "CLOSED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(thirdpartyPayload)
+            );
+            return;
+        }
+        String refundNo = nextBusinessNo("RF");
+        lifecycleMapper.insertRefund(
+                refundNo,
+                row.orderNo(),
+                row.payNo(),
+                row.sceneType(),
+                row.payableAmountCent(),
+                "PROCESSING",
+                "SHENDA_ORDER_UPLOAD_FAILED",
+                toJson(List.of()),
+                toJson(thirdpartyPayload)
+        );
+        try {
+            Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", required(row.payNo(), "payNo"),
+                    "amountCent", row.payableAmountCent(),
+                    "reason", "SHENDA_ORDER_UPLOAD_FAILED"
+            )), "PAY_REFUND_FAILED");
+            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund);
+            Map<String, Object> refundPayload = new LinkedHashMap<>();
+            refundPayload.put("thirdparty", thirdpartyPayload);
+            refundPayload.put("pay", payRefund);
+            refundPayload.put("shenda", refundShendaAfterPay(row, items, refundNo, row.payableAmountCent()));
+            String payRefundStatus = payRefundStatus(payRefund);
+            if (!payRefundSucceeded(payRefundStatus)) {
+                lifecycleMapper.updateRefund(
+                        refundNo,
+                        payRefundFailed(payRefundStatus) ? "FAILED" : "PROCESSING",
+                        textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                        toJson(refundPayload),
+                        payRefundFailed(payRefundStatus) ? "支付退款失败" : null
+                );
+                if (!payRefundFailed(payRefundStatus)) {
+                    lifecycleMapper.updateStatus(
+                            row.orderNo(),
+                            MALL_SHENDA_FAILURE_ACTIVE_STATUSES,
+                            "REFUNDING",
+                            "FAILED",
+                            "PROCESSING",
+                            null
+                    );
+                }
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        payRefundFailed(payRefundStatus)
+                                ? "PAY_REFUND_COMPENSATION_REQUIRED"
+                                : "AUTO_REFUND_AFTER_SHENDA_UPLOAD_PROCESSING",
+                        "FULFILLING",
+                        payRefundFailed(payRefundStatus) ? "FULFILLING" : "REFUNDING",
+                        "SYSTEM",
+                        "order-service",
+                        toJson(Map.of(
+                                "refundNo", refundNo,
+                                "shendaError", resolvedError,
+                                "payRefundStatus", payRefundStatus
+                        ))
+                );
+                if (payRefundFailed(payRefundStatus)) {
+                    log.error("order.shenda.upload.failed.refund.compensation.required orderNo={} refundNo={} payRefundStatus={}",
+                            row.orderNo(), refundNo, payRefundStatus);
+                }
+                return;
+            }
+            lifecycleMapper.updateRefund(
+                    refundNo,
+                    "SUCCESS",
+                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                    toJson(refundPayload),
+                    null
+            );
+            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
+                    "SHENDA_ORDER_UPLOAD_FAILED");
+            lifecycleMapper.updateStatus(
+                    row.orderNo(),
+                    MALL_SHENDA_FAILURE_ACTIVE_STATUSES,
+                    "REFUNDED",
+                    "FAILED",
+                    "REFUNDED",
+                    null
+            );
+            refundReturnPromotionQuietly(
+                    row.userId(),
+                    row.orderNo(),
+                    refundNo,
+                    row.payableAmountCent(),
+                    "SHENDA_ORDER_UPLOAD_FAILED"
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "AUTO_REFUND_AFTER_SHENDA_UPLOAD_FAILED",
+                    "FULFILLING",
+                    "REFUNDED",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "shendaError", resolvedError))
+            );
+            publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
+        } catch (RuntimeException exception) {
+            String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
+            lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "PAY_REFUND_COMPENSATION_REQUIRED",
+                    "FULFILLING",
+                    "FULFILLING",
+                    "SYSTEM",
+                    "order-service",
+                    toJson(Map.of("refundNo", refundNo, "shendaError", resolvedError, "error", errorMessage))
+            );
+            log.error("order.shenda.upload.failed.refund.compensation.required orderNo={} refundNo={} error={}",
+                    row.orderNo(), refundNo, errorMessage, exception);
         }
     }
 
@@ -3444,6 +3681,20 @@ public class UnifiedOrderService {
                 "vendor", "SHENDA",
                 "status", "SUCCESS",
                 "fields", response == null || response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private String shendaErrorMessage(ShendaMobileApiResponse response) {
+        if (response == null) {
+            return "深大单据上报失败";
+        }
+        return firstNonBlank(
+                response.errorMessage().orElse(""),
+                response.text("msg").orElse(""),
+                response.text("message").orElse(""),
+                response.text("v_sMsg").orElse(""),
+                response.text("errMsg").orElse(""),
+                "深大单据上报失败"
         );
     }
 
@@ -4508,7 +4759,10 @@ public class UnifiedOrderService {
             Map<String, String> context
     ) {
         Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
-        putIfText(enriched, "aftersaleFailureReason", resolveLatestAftersaleFailureReason(row));
+        String failureReason = resolveLatestAftersaleFailureReason(row);
+        putIfText(enriched, "aftersaleFailureReason", failureReason);
+        putIfText(enriched, "orderFailureReason", failureReason);
+        putIfText(enriched, "fulfillmentFailureReason", failureReason);
         return enriched;
     }
 
