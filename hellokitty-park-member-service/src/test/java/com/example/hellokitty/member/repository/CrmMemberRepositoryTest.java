@@ -1,5 +1,6 @@
 package com.example.hellokitty.member.repository;
 
+import com.example.hellokitty.common.crm.CrmLegacyMemberBindRequest;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -30,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -267,7 +270,7 @@ class CrmMemberRepositoryTest {
                 argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
                 eq("MBR_LEGACY"),
                 eq("15618789180"),
-                eq("LEGACY_15618789180")
+                eq("LP0001")
         )).thenReturn(1);
         when(jdbcTemplate.update(
                 argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_stat")),
@@ -293,6 +296,134 @@ class CrmMemberRepositoryTest {
                 eq("86"),
                 eq("15618789180")
         );
+    }
+
+    @Test
+    void bindLegacyMemberShouldRejectPhoneWhenProfileIsNotLegacyMember() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+        CrmMemberIdentity identity = new CrmMemberIdentity("WECHAT", "wx-app", "openid-new");
+        CrmMemberProfileView normalProfile = profile("MBR_OTHER", "wx-app", "openid-other", "15618789180");
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15618789180")
+        )).thenReturn(normalProfile);
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        assertThatThrownBy(() -> repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180")))
+                .isInstanceOf(BizException.class)
+                .hasMessage("未查询到老会员信息")
+                .extracting("code")
+                .isEqualTo("CRM_LEGACY_MEMBER_NOT_FOUND");
+        verify(jdbcTemplate, never()).update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
+                any(),
+                any(),
+                any()
+        );
+        verify(jdbcTemplate, never()).update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile")),
+                any(),
+                any(),
+                any(),
+                any()
+        );
+    }
+
+    @Test
+    void bindLegacyMemberShouldAttachCurrentIdentityToLegacyProfile() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+
+        AtomicBoolean legacyIdentityAssigned = new AtomicBoolean(false);
+        CrmMemberIdentity identity = new CrmMemberIdentity("WECHAT", "wx-app", "openid-new");
+        CrmMemberProfileView current = profile("MBR_NEW", "wx-app", "openid-new", null);
+        CrmMemberProfileView legacyBefore = profile("LEGACY_LP0001", "LEGACY_IMPORT", "LEGACY:LP0001", "15618789180");
+        CrmMemberProfileView legacyAfter = profile("LEGACY_LP0001", "wx-app", "openid-new", "15618789180");
+
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15618789180")
+        )).thenReturn(legacyBefore);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.platform = ?") && sql.contains("p.external_user_id = ?")),
+                any(RowMapper.class),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new")
+        )).thenAnswer(invocation -> legacyIdentityAssigned.get() ? legacyAfter : current);
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(level("L1", "初级会员", 1, 0, "")));
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("app_id = 'MERGED'")),
+                eq("MBR_NEW")
+        )).thenReturn(1);
+        doAnswer(invocation -> {
+            legacyIdentityAssigned.set(true);
+            return 1;
+        }).when(jdbcTemplate).update(
+                argThat(sql -> sql != null
+                        && sql.contains("platform = ?")
+                        && sql.contains("phone_country_code = ?")
+                        && sql.contains("WHERE member_no = ?")),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new"),
+                isNull(),
+                isNull(),
+                eq("86"),
+                eq("15618789180"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("LEGACY_LP0001")
+        );
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
+                eq("LEGACY_LP0001"),
+                eq("15618789180"),
+                eq("LP0001")
+        )).thenReturn(1);
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_stat")),
+                eq("LEGACY_LP0001")
+        )).thenReturn(1);
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        var result = repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180"));
+
+        assertThat(result.memberNo()).isEqualTo("LEGACY_LP0001");
+        assertThat(result.legacyMemberNo()).isEqualTo("LP0001");
+        assertThat(result.bound()).isTrue();
+        assertThat(result.message()).isEqualTo("绑定成功");
+        assertThat(legacyIdentityAssigned).isTrue();
     }
 
     private CrmMemberProfileView profile(long growthValue) {
