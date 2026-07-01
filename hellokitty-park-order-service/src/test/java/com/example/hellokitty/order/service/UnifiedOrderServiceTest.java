@@ -433,6 +433,10 @@ class UnifiedOrderServiceTest {
 
         assertThat(view.context().get("aftersaleFailureReason"))
                 .isEqualTo("下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
+        assertThat(view.context().get("orderFailureReason"))
+                .isEqualTo("下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
+        assertThat(view.context().get("fulfillmentFailureReason"))
+                .isEqualTo("下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
     }
 
     @Test
@@ -946,6 +950,100 @@ class UnifiedOrderServiceTest {
 
         verify(lifecycleMapper, never()).updatePaid(any(), any(), any(), any());
         verify(lifecycleMapper, never()).updateInventoryLocks(any(), any(), any(), any());
+    }
+
+    @Test
+    void handlePaymentPaidShouldAutoRefundMallOrderWhenShendaRejectsBill() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 1, 21, 10, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow paying = mallOrderRow("PAYING", "NONE", "NONE", paidAt.minusMinutes(1));
+        OrderLifecycleMapper.OrderRow paid = mallOrderRow("PAID", "NONE", "NONE", paidAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_11002067975",
+                "MALL_SKU",
+                "KU一拖三公仔伸缩充电线",
+                "mall",
+                "HKP",
+                6900L,
+                1,
+                6900L,
+                "{\"productCode\":\"11002067975\",\"skuId\":\"H5MALL_SKU_11002067975\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(paying, paid);
+        when(lifecycleMapper.updatePaid(
+                eq("MAL202606220001"),
+                eq("PAY20260701211000TEST01"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "CONFIRMED")));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "_ERROR_MESSAGE_", "未找到编码为：11002067975的商品"
+        )));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260701211000TEST01",
+                "refundStatus", "SUCCESS"
+        )));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260701211000TEST01",
+                "MAL202606220001",
+                "WECHAT",
+                "WX-MALL-SHENDA-REJECT",
+                6800L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).updateFulfillment(
+                any(String.class),
+                eq("FAILED"),
+                eq("MAL202606220001"),
+                eq(null),
+                any(String.class),
+                eq("未找到编码为：11002067975的商品")
+        );
+        verify(lifecycleMapper).insertRefund(
+                any(String.class),
+                eq("MAL202606220001"),
+                eq("PAY202606220001"),
+                eq("MALL"),
+                eq(6800L),
+                eq("PROCESSING"),
+                eq("SHENDA_ORDER_UPLOAD_FAILED"),
+                eq("[]"),
+                any(String.class)
+        );
+        verify(payClient).refund(argThat(request ->
+                "MAL202606220001".equals(request.get("orderNo"))
+                        && "PAY202606220001".equals(request.get("payNo"))
+                        && Long.valueOf(6800L).equals(request.get("amountCent"))
+                        && "SHENDA_ORDER_UPLOAD_FAILED".equals(request.get("reason"))
+        ));
+        verify(lifecycleMapper).updateStatus(
+                eq("MAL202606220001"),
+                eq(List.of("PAID", "FULFILLING")),
+                eq("REFUNDED"),
+                eq("FAILED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
+        verify(lifecycleMapper).insertStatusEvent(
+                eq("MAL202606220001"),
+                eq("AUTO_REFUND_AFTER_SHENDA_UPLOAD_FAILED"),
+                eq("FULFILLING"),
+                eq("REFUNDED"),
+                eq("SYSTEM"),
+                eq("order-service"),
+                argThat(payload -> payload.contains("未找到编码为：11002067975的商品"))
+        );
     }
 
     @Test
