@@ -1,6 +1,7 @@
 package com.example.hellokitty.thirdparty.service.pos;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.error.BizException;
@@ -163,15 +164,19 @@ public class PosMobileApiService {
                 .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
         Map<String, Object> response = returnQuoteResponse(order, productInfo);
         String returnId = "RET" + System.currentTimeMillis();
-        requireOk(promotionClient.refundReturnCoupons(Map.of(
-                "userId", order.userId(),
-                "orderNo", orderId,
-                "refundNo", returnId,
-                "refundAmountCent", amountCent(response.get("nowReturnAmount")),
-                "refundType", "Y".equals(response.get("isFull")) ? "FULL" : "PARTIAL",
-                "idempotencyKey", requestHash,
-                "reason", "POS 退货"
-        )), "POS_PROMOTION_REFUND_RETURN_FAILED");
+        Map<String, Object> refundRequest = new LinkedHashMap<>();
+        refundRequest.put("userId", order.userId());
+        refundRequest.put("orderNo", orderId);
+        refundRequest.put("refundNo", returnId);
+        refundRequest.put("refundAmountCent", amountCent(response.get("nowReturnAmount")));
+        refundRequest.put("refundType", "Y".equals(response.get("isFull")) ? "FULL" : "PARTIAL");
+        refundRequest.put("idempotencyKey", requestHash);
+        refundRequest.put("reason", "POS 退货");
+        Map<String, Object> refundResult = requireOk(
+                promotionClient.refundReturnCoupons(refundRequest),
+                "POS_PROMOTION_REFUND_RETURN_FAILED"
+        );
+        applyRefundReturnResult(response, refundResult);
         response.put("returnId", returnId);
         response.put("_EVENT_MESSAGE_", "退货成功！");
         orderRepository.saveReturn(returnId, orderId, requestHash, productInfo, response);
@@ -195,26 +200,36 @@ public class PosMobileApiService {
         long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));
         long discountAmountCent = longValue(quote.get("discountAmountCent"), 0L);
         long payableAmountCent = longValue(quote.get("payableAmountCent"), Math.max(0, productAmountCent - discountAmountCent));
+        long availableCardCoinCent = availableKcoinCent(member);
+        long usableCardCoinCent = Math.min(Math.max(0L, payableAmountCent), availableCardCoinCent);
+        long usedCardCoinCent = Math.min(
+                requestedAmountCent(form, "cardCoin", "yetCardCoin", "KCoinOffsetAmount", "useCardCoin"),
+                usableCardCoinCent
+        );
+        long usedActCoinCent = Math.min(
+                requestedAmountCent(form, "actCoin", "yetActCoin", "useActCoin"),
+                Math.max(0L, payableAmountCent - usedCardCoinCent)
+        );
+        long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
         response.put("cors.isCorsRequest", false);
         response.put("favorable", yuan(discountAmountCent));
-        response.put("checkOutPaymentId", "EXT_OFFLINE");
-        response.put("availActCoin", 0);
-        response.put("availCardCoin", 0);
-        response.put("yetActCoin", BigDecimal.ZERO);
-        response.put("yetCardCoin", BigDecimal.ZERO);
-        response.put("amount", yuan(payableAmountCent));
+        response.put("checkOutPaymentId", paymentMethodId(usedActCoinCent, usedCardCoinCent));
+        response.put("availActCoin", BigDecimal.ZERO);
+        response.put("availCardCoin", yuan(availableCardCoinCent));
+        response.put("yetActCoin", yuan(usedActCoinCent));
+        response.put("yetCardCoin", yuan(usedCardCoinCent));
+        response.put("amount", yuan(cashPayableAmountCent));
         response.put("paymentMethodList", paymentMethodList());
-        response.put("paymentMethod", Map.of(
-                "paymentMethodId", "EXT_OFFLINE",
-                "description", "线下支付"
-        ));
+        response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
         response.put("productPromoCodeList", couponList(quote, false));
         response.put("usePromoList", usePromoList(quote));
         response.put("partyMessage", partyMessage(member));
         response.put("productPromoCode", couponList(quote, true));
-        response.put("canUseKCoin", yuan(payableAmountCent));
+        response.put("canUseKCoin", yuan(usableCardCoinCent));
         response.put("productAmount", yuan(productAmountCent));
-        response.put("KCoinOffsetAmount", BigDecimal.ZERO);
+        response.put("KCoinOffsetAmount", yuan(usedCardCoinCent));
+        response.put("actCoin", yuan(usedActCoinCent));
+        response.put("cardCoin", yuan(usedCardCoinCent));
         response.put("productList", productList(lines, allocations));
         return response;
     }
@@ -222,6 +237,9 @@ public class PosMobileApiService {
     private Map<String, Object> returnQuoteResponse(PosMobileOrderRecord order, String productInfo) {
         List<ReturnLine> returnLines = parseReturnLines(productInfo);
         List<Map<String, Object>> productList = listValue(order.quoteResponse().get("productList"));
+        long orderPayableCent = productList.stream()
+                .mapToLong(item -> amountCentOrZero(item.get("itemAmount")))
+                .sum();
         Map<String, Map<String, Object>> originalByLine = new LinkedHashMap<>();
         for (Map<String, Object> item : productList) {
             originalByLine.put(text(item.get("shendaRowNo")), item);
@@ -264,16 +282,26 @@ public class PosMobileApiService {
                 .setScale(0, RoundingMode.DOWN)
                 .movePointRight(2)
                 .longValue();
+        long returnedActCoinCent = proportionalAmountCent(
+                roundedCent,
+                amountCentOrZero(order.quoteResponse().get("yetActCoin")),
+                orderPayableCent
+        );
+        long returnedCardCoinCent = proportionalAmountCent(
+                roundedCent,
+                amountCentOrZero(order.quoteResponse().get("yetCardCoin")),
+                orderPayableCent
+        );
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("cors.isCorsRequest", false);
         response.put("nowReturnAmount", yuan(roundedCent));
         response.put("coupon", BigDecimal.ZERO);
         response.put("orderId", order.orderId());
         response.put("refundList", refundList);
-        response.put("actCoin", 0);
+        response.put("actCoin", yuan(returnedActCoinCent));
         response.put("totalAmount", yuan(roundedCent));
         response.put("adjustment", yuan(exactCent - roundedCent));
-        response.put("cardCoin", 0);
+        response.put("cardCoin", yuan(returnedCardCoinCent));
         response.put("isFull", full ? "Y" : "N");
         return response;
     }
@@ -392,6 +420,113 @@ public class PosMobileApiService {
         );
     }
 
+    private Map<String, Object> paymentMethod(long usedActCoinCent, long usedCardCoinCent) {
+        String paymentMethodId = paymentMethodId(usedActCoinCent, usedCardCoinCent);
+        if ("ACTCOIN_PAY".equals(paymentMethodId)) {
+            return Map.of("paymentMethodId", paymentMethodId, "description", "活动币支付");
+        }
+        if ("CARDCOIN_PAY".equals(paymentMethodId)) {
+            return Map.of("paymentMethodId", paymentMethodId, "description", "卡币支付");
+        }
+        return Map.of("paymentMethodId", paymentMethodId, "description", "线下支付");
+    }
+
+    private String paymentMethodId(long usedActCoinCent, long usedCardCoinCent) {
+        if (usedActCoinCent > 0L) {
+            return "ACTCOIN_PAY";
+        }
+        if (usedCardCoinCent > 0L) {
+            return "CARDCOIN_PAY";
+        }
+        return "EXT_OFFLINE";
+    }
+
+    private long availableKcoinCent(CrmMemberCodeResolveView member) {
+        Map<String, Object> balance = kcoinBalance(member);
+        long availablePoints = Math.max(0L, longValue(
+                balance.get("availablePoints"),
+                longValue(balance.get("pointsBalance"), 0L)
+        ));
+        return availablePoints * 100L;
+    }
+
+    private Map<String, Object> kcoinBalance(CrmMemberCodeResolveView member) {
+        if (member == null
+                || !StringUtils.hasText(member.platform())
+                || !StringUtils.hasText(member.appId())
+                || !StringUtils.hasText(member.externalUserId())) {
+            return Map.of();
+        }
+        try {
+            ApiResponse<Map<String, Object>> response = memberClient.kcoinBalance(new CrmMemberIdentity(
+                    member.platform(),
+                    member.appId(),
+                    member.externalUserId()
+            ));
+            if (response != null && response.success() && response.data() != null) {
+                return response.data();
+            }
+            log.warn("thirdparty.pos.mobileapi.kcoin-balance.unavailable memberNo={} message={}",
+                    member.memberNo(),
+                    response == null ? "empty response" : response.message());
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.kcoin-balance.failed memberNo={} error={}",
+                    member.memberNo(),
+                    exception.getMessage());
+        }
+        return Map.of();
+    }
+
+    private long requestedAmountCent(MultiValueMap<String, String> form, String... keys) {
+        for (String key : keys) {
+            String value = first(form, key);
+            if (StringUtils.hasText(value)) {
+                return Math.max(0L, amountCent(value));
+            }
+        }
+        return 0L;
+    }
+
+    private long proportionalAmountCent(long returnCent, long originalCoinCent, long originalTotalCent) {
+        if (returnCent <= 0L || originalCoinCent <= 0L || originalTotalCent <= 0L) {
+            return 0L;
+        }
+        if (returnCent >= originalTotalCent) {
+            return Math.min(originalCoinCent, returnCent);
+        }
+        long result = BigDecimal.valueOf(returnCent)
+                .multiply(BigDecimal.valueOf(originalCoinCent))
+                .divide(BigDecimal.valueOf(originalTotalCent), 0, RoundingMode.HALF_UP)
+                .longValue();
+        return Math.min(originalCoinCent, Math.min(returnCent, result));
+    }
+
+    private void applyRefundReturnResult(Map<String, Object> response, Map<String, Object> refundResult) {
+        int returnedCount = intValue(refundResult.get("returnedCount"), 0);
+        int pendingReviewCount = intValue(refundResult.get("pendingReviewCount"), 0);
+        int notReturnedCount = intValue(refundResult.get("notReturnedCount"), 0);
+        response.put("coupon", returnedCount);
+        response.put("returnedCouponNos", rawListValue(refundResult.get("returnedCouponNos")));
+        response.put("pendingReviewCouponCount", pendingReviewCount);
+        response.put("pendingReviewCouponNos", rawListValue(refundResult.get("pendingReviewCouponNos")));
+        response.put("notReturnedCouponCount", notReturnedCount);
+        response.put("notReturnedCouponNos", rawListValue(refundResult.get("notReturnedCouponNos")));
+        response.put("couponReturnStatus", couponReturnStatus(returnedCount, pendingReviewCount, notReturnedCount));
+    }
+
+    private String couponReturnStatus(int returnedCount, int pendingReviewCount, int notReturnedCount) {
+        if (returnedCount > 0) {
+            return "returned";
+        }
+        if (pendingReviewCount > 0) {
+            return "pendingReview";
+        }
+        if (notReturnedCount > 0) {
+            return "notReturned";
+        }
+        return "none";
+    }
+
     private List<ReturnLine> parseReturnLines(String productInfo) {
         String text = requireText(productInfo, "productInfo 不能为空");
         List<ReturnLine> lines = new ArrayList<>();
@@ -493,10 +628,28 @@ public class PosMobileApiService {
         return new BigDecimal(text(amount)).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValue();
     }
 
+    private long amountCentOrZero(Object amount) {
+        if (amount == null) {
+            return 0L;
+        }
+        try {
+            return amountCent(amount);
+        } catch (RuntimeException exception) {
+            return 0L;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> listValue(Object value) {
         if (value instanceof List<?> list) {
             return (List<Map<String, Object>>) list;
+        }
+        return List.of();
+    }
+
+    private List<?> rawListValue(Object value) {
+        if (value instanceof List<?> list) {
+            return list;
         }
         return List.of();
     }

@@ -415,6 +415,14 @@
               <input id="productPromoCodeId" autocomplete="off" placeholder="可空，试算返回后可自动填第一张可用券">
             </div>
             <div class="field">
+              <label for="cardCoin">cardCoin 使用K币/卡币</label>
+              <input id="cardCoin" autocomplete="off" placeholder="可空，如 15.00">
+            </div>
+            <div class="field">
+              <label for="actCoin">actCoin 使用活动币</label>
+              <input id="actCoin" autocomplete="off" placeholder="可空，如 5.00">
+            </div>
+            <div class="field">
               <label for="billNum">billNum / orderId</label>
               <input id="billNum" autocomplete="off">
             </div>
@@ -483,6 +491,8 @@
       storeType: "dinRoom",
       productInfo: "20100066527,2,50.00,1@@20300015905,1,18.00,2@@",
       productPromoCodeId: "",
+      cardCoin: "",
+      actCoin: "",
       billNum: "",
       returnProductInfo: "20100066527,1,1"
     };
@@ -553,6 +563,8 @@
         productStoreId: $("productStoreId").value.trim(),
         storeType: $("storeType").value,
         productPromoCodeId: $("productPromoCodeId").value.trim(),
+        cardCoin: $("cardCoin").value.trim(),
+        actCoin: $("actCoin").value.trim(),
         ...extra
       };
     }
