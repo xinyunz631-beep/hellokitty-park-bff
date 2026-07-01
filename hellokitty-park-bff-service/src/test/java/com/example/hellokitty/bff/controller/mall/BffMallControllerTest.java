@@ -2,6 +2,9 @@ package com.example.hellokitty.bff.controller.mall;
 
 import com.example.hellokitty.bff.client.MenuClient;
 import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.mall.BffMallFavoriteService;
+import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.miniapp.MiniProgramAdPageAdsResponse;
@@ -9,6 +12,7 @@ import com.example.hellokitty.common.miniapp.MiniProgramAdView;
 import com.example.hellokitty.common.miniapp.MiniProgramPageSlotAdsView;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +27,7 @@ class BffMallControllerTest {
     void homeShouldExposeLegacyMallBannerSlots() {
         OrderClient orderClient = mock(OrderClient.class);
         MenuClient menuClient = mock(MenuClient.class);
+        BffMallFavoriteService favoriteService = mock(BffMallFavoriteService.class);
         when(orderClient.miniProgramMallCategoryTree(null, 1, 500)).thenReturn(emptyPage());
         when(orderClient.miniProgramMallRecommendations(null, null, 1, 500)).thenReturn(emptyPage());
         when(orderClient.miniProgramMallProducts(null, null, null, 1, 500)).thenReturn(emptyPage());
@@ -45,7 +50,7 @@ class BffMallControllerTest {
                 )
         )));
 
-        BffMallController controller = new BffMallController(orderClient, menuClient);
+        BffMallController controller = new BffMallController(orderClient, menuClient, favoriteService);
 
         ApiResponse<Map<String, Object>> response = controller.home();
 
@@ -59,6 +64,36 @@ class BffMallControllerTest {
         });
         assertThat(secondaryBanners).extracting(item -> item.get("id"))
                 .containsExactly("MP_LEGACY_ADV_10030", "MP_LEGACY_ADV_10004", "MP_LEGACY_ADV_10020");
+    }
+
+    @Test
+    void productShouldExposeCurrentUserFavoriteState() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MenuClient menuClient = mock(MenuClient.class);
+        BffMallFavoriteService favoriteService = mock(BffMallFavoriteService.class);
+        AuthenticatedUser user = new AuthenticatedUser(
+                "HKP-SESSION-001",
+                MiniProgramPlatform.WECHAT,
+                "HKP-OPENID-001",
+                "wx72b9e08ce45d3e79",
+                "HKP-TOKEN-001",
+                Instant.now().plusSeconds(3600)
+        );
+        when(orderClient.miniProgramMallProduct("HKP-MALL-001")).thenReturn(ApiResponse.ok(Map.of(
+                "spuId", "HKP-MALL-001",
+                "title", "测试商品",
+                "publishStatus", "published",
+                "saleStatus", "onSale",
+                "channels", List.of("miniProgram")
+        )));
+        when(favoriteService.isFavorited(user, "HKP-MALL-001")).thenReturn(true);
+
+        BffMallController controller = new BffMallController(orderClient, menuClient, favoriteService);
+
+        ApiResponse<Map<String, Object>> response = controller.product(user, "HKP-MALL-001");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsEntry("favorited", true);
     }
 
     private ApiResponse<PageResult<Map<String, Object>>> emptyPage() {

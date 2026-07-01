@@ -54,6 +54,24 @@ public class BffMallFavoriteService {
     public int favoriteCount(AuthenticatedUser user) {
         return favorites(user).totalCount();
     }
+
+    public boolean isFavorited(AuthenticatedUser user, String productId) {
+        if (user == null || !StringUtils.hasText(productId)) {
+            return false;
+        }
+        try {
+            List<CrmMemberFavoriteView> favorites = requireOk(memberClient.favorites(identity(user)), "会员收藏服务暂不可用");
+            String normalizedProductId = normalize(productId);
+            return (favorites == null ? List.<CrmMemberFavoriteView>of() : favorites).stream()
+                    .map(CrmMemberFavoriteView::productId)
+                    .map(this::normalize)
+                    .anyMatch(normalizedProductId::equals);
+        } catch (RuntimeException exception) {
+            log.warn("bff.mall.favorite.state.degraded productId={} message={}", productId, exception.getMessage());
+            return false;
+        }
+    }
+
     public FavoriteMutationResult add(AuthenticatedUser user, AddFavoriteRequest request) {
         String productId = firstText(request == null ? null : request.productId(), request == null ? null : request.spuId());
         if (!StringUtils.hasText(productId)) {

@@ -175,7 +175,7 @@ X-Body-Sha256
 | 商城 | GET | `/api/bff/mall/home` | 登录 | 无 | `Map<String,Object>` | 聚合后台已发布、在售且 `channels` 包含 `miniProgram` 的分类、推荐位、商品和赠品规则；不返回 mock 数据 |
 | 商城 | GET | `/api/bff/mall/categories` | 登录 | query `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见商城分类树 |
 | 商城 | GET | `/api/bff/mall/products` | 登录 | query `keyword?`, `categoryId?`, `recommendationId?`, `couponId?`, `sort?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见商城商品；后端按后台商品 `published/onSale/miniProgram` 和前端筛选条件过滤 |
-| 商城 | GET | `/api/bff/mall/products/{spuId}` | 登录 | path `spuId` | `Map<String,Object>` | 查询商城商品详情；未发布、下架或未开放小程序渠道返回稳定业务错误 |
+| 商城 | GET | `/api/bff/mall/products/{spuId}` | 登录 | path `spuId` | `Map<String,Object>` | 查询商城商品详情；响应包含当前 token 用户收藏状态 `favorited`；未发布、下架或未开放小程序渠道返回稳定业务错误 |
 | 商城 | GET | `/api/bff/mall/recommendations` | 登录 | query `placement?`, `keyword?`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询小程序可见推荐位 |
 | 商城 | GET | `/api/bff/mall/gifts/available` | 登录 | query `orderAmountCent=0`, `itemIds?`, `skuIds?`, `quantity=0`, `page/current?`, `size/pageSize?` | `PageResult<Map<String,Object>>` | 查询当前订单可用赠品规则；按金额、件数、商品范围和有效期过滤 |
 | 商城评价 | GET | `/api/bff/mall/reviews` | 登录 | query `productId`, `page?`, `size?` | `MallReviewsData` | 商品详情和评价列表页读取真实商城评价；仅返回审核通过记录，响应文本、标签、头像和图片 URL 会经过 `MallRuntimeSanitizer` 净化 |

@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-01 | [小程序商城商品详情收藏状态回显](changes/2026-07-01-bff-mall-product-favorite-state.md) | 小程序、hkp-mp | 响应字段补齐/前端回显修复/无新增路径 | `/api/bff/mall/products/{spuId}`、`/api/bff/mall/favorites` | 商品详情响应新增 `favorited`；前端用该字段初始化收藏图标，收藏/取消收藏成功后立即同步回显 | 本地 `BffMallControllerTest`、小程序 `typecheck`、分包边界和页面约束校验通过；待发布 `bff` 并上传 `hkp-mp` |
 | 2026-07-01 | [老会员绑定按手机号命中会员档案](changes/2026-07-01-bff-legacy-bind-legacy-only.md) | 小程序、hkp-mp | 行为修复/错误码补充/无新增路径 | `/api/bff/crm/legacy-bind` | 查不到会员手机号返回 `CRM_LEGACY_MEMBER_NOT_FOUND/未查询到会员信息`；手机号属于当前会员返回 `CRM_LEGACY_BIND_CURRENT_MEMBER/当前会员已绑定该手机号`；命中其它会员时绑定当前登录身份到目标会员档案 | 本地 `CrmMemberRepositoryTest` 覆盖，`member,bff -am compile` 通过；待发布 `member,bff` |
 | 2026-07-01 | [小程序支付取消后订单取消闭环](changes/2026-07-01-bff-order-payment-cancel-flow.md) | 小程序、hkp-mp | 行为修复/错误码补充/无新增路径 | `/api/bff/orders/{orderNo}/pay`、`/api/bff/orders/{orderNo}/cancel` | 微信支付面板点 `X` 后前端调用取消订单并清本地待支付快照；再次提交重新生成新订单号；后端对旧 `PAYING` 单重复支付返回 `ORDER_PAYMENT_CANCEL_REQUIRED`，不再新建预支付流水 | 本地 BFF/order 定向测试通过；小程序 `check-payment-cancel-flow` 通过；待发布 `bff,order` 并上传 `hkp-mp` |
 | 2026-06-30 | [小程序会员权益切换读取全等级配置](changes/2026-06-30-bff-crm-center-all-level-benefits.md) | 小程序、hkp-mp | 行为修复/无新增路径 | `/api/bff/crm/center` | `benefits[]` 改为返回当前会员方案下所有展示等级的已启用权益，前端按 `levelCode` 分组；权益页不再用初级权益兜底中级/高级，真实未配置才显示空态 | 生产库只读确认三档等级各 4 条已发布权益；本地 `member-service -am compile` 和小程序构建通过；待发布 `member` 并上传 `hkp-mp` |
