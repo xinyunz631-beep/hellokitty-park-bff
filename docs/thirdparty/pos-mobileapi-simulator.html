@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POS mobileapi 兼容链路模拟器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f4f6f8;
+      --panel: #ffffff;
+      --text: #17202a;
+      --muted: #64748b;
+      --line: #d8dee8;
+      --accent: #d9467a;
+      --accent-dark: #b91c5c;
+      --ok: #0f8a5f;
+      --warn: #b45309;
+      --bad: #b42318;
+      --code: #101827;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+    }
+
+    .header-inner {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.2;
+    }
+
+    .subtitle {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .page {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: minmax(360px, 520px) minmax(520px, 1fr);
+      gap: 20px;
+    }
+
+    section {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .section-title {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-weight: 700;
+    }
+
+    .section-body {
+      padding: 16px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    input,
+    select,
+    textarea {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: var(--text);
+      font: inherit;
+      padding: 9px 10px;
+      outline: none;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(217, 70, 122, 0.12);
+    }
+
+    textarea {
+      min-height: 72px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    button {
+      min-height: 38px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: #eef2f7;
+      color: #1f2937;
+      font: inherit;
+      font-weight: 700;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      background: var(--accent-dark);
+    }
+
+    button.ghost {
+      border-color: #cbd5e1;
+      background: #ffffff;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .step {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdff;
+      padding: 12px;
+    }
+
+    .step strong {
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    .step span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: #eef2f7;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .status.ok {
+      background: #e8f7ef;
+      color: var(--ok);
+    }
+
+    .status.warn {
+      background: #fff7ed;
+      color: var(--warn);
+    }
+
+    .status.bad {
+      background: #fef3f2;
+      color: var(--bad);
+    }
+
+    .result-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    details {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--line);
+      font-weight: 700;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    pre {
+      margin: 0;
+      overflow: auto;
+      background: var(--code);
+      color: #dbeafe;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .hint {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 980px) {
+      .page {
+        grid-template-columns: 1fr;
+      }
+
+      .flow {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .header-inner {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .page {
+        padding: 16px;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div>
+        <h1>POS mobileapi 兼容链路模拟器</h1>
+        <div class="subtitle">按旧 CRM 表单协议调用登录、试算、确认、退货试算、退货确认。</div>
+      </div>
+      <div class="toolbar">
+        <span id="runStatus" class="status">未执行</span>
+        <button class="ghost" type="button" id="resetSampleBtn">恢复样例</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div>
+      <section>
+        <div class="section-title">
+          <span>环境与登录</span>
+          <span class="status" id="tokenStatus">未登录</span>
+        </div>
+        <div class="section-body">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="baseUrl">接口域名</label>
+              <input id="baseUrl" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="pathPrefix">路径前缀</label>
+              <select id="pathPrefix">
+                <option value="/mobileapi/control">/mobileapi/control</option>
+                <option value="/control/mobileapi">/control/mobileapi</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="traceId">X-Trace-Id</label>
+              <input id="traceId" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="requestMode">调用方式</label>
+              <select id="requestMode">
+                <option value="proxy">本地代理显示响应</option>
+                <option value="direct">浏览器直连</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="proxyPath">本地代理路径</label>
+              <input id="proxyPath" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="username">USERNAME</label>
+              <input id="username" autocomplete="username" placeholder="POS 登录用户名">
+            </div>
+            <div class="field">
+              <label for="password">PASSWORD</label>
+              <input id="password" type="password" autocomplete="current-password" placeholder="POS 登录密码">
+            </div>
+            <div class="field full">
+              <label for="externalLoginKey">externalLoginKey</label>
+              <input id="externalLoginKey" autocomplete="off" placeholder="登录后自动回填，也可手动粘贴">
+            </div>
+          </div>
+          <div class="actions">
+            <button class="primary" type="button" id="loginBtn">1. 登录</button>
+            <button type="button" id="copyLoginCurlBtn">复制登录 curl</button>
+          </div>
+          <div class="hint">本地代理默认固定走 http://127.0.0.1:18080/proxy/pos；直连生产域名可能被浏览器跨域策略拦截。</div>
+        </div>
+      </section>
+
+      <section style="margin-top: 16px;">
+        <div class="section-title">订单参数</div>
+        <div class="section-body">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="partyId">partyId 会员码 / 会员号</label>
+              <input id="partyId" autocomplete="off">
+              <div class="hint">实时 MEMBER_CODE_TOKEN:* 只有短时有效；联调排查可直接填 member_no 或老会员号。</div>
+            </div>
+            <div class="field">
+              <label for="productStoreId">productStoreId 门店</label>
+              <input id="productStoreId" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="storeType">storeType</label>
+              <select id="storeType">
+                <option value="dinRoom">dinRoom 餐饮</option>
+                <option value="mall">mall 商城</option>
+              </select>
+            </div>
+            <div class="field full">
+              <label for="productInfo">productInfo 商品明细</label>
+              <textarea id="productInfo"></textarea>
+              <div class="hint">格式：商品ID,数量,单价,行号@@商品ID,数量,单价,行号@@</div>
+            </div>
+            <div class="field">
+              <label for="productPromoCodeId">productPromoCodeId 选中券号</label>
+              <input id="productPromoCodeId" autocomplete="off" placeholder="可空，试算返回后可自动填第一张可用券">
+            </div>
+            <div class="field">
+              <label for="billNum">billNum / orderId</label>
+              <input id="billNum" autocomplete="off">
+            </div>
+            <div class="field full">
+              <label for="returnProductInfo">退货 productInfo</label>
+              <textarea id="returnProductInfo"></textarea>
+              <div class="hint">格式：商品ID,退货数量,原行号。确认订单成功后退货接口用 billNum 作为 orderId。</div>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="quoteBtn">2. 订单试算</button>
+            <button type="button" id="quoteWithCouponBtn">3. 带券再试算</button>
+            <button type="button" id="confirmBtn">4. 下单确认</button>
+            <button type="button" id="returnQuoteBtn">5. 退货试算</button>
+            <button type="button" id="returnConfirmBtn">6. 退货确认</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section>
+        <div class="section-title">
+          <span>一键链路</span>
+          <button class="primary" type="button" id="runAllBtn">登录并跑完整链路</button>
+        </div>
+        <div class="section-body">
+          <div class="flow">
+            <div class="step"><strong>1 登录</strong><span>POST login，保存 externalLoginKey。</span></div>
+            <div class="step"><strong>2 试算</strong><span>POST tryCalcOrder，返回金额、可用券、商品行。</span></div>
+            <div class="step"><strong>3 确认</strong><span>POST confirmOrder，按 billNum 幂等核销。</span></div>
+            <div class="step"><strong>4 退货试算</strong><span>POST tryCalcReturnGoods，只计算退货金额。</span></div>
+            <div class="step"><strong>5 退货确认</strong><span>POST confirmReturnGoods，按 orderId + productInfo 幂等退券。</span></div>
+          </div>
+          <div class="hint">一键链路会在第一次试算后，如果发现可用券且页面未填写 productPromoCodeId，自动填入第一张券并追加一次带券试算。</div>
+        </div>
+      </section>
+
+      <section style="margin-top: 16px;">
+        <div class="section-title">
+          <span>请求记录</span>
+          <div class="toolbar">
+            <button class="ghost" type="button" id="clearLogBtn">清空</button>
+            <button class="ghost" type="button" id="copyLogBtn">复制全部</button>
+          </div>
+        </div>
+        <div class="section-body">
+          <div class="result-list" id="resultList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const sample = {
+      baseUrl: "https://ty.hellokittypark.cn",
+      pathPrefix: "/mobileapi/control",
+      traceId: "",
+      requestMode: "proxy",
+      proxyPath: "http://127.0.0.1:18080/proxy/pos",
+      username: "system",
+      password: "choicelean",
+      externalLoginKey: "",
+      partyId: "MBRFTN3QFJGXCKJ5TMC5",
+      productStoreId: "001",
+      storeType: "dinRoom",
+      productInfo: "20100066527,2,50.00,1@@20300015905,1,18.00,2@@",
+      productPromoCodeId: "",
+      billNum: "",
+      returnProductInfo: "20100066527,1,1"
+    };
+
+    const operationPath = {
+      login: "login",
+      tryCalcOrder: "tryCalcOrder",
+      confirmOrder: "confirmOrder",
+      tryCalcReturnGoods: "tryCalcReturnGoods",
+      confirmReturnGoods: "confirmReturnGoods"
+    };
+
+    const state = {
+      lastQuote: null,
+      results: []
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function nowTraceId() {
+      return "HKP-POS-" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+    }
+
+    function nowBillNum() {
+      return "HKPPOS" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(2, 14);
+    }
+
+    function applySample() {
+      Object.entries(sample).forEach(([key, value]) => {
+        if ($(key)) $(key).value = value;
+      });
+      $("traceId").value = nowTraceId();
+      $("billNum").value = nowBillNum();
+      setStatus("未执行");
+      setTokenStatus(false);
+      clearResults();
+    }
+
+    function baseUrl() {
+      return $("baseUrl").value.trim().replace(/\/+$/, "");
+    }
+
+    function endpoint(operation) {
+      const prefix = $("pathPrefix").value.replace(/\/+$/, "");
+      return baseUrl() + prefix + "/" + operationPath[operation];
+    }
+
+    function proxyPath() {
+      const value = $("proxyPath").value.trim();
+      return value || "http://127.0.0.1:18080/proxy/pos";
+    }
+
+    function shouldUseProxy() {
+      return $("requestMode").value === "proxy";
+    }
+
+    function commonAuthForm() {
+      return {
+        externalLoginKey: $("externalLoginKey").value.trim()
+      };
+    }
+
+    function orderForm(extra = {}) {
+      return {
+        ...commonAuthForm(),
+        partyId: $("partyId").value.trim(),
+        productInfo: $("productInfo").value.trim(),
+        productStoreId: $("productStoreId").value.trim(),
+        storeType: $("storeType").value,
+        productPromoCodeId: $("productPromoCodeId").value.trim(),
+        ...extra
+      };
+    }
+
+    function loginForm() {
+      return {
+        USERNAME: $("username").value.trim(),
+        PASSWORD: $("password").value
+      };
+    }
+
+    function formFor(operation) {
+      switch (operation) {
+        case "login":
+          return loginForm();
+        case "tryCalcOrder":
+          return orderForm();
+        case "confirmOrder":
+          return orderForm({ billNum: $("billNum").value.trim() });
+        case "tryCalcReturnGoods":
+        case "confirmReturnGoods":
+          return {
+            ...commonAuthForm(),
+            orderId: $("billNum").value.trim(),
+            productInfo: $("returnProductInfo").value.trim()
+          };
+        default:
+          return {};
+      }
+    }
+
+    function toSearchParams(form) {
+      const params = new URLSearchParams();
+      Object.entries(form).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && String(value) !== "") {
+          params.append(key, String(value));
+        }
+      });
+      return params;
+    }
+
+    function shellQuote(value) {
+      return "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
+    }
+
+    function curlFor(operation, form = formFor(operation), options = {}) {
+      const traceId = $("traceId").value.trim();
+      const lines = [
+        "curl -i --http1.1 -X POST " + shellQuote(endpoint(operation)),
+        "  -H " + shellQuote("Content-Type: application/x-www-form-urlencoded")
+      ];
+      if (traceId) {
+        lines.push("  -H " + shellQuote("X-Trace-Id: " + traceId));
+      }
+      Object.entries(form).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && String(value) !== "") {
+          const displayValue = options.maskSensitive && key.toLowerCase().includes("password") ? "***" : value;
+          lines.push("  --data-urlencode " + shellQuote(key + "=" + displayValue));
+        }
+      });
+      return lines.join(" \\\n");
+    }
+
+    async function callOperation(operation, options = {}) {
+      const form = options.form || formFor(operation);
+      const requestUrl = endpoint(operation);
+      const requestBody = toSearchParams(form);
+      const startedAt = performance.now();
+      const traceId = $("traceId").value.trim();
+      const headers = {
+        "Content-Type": "application/x-www-form-urlencoded"
+      };
+      if (traceId) headers["X-Trace-Id"] = traceId;
+
+      setStatus("调用中 " + operation, "warn");
+      const entry = {
+        operation,
+        requestUrl,
+        mode: shouldUseProxy() ? "proxy" : "direct",
+        form: sanitizeForDisplay(form),
+        curl: curlFor(operation, form, { maskSensitive: true }),
+        startedAt: new Date().toISOString()
+      };
+
+      try {
+        const response = await executeFetch(requestUrl, headers, requestBody, form, traceId);
+        const elapsedMs = Math.round(performance.now() - startedAt);
+        const parsed = response.payload;
+        entry.httpStatus = response.httpStatus;
+        entry.elapsedMs = elapsedMs;
+        entry.response = parsed;
+        entry.rawResponse = response.raw;
+        entry.ok = response.ok && !isLegacyError(parsed);
+        if (response.proxyStatus) entry.proxyStatus = response.proxyStatus;
+        addResult(entry);
+        setStatus(entry.ok ? "完成 " + operation : "业务失败 " + operation, entry.ok ? "ok" : "bad");
+        afterOperation(operation, parsed);
+        return parsed;
+      } catch (error) {
+        const elapsedMs = Math.round(performance.now() - startedAt);
+        entry.elapsedMs = elapsedMs;
+        entry.ok = false;
+        entry.error = String(error && error.message ? error.message : error);
+        entry.response = {
+          browserError: entry.error,
+          hint: "如果是 Failed to fetch，多数是浏览器跨域或网络策略限制。请复制本条 curl 在终端执行。"
+        };
+        addResult(entry);
+        setStatus("请求失败 " + operation, "bad");
+        throw error;
+      }
+    }
+
+    async function executeFetch(requestUrl, headers, requestBody, form, traceId) {
+      if (!shouldUseProxy()) {
+        const response = await fetch(requestUrl, {
+          method: "POST",
+          headers,
+          body: requestBody.toString()
+        });
+        const raw = await response.text();
+        return {
+          httpStatus: response.status,
+          ok: response.ok,
+          raw,
+          payload: parseResponse(raw)
+        };
+      }
+
+      const response = await fetch(proxyPath(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          url: requestUrl,
+          traceId,
+          form
+        })
+      });
+      const raw = await response.text();
+      const proxyPayload = parseResponse(raw);
+      if (!response.ok || !proxyPayload || typeof proxyPayload !== "object") {
+        return {
+          httpStatus: response.status,
+          proxyStatus: response.status,
+          ok: false,
+          raw,
+          payload: proxyPayload
+        };
+      }
+      const payload = proxyPayload.bodyJson !== undefined ? proxyPayload.bodyJson : parseResponse(proxyPayload.bodyText || "");
+      return {
+        httpStatus: proxyPayload.httpStatus,
+        proxyStatus: response.status,
+        ok: response.ok && proxyPayload.httpStatus >= 200 && proxyPayload.httpStatus < 300,
+        raw: proxyPayload.bodyText,
+        payload
+      };
+    }
+
+    function parseResponse(raw) {
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return { raw };
+      }
+    }
+
+    function isLegacyError(payload) {
+      return Boolean(payload && typeof payload === "object" && payload._ERROR_MESSAGE_);
+    }
+
+    function afterOperation(operation, payload) {
+      if (!payload || typeof payload !== "object") return;
+      if (operation === "login" && payload.externalLoginKey) {
+        $("externalLoginKey").value = payload.externalLoginKey;
+        setTokenStatus(true);
+      }
+      if (operation === "tryCalcOrder") {
+        state.lastQuote = payload;
+        const selected = $("productPromoCodeId").value.trim();
+        const firstCoupon = Array.isArray(payload.productPromoCodeList)
+          ? payload.productPromoCodeList.find((item) => item && item.productPromoCodeId)
+          : undefined;
+        if (!selected && firstCoupon && firstCoupon.productPromoCodeId) {
+          $("productPromoCodeId").value = firstCoupon.productPromoCodeId;
+        }
+      }
+    }
+
+    function sanitizeForDisplay(form) {
+      const result = {};
+      Object.entries(form).forEach(([key, value]) => {
+        const lower = key.toLowerCase();
+        result[key] = lower.includes("password") ? "***" : value;
+      });
+      return result;
+    }
+
+    function addResult(entry) {
+      state.results.unshift(entry);
+      renderResults();
+    }
+
+    function renderResults() {
+      const list = $("resultList");
+      if (!state.results.length) {
+        list.innerHTML = '<div class="hint">暂无请求记录。</div>';
+        return;
+      }
+      list.innerHTML = state.results.map((entry, index) => {
+        const statusClass = entry.ok ? "ok" : "bad";
+        const statusText = entry.ok ? "成功" : "失败";
+        const summary = [
+          entry.operation,
+          entry.httpStatus ? "HTTP " + entry.httpStatus : "浏览器错误",
+          entry.elapsedMs + "ms"
+        ].join(" | ");
+        const body = {
+          requestUrl: entry.requestUrl,
+          mode: entry.mode,
+          proxyStatus: entry.proxyStatus,
+          form: entry.form,
+          response: entry.response,
+          curl: entry.curl
+        };
+        return [
+          '<details ' + (index === 0 ? "open" : "") + '>',
+          '<summary><span>' + escapeHtml(summary) + '</span><span class="status ' + statusClass + '">' + statusText + '</span></summary>',
+          '<pre>' + escapeHtml(JSON.stringify(body, null, 2)) + '</pre>',
+          '</details>'
+        ].join("");
+      }).join("");
+    }
+
+    function setStatus(text, type) {
+      const node = $("runStatus");
+      node.textContent = text;
+      node.className = "status" + (type ? " " + type : "");
+    }
+
+    function setTokenStatus(active) {
+      const node = $("tokenStatus");
+      node.textContent = active ? "已登录" : "未登录";
+      node.className = "status" + (active ? " ok" : "");
+    }
+
+    function clearResults() {
+      state.results = [];
+      renderResults();
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function runFullChain() {
+      try {
+        $("runAllBtn").disabled = true;
+        await callOperation("login");
+        await callOperation("tryCalcOrder");
+        if ($("productPromoCodeId").value.trim()) {
+          await callOperation("tryCalcOrder");
+        }
+        await callOperation("confirmOrder");
+        await callOperation("tryCalcReturnGoods");
+        await callOperation("confirmReturnGoods");
+        setStatus("完整链路完成", "ok");
+      } catch {
+        setStatus("完整链路中断", "bad");
+      } finally {
+        $("runAllBtn").disabled = false;
+      }
+    }
+
+    async function copyText(text) {
+      await navigator.clipboard.writeText(text);
+    }
+
+    function allLogText() {
+      return JSON.stringify(state.results, null, 2);
+    }
+
+    $("resetSampleBtn").addEventListener("click", applySample);
+    $("loginBtn").addEventListener("click", () => callOperation("login").catch(() => undefined));
+    $("quoteBtn").addEventListener("click", () => callOperation("tryCalcOrder").catch(() => undefined));
+    $("quoteWithCouponBtn").addEventListener("click", () => callOperation("tryCalcOrder").catch(() => undefined));
+    $("confirmBtn").addEventListener("click", () => callOperation("confirmOrder").catch(() => undefined));
+    $("returnQuoteBtn").addEventListener("click", () => callOperation("tryCalcReturnGoods").catch(() => undefined));
+    $("returnConfirmBtn").addEventListener("click", () => callOperation("confirmReturnGoods").catch(() => undefined));
+    $("runAllBtn").addEventListener("click", runFullChain);
+    $("clearLogBtn").addEventListener("click", clearResults);
+    $("copyLogBtn").addEventListener("click", () => copyText(allLogText()).catch(() => undefined));
+    $("copyLoginCurlBtn").addEventListener("click", () => copyText(curlFor("login")).catch(() => undefined));
+
+    applySample();
+  </script>
+</body>
+</html>
