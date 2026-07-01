@@ -10,6 +10,7 @@
 - `admin-config` 同步相同映射口径，保证管理端重试/内部运行态读取一致。
 - 已存在触发记录再次查询时也按活动配置和 `couponNos[]` 重新装饰 `giftItems[]`，不再复用历史 payload 里错误的 `couponName`。
 - 当 `amountText` 和 `giftObjectName/couponName` 完全相同时，后端按券模板重新生成金额展示，避免继续显示 `新人礼-小礼物`。
+- 对 `couponType=GIFT` 或 0 元模板，`amountText` 统一返回 `专享`，避免小程序弹窗展示 `¥0/￥0`。
 
 ## 前端影响
 
@@ -21,6 +22,7 @@
 ## 验证
 
 - 生产只读核对：手机号 `15618789180` 最近一次新人礼记录触发于 `2026-07-01 16:29`，5 个 `couponNos[]` 均对应 `template_no=1882234`，说明当前活动配置实际发了同一券模板 5 张。
+- 生产只读复核：`2026-07-01 17:07` 最新触发记录仍为 5 个 `giftItems[].giftObjectId=1882234`，会员券实例也都是 `template_no=1882234 / 注册新人礼 / GIFT / 0元`；代码只能修展示，真实发券必须改活动配置。
 - 本地 `promotion,admin-config -am -DskipTests -Dcode.quality.skip=true compile` 通过。
 - 小程序 `npm run -s typecheck`、`npm run -s check:package-boundary` 通过。
 
