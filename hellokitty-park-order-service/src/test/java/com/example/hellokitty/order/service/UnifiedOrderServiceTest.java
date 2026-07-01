@@ -1053,6 +1053,119 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldFulfillHotelWithoutShendaBillUpload() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 1, 22, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow paying = hotelOrderRow("PAYING", "NONE", "NONE", paidAt.minusMinutes(1));
+        OrderLifecycleMapper.OrderRow paid = hotelOrderRow("PAID", "NONE", "NONE", paidAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-HOTEL-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty Park 主题度假酒店",
+                "ROOM-KITTY",
+                "HKP",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"ROOM-KITTY\",\"ratePlanId\":\"RP-1\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("HTL202606220001")).thenReturn(paying, paid);
+        when(lifecycleMapper.updatePaid(
+                eq("HTL202606220001"),
+                eq("PAY20260701223000TEST01"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "CONFIRMED")));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260701223000TEST01",
+                "HTL202606220001",
+                "WECHAT",
+                "WX-HOTEL-PAID",
+                100L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).insertFulfillment(
+                any(String.class),
+                eq("HTL202606220001"),
+                eq(null),
+                eq("HOTEL"),
+                eq("HOTEL_BOOKING"),
+                eq("SUCCESS"),
+                eq("INTERNAL"),
+                eq("HTL202606220001"),
+                eq("HTL202606220001"),
+                any(String.class),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                eq("HTL202606220001"),
+                eq(List.of("PAID")),
+                eq("WAIT_USE"),
+                eq("WAIT_USE"),
+                eq(null),
+                eq(null)
+        );
+        verify(thirdPartyService, never()).uploadShendaBill(any());
+    }
+
+    @Test
+    void refundShouldNotUploadShendaBillForHotelOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 1, 22, 45, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = hotelOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-HOTEL-1",
+                "HKP-HOTEL-001",
+                "HOTEL_ROOM",
+                "Hello Kitty Park 主题度假酒店",
+                "ROOM-KITTY",
+                "HKP",
+                100L,
+                1,
+                100L,
+                "{\"hotelId\":\"HKP-HOTEL-001\",\"roomTypeId\":\"ROOM-KITTY\",\"ratePlanId\":\"RP-1\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("HTL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("HTL202606220001")).thenReturn(List.of(item));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260701224500HOTEL01",
+                "status", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "HTL202606220001",
+                new OrderRefundRequest(null, List.of(), "酒店订单退款")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(thirdPartyService, never()).uploadShendaBill(any());
+        verify(lifecycleMapper).updateRefund(
+                any(String.class),
+                eq("SUCCESS"),
+                eq("PFR20260701224500HOTEL01"),
+                any(String.class),
+                eq(null)
+        );
+    }
+
+    @Test
     void statusSnapshotShouldSyncProcessingRefundWhenPayRefundSucceeded() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -2286,8 +2399,6 @@ class UnifiedOrderServiceTest {
                 eq(paidAt)
         )).thenReturn(1);
         when(lifecycleMapper.findOrderItems("HTL20260622185500TEST01")).thenReturn(List.of(item));
-        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
-
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
                 "PAY20260622185500A1",
                 "HTL20260622185500TEST01",
@@ -2300,7 +2411,7 @@ class UnifiedOrderServiceTest {
 
         verify(lifecycleMapper, never()).findLinkedChildOrderForUpdate("HTL20260622185500TEST01", "TICKET");
         verify(thirdPartyService, never()).sendZhiyoubaoCode(any());
-        verify(thirdPartyService).uploadShendaBill(any());
+        verify(thirdPartyService, never()).uploadShendaBill(any());
     }
 
     @Test
