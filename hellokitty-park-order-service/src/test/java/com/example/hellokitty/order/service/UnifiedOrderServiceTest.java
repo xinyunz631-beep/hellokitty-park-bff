@@ -821,6 +821,80 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldIgnoreFailedZhiyoubaoFulfillmentWhenOtherTicketVouchersAreAvailable() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 1, 19, 45, 54, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow fastPassItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "TICKET_FAST_PASS_SIGHTSEEING_TRAIN",
+                "TICKET",
+                "欢乐漂流快速通",
+                "fastPass",
+                "",
+                4800L,
+                1,
+                4800L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.OrderItemRow zhiyoubaoItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-2",
+                "11156",
+                "TICKET",
+                "【夏日特辑】暑期夜公园畅玩（限购3张）",
+                "ticket",
+                "",
+                9900L,
+                1,
+                9900L,
+                "{\"visitDate\":\"2026-07-03\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "LOCAL_FAST_PASS_VOUCHER",
+                "WAIT_USE",
+                "LOCAL",
+                "TK202607010001",
+                "TK202607010001",
+                "{\"fields\":{\"ticketCode\":\"TK202607010001\",\"voucherCode\":\"TK202607010001\",\"codeImage\":\"iVBORw0KGgo=\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow failedZhiyoubaoFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-FAILED-1",
+                "TKT202606220001",
+                "LINE-2",
+                "TICKET",
+                "TICKET_CODE",
+                "FAILED",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "",
+                "{\"code\":\"6\",\"fields\":{\"code\":\"6\",\"description\":\"下单失败：无销售码价格或价格已禁用\"},\"description\":\"下单失败：无销售码价格或价格已禁用\"}",
+                "下单失败：无销售码价格或价格已禁用"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(fastPassItem, zhiyoubaoItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(fastPassFulfillment, failedZhiyoubaoFulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> {
+                    assertThat(voucher.get("ticketCode")).isEqualTo("TK202607010001");
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("WAIT_USE");
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void detailShouldStillRequireLocalFastPassFulfillment() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
