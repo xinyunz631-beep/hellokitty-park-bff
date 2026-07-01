@@ -27,6 +27,7 @@ import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
+import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,13 +35,18 @@ import jakarta.validation.constraints.NotBlank;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 面向小程序的会员 CRM 聚合接口。
@@ -52,12 +58,17 @@ public class BffCrmController {
 
     private static final Logger log = LoggerFactory.getLogger(BffCrmController.class);
 
+    private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
+    };
+
     private final MemberClient memberClient;
     private final BffMallFavoriteService bffMallFavoriteService;
+    private final ObjectMapper objectMapper;
 
-    public BffCrmController(MemberClient memberClient, BffMallFavoriteService bffMallFavoriteService) {
+    public BffCrmController(MemberClient memberClient, BffMallFavoriteService bffMallFavoriteService, ObjectMapper objectMapper) {
         this.memberClient = memberClient;
         this.bffMallFavoriteService = bffMallFavoriteService;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/center")
@@ -166,7 +177,11 @@ public class BffCrmController {
             @Valid @RequestBody CrmLegacyBindSubmitRequest request
     ) {
         log.info("bff.crm.legacy-bind platform={} appId={}", user.platform(), user.appId());
-        return mapLegacyBindResponse(memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), request.phone())));
+        try {
+            return mapLegacyBindResponse(memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), request.phone())));
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "CRM_LEGACY_BIND_UNAVAILABLE", "老会员绑定服务暂不可用");
+        }
     }
 
     private CrmMemberIdentity identity(AuthenticatedUser user) {
@@ -293,6 +308,29 @@ public class BffCrmController {
                 response.message(),
                 BffCrmViews.legacyBind(response.data())
         );
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
+        String body = exception.contentUTF8();
+        if (!StringUtils.hasText(body)) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+        try {
+            Map<String, Object> response = objectMapper.readValue(body, JSON_MAP_TYPE);
+            String code = firstText(asString(response.get("code")), fallbackCode);
+            String message = firstText(asString(response.get("message")), fallbackMessage);
+            return ApiResponse.failure(code, message);
+        } catch (JacksonException parseException) {
+            return ApiResponse.failure(fallbackCode, fallbackMessage);
+        }
+    }
+
+    private String firstText(String value, String fallback) {
+        return StringUtils.hasText(value) ? value : fallback;
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     public record CrmAddressActionSubmitRequest(

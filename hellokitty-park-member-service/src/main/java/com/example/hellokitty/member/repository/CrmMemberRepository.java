@@ -286,7 +286,7 @@ public class CrmMemberRepository {
             throw new BizException("CRM_MEMBER_PROFILE_MERGE_FAILED", "会员档案绑定失败，请稍后重试");
         }
 
-        upsertLegacyBind(legacyProfile.memberNo(), phone);
+        upsertLegacyBind(legacyProfile.memberNo(), phone, resolveLegacyMemberNo(legacyProfile));
         ensureMemberStat(legacyProfile.memberNo());
         evictProfile(identity);
         evictProfile(legacyProfile.platform(), legacyProfile.appId(), legacyProfile.externalUserId());
@@ -304,7 +304,7 @@ public class CrmMemberRepository {
                 .orElse(false);
     }
 
-    private void upsertLegacyBind(String memberNo, String phone) {
+    private void upsertLegacyBind(String memberNo, String phone, String legacyMemberNo) {
         jdbcTemplate.update(
                 """
                         INSERT INTO crm_legacy_member_bind (
@@ -320,7 +320,7 @@ public class CrmMemberRepository {
                         """,
                 memberNo,
                 phone,
-                legacyMemberNo(phone)
+                legacyMemberNo
         );
     }
 
@@ -335,8 +335,16 @@ public class CrmMemberRepository {
         );
     }
 
-    private String legacyMemberNo(String phone) {
-        return "LEGACY_" + phone.replaceAll("\\D", "");
+    private String resolveLegacyMemberNo(CrmMemberProfileView legacyProfile) {
+        String externalUserId = blankToNull(legacyProfile.externalUserId());
+        if (externalUserId != null && externalUserId.regionMatches(true, 0, "LEGACY:", 0, "LEGACY:".length())) {
+            return externalUserId.substring("LEGACY:".length());
+        }
+        String memberNo = blankToNull(legacyProfile.memberNo());
+        if (memberNo != null && memberNo.regionMatches(true, 0, "LEGACY_", 0, "LEGACY_".length())) {
+            return memberNo.substring("LEGACY_".length());
+        }
+        return memberNo;
     }
 
     public List<CrmMemberLevelRuleView> findActiveLevels() {
@@ -706,41 +714,21 @@ public class CrmMemberRepository {
     }
 
     public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
-        CrmMemberProfileView profile = findOrCreateProfile(request.identity());
         String phone = normalizeText(request.phone(), "phone");
-        String legacyMemberNo = "LEGACY_" + phone.replaceAll("\\D", "");
-        jdbcTemplate.update(
-                """
-                        INSERT INTO crm_legacy_member_bind (
-                            member_no, phone, legacy_member_no, bind_status, created_at, updated_at, version
-                        )
-                        VALUES (?, ?, ?, 'BOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)
-                        ON CONFLICT (member_no) DO UPDATE
-                           SET phone = EXCLUDED.phone,
-                               legacy_member_no = EXCLUDED.legacy_member_no,
-                               bind_status = 'BOUND',
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = crm_legacy_member_bind.version + 1
-                        """,
-                profile.memberNo(),
-                phone,
-                legacyMemberNo
-        );
-        jdbcTemplate.update(
-                """
-                        UPDATE crm_member_profile
-                           SET phone = COALESCE(phone, ?),
-                               updated_at = CURRENT_TIMESTAMP,
-                               version = version + 1
-                         WHERE member_no = ?
-                           AND deleted = FALSE
-                        """,
-                phone,
-                profile.memberNo()
-        );
-        evictProfile(request.identity());
-        redisTemplate.delete(CrmRedisKeys.memberCode(profile.memberNo()));
-        redisTemplate.delete(CrmRedisKeys.legacyBind(profile.memberNo()));
+        CrmMemberProfileView legacyProfile = loadProfileByPhone(DEFAULT_PHONE_COUNTRY_CODE, phone)
+                .filter(this::isLegacyImportProfile)
+                .orElseThrow(() -> new BizException("CRM_LEGACY_MEMBER_NOT_FOUND", "未查询到老会员信息"));
+        CrmMemberProfileView current = findOrCreateProfile(request.identity());
+        CrmMemberProfileView profile = current.memberNo().equals(legacyProfile.memberNo())
+                ? legacyProfile
+                : autoBindLegacyProfile(
+                        request.identity(),
+                        new CrmMemberProfileUpdateRequest(null, null, phone, null, null, null, null, null, null, null),
+                        current,
+                        legacyProfile,
+                        phone
+                );
+        String legacyMemberNo = resolveLegacyMemberNo(legacyProfile);
         return new CrmLegacyMemberBindView(
                 profile.memberNo(),
                 legacyMemberNo,

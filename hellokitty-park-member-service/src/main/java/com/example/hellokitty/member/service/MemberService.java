@@ -125,6 +125,7 @@ public class MemberService {
         return crmMemberRepository.resolveMemberCode(request.qrContent());
     }
 
+    @Transactional
     @RateLimited(resource = "member-service-crm-legacy-bind")
     public CrmLegacyMemberBindView bindLegacyMember(CrmLegacyMemberBindRequest request) {
         return crmMemberRepository.bindLegacyMember(request);
