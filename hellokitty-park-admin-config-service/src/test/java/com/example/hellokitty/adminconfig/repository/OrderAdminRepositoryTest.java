@@ -597,6 +597,7 @@ class OrderAdminRepositoryTest {
         assertThat(todoItems).hasSize(1);
         assertThat(todoItems.getFirst().get("status")).isEqualTo("cancelled");
         assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
         assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已取消");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("取消订单");
     }
@@ -626,6 +627,7 @@ class OrderAdminRepositoryTest {
         assertThat(todoItems).hasSize(1);
         assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
         assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
         assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已关闭");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
     }

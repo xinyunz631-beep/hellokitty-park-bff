@@ -33,6 +33,7 @@ final class AdminDisplayLabels {
             case "couponStatus", "codeStatus", "beforeStatus", "afterStatus" -> couponStatus(value);
             case "refundReturnStatus" -> refundReturnStatus(value);
             case "businessType", "sceneType", "category" -> businessType(value);
+            case "todoType" -> todoType(value);
             case "paymentStatus" -> paymentStatus(value);
             case "orderStatus", "frontendOrderStatus" -> orderStatus(value);
             case "fulfillmentStatus" -> fulfillmentStatus(value);
@@ -116,6 +117,18 @@ final class AdminDisplayLabels {
             case "dining", "food", "restaurant" -> "餐饮";
             case "coupon", "couponexchange" -> "优惠券";
             case "all" -> "全场景";
+            default -> fallback(value);
+        };
+    }
+
+    static String todoType(String value) {
+        return switch (key(value)) {
+            case "payment" -> "待支付";
+            case "order" -> "订单跟进";
+            case "aftersale" -> "售后退款";
+            case "fulfillment" -> "履约处理";
+            case "review" -> "评价审核";
+            case "risk" -> "风险处理";
             default -> fallback(value);
         };
     }
