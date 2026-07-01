@@ -142,7 +142,8 @@ final class AdminDisplayLabels {
             case "partused", "partlyused" -> "部分使用";
             case "refunding" -> "退款中";
             case "refunded" -> "已退款";
-            case "closed", "cancelled", "canceled" -> "已关闭";
+            case "cancelled", "canceled" -> "已取消";
+            case "closed" -> "已关闭";
             default -> fallback(value);
         };
     }

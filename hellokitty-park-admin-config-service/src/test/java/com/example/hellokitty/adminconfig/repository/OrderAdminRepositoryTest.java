@@ -596,6 +596,8 @@ class OrderAdminRepositoryTest {
         List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
         assertThat(todoItems).hasSize(1);
         assertThat(todoItems.getFirst().get("status")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已取消");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("取消订单");
     }
 
@@ -623,7 +625,63 @@ class OrderAdminRepositoryTest {
         List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
         assertThat(todoItems).hasSize(1);
         assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已关闭");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
+    }
+
+    @Test
+    void workbenchMapsTodoStatusDisplayByTodoType() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 1, 1, 0, 1, 0, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(
+                        new WorkbenchTodoRow(
+                                "aftersale",
+                                "high",
+                                "TKT202607010001",
+                                "AFTERSALE-202607010001",
+                                "ticket",
+                                "取消申请",
+                                "pendingReview",
+                                9800L,
+                                OffsetDateTime.parse("2026-07-01T10:00:00+08:00"),
+                                "/trade/order/aftersales"
+                        ),
+                        new WorkbenchTodoRow(
+                                "fulfillment",
+                                "normal",
+                                "TKT202607010002",
+                                "LOGI-202607010002",
+                                "mall",
+                                "待发货",
+                                "pendingShipment",
+                                0L,
+                                OffsetDateTime.parse("2026-07-01T10:01:00+08:00"),
+                                "/trade/order/fulfillment"
+                        ),
+                        new WorkbenchTodoRow(
+                                "review",
+                                "normal",
+                                "TKT202607010003",
+                                "REVIEW-202607010003",
+                                "hotel",
+                                "评价待审核",
+                                "pendingReview",
+                                0L,
+                                OffsetDateTime.parse("2026-07-01T10:02:00+08:00"),
+                                "/trade/order/risk"
+                        )
+                ));
+
+        Map<String, Object> response = repository.workbench("2026-07-01 00:00", "2026-07-01 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).extracting(item -> item.get("statusDisplay"))
+                .containsExactly("待审核", "待发货", "待审核");
+        assertThat(todoItems).extracting(item -> item.get("statusCode"))
+                .containsExactly("pendingReview", "pendingShipment", "pendingReview");
     }
 
     @Test
