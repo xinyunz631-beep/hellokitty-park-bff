@@ -103,6 +103,8 @@ public interface OrderLifecycleMapper {
 
     AuxiliaryStatusRow findLatestLogisticsStatus(@Param("orderNo") String orderNo);
 
+    LogisticsDetailRow findLatestLogisticsDetail(@Param("orderNo") String orderNo);
+
     AuxiliaryStatusRow findLatestReviewStatus(@Param("orderNo") String orderNo);
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
@@ -466,6 +468,15 @@ public interface OrderLifecycleMapper {
 
     record AuxiliaryStatusRow(
             String status,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record LogisticsDetailRow(
+            String status,
+            String statusText,
+            String trackingNumber,
+            String payload,
             OffsetDateTime updatedAt
     ) {
     }
