@@ -23,4 +23,16 @@ class PromotionMemberCouponMapperXmlTest {
                 .contains("'claimActivityName', #{activityName,jdbcType=VARCHAR}::text")
                 .contains("'operationName', #{operationName,jdbcType=VARCHAR}::text");
     }
+
+    @Test
+    void memberCouponAssetQueriesPreferCrmInstanceValidity() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/PromotionMemberCouponMapper.xml"
+        ));
+
+        assertThat(mapperXml)
+                .contains("COALESCE(c.valid_start_at, ct.valid_start_at)")
+                .contains("COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)")
+                .contains("COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)");
+    }
 }

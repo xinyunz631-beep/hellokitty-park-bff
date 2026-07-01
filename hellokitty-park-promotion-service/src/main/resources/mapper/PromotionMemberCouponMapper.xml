@@ -119,12 +119,15 @@
             ct.holiday_available,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
             END AS valid_end_at,
             mc.coupon_status
         FROM promotion_member_coupon mc
         INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+        LEFT JOIN crm_member_coupon_instance c
+               ON c.coupon_instance_no = mc.coupon_no
+              AND c.deleted = FALSE
         WHERE mc.user_id = #{userId}
           AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL' OR ct.scene_type = 'ALL')
           AND mc.coupon_status = 'AVAILABLE'
@@ -132,11 +135,12 @@
           AND ct.deleted = FALSE
           AND ct.threshold_amount_cent &lt;= #{orderAmountCent}
           AND (
-                (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' AND COALESCE(mc.expired_at, ct.valid_end_at) >= #{bizTime})
+                (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
                 OR
                 (COALESCE(ct.validity_type, 'FIXED') &lt;&gt; 'AFTER_CLAIM'
-                    AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
-                    AND COALESCE(mc.expired_at, ct.valid_end_at) >= #{bizTime})
+                    AND #{bizTime} BETWEEN COALESCE(c.valid_start_at, ct.valid_start_at) AND ct.valid_end_at
+                    AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
           )
           AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)
         <if test="targetIds != null and targetIds.size() > 0">
@@ -175,8 +179,8 @@
             ct.holiday_available,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                THEN COALESCE(c.issued_at, ct.valid_start_at)
-                ELSE ct.valid_start_at
+                THEN COALESCE(c.valid_start_at, c.issued_at, ct.valid_start_at)
+                ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
             END AS valid_start_at,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
@@ -259,21 +263,21 @@
                 ct.holiday_available,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                    THEN COALESCE(mc.issued_at, ct.valid_start_at)
-                    ELSE ct.valid_start_at
+                    THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
+                    ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
                 END AS valid_start_at,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                    THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                    ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                 END AS valid_end_at,
                 CASE
                     WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
                          AND (
                              CASE
                                  WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                                 THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                                 ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                                 THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                              END
                          ) &lt; #{bizTime}
                     THEN 'EXPIRED'
@@ -335,21 +339,21 @@
                 ct.holiday_available,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                    THEN COALESCE(mc.issued_at, ct.valid_start_at)
-                    ELSE ct.valid_start_at
+                    THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
+                    ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
                 END AS valid_start_at,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                    THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                    ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                 END AS valid_end_at,
                 CASE
                     WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
                          AND (
                              CASE
                                  WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                                 THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                                 ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                                 THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
                              END
                          ) &lt; #{bizTime}
                     THEN 'EXPIRED'
