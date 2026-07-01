@@ -79,6 +79,10 @@ public class MarketingAdminRepository {
 
     private static final String CLAIM_ACTIVITY_FIELD_INVALID_CODE = "ADMIN_MARKETING_CLAIM_ACTIVITY_FIELD_INVALID";
 
+    private static final String PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE = "ADMIN_PROMOTION_DISCOUNT_FIELD_REQUIRED";
+
+    private static final String PROMOTION_DISCOUNT_FIELD_INVALID_CODE = "ADMIN_PROMOTION_DISCOUNT_FIELD_INVALID";
+
     private static final String ISSUE_TASK_FIELD_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_REQUIRED";
 
     private static final String ISSUE_TASK_FIELD_INVALID_CODE = "ADMIN_MARKETING_ISSUE_TASK_FIELD_INVALID";
@@ -104,6 +108,12 @@ public class MarketingAdminRepository {
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
 
     private static final Set<String> SYNC_ISSUE_MODES = Set.of("SINGLE", "IMPORT", "SEGMENT", "TARGETED");
+
+    private static final Set<String> PROMOTION_DISCOUNT_TYPES = Set.of(
+            "ORDER_THRESHOLD_REDUCTION", "ORDER_DISCOUNT", "MEMBER_LEVEL_DISCOUNT"
+    );
+
+    private static final Set<String> PROMOTION_DISCOUNT_SCENES = Set.of("TICKET", "HOTEL", "MALL");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -1918,6 +1928,9 @@ public class MarketingAdminRepository {
             sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
             validateClaimActivityCreatePayload(next);
+        } else if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY) {
+            sanitizePromotionDiscountActivityPayload(next);
+            validatePromotionDiscountActivityPayload(next);
         } else if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
             sanitizeNewUserGiftActivityPayload(next);
             validateNewUserGiftActivityPayload(null, next, true);
@@ -1938,6 +1951,9 @@ public class MarketingAdminRepository {
         } else if (type == RecordType.CLAIM_ACTIVITY) {
             sanitizeClaimActivityCreatePayload(next);
             validateClaimActivityPayload(next);
+        } else if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY) {
+            sanitizePromotionDiscountActivityPayload(next);
+            validatePromotionDiscountActivityPayload(next);
         } else if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
             sanitizeNewUserGiftActivityPayload(next);
         }
@@ -2001,6 +2017,102 @@ public class MarketingAdminRepository {
             sanitizedItems.add(nextItem);
         }
         payload.put("giftItems", sanitizedItems);
+    }
+
+    private void sanitizePromotionDiscountActivityPayload(Map<String, Object> payload) {
+        payload.remove("activityId");
+        payload.remove("activityCode");
+        payload.remove("runtimeActivityNos");
+        payload.remove("effectSummary");
+        payload.remove("publishedAt");
+        payload.put("promotionType", normalizePromotionDiscountType(text(payload.get("promotionType"))));
+        payload.put("scenes", promotionDiscountScenes(payload));
+        Object rawRules = payload.get("rules");
+        if (rawRules instanceof List<?> rules) {
+            List<Map<String, Object>> sanitizedRules = new ArrayList<>();
+            for (Object rule : rules) {
+                if (rule instanceof Map<?, ?> map) {
+                    sanitizedRules.add(new LinkedHashMap<>(stringMap(map)));
+                }
+            }
+            payload.put("rules", sanitizedRules);
+        }
+        Object rawMemberRules = payload.get("memberLevelRules");
+        if (rawMemberRules instanceof List<?> rules) {
+            List<Map<String, Object>> sanitizedRules = new ArrayList<>();
+            for (Object rule : rules) {
+                if (rule instanceof Map<?, ?> map) {
+                    sanitizedRules.add(new LinkedHashMap<>(stringMap(map)));
+                }
+            }
+            payload.put("memberLevelRules", sanitizedRules);
+        }
+    }
+
+    private void validatePromotionDiscountActivityPayload(Map<String, Object> payload) {
+        requirePromotionDiscountText(payload, "activityName");
+        String promotionType = normalizePromotionDiscountType(text(payload.get("promotionType")));
+        if (!PROMOTION_DISCOUNT_TYPES.contains(promotionType)) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "promotionType 不合法");
+        }
+        List<String> scenes = promotionDiscountScenes(payload);
+        if (scenes.isEmpty()) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "scenes 不能为空");
+        }
+        OffsetDateTime startAt = parseApiTime(text(payload.get("startAt")));
+        OffsetDateTime endAt = parseApiTime(text(payload.get("endAt")));
+        if (startAt == null || endAt == null) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "活动时间不能为空");
+        }
+        if (!endAt.isAfter(startAt)) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "活动结束时间必须晚于开始时间");
+        }
+        if ("MEMBER_LEVEL_DISCOUNT".equals(promotionType)) {
+            validatePromotionMemberLevelRules(payload);
+            return;
+        }
+        List<Map<String, Object>> rules = promotionDiscountRuleList(payload);
+        if (rules.isEmpty()) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "rules 不能为空");
+        }
+        for (Map<String, Object> rule : rules) {
+            long threshold = Math.max(0L, longValue(firstNonNull(rule.get("thresholdAmountCent"), payload.get("thresholdAmountCent")), 0L));
+            if ("ORDER_THRESHOLD_REDUCTION".equals(promotionType)) {
+                long discount = longValue(firstNonNull(rule.get("discountAmountCent"), payload.get("discountAmountCent")), 0L);
+                if (threshold <= 0 || discount <= 0 || discount >= threshold) {
+                    throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "满减规则必须满足 thresholdAmountCent > discountAmountCent > 0");
+                }
+            } else {
+                BigDecimal percent = promotionDiscountPercentValue(firstNonNull(rule.get("discountPercent"), payload.get("discountPercent")));
+                if (percent == null || percent.compareTo(BigDecimal.ZERO) <= 0 || percent.compareTo(BigDecimal.valueOf(100)) >= 0) {
+                    throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "折扣规则 discountPercent 必须大于 0 且小于 100");
+                }
+            }
+        }
+        if ("targeted".equals(text(payload.get("targetMode"))) && stringList(payload.get("targetIds")).isEmpty()) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "定向活动 targetIds 不能为空");
+        }
+    }
+
+    private void validatePromotionMemberLevelRules(Map<String, Object> payload) {
+        List<Map<String, Object>> rules = promotionMemberLevelRuleList(payload);
+        if (rules.isEmpty()) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "memberLevelRules 不能为空");
+        }
+        Set<String> levelCodes = new LinkedHashSet<>();
+        for (Map<String, Object> rule : rules) {
+            String levelCode = firstText(text(rule.get("memberLevel")), text(rule.get("levelCode")), text(rule.get("memberLevelCode")));
+            if (!StringUtils.hasText(levelCode)) {
+                throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, "memberLevelRules[].memberLevel 不能为空");
+            }
+            if (!levelCodes.add(levelCode.trim().toUpperCase(Locale.ROOT))) {
+                throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "memberLevelRules 会员等级不能重复");
+            }
+            BigDecimal percent = promotionDiscountPercentValue(rule.get("discountPercent"));
+            if (percent == null || percent.compareTo(BigDecimal.ZERO) <= 0 || percent.compareTo(BigDecimal.valueOf(100)) >= 0) {
+                throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "memberLevelRules[].discountPercent 必须大于 0 且小于 100");
+            }
+        }
     }
 
     private void sanitizeCouponPackagePayload(Map<String, Object> payload) {
@@ -2866,7 +2978,175 @@ public class MarketingAdminRepository {
         if (type == RecordType.COUPON_TEMPLATE) {
             syncPromotionCouponTemplate(recordId, next, now);
         }
+        if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY && shouldSyncPromotionDiscountActivity(next)) {
+            syncPromotionDiscountActivities(recordId, next, now);
+        }
         return detail(type, recordId);
+    }
+
+    private boolean shouldSyncPromotionDiscountActivity(Map<String, Object> payload) {
+        String publishStatus = firstText(text(payload.get("publishStatus")), "draft");
+        String activityStatus = firstText(text(payload.get("activityStatus")));
+        return "published".equals(publishStatus) || Set.of("scheduled", "running", "paused", "ended").contains(activityStatus);
+    }
+
+    private void syncPromotionDiscountActivities(String recordId, Map<String, Object> payload, OffsetDateTime now) {
+        String promotionType = normalizePromotionDiscountType(text(payload.get("promotionType")));
+        List<String> scenes = promotionDiscountScenes(payload);
+        OffsetDateTime startAt = parseApiTime(text(payload.get("startAt")));
+        OffsetDateTime endAt = parseApiTime(text(payload.get("endAt")));
+        String operator = normalizeOperator(text(payload.get("operator")));
+        List<PromotionDiscountRuntimeRow> rows = new ArrayList<>();
+        if ("MEMBER_LEVEL_DISCOUNT".equals(promotionType)) {
+            for (String scene : scenes) {
+                for (Map<String, Object> rule : promotionMemberLevelRuleList(payload)) {
+                    rows.add(promotionMemberLevelRuntimeRow(recordId, payload, rule, scene, startAt, endAt));
+                }
+            }
+        } else {
+            for (String scene : scenes) {
+                int index = 1;
+                for (Map<String, Object> rule : promotionDiscountRuleList(payload)) {
+                    rows.add(promotionOrderRuntimeRow(recordId, payload, rule, scene, startAt, endAt, index++));
+                }
+            }
+        }
+        for (PromotionDiscountRuntimeRow row : rows) {
+            int affected = marketingAdminMapper.upsertPromotionActivity(
+                    row.activityNo(),
+                    row.sceneType(),
+                    row.activityType(),
+                    row.activityName(),
+                    row.description(),
+                    promotionRuntimeStatus(payload),
+                    row.priority(),
+                    row.mutualGroupCode(),
+                    row.stackMode(),
+                    row.holidayAvailable(),
+                    row.discountMethod(),
+                    row.thresholdAmountCent(),
+                    row.discountAmountCent(),
+                    row.discountPercent(),
+                    row.maxDiscountCent(),
+                    row.targetScope(),
+                    row.targetIdsJson(),
+                    row.ruleExpressionJson(),
+                    row.ruleScriptKey(),
+                    row.budgetTotalCent(),
+                    row.totalStock(),
+                    row.perUserLimit(),
+                    startAt,
+                    endAt,
+                    operator,
+                    now
+            );
+            if (affected <= 0) {
+                throw new BizException("ADMIN_PROMOTION_DISCOUNT_SYNC_FAILED", "同步促销活动运行表失败");
+            }
+        }
+    }
+
+    private PromotionDiscountRuntimeRow promotionOrderRuntimeRow(
+            String recordId,
+            Map<String, Object> payload,
+            Map<String, Object> rule,
+            String scene,
+            OffsetDateTime startAt,
+            OffsetDateTime endAt,
+            int index
+    ) {
+        String promotionType = normalizePromotionDiscountType(text(payload.get("promotionType")));
+        long thresholdAmountCent = Math.max(0L, longValue(firstNonNull(rule.get("thresholdAmountCent"), payload.get("thresholdAmountCent")), 0L));
+        long discountAmountCent = "ORDER_THRESHOLD_REDUCTION".equals(promotionType)
+                ? Math.max(0L, longValue(firstNonNull(rule.get("discountAmountCent"), payload.get("discountAmountCent")), 0L))
+                : 0L;
+        BigDecimal discountPercent = "ORDER_DISCOUNT".equals(promotionType)
+                ? promotionDiscountPercentValue(firstNonNull(rule.get("discountPercent"), payload.get("discountPercent")))
+                : null;
+        String activityType = "ORDER_THRESHOLD_REDUCTION".equals(promotionType) ? "ORDER_THRESHOLD" : "ORDER_PERCENT";
+        String discountMethod = "ORDER_THRESHOLD_REDUCTION".equals(promotionType) ? "AMOUNT" : "PERCENT";
+        String suffix = "ORDER_THRESHOLD_REDUCTION".equals(promotionType)
+                ? "ORDER_" + thresholdAmountCent + "_" + discountAmountCent
+                : "ORDER_PERCENT_" + promotionPercentKey(discountPercent);
+        suffix = suffix + "_" + runtimeRecordKey(recordId);
+        String activityNo = runtimeActivityNo(scene, suffix, index);
+        Map<String, Object> expression = new LinkedHashMap<>();
+        expression.put("sourceActivityId", recordId);
+        expression.put("promotionType", promotionType);
+        expression.put("sceneType", scene);
+        expression.put("rule", rule);
+        expression.put("startAt", nullableTime(startAt));
+        expression.put("endAt", nullableTime(endAt));
+        String targetScope = promotionTargetScope(payload);
+        return new PromotionDiscountRuntimeRow(
+                activityNo,
+                scene,
+                activityType,
+                title(RecordType.PROMOTION_DISCOUNT_ACTIVITY, payload),
+                text(payload.get("description")),
+                Math.max(0, intValue(firstNonNull(rule.get("priority"), payload.get("priority")), 50)),
+                firstText(text(payload.get("mutualGroupCode")), scene + "_PROMOTION_DISCOUNT"),
+                promotionStackMode(payload),
+                booleanValue(payload.get("holidayAvailable"), true),
+                discountMethod,
+                thresholdAmountCent,
+                discountAmountCent,
+                discountPercent,
+                promotionMaxDiscountCent(rule, payload),
+                targetScope,
+                promotionTargetIdsJson(payload, targetScope),
+                writeJsonValue(expression, Map.of()),
+                activityNo.toLowerCase(Locale.ROOT),
+                positiveOptionalLong(payload.get("budgetTotalCent")),
+                positiveOptionalInt(payload.get("totalStock")),
+                positiveOptionalInt(payload.get("perUserLimit"))
+        );
+    }
+
+    private PromotionDiscountRuntimeRow promotionMemberLevelRuntimeRow(
+            String recordId,
+            Map<String, Object> payload,
+            Map<String, Object> rule,
+            String scene,
+            OffsetDateTime startAt,
+            OffsetDateTime endAt
+    ) {
+        String memberLevel = firstText(text(rule.get("memberLevel")), text(rule.get("levelCode")), text(rule.get("memberLevelCode")));
+        BigDecimal discountPercent = promotionDiscountPercentValue(rule.get("discountPercent"));
+        String suffix = "MEMBER_" + memberLevel.trim().toUpperCase(Locale.ROOT) + "_" + promotionPercentKey(discountPercent) + "_"
+                + runtimeRecordKey(recordId);
+        String activityNo = runtimeActivityNo(scene, suffix, 1);
+        Map<String, Object> expression = new LinkedHashMap<>();
+        expression.put("sourceActivityId", recordId);
+        expression.put("promotionType", "MEMBER_LEVEL_DISCOUNT");
+        expression.put("sceneType", scene);
+        expression.put("memberLevel", memberLevel);
+        expression.put("rule", rule);
+        expression.put("startAt", nullableTime(startAt));
+        expression.put("endAt", nullableTime(endAt));
+        return new PromotionDiscountRuntimeRow(
+                activityNo,
+                scene,
+                "MEMBER_DISCOUNT",
+                title(RecordType.PROMOTION_DISCOUNT_ACTIVITY, payload) + "-" + memberLevel,
+                text(payload.get("description")),
+                Math.max(0, intValue(firstNonNull(rule.get("priority"), payload.get("priority")), 75)),
+                firstText(text(payload.get("mutualGroupCode")), scene + "_MEMBER"),
+                promotionStackMode(payload),
+                booleanValue(payload.get("holidayAvailable"), true),
+                "PERCENT",
+                0L,
+                0L,
+                discountPercent,
+                promotionMaxDiscountCent(rule, payload),
+                "ORDER",
+                "{}",
+                writeJsonValue(expression, Map.of()),
+                activityNo.toLowerCase(Locale.ROOT),
+                positiveOptionalLong(payload.get("budgetTotalCent")),
+                positiveOptionalInt(payload.get("totalStock")),
+                positiveOptionalInt(payload.get("perUserLimit"))
+        );
     }
 
     private void syncPromotionCouponTemplate(String recordId, Map<String, Object> payload, OffsetDateTime now) {
@@ -3836,6 +4116,29 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("activityStatus", "draft");
                 applyClaimActivityEntryDefaults(payload, recordId, now);
             }
+            case PROMOTION_DISCOUNT_ACTIVITY -> {
+                payload.putIfAbsent("activityCode", recordId);
+                payload.putIfAbsent("activityName", title(type, payload));
+                payload.putIfAbsent("promotionType", "ORDER_THRESHOLD_REDUCTION");
+                payload.putIfAbsent("scenes", List.of("MALL"));
+                payload.putIfAbsent("targetMode", "all");
+                payload.putIfAbsent("targetScope", "ORDER");
+                payload.putIfAbsent("stackMode", "STACKABLE");
+                payload.putIfAbsent("holidayAvailable", true);
+                payload.putIfAbsent("priority", 50);
+                payload.putIfAbsent("rules", List.of());
+                payload.putIfAbsent("memberLevelRules", List.of());
+                payload.putIfAbsent("startAt", nowText);
+                payload.putIfAbsent("endAt", now.plusDays(90).format(API_SECOND_TIME_FORMATTER));
+                payload.putIfAbsent("activityStatus", "draft");
+                payload.putIfAbsent("effectSummary", Map.of(
+                        "quoteCount", 0,
+                        "usedCount", 0,
+                        "discountAmountCent", 0,
+                        "orderAmountCent", 0
+                ));
+                payload.putIfAbsent("operationRecords", List.of(operationRecord(create ? "create" : "update", "保存促销折扣活动")));
+            }
             case NEW_USER_GIFT_ACTIVITY -> {
                 payload.putIfAbsent("activityCode", recordId);
                 payload.putIfAbsent("activityName", title(type, payload));
@@ -4010,6 +4313,27 @@ public class MarketingAdminRepository {
                 }
             }
         }
+        if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY) {
+            switch (operationType) {
+                case "publish" -> {
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", promotionDiscountLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
+                    payload.put("publishedAt", formatTime(OffsetDateTime.now(DEFAULT_ZONE)));
+                }
+                case "pause" -> payload.put("activityStatus", "paused");
+                case "resume" -> {
+                    payload.put("publishStatus", "published");
+                    payload.put("activityStatus", promotionDiscountLifecycleStatus(payload, OffsetDateTime.now(DEFAULT_ZONE)));
+                }
+                case "end" -> {
+                    payload.put("publishStatus", "offline");
+                    payload.put("activityStatus", "ended");
+                }
+                case "copy" -> payload.putIfAbsent("activityStatus", "draft");
+                default -> {
+                }
+            }
+        }
         if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
             switch (operationType) {
                 case "publish" -> {
@@ -4051,6 +4375,18 @@ public class MarketingAdminRepository {
     }
 
     private String claimActivityLifecycleStatus(Map<String, Object> payload, OffsetDateTime now) {
+        OffsetDateTime startAt = parseApiTime(text(payload.get("startAt")));
+        OffsetDateTime endAt = parseApiTime(text(payload.get("endAt")));
+        if (endAt != null && !now.isBefore(endAt)) {
+            return "ended";
+        }
+        if (startAt != null && now.isBefore(startAt)) {
+            return "scheduled";
+        }
+        return "running";
+    }
+
+    private String promotionDiscountLifecycleStatus(Map<String, Object> payload, OffsetDateTime now) {
         OffsetDateTime startAt = parseApiTime(text(payload.get("startAt")));
         OffsetDateTime endAt = parseApiTime(text(payload.get("endAt")));
         if (endAt != null && !now.isBefore(endAt)) {
@@ -4843,6 +5179,11 @@ public class MarketingAdminRepository {
         return parsed >= 0 ? parsed : null;
     }
 
+    private Long positiveOptionalLong(Object value) {
+        long parsed = longValue(value, -1L);
+        return parsed >= 0 ? parsed : null;
+    }
+
     private long longValue(Object value, long defaultValue) {
         if (value == null) {
             return defaultValue;
@@ -4979,6 +5320,163 @@ public class MarketingAdminRepository {
             case "CRM_TASK", "ISSUE_TASK" -> "task";
             default -> normalized.toLowerCase(Locale.ROOT);
         };
+    }
+
+    private String normalizePromotionDiscountType(String value) {
+        String normalized = firstText(value, "ORDER_THRESHOLD_REDUCTION").trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "ORDER_THRESHOLD", "THRESHOLD_REDUCTION", "FULL_REDUCTION", "FULL_MINUS" -> "ORDER_THRESHOLD_REDUCTION";
+            case "ORDER_PERCENT", "ORDER_PERCENT_DISCOUNT", "DISCOUNT" -> "ORDER_DISCOUNT";
+            case "MEMBER_DISCOUNT", "MEMBER_LEVEL", "MEMBER_LEVEL_PERCENT" -> "MEMBER_LEVEL_DISCOUNT";
+            default -> normalized;
+        };
+    }
+
+    private List<String> promotionDiscountScenes(Map<String, Object> payload) {
+        LinkedHashSet<String> scenes = new LinkedHashSet<>();
+        Object rawScenes = firstNonNull(payload.get("scenes"), payload.get("sceneTypes"), payload.get("applicableScenes"));
+        if (rawScenes instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                addPromotionDiscountScene(scenes, text(item));
+            }
+        } else {
+            addPromotionDiscountScene(scenes, text(rawScenes));
+        }
+        addPromotionDiscountScene(scenes, text(payload.get("sceneType")));
+        addPromotionDiscountScene(scenes, text(payload.get("businessType")));
+        return new ArrayList<>(scenes);
+    }
+
+    private void addPromotionDiscountScene(Set<String> scenes, String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return;
+        }
+        String upper = normalized.toUpperCase(Locale.ROOT);
+        if ("ALL".equals(upper)) {
+            return;
+        }
+        if ("HOTEL_ROOM".equals(upper)) {
+            upper = "HOTEL";
+        }
+        if (!PROMOTION_DISCOUNT_SCENES.contains(upper)) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "scenes 只支持 TICKET/HOTEL/MALL");
+        }
+        scenes.add(upper);
+    }
+
+    private String requirePromotionDiscountText(Map<String, Object> payload, String field) {
+        String value = trimToNull(text(payload.get(field)));
+        if (value == null) {
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_REQUIRED_CODE, field + " 不能为空");
+        }
+        payload.put(field, value);
+        return value;
+    }
+
+    private List<Map<String, Object>> promotionDiscountRuleList(Map<String, Object> payload) {
+        Object rawRules = payload.get("rules");
+        if (rawRules instanceof List<?> rules && !rules.isEmpty()) {
+            List<Map<String, Object>> values = new ArrayList<>();
+            for (Object rule : rules) {
+                if (rule instanceof Map<?, ?> map) {
+                    values.add(new LinkedHashMap<>(stringMap(map)));
+                }
+            }
+            return values;
+        }
+        Map<String, Object> singleRule = new LinkedHashMap<>();
+        copyPayloadIfPresent(singleRule, payload, "thresholdAmountCent", "discountAmountCent", "discountPercent", "maxDiscountCent", "priority");
+        return singleRule.isEmpty() ? List.of() : List.of(singleRule);
+    }
+
+    private List<Map<String, Object>> promotionMemberLevelRuleList(Map<String, Object> payload) {
+        Object rawRules = payload.get("memberLevelRules");
+        if (!(rawRules instanceof List<?> rules)) {
+            return List.of();
+        }
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (Object rule : rules) {
+            if (rule instanceof Map<?, ?> map) {
+                values.add(new LinkedHashMap<>(stringMap(map)));
+            }
+        }
+        return values;
+    }
+
+    private void copyPayloadIfPresent(Map<String, Object> target, Map<String, Object> source, String... keys) {
+        for (String key : keys) {
+            Object value = source.get(key);
+            if (value != null) {
+                target.put(key, value);
+            }
+        }
+    }
+
+    private BigDecimal promotionDiscountPercentValue(Object value) {
+        BigDecimal parsed = decimalValue(value);
+        if (parsed == null || parsed.signum() <= 0) {
+            return null;
+        }
+        BigDecimal normalized = parsed;
+        if (parsed.compareTo(BigDecimal.ONE) <= 0) {
+            normalized = parsed.multiply(BigDecimal.valueOf(100));
+        } else if (parsed.compareTo(BigDecimal.TEN) <= 0) {
+            normalized = parsed.multiply(BigDecimal.TEN);
+        }
+        return normalized.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String promotionPercentKey(BigDecimal value) {
+        if (value == null) {
+            return "0";
+        }
+        return value.stripTrailingZeros().toPlainString().replace(".", "_");
+    }
+
+    private Long promotionMaxDiscountCent(Map<String, Object> rule, Map<String, Object> payload) {
+        Object value = firstNonNull(rule.get("maxDiscountCent"), payload.get("maxDiscountCent"));
+        if (value == null) {
+            return null;
+        }
+        long parsed = longValue(value, -1L);
+        return parsed >= 0 ? parsed : null;
+    }
+
+    private String promotionTargetScope(Map<String, Object> payload) {
+        String value = firstText(text(payload.get("targetScope")), "ORDER").trim().toUpperCase(Locale.ROOT);
+        return Set.of("ORDER", "ITEM", "CATEGORY", "BRAND", "FREIGHT").contains(value) ? value : "ORDER";
+    }
+
+    private String promotionStackMode(Map<String, Object> payload) {
+        String value = firstText(text(payload.get("stackMode")), "STACKABLE").trim().toUpperCase(Locale.ROOT);
+        return Set.of("STACKABLE", "EXCLUSIVE", "SCENE_EXCLUSIVE").contains(value) ? value : "STACKABLE";
+    }
+
+    private String promotionRuntimeStatus(Map<String, Object> payload) {
+        String publishStatus = firstText(text(payload.get("publishStatus")), "draft");
+        String activityStatus = firstText(text(payload.get("activityStatus")), "draft");
+        if ("published".equals(publishStatus) && Set.of("scheduled", "running").contains(activityStatus)) {
+            return "ENABLED";
+        }
+        return "DISABLED";
+    }
+
+    private String runtimeActivityNo(String scene, String suffix, int index) {
+        String normalizedSuffix = suffix.replaceAll("[^A-Za-z0-9_]", "_").toUpperCase(Locale.ROOT);
+        String base = "ACT_" + scene + "_" + normalizedSuffix;
+        if (index > 1) {
+            base = base + "_" + index;
+        }
+        return base.length() <= 64 ? base : base.substring(0, 64);
+    }
+
+    private String runtimeRecordKey(String recordId) {
+        String normalized = firstText(recordId, "activity").replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
+        if (normalized.length() <= 8) {
+            return normalized;
+        }
+        return normalized.substring(normalized.length() - 8);
     }
 
     private String normalizeOperation(Map<String, Object> payload) {
@@ -5493,6 +5991,31 @@ public class MarketingAdminRepository {
     private record IssueExecutionResult(int successCount, int failCount, int skippedCount, List<String> couponNos) {
     }
 
+    private record PromotionDiscountRuntimeRow(
+            String activityNo,
+            String sceneType,
+            String activityType,
+            String activityName,
+            String description,
+            int priority,
+            String mutualGroupCode,
+            String stackMode,
+            boolean holidayAvailable,
+            String discountMethod,
+            long thresholdAmountCent,
+            long discountAmountCent,
+            BigDecimal discountPercent,
+            Long maxDiscountCent,
+            String targetScope,
+            String targetIdsJson,
+            String ruleExpressionJson,
+            String ruleScriptKey,
+            Long budgetTotalCent,
+            Integer totalStock,
+            Integer perUserLimit
+    ) {
+    }
+
     private record CouponInstanceQuery(
             String status,
             String keyword,
@@ -5559,6 +6082,14 @@ public class MarketingAdminRepository {
                 "领券活动",
                 "activityStatus",
                 List.of("activityName", "batchTitle", "activityId")
+        ),
+        PROMOTION_DISCOUNT_ACTIVITY(
+                "admin_marketing_promotion_discount_activity",
+                "activityId",
+                "discount_",
+                "促销折扣活动",
+                "activityStatus",
+                List.of("activityName", "name", "activityId")
         ),
         NEW_USER_GIFT_ACTIVITY(
                 "admin_marketing_new_user_gift_activity",

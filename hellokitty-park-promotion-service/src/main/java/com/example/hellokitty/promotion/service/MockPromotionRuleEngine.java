@@ -33,6 +33,10 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
             }
             if (activity.sceneType() == PromotionSceneType.DINING) {
                 addDiningCandidate(request, activity, itemAmount, candidates);
+                continue;
+            }
+            if (activity.sceneType() == PromotionSceneType.HOTEL) {
+                addGenericOrderCandidate(request, activity, itemAmount, candidates);
             }
         }
         return candidates;
@@ -63,7 +67,9 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
             if (!adultLines.isEmpty() && !childLines.isEmpty()) {
                 candidates.add(toCandidate(activity, activity.discountAmountCent(), false, List.of(adultLines.getFirst(), childLines.getFirst())));
             }
+            return;
         }
+        addGenericOrderCandidate(request, activity, itemAmount(request), candidates);
     }
 
     private void addMallCandidate(
@@ -87,7 +93,9 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
                 && itemAmount >= activity.thresholdAmountCent()
                 && request.freightAmountCent() >= 0) {
             candidates.add(toCandidate(activity, request.freightAmountCent(), true, List.of()));
+            return;
         }
+        addGenericOrderCandidate(request, activity, itemAmount, candidates);
     }
 
     private boolean matchesMallMemberDiscount(PromotionQuoteRequest request, PromotionActivity activity) {
@@ -133,7 +141,60 @@ public class MockPromotionRuleEngine implements PromotionRuleEngine {
         }
         if ("ACT_DINING_FREE_DELIVERY".equals(activity.activityNo()) && request.freightAmountCent() > 0) {
             candidates.add(toCandidate(activity, request.freightAmountCent(), true, List.of()));
+            return;
         }
+        addGenericOrderCandidate(request, activity, itemAmount, candidates);
+    }
+
+    private void addGenericOrderCandidate(
+            PromotionQuoteRequest request,
+            PromotionActivity activity,
+            long itemAmount,
+            List<PromotionCandidate> candidates
+    ) {
+        if (isMemberLevelActivity(activity)) {
+            if (matchesMemberDiscount(request, activity)) {
+                long discount = percentDiscount(itemAmount, activity.discountPercent(), activity.maxDiscountCent());
+                if (discount > 0) {
+                    candidates.add(toCandidate(activity, discount, false, allLineNos(request)));
+                }
+            }
+            return;
+        }
+        if ("ORDER_THRESHOLD_AMOUNT".equals(activity.discountType()) && itemAmount >= activity.thresholdAmountCent()) {
+            long discount = Math.min(itemAmount, activity.discountAmountCent());
+            if (discount > 0) {
+                candidates.add(toCandidate(activity, discount, false, allLineNos(request)));
+            }
+            return;
+        }
+        if ("ORDER_PERCENT".equals(activity.discountType()) && itemAmount >= activity.thresholdAmountCent()) {
+            long discount = percentDiscount(itemAmount, activity.discountPercent(), activity.maxDiscountCent());
+            if (discount > 0) {
+                candidates.add(toCandidate(activity, discount, false, allLineNos(request)));
+            }
+            return;
+        }
+        if ("FREIGHT_REDUCTION".equals(activity.discountType())
+                && itemAmount >= activity.thresholdAmountCent()
+                && request.freightAmountCent() > 0) {
+            candidates.add(toCandidate(activity, request.freightAmountCent(), true, List.of()));
+        }
+    }
+
+    private boolean isMemberLevelActivity(PromotionActivity activity) {
+        return StringUtils.hasText(activity.activityNo()) && activity.activityNo().contains("_MEMBER_");
+    }
+
+    private boolean matchesMemberDiscount(PromotionQuoteRequest request, PromotionActivity activity) {
+        if (!StringUtils.hasText(request.memberLevel())
+                || !StringUtils.hasText(activity.activityNo())
+                || activity.discountPercent() <= 0
+                || activity.discountPercent() >= 100) {
+            return false;
+        }
+        String expectedPart = "_MEMBER_" + request.memberLevel().trim().toUpperCase() + "_";
+        return activity.activityNo().contains(expectedPart);
     }
 
     private PromotionCandidate toCandidate(

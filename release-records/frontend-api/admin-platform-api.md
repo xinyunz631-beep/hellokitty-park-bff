@@ -1215,6 +1215,22 @@ admin-config 会在启动完成后和运行中定时扫描超时 `processing` �
 
 默认只恢复超过 10 分钟仍未完成的 `processing` 任务；恢复后的失败原因是“生产服务重启中断，任务已自动标记失败，请重新导出”。
 
+## 活动中心促销折扣
+
+`/api/admin-config/activity-center/promotion-discount-activities/**` 是活动中心“促销折扣”配置前缀。后台可配置 `ORDER_THRESHOLD_REDUCTION`、`ORDER_DISCOUNT`、`MEMBER_LEVEL_DISCOUNT` 三类活动；发布后后端按 `TICKET/HOTEL/MALL` 场景拆写 `promotion_activity`，会员等级折扣再按 `memberLevelRules[]` 拆成运行态活动，供既有小程序促销报价链路读取。
+
+| 模块 | 方法 | 路径 | 请求 | 响应 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 活动中心促销折扣 | GET | `/api/admin-config/activity-center/promotion-discount-activities` | query `keyword?`, `activityStatus?`, `publishStatus?`, `page/current?`, `size/pageSize?` | `PageResult<MarketingRecord>` | 分页查询促销折扣活动 |
+| 活动中心促销折扣 | GET | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}` | path `activityId` | `MarketingRecord` | 查询活动详情 |
+| 活动中心促销折扣 | POST | `/api/admin-config/activity-center/promotion-discount-activities` | `PromotionDiscountActivityPayload` | `MarketingRecord` | 创建草稿；后端忽略请求里的 `activityId/activityCode/runtimeActivityNos/effectSummary` 并生成活动 ID |
+| 活动中心促销折扣 | PUT | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}` | `PromotionDiscountActivityPayload` | `MarketingRecord` | 编辑活动；仅 `draft/paused` 可编辑 |
+| 活动中心促销折扣 | PATCH | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}/operation` | `{ operationType=publish/pause/resume/end/copy, remark?, operator? }` | `MarketingRecord` | `publish/resume` 先执行发布检查，通过后同步运行态 `promotion_activity`；`pause/end` 会把对应运行态活动置为不可命中 |
+| 活动中心促销折扣 | POST | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}/publish-check` | path `activityId` | `{ activityId, passed, blockers[], warnings[] }` | 检查活动名称、类型、场景、时间、满减/折扣/会员等级规则和定向目标 |
+| 活动中心促销折扣 | POST | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}/quote-preview` | `{ sceneType?, memberLevel?, orderAmountCent?, items[]? }` | `{ quoteId, activityId, sceneType, orderAmountCent, discountAmountCent, payableAmountCent, discountLines[], warnings[] }` | 后台试算预览，不新增小程序接口 |
+| 活动中心促销折扣 | GET | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}/effects` | path `activityId` | `MarketingRecord` | 返回 `quoteCount/usedCount/discountAmountCent/orderAmountCent/conversionOrderCount` 等效果占位统计 |
+| 活动中心促销折扣 | GET | `/api/admin-config/activity-center/promotion-discount-activities/{activityId}/operation-logs` | query `page/current?`, `size/pageSize?` | `PageResult<MarketingRecord>` | 返回活动 `operationRecords/auditRecords` |
+
 ## 前台展示相关读取接口
 
 这些接口虽然在 `admin-config` 服务中，但会被 BFF 聚合给小程序使用：

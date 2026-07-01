@@ -45,6 +45,35 @@ public interface MarketingAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int upsertPromotionActivity(
+            @Param("activityNo") String activityNo,
+            @Param("sceneType") String sceneType,
+            @Param("activityType") String activityType,
+            @Param("activityName") String activityName,
+            @Param("description") String description,
+            @Param("status") String status,
+            @Param("priority") int priority,
+            @Param("mutualGroupCode") String mutualGroupCode,
+            @Param("stackMode") String stackMode,
+            @Param("holidayAvailable") boolean holidayAvailable,
+            @Param("discountMethod") String discountMethod,
+            @Param("thresholdAmountCent") long thresholdAmountCent,
+            @Param("discountAmountCent") long discountAmountCent,
+            @Param("discountPercent") BigDecimal discountPercent,
+            @Param("maxDiscountCent") Long maxDiscountCent,
+            @Param("targetScope") String targetScope,
+            @Param("targetIdsJson") String targetIdsJson,
+            @Param("ruleExpressionJson") String ruleExpressionJson,
+            @Param("ruleScriptKey") String ruleScriptKey,
+            @Param("budgetTotalCent") Long budgetTotalCent,
+            @Param("totalStock") Integer totalStock,
+            @Param("perUserLimit") Integer perUserLimit,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endAt") OffsetDateTime endAt,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     MemberProfileRow findMemberProfileByPhone(@Param("phone") String phone);
 
     MemberProfileRow findMemberProfileByMemberNo(@Param("memberNo") String memberNo);
