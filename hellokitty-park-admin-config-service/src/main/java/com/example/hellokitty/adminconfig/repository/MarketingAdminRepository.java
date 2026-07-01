@@ -1698,6 +1698,9 @@ public class MarketingAdminRepository {
 
     private String buildCouponAmountText(Map<String, Object> templatePayload) {
         String couponType = firstText(text(templatePayload.get("couponType")), "amount");
+        if ("gift".equalsIgnoreCase(couponType)) {
+            return "专享";
+        }
         if ("discount".equals(couponType)) {
             String discountRate = firstText(text(templatePayload.get("discountRate")), text(templatePayload.get("discountPercent")));
             return StringUtils.hasText(discountRate) ? discountRate + " 折" : "折扣券";
@@ -1707,7 +1710,17 @@ public class MarketingAdminRepository {
             return formatCentAmount(amountCent);
         }
         String amount = firstText(text(templatePayload.get("amount")), text(templatePayload.get("discountAmount")));
-        return StringUtils.hasText(amount) ? "￥" + amount : "优惠券";
+        if (!StringUtils.hasText(amount)) {
+            return "优惠券";
+        }
+        try {
+            if (new BigDecimal(amount).compareTo(BigDecimal.ZERO) <= 0) {
+                return "专享";
+            }
+        } catch (NumberFormatException exception) {
+            return "￥" + amount;
+        }
+        return "￥" + amount;
     }
 
     private String buildCouponThresholdText(Map<String, Object> templatePayload) {
