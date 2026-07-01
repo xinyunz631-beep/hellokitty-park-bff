@@ -7,7 +7,10 @@ import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
+import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -20,9 +23,12 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +44,8 @@ public class PosMobileApiService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
+    private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final PosMobileApiProperties properties;
 
     private final PosMobileApiSessionRepository sessionRepository;
@@ -48,6 +56,8 @@ public class PosMobileApiService {
 
     private final PosPromotionClient promotionClient;
 
+    private final ShendaMobileApiClient shendaMobileApiClient;
+
     private final PosMobileRequestMapper requestMapper;
 
     public PosMobileApiService(
@@ -56,6 +66,7 @@ public class PosMobileApiService {
             PosMobileOrderRepository orderRepository,
             PosMemberClient memberClient,
             PosPromotionClient promotionClient,
+            ShendaMobileApiClient shendaMobileApiClient,
             PosMobileRequestMapper requestMapper
     ) {
         this.properties = properties;
@@ -63,6 +74,7 @@ public class PosMobileApiService {
         this.orderRepository = orderRepository;
         this.memberClient = memberClient;
         this.promotionClient = promotionClient;
+        this.shendaMobileApiClient = shendaMobileApiClient;
         this.requestMapper = requestMapper;
     }
 
@@ -139,6 +151,12 @@ public class PosMobileApiService {
                 "orderNo", orderId,
                 "payNo", orderId
         )), "POS_PROMOTION_CONFIRM_FAILED");
+        try {
+            uploadDiningCouponBillIfNecessary(form, member, quote, orderId);
+        } catch (RuntimeException exception) {
+            compensateDiningCouponAfterShendaFailure(member, quote, orderId, exception);
+            throw exception;
+        }
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("_EVENT_MESSAGE_", "下单成功");
         response.put("orderId", orderId);
@@ -189,6 +207,141 @@ public class PosMobileApiService {
                 promotionClient.quote(requestMapper.toQuotePayload(form, member)),
                 "POS_PROMOTION_QUOTE_FAILED"
         );
+    }
+
+    private void uploadDiningCouponBillIfNecessary(MultiValueMap<String, String> form,
+                                                    CrmMemberCodeResolveView member,
+                                                    Map<String, Object> quote,
+                                                    String orderId) {
+        if (!isDiningStore(first(form, "storeType"))) {
+            return;
+        }
+        Map<String, Object> coupon = selectedDiningCoupon(quote);
+        if (coupon == null) {
+            return;
+        }
+        String goodsCode = normalizeShendaGoodsCode(firstTargetId(coupon));
+        long amountCent = couponAmountCent(coupon);
+        if (!StringUtils.hasText(goodsCode) || amountCent <= 0L) {
+            log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-goods-or-amount",
+                    orderId, member.memberNo(), text(coupon.get("couponNo")));
+            return;
+        }
+        ShendaBillUploadRequest request = shendaBillRequest(form, orderId, goodsCode, amountCent);
+        ShendaMobileApiResponse response = shendaMobileApiClient.uploadBill(request);
+        if (!shendaAccepted(response)) {
+            throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(response));
+        }
+        log.info("thirdparty.pos.mobileapi.shenda.upload.success orderId={} couponNo={} goodsCode={} amountCent={}",
+                orderId, text(coupon.get("couponNo")), goodsCode, amountCent);
+    }
+
+    private ShendaBillUploadRequest shendaBillRequest(MultiValueMap<String, String> form,
+                                                      String orderId,
+                                                      String goodsCode,
+                                                      long amountCent) {
+        String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
+        String locationCode = firstNonBlank(
+                first(form, "shendaLocationCode"),
+                first(form, "locationCode"),
+                first(form, "storeCode"),
+                first(form, "merchantId"),
+                first(form, "productStoreId"),
+                properties.getShendaLocationCode()
+        );
+        String storageCode = firstNonBlank(
+                first(form, "shendaStorageCode"),
+                first(form, "storageCode"),
+                first(form, "warehouseId"),
+                properties.getShendaStorageCode(),
+                locationCode
+        );
+        String amount = yuan(amountCent).toPlainString();
+        Map<String, Object> goods = new LinkedHashMap<>();
+        goods.put("goodscode", goodsCode);
+        goods.put("GoodsCount", 1);
+        goods.put("sellprice", amount);
+        goods.put("rebate", "0.00");
+        goods.put("PaySum", amount);
+        Map<String, Object> pay = new LinkedHashMap<>();
+        pay.put("PayTypeCode", "25");
+        pay.put("PaySum", amount);
+        return new ShendaBillUploadRequest(
+                timestamp,
+                orderId,
+                timestamp,
+                locationCode,
+                storageCode,
+                List.of(goods),
+                List.of(pay)
+        );
+    }
+
+    private Map<String, Object> selectedDiningCoupon(Map<String, Object> quote) {
+        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
+            if (!Boolean.TRUE.equals(coupon.get("selected"))) {
+                continue;
+            }
+            if ("DINING".equalsIgnoreCase(text(coupon.get("sceneType"))) || StringUtils.hasText(firstTargetId(coupon))) {
+                return coupon;
+            }
+        }
+        return null;
+    }
+
+    private String firstTargetId(Map<String, Object> coupon) {
+        return stringListValue(firstNonNull(
+                coupon.get("targetIds"),
+                coupon.get("applicableObjectIds"),
+                coupon.get("applicableProductIds"),
+                coupon.get("productIds")
+        )).stream().findFirst().orElse("");
+    }
+
+    private long couponAmountCent(Map<String, Object> coupon) {
+        return longValue(
+                firstNonNull(coupon.get("discountAmountCent"), coupon.get("couponAmountCent")),
+                longValue(coupon.get("discountAmount"), 0L)
+        );
+    }
+
+    private void compensateDiningCouponAfterShendaFailure(CrmMemberCodeResolveView member,
+                                                          Map<String, Object> quote,
+                                                          String orderId,
+                                                          RuntimeException cause) {
+        List<String> couponNos = selectedCouponNos(quote);
+        if (couponNos.isEmpty()) {
+            return;
+        }
+        Map<String, Object> refundRequest = new LinkedHashMap<>();
+        refundRequest.put("userId", member.externalUserId());
+        refundRequest.put("orderNo", orderId);
+        refundRequest.put("refundNo", orderId + "-SHENDA-FAILED");
+        refundRequest.put("couponNos", couponNos);
+        refundRequest.put("refundAmountCent", quote == null ? 0L : longValue(quote.get("discountAmountCent"), 0L));
+        refundRequest.put("refundType", "FULL");
+        refundRequest.put("idempotencyKey", orderId + "-shenda-failed");
+        refundRequest.put("reason", "POS 餐饮券深大上报失败自动退券");
+        try {
+            ApiResponse<Map<String, Object>> response = promotionClient.refundReturnCoupons(refundRequest);
+            if (response == null || !response.success()) {
+                log.warn("thirdparty.pos.mobileapi.shenda.compensate-coupon.failed orderId={} couponNos={} message={} cause={}",
+                        orderId, couponNos, response == null ? "empty response" : response.message(), cause.getMessage());
+            }
+        } catch (RuntimeException compensationException) {
+            log.warn("thirdparty.pos.mobileapi.shenda.compensate-coupon.exception orderId={} couponNos={} cause={} error={}",
+                    orderId, couponNos, cause.getMessage(), compensationException.getMessage(), compensationException);
+        }
+    }
+
+    private List<String> selectedCouponNos(Map<String, Object> quote) {
+        List<String> couponNos = new ArrayList<>();
+        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
+            if (Boolean.TRUE.equals(coupon.get("selected")) && StringUtils.hasText(text(coupon.get("couponNo")))) {
+                couponNos.add(text(coupon.get("couponNo")));
+            }
+        }
+        return couponNos;
     }
 
     private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
@@ -652,6 +805,105 @@ public class PosMobileApiService {
             return list;
         }
         return List.of();
+    }
+
+    private List<String> stringListValue(Object value) {
+        if (value instanceof List<?> list) {
+            LinkedHashSet<String> values = new LinkedHashSet<>();
+            for (Object item : list) {
+                String text = text(item);
+                if (StringUtils.hasText(text)) {
+                    values.add(text.trim());
+                }
+            }
+            return new ArrayList<>(values);
+        }
+        String text = text(value);
+        if (!StringUtils.hasText(text)) {
+            return List.of();
+        }
+        String normalized = text.trim();
+        if (normalized.startsWith("[") && normalized.endsWith("]")) {
+            normalized = normalized.substring(1, normalized.length() - 1);
+        }
+        LinkedHashSet<String> values = new LinkedHashSet<>();
+        for (String item : normalized.split(",")) {
+            String candidate = item.trim();
+            if (candidate.startsWith("\"") && candidate.endsWith("\"") && candidate.length() >= 2) {
+                candidate = candidate.substring(1, candidate.length() - 1);
+            }
+            candidate = candidate.replace("\\\"", "\"").trim();
+            if (StringUtils.hasText(candidate)) {
+                values.add(candidate);
+            }
+        }
+        return new ArrayList<>(values);
+    }
+
+    private boolean isDiningStore(String storeType) {
+        return "dinRoom".equalsIgnoreCase(defaultText(storeType));
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    private Object firstNonNull(Object... values) {
+        if (values == null) {
+            return null;
+        }
+        for (Object value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private String normalizeShendaGoodsCode(String goodsCode) {
+        String normalized = defaultText(goodsCode);
+        for (String prefix : List.of("H5MALL_CODE_", "H5MALL_PRODUCT_", "H5DINING_CODE_", "H5DINING_PRODUCT_")) {
+            if (normalized.startsWith(prefix)) {
+                return normalized.substring(prefix.length());
+            }
+        }
+        return normalized;
+    }
+
+    private boolean shendaAccepted(ShendaMobileApiResponse response) {
+        if (response == null) {
+            return false;
+        }
+        if (response.errorMessage().filter(StringUtils::hasText).isPresent()) {
+            return false;
+        }
+        return response.text("success")
+                .map(value -> !"false".equalsIgnoreCase(value))
+                .orElseGet(() -> response.text("errCode")
+                        .map(value -> List.of("0", "0000", "SUCCESS").contains(value.toUpperCase(Locale.ROOT)))
+                        .orElse(true));
+    }
+
+    private String shendaErrorMessage(ShendaMobileApiResponse response) {
+        if (response == null) {
+            return "深大单据上报失败";
+        }
+        return firstNonBlank(
+                response.errorMessage().orElse(""),
+                response.text("msg").orElse(""),
+                response.text("message").orElse(""),
+                response.text("v_sMsg").orElse(""),
+                response.text("errMsg").orElse(""),
+                "深大单据上报失败"
+        );
     }
 
     private String maskPhone(String phone) {

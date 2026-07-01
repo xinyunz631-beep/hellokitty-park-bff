@@ -11,6 +11,10 @@ hellokitty:
       # POS 登录密码的 SHA-256 小写十六进制摘要，不配置明文密码。
       password-sha256: ${POS_MOBILE_API_PASSWORD_SHA256:}
       token-ttl: ${POS_MOBILE_API_TOKEN_TTL:30m}
+      # POS 餐饮兑换券上报深大时使用；请求里有 shendaLocationCode/locationCode/storeCode/merchantId/productStoreId 时优先用请求值。
+      shenda-location-code: ${POS_MOBILE_API_SHENDA_LOCATION_CODE:001045}
+      # POS 餐饮兑换券上报深大时使用；请求里有 shendaStorageCode/storageCode/warehouseId 时优先用请求值。
+      shenda-storage-code: ${POS_MOBILE_API_SHENDA_STORAGE_CODE:001041}
     shenda:
       enabled: true
       # 深大不再用于票务订单；仅保留商城、酒店、CRM 券等非票务定稿/上报能力。

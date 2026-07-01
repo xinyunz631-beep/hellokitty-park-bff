@@ -1,6 +1,7 @@
 package com.example.hellokitty.promotion.domain;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * Mock 阶段使用的用户优惠券模型。
@@ -17,11 +18,17 @@ public class MemberCoupon {
 
     private final PromotionSceneType sceneType;
 
+    private final String couponType;
+
     private final long thresholdAmountCent;
 
     private final long discountAmountCent;
 
     private final String mutualGroupCode;
+
+    private final String targetScope;
+
+    private final List<String> targetIds;
 
     private final boolean stackable;
 
@@ -49,9 +56,12 @@ public class MemberCoupon {
                 couponName,
                 userId,
                 sceneType,
+                "",
                 thresholdAmountCent,
                 discountAmountCent,
                 mutualGroupCode,
+                "",
+                List.of(),
                 stackable,
                 true,
                 validEndAt,
@@ -65,9 +75,12 @@ public class MemberCoupon {
             String couponName,
             String userId,
             PromotionSceneType sceneType,
+            String couponType,
             long thresholdAmountCent,
             long discountAmountCent,
             String mutualGroupCode,
+            String targetScope,
+            List<String> targetIds,
             boolean stackable,
             boolean holidayAvailable,
             OffsetDateTime validEndAt,
@@ -78,9 +91,12 @@ public class MemberCoupon {
         this.couponName = couponName;
         this.userId = userId;
         this.sceneType = sceneType;
+        this.couponType = couponType;
         this.thresholdAmountCent = thresholdAmountCent;
         this.discountAmountCent = discountAmountCent;
         this.mutualGroupCode = mutualGroupCode;
+        this.targetScope = targetScope;
+        this.targetIds = targetIds == null ? List.of() : List.copyOf(targetIds);
         this.stackable = stackable;
         this.holidayAvailable = holidayAvailable;
         this.validEndAt = validEndAt;
@@ -107,6 +123,10 @@ public class MemberCoupon {
         return sceneType;
     }
 
+    public String getCouponType() {
+        return couponType;
+    }
+
     public long getThresholdAmountCent() {
         return thresholdAmountCent;
     }
@@ -117,6 +137,14 @@ public class MemberCoupon {
 
     public String getMutualGroupCode() {
         return mutualGroupCode;
+    }
+
+    public String getTargetScope() {
+        return targetScope;
+    }
+
+    public List<String> getTargetIds() {
+        return targetIds;
     }
 
     public boolean isStackable() {
