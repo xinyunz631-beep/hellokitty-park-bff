@@ -4,11 +4,12 @@
 
 ## 背景
 
-`POST /api/bff/crm/legacy-bind` 绑定接口应以手机号查询到的会员档案为绑定目标。此前实现只校验手机号非空并生成 `LEGACY_手机号`，后续又收紧为只允许 `LEGACY_IMPORT/LEGACY:*` 导入档案，都会导致前端提示和业务口径不一致。
+`POST /api/bff/crm/legacy-bind` 绑定接口应由前端提交微信 `getPhoneNumber` 返回的动态 `code`，BFF 服务端换取手机号后，以手机号查询到的会员档案为绑定目标。此前实现只校验手机号非空并生成 `LEGACY_手机号`，后续又收紧为只允许 `LEGACY_IMPORT/LEGACY:*` 导入档案，都会导致前端提示和业务口径不一致。
 
 ## 变更
 
-- `POST /api/bff/crm/legacy-bind` 先按手机号查询 active 会员档案。
+- `POST /api/bff/crm/legacy-bind` 对小程序只接收 `{ "code": "微信 getPhoneNumber 返回的动态 code" }`，不再接收前端直传手机号。
+- BFF 使用 `code` 服务端换取手机号，再调用 member-service 按手机号查询 active 会员档案。
 - 手机号查到会员档案即认为可作为绑定目标，不再限制 `appId=LEGACY_IMPORT` 或 `externalUserId=LEGACY:*`。
 - 手机号未查到任何会员档案时，不创建当前会员档案、不写 `crm_legacy_member_bind`，返回：
   - `success=false`
@@ -28,7 +29,8 @@
 
 ## 前端影响
 
-- 路径、请求字段和成功响应字段不变。
+- 路径和成功响应字段不变，请求字段从 `{phone}` 改为 `{code}`。
+- 小程序老会员绑定页必须直接提交微信 `getPhoneNumber` 返回的 `code`，不要先调用手机号授权接口换出手机号后再提交。
 - 小程序老会员绑定页需要按 `CRM_LEGACY_MEMBER_NOT_FOUND` 展示“未查询到会员信息”或同义提示，不应当进入绑定成功态。
 - 小程序老会员绑定页需要按 `CRM_LEGACY_BIND_CURRENT_MEMBER` 展示“手机号一致,无需绑定”或同义提示，不应当进入绑定成功态。
 
