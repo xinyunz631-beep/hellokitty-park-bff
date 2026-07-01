@@ -1,6 +1,6 @@
 # 活动中心促销折扣接口补齐
 
-`hkp-admin@5b2e8a7c8e` 新增活动中心“促销折扣”契约，要求管理端支持满减、整单折扣、会员等级折扣，并且发布后写入既有促销运行态供小程序报价命中。
+`hkp-admin@5b2e8a7c8e` 新增活动中心“促销折扣”契约，要求管理端支持满减、整单折扣、会员等级折扣，并且发布后写入既有促销运行态供小程序报价命中。`hkp-admin@8295c089f3` 已实现促销折扣首版前端页面并开始按同一契约真实调用，不新增后端路径或字段。
 
 ## 本次后端补齐
 
@@ -10,6 +10,7 @@
 | admin-config | 新增 `admin_marketing_promotion_discount_activity` 草稿配置表和活动中心促销折扣 API 权限 |
 | admin-config | `publish/resume/pause/end` 同步写 `promotion_activity`，不写 `ALL` 场景；TICKET/HOTEL/MALL 按场景拆分，会员等级折扣再按等级拆分 |
 | promotion | 报价规则引擎补通用满减、整单折扣、酒店场景和会员等级折扣活动识别，保留原有写死活动号兼容 |
+| API 记录 | 已对照 `hkp-admin@8295c089f3` 前端实现提交，当前无需新增后端接口，仅补标该提交已由本记录覆盖 |
 
 ## 前端契约
 

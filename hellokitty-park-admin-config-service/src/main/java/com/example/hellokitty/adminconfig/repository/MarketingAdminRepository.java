@@ -5443,11 +5443,6 @@ public class MarketingAdminRepository {
         return parsed >= 0 ? parsed : null;
     }
 
-    private String promotionTargetScope(Map<String, Object> payload) {
-        String value = firstText(text(payload.get("targetScope")), "ORDER").trim().toUpperCase(Locale.ROOT);
-        return Set.of("ORDER", "ITEM", "CATEGORY", "BRAND", "FREIGHT").contains(value) ? value : "ORDER";
-    }
-
     private String promotionStackMode(Map<String, Object> payload) {
         String value = firstText(text(payload.get("stackMode")), "STACKABLE").trim().toUpperCase(Locale.ROOT);
         return Set.of("STACKABLE", "EXCLUSIVE", "SCENE_EXCLUSIVE").contains(value) ? value : "STACKABLE";

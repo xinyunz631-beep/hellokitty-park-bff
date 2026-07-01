@@ -35,4 +35,17 @@ class PromotionMemberCouponMapperXmlTest {
                 .contains("COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)")
                 .contains("COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)");
     }
+
+    @Test
+    void availableCouponQueriesShouldRequireTemplateAndAssetSceneMatch() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/PromotionMemberCouponMapper.xml"
+        ));
+
+        assertThat(mapperXml)
+                .doesNotContain("mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL' OR ct.scene_type = 'ALL'")
+                .contains("AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')")
+                .contains("AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')")
+                .contains("AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')");
+    }
 }

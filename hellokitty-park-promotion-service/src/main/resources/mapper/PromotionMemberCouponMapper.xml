@@ -129,7 +129,8 @@
                ON c.coupon_instance_no = mc.coupon_no
               AND c.deleted = FALSE
         WHERE mc.user_id = #{userId}
-          AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL' OR ct.scene_type = 'ALL')
+          AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+          AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
           AND mc.coupon_status = 'AVAILABLE'
           AND ct.status = 'ENABLED'
           AND ct.deleted = FALSE
@@ -229,6 +230,7 @@
           AND c.deleted = FALSE
           AND p.external_user_id = #{userId}
         <if test="sceneType != null and sceneType != ''">
+          AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
           AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')
         </if>
         ORDER BY c.issued_at DESC NULLS LAST, c.id DESC
@@ -309,7 +311,8 @@
                   AND c.deleted = FALSE
             WHERE mc.user_id = #{userId}
             <if test="sceneType != null and sceneType != ''">
-              AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL' OR ct.scene_type = 'ALL')
+              AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+              AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
             </if>
         ) asset
         WHERE 1 = 1
