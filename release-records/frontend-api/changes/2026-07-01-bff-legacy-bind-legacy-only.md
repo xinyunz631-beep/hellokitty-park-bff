@@ -1,40 +1,44 @@
-# 老会员绑定仅允许命中老会员档案
+# 老会员绑定按手机号命中会员档案
 
 日期：2026-07-01
 
 ## 背景
 
-`POST /api/bff/crm/legacy-bind` 原实现只校验手机号非空，然后直接生成 `LEGACY_手机号` 写入 `crm_legacy_member_bind`，导致非老会员手机号也会返回绑定成功。
+`POST /api/bff/crm/legacy-bind` 绑定接口应以手机号查询到的会员档案为绑定目标。此前实现只校验手机号非空并生成 `LEGACY_手机号`，后续又收紧为只允许 `LEGACY_IMPORT/LEGACY:*` 导入档案，都会导致前端提示和业务口径不一致。
 
 ## 变更
 
 - `POST /api/bff/crm/legacy-bind` 先按手机号查询 active 会员档案。
-- 仅当手机号归属老会员导入档案时允许绑定：
-  - `appId=LEGACY_IMPORT`；或
-  - `externalUserId` 以 `LEGACY:` 开头。
-- 非老会员手机号不创建当前会员档案、不写 `crm_legacy_member_bind`，返回：
+- 手机号查到会员档案即认为可作为绑定目标，不再限制 `appId=LEGACY_IMPORT` 或 `externalUserId=LEGACY:*`。
+- 手机号未查到任何会员档案时，不创建当前会员档案、不写 `crm_legacy_member_bind`，返回：
   - `success=false`
   - `code=CRM_LEGACY_MEMBER_NOT_FOUND`
-  - `message=未查询到老会员信息`
-- 命中老会员时复用手机号授权自动绑定口径：
+  - `message=未查询到会员信息`
+- 手机号查到的会员档案就是当前登录会员时，不写 `crm_legacy_member_bind`，返回：
+  - `success=false`
+  - `code=CRM_LEGACY_BIND_CURRENT_MEMBER`
+  - `message=当前会员已绑定该手机号`
+- 命中其它会员档案时复用手机号授权自动绑定口径：
   - 软删除当前微信/支付宝临时档案。
-  - 将当前登录身份绑定到老会员档案。
-  - 保留老会员 `memberNo`、等级、积分、储值余额、消费汇总等已写在老会员档案上的资产。
+  - 将当前登录身份绑定到查询命中的会员档案。
+  - 保留目标会员 `memberNo`、等级、积分、储值余额、消费汇总等已写在会员档案上的资产。
   - 补齐 `crm_legacy_member_bind` 和 `crm_member_stat` 兜底记录。
-- `crm_legacy_member_bind.legacy_member_no` 改为使用老会员原编号，不再写 `LEGACY_手机号`。
+- `crm_legacy_member_bind.legacy_member_no` 使用目标会员原编号，不再写 `LEGACY_手机号`。
 - 历史订单仍按老系统消费导入数据保留，不在本次绑定接口中逐单迁移。
 
 ## 前端影响
 
 - 路径、请求字段和成功响应字段不变。
-- 小程序老会员绑定页需要按 `CRM_LEGACY_MEMBER_NOT_FOUND` 展示“未查询到老会员信息”或同义提示，不应当进入绑定成功态。
+- 小程序老会员绑定页需要按 `CRM_LEGACY_MEMBER_NOT_FOUND` 展示“未查询到会员信息”或同义提示，不应当进入绑定成功态。
+- 小程序老会员绑定页需要按 `CRM_LEGACY_BIND_CURRENT_MEMBER` 展示“当前会员已绑定该手机号”或同义提示，不应当进入绑定成功态。
 
 ## 验证
 
 - 本地新增/调整 `CrmMemberRepositoryTest` 覆盖：
-  - 非老会员手机号不写绑定并返回 `CRM_LEGACY_MEMBER_NOT_FOUND`。
-  - 命中老会员手机号时绑定当前登录身份到老会员档案。
-  - 老会员绑定记录写入原老会员编号。
+  - 查不到会员手机号不写绑定并返回 `CRM_LEGACY_MEMBER_NOT_FOUND`。
+  - 查询手机号命中当前会员时返回 `CRM_LEGACY_BIND_CURRENT_MEMBER`。
+  - 命中其它会员手机号时绑定当前登录身份到目标会员档案。
+  - 绑定记录写入目标会员原编号。
 
 ## 待发布
 
