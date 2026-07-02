@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -1053,6 +1054,56 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldIncreaseMallProductSalesAfterMallOrderPaid() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 14, 12, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow paying = mallOrderRow("PAYING", "NONE", "NONE", paidAt.minusMinutes(1));
+        OrderLifecycleMapper.OrderRow paid = mallOrderRow("PAID", "NONE", "NONE", paidAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_11002067975",
+                "H5MALL_SKU_11002067975",
+                "KU一拖三公仔伸缩充电线",
+                "mall",
+                "HKP",
+                6900L,
+                2,
+                13800L,
+                "{\"productCode\":\"H5MALL_CODE_11002067975\",\"skuId\":\"H5MALL_SKU_11002067975\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(paying, paid);
+        when(lifecycleMapper.updatePaid(
+                eq("MAL202606220001"),
+                eq("PAY20260714120000MALL01"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "CONFIRMED")));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260714120000MALL01",
+                "MAL202606220001",
+                "WECHAT",
+                "WX-MALL-SALES-INCREASE",
+                6800L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(catalogMapper).increaseMallProductSales("11002067975", 2);
+    }
+
+    @Test
     void handlePaymentPaidShouldFulfillHotelWithoutShendaBillUpload() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -1163,6 +1214,94 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 eq(null)
         );
+    }
+
+    @Test
+    void refundShouldDecreaseMallProductSalesWhenFullRefundSucceeded() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 12, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("FULFILLING", "PROCESSING", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_9080050461",
+                "H5MALL_SKU_9080050461",
+                "熊本熊PU钥匙扣",
+                "mall",
+                "HKP",
+                3900L,
+                2,
+                7800L,
+                "{\"productCode\":\"H5MALL_CODE_9080050461\",\"skuId\":\"H5MALL_SKU_9080050461\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260714123000MALL01",
+                "refundStatus", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "MAL202606220001",
+                new OrderRefundRequest(null, List.of(), "商城全额退款")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(catalogMapper).decreaseMallProductSales("9080050461", 2);
+    }
+
+    @Test
+    void refundShouldNotDecreaseMallProductSalesWhenPartialRefundSucceeded() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 12, 45, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("FULFILLING", "PROCESSING", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_9080050461",
+                "H5MALL_SKU_9080050461",
+                "熊本熊PU钥匙扣",
+                "mall",
+                "HKP",
+                3900L,
+                2,
+                7800L,
+                "{\"productCode\":\"H5MALL_CODE_9080050461\",\"skuId\":\"H5MALL_SKU_9080050461\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260714124500MALL01",
+                "refundStatus", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "MAL202606220001",
+                new OrderRefundRequest(1000L, List.of(), "商城部分退款")
+        );
+
+        assertThat(response.status()).isEqualTo("PART_REFUNDED");
+        verify(catalogMapper, never()).decreaseMallProductSales(any(String.class), anyInt());
     }
 
     @Test
@@ -2517,6 +2656,27 @@ class UnifiedOrderServiceTest {
                 mock(OrderPromotionClient.class),
                 mock(OrderPayClient.class),
                 mock(OrderThirdPartyService.class),
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+    }
+
+    private UnifiedOrderService service(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService
+    ) {
+        return new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
                 JsonMapper.builder().findAndAddModules().build(),
                 "",
                 true,

@@ -5,10 +5,15 @@ import com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -277,6 +282,58 @@ class ShendaMallInventorySyncServiceTest {
         verify(h5MallSalesClient, never()).searchProducts(2, 2);
     }
 
+    @Test
+    void syncMallShouldKeepH5SalesSyncBeforeStopDate() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("disabled");
+        properties.setHotelMethodName("disabled");
+        properties.setH5SalesSyncEnabled(true);
+        properties.setH5SalesSyncStopDate(LocalDate.parse("2026-07-15"));
+        properties.setH5MallPageSize(100);
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-07-14T04:00:00Z"), ZoneId.of("Asia/Shanghai"));
+        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper, clock);
+
+        when(h5MallSalesClient.searchProducts(0, 100)).thenReturn(Map.of(
+                "listSize", 1,
+                "productList", List.of(Map.of(
+                        "productId", "9080050461",
+                        "quantity", "13.000000"
+                ))
+        ));
+        when(mapper.countMatchingMallProduct("9080050461")).thenReturn(1);
+        when(mapper.updateMallProductSalesSnapshot("9080050461", 13)).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.h5SalesSource()).isEqualTo("h5-searchProduct");
+        assertThat(result.h5SalesUpdatedCount()).isEqualTo(1);
+        verify(h5MallSalesClient).searchProducts(0, 100);
+    }
+
+    @Test
+    void syncMallShouldStopH5SalesSyncOnStopDate() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("disabled");
+        properties.setHotelMethodName("disabled");
+        properties.setH5SalesSyncEnabled(true);
+        properties.setH5SalesSyncStopDate(LocalDate.parse("2026-07-15"));
+        properties.setH5MallPageSize(100);
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-07-15T00:00:00Z"), ZoneId.of("Asia/Shanghai"));
+        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper, clock);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.h5SalesSource()).isEqualTo("disabled");
+        assertThat(result.h5SalesFetchedCount()).isZero();
+        verify(h5MallSalesClient, never()).searchProducts(anyInt(), anyInt());
+    }
+
     private ShendaMallInventorySyncService service(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
@@ -293,6 +350,17 @@ class ShendaMallInventorySyncServiceTest {
     ) {
         return new ShendaMallInventorySyncService(properties, client, h5MallSalesClient, mapper,
                 JsonMapper.builder().findAndAddModules().build());
+    }
+
+    private ShendaMallInventorySyncService service(
+            ShendaMallInventorySyncProperties properties,
+            ShendaMallInventoryClient client,
+            H5MallSalesClient h5MallSalesClient,
+            ShendaMallInventorySyncMapper mapper,
+            Clock clock
+    ) {
+        return new ShendaMallInventorySyncService(properties, client, h5MallSalesClient, mapper,
+                JsonMapper.builder().findAndAddModules().build(), clock);
     }
 
     private Map<String, Object> storageCountResponse(String goodsCode, int leftCount) {

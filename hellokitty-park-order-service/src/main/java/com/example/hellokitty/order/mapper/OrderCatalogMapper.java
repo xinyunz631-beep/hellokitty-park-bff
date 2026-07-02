@@ -39,6 +39,16 @@ public interface OrderCatalogMapper {
             @Param("categoryId") String categoryId
     );
 
+    int increaseMallProductSales(
+            @Param("productCode") String productCode,
+            @Param("quantity") int quantity
+    );
+
+    int decreaseMallProductSales(
+            @Param("productCode") String productCode,
+            @Param("quantity") int quantity
+    );
+
     record CatalogItemRow(
             String inventoryKey,
             String itemId,

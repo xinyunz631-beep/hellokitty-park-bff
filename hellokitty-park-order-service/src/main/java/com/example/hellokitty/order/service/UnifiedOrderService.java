@@ -311,6 +311,7 @@ public class UnifiedOrderService {
                         "reason", "ZERO_PAY_ORDER"
                 ))
         );
+        increaseMallProductSalesIfNeeded(orderNo, prepared.sceneType());
         fulfillAfterPaid(orderNo, prepared.sceneType());
     }
 
@@ -545,6 +546,9 @@ public class UnifiedOrderService {
                 "pay-service",
                 toJson(Map.of("payNo", message.payNo(), "amountCent", message.amountCent()))
         );
+        if (paid > 0) {
+            increaseMallProductSalesIfNeeded(row.orderNo(), row.sceneType());
+        }
         fulfillAfterPaid(row.orderNo(), row.sceneType());
     }
 
@@ -740,6 +744,9 @@ public class UnifiedOrderService {
                 refundStatus,
                 null
         );
+        if ("REFUNDED".equals(refundStatus)) {
+            decreaseMallProductSalesIfNeeded(row, items);
+        }
         refundReturnPromotionQuietly(
                 row.userId(),
                 row.orderNo(),
@@ -926,6 +933,9 @@ public class UnifiedOrderService {
                     refundStatus,
                     null
             );
+        }
+        if ("REFUNDED".equals(refundStatus)) {
+            decreaseMallProductSalesIfNeeded(row, items);
         }
         refundReturnPromotionQuietly(
                 row.userId(),
@@ -3249,6 +3259,7 @@ public class UnifiedOrderService {
                     row.payableAmountCent(),
                     "SHENDA_ORDER_UPLOAD_FAILED_PAYMENT_BYPASSED"
             );
+            decreaseMallProductSalesIfNeeded(row, items);
             lifecycleMapper.insertStatusEvent(
                     row.orderNo(),
                     "SHENDA_ORDER_UPLOAD_FAILED_PAYMENT_BYPASSED",
@@ -3342,6 +3353,7 @@ public class UnifiedOrderService {
                     "REFUNDED",
                     null
             );
+            decreaseMallProductSalesIfNeeded(row, items);
             refundReturnPromotionQuietly(
                     row.userId(),
                     row.orderNo(),
@@ -3689,6 +3701,68 @@ public class UnifiedOrderService {
         statuses.add("FULFILLING");
         statuses.add("PAID");
         return List.copyOf(statuses);
+    }
+
+    private void increaseMallProductSalesIfNeeded(String orderNo, String sceneType) {
+        if (!"MALL".equalsIgnoreCase(sceneType)) {
+            return;
+        }
+        adjustMallProductSales(orderNo, sceneType, lifecycleMapper.findOrderItems(orderNo), true);
+    }
+
+    private void decreaseMallProductSalesIfNeeded(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (row == null) {
+            return;
+        }
+        adjustMallProductSales(row.orderNo(), row.sceneType(), items, false);
+    }
+
+    private void adjustMallProductSales(
+            String orderNo,
+            String sceneType,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            boolean increase
+    ) {
+        if (!"MALL".equalsIgnoreCase(sceneType) || items == null || items.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> quantityByProductCode = new LinkedHashMap<>();
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            if (item == null || item.quantity() <= 0) {
+                continue;
+            }
+            String productCode = mallSalesProductCode(item);
+            if (!StringUtils.hasText(productCode)) {
+                continue;
+            }
+            quantityByProductCode.merge(productCode, item.quantity(), Integer::sum);
+        }
+        for (Map.Entry<String, Integer> entry : quantityByProductCode.entrySet()) {
+            int updated = increase
+                    ? catalogMapper.increaseMallProductSales(entry.getKey(), entry.getValue())
+                    : catalogMapper.decreaseMallProductSales(entry.getKey(), entry.getValue());
+            if (updated <= 0) {
+                log.warn(
+                        "order.mall.sales.adjust.unmatched orderNo={} productCode={} quantity={} operation={}",
+                        orderNo,
+                        entry.getKey(),
+                        entry.getValue(),
+                        increase ? "increase" : "decrease"
+                );
+            }
+        }
+    }
+
+    private String mallSalesProductCode(OrderLifecycleMapper.OrderItemRow item) {
+        Map<String, Object> attributes = payloadMapOf(item.attributes());
+        return normalizeShendaGoodsCode(firstNonBlank(
+                textOptional(attributes, "productCode").orElse(""),
+                textOptional(attributes, "spuId").orElse(""),
+                item.itemId()
+        ));
     }
 
     private String normalizeShendaGoodsCode(String goodsCode) {

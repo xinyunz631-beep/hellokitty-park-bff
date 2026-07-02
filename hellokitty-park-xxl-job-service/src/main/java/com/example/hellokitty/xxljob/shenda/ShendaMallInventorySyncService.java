@@ -14,7 +14,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -49,6 +51,8 @@ public class ShendaMallInventorySyncService {
 
     private static final String BUSINESS_SCENE_DINING = "DINING";
 
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
     private static final Set<String> GOODS_CODE_METHODS = Set.of(
             GOODS_DETAIL_METHOD,
             "getLocationGoodsSellPrice",
@@ -65,6 +69,8 @@ public class ShendaMallInventorySyncService {
 
     private final ObjectMapper objectMapper;
 
+    private final Clock clock;
+
     public ShendaMallInventorySyncService(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
@@ -72,11 +78,23 @@ public class ShendaMallInventorySyncService {
             ShendaMallInventorySyncMapper mapper,
             ObjectMapper objectMapper
     ) {
+        this(properties, client, h5MallSalesClient, mapper, objectMapper, Clock.system(DEFAULT_ZONE));
+    }
+
+    ShendaMallInventorySyncService(
+            ShendaMallInventorySyncProperties properties,
+            ShendaMallInventoryClient client,
+            H5MallSalesClient h5MallSalesClient,
+            ShendaMallInventorySyncMapper mapper,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
         this.properties = properties;
         this.client = client;
         this.h5MallSalesClient = h5MallSalesClient;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     @Transactional
@@ -108,6 +126,10 @@ public class ShendaMallInventorySyncService {
 
     private SalesSyncStats syncH5MallSalesSafely() {
         if (!properties.isH5SalesSyncEnabled()) {
+            return SalesSyncStats.disabled();
+        }
+        LocalDate stopDate = properties.getH5SalesSyncStopDate();
+        if (stopDate != null && !LocalDate.now(clock).isBefore(stopDate)) {
             return SalesSyncStats.disabled();
         }
         try {

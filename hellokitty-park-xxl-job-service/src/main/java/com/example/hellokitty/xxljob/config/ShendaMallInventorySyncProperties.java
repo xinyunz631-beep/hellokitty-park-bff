@@ -3,6 +3,7 @@ package com.example.hellokitty.xxljob.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -24,6 +25,8 @@ public class ShendaMallInventorySyncProperties {
     private int goodsCodeLimit = 500;
 
     private boolean h5SalesSyncEnabled = false;
+
+    private LocalDate h5SalesSyncStopDate = LocalDate.parse("2026-07-15");
 
     private String h5MallBaseUrl = "https://dms.hellokittypark.cn";
 
@@ -99,6 +102,14 @@ public class ShendaMallInventorySyncProperties {
 
     public void setH5SalesSyncEnabled(boolean h5SalesSyncEnabled) {
         this.h5SalesSyncEnabled = h5SalesSyncEnabled;
+    }
+
+    public LocalDate getH5SalesSyncStopDate() {
+        return h5SalesSyncStopDate;
+    }
+
+    public void setH5SalesSyncStopDate(LocalDate h5SalesSyncStopDate) {
+        this.h5SalesSyncStopDate = h5SalesSyncStopDate;
     }
 
     public String getH5MallBaseUrl() {
