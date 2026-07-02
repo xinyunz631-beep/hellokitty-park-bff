@@ -142,10 +142,14 @@ class MarketingAdminRepositoryTest {
 
     @Test
     void generateCodesUsesRequestedCodePrefixAndDefaultStatus() throws Exception {
-        installRecordStore(Map.of());
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_template"),
+                publishedCouponTemplate("coupon_template")
+        ));
 
         List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(Map.of(
                 "batchId", "batch_1",
+                "couponTemplateId", "coupon_template",
                 "codePrefix", "FAST",
                 "generateTotal", 2,
                 "defaultCodeStatus", "locked"
@@ -160,10 +164,14 @@ class MarketingAdminRepositoryTest {
 
     @Test
     void generateCodesCreatesShortExchangeCodeSeparateFromInternalCouponNo() throws Exception {
-        installRecordStore(Map.of());
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_template"),
+                publishedCouponTemplate("coupon_template")
+        ));
 
         List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(Map.of(
                 "batchId", "batch_1",
+                "couponTemplateId", "coupon_template",
                 "codePrefix", "BATCHCOUPONC",
                 "generateTotal", 1,
                 "defaultCodeStatus", "available"
@@ -189,11 +197,56 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void generateCodesRejectsOfflineCouponTemplate() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_offline"),
+                offlineCouponTemplate("coupon_tpl_offline")
+        ));
+
+        assertThatThrownBy(() -> repository.generateCodes(Map.of(
+                "batchId", "batch_1",
+                "couponTemplateId", "coupon_tpl_offline",
+                "generateTotal", 1
+        )))
+                .isInstanceOf(BizException.class)
+                .hasMessage("券码绑定的券模板未发布，不能生成或导入兑换码")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_CODE_TEMPLATE_UNAVAILABLE");
+
+        verify(mapper, never()).upsertPromotionExchangeCode(anyString(), anyString(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    void importCodesRejectsOfflineCouponTemplate() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_offline"),
+                offlineCouponTemplate("coupon_tpl_offline")
+        ));
+
+        assertThatThrownBy(() -> repository.importCodes(Map.of(
+                "batchId", "batch_1",
+                "couponTemplateId", "coupon_tpl_offline",
+                "importTotal", 1,
+                "exchangeCode", "HKPTEST01"
+        )))
+                .isInstanceOf(BizException.class)
+                .hasMessage("券码绑定的券模板未发布，不能生成或导入兑换码")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_CODE_TEMPLATE_UNAVAILABLE");
+
+        verify(mapper, never()).upsertPromotionExchangeCode(anyString(), anyString(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
     void generateCodesStillIgnoresLegacyResultFields() throws Exception {
-        installRecordStore(Map.of());
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_template"),
+                publishedCouponTemplate("coupon_template")
+        ));
 
         List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(new LinkedHashMap<>(Map.of(
                 "batchId", "batch_1",
+                "couponTemplateId", "coupon_template",
                 "generateTotal", 2,
                 "codePrefix", "FAST",
                 "successCount", 9,
@@ -210,7 +263,10 @@ class MarketingAdminRepositoryTest {
 
     @Test
     void importCodesUsesRequestedPrefixAndFileName() throws Exception {
-        installRecordStore(Map.of());
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_template_1"),
+                publishedCouponTemplate("coupon_template_1")
+        ));
 
         List<MarketingAdminRecords.MarketingRecord> records = repository.importCodes(new LinkedHashMap<>(Map.of(
                 "batchId", "batch_2",
@@ -1904,6 +1960,24 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionExchangeCode(anyString(), anyString(), anyString(), any(), anyString(), any()))
                 .thenReturn(1);
         when(mapper.findExchangeCodeSnapshots(any())).thenReturn(List.of());
+    }
+
+    private Map<String, Object> publishedCouponTemplate(String templateId) {
+        return new LinkedHashMap<>(Map.of(
+                "couponTemplateId", templateId,
+                "title", "已发布券模板",
+                "couponType", "amount",
+                "publishStatus", "published"
+        ));
+    }
+
+    private Map<String, Object> offlineCouponTemplate(String templateId) {
+        return new LinkedHashMap<>(Map.of(
+                "couponTemplateId", templateId,
+                "title", "下架券模板",
+                "couponType", "amount",
+                "publishStatus", "offline"
+        ));
     }
 
     private MarketingRow row(String tableName, String recordId, String payload) throws JacksonException {
