@@ -1543,6 +1543,28 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void createPromotionDiscountActivityAllowsDiningScene() throws Exception {
+        installRecordStore(Map.of());
+
+        Map<String, Object> response = repository.create(
+                MarketingAdminRepository.RecordType.PROMOTION_DISCOUNT_ACTIVITY,
+                new LinkedHashMap<>(Map.of(
+                        "activityId", "discount_dining_member_level",
+                        "activityName", "餐饮会员权益折扣",
+                        "promotionType", "MEMBER_LEVEL_DISCOUNT",
+                        "scenes", List.of("DINING"),
+                        "startAt", "2026-07-01 00:00:00",
+                        "endAt", "2036-07-01 23:59:59",
+                        "memberLevelRules", List.of(
+                                Map.of("memberLevel", "L1", "memberLevelCode", "L1", "discountPercent", 95)
+                        )
+                ))
+        );
+
+        assertThat(response.get("scenes")).isEqualTo(List.of("DINING"));
+    }
+
+    @Test
     void updateCouponTemplateIgnoresSystemIdentityWriteback() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_template", "coupon_tpl_existing"),

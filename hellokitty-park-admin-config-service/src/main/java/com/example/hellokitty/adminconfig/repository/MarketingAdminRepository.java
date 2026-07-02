@@ -114,7 +114,7 @@ public class MarketingAdminRepository {
             "ORDER_THRESHOLD_REDUCTION", "ORDER_DISCOUNT", "MEMBER_LEVEL_DISCOUNT"
     );
 
-    private static final Set<String> PROMOTION_DISCOUNT_SCENES = Set.of("TICKET", "HOTEL", "MALL");
+    private static final Set<String> PROMOTION_DISCOUNT_SCENES = Set.of("TICKET", "HOTEL", "MALL", "DINING");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -1225,6 +1225,7 @@ public class MarketingAdminRepository {
         NewUserGiftStats stats = summarizeNewUserGiftStats(activityId);
         payload.put("triggeredCount", stats.triggeredCount());
         payload.put("issuedCount", stats.issuedCount());
+        payload.put("issuedCouponCount", stats.issuedCouponCount());
         payload.put("failedCount", stats.failedCount());
         payload.put("shownCount", stats.shownCount());
         payload.put("confirmedCount", stats.confirmedCount());
@@ -1245,11 +1246,15 @@ public class MarketingAdminRepository {
         );
         long triggeredCount = rows.size();
         long issuedCount = rows.stream().filter(row -> "success".equals(row.issueStatus())).count();
+        long issuedCouponCount = rows.stream()
+                .filter(row -> "success".equals(row.issueStatus()))
+                .mapToLong(row -> couponNoList(row.couponNos()).stream().filter(StringUtils::hasText).count())
+                .sum();
         long failedCount = rows.stream().filter(row -> "failed".equals(row.issueStatus())).count();
         long shownCount = rows.stream().filter(row -> Set.of("shown", "confirmed").contains(firstText(row.popupStatus(), "pending"))).count();
         long confirmedCount = rows.stream().filter(row -> "confirmed".equals(row.popupStatus())).count();
         long claimedPackageCount = rows.stream().filter(row -> StringUtils.hasText(trimToNull(row.packageNo()))).count();
-        return new NewUserGiftStats(triggeredCount, issuedCount, failedCount, shownCount, confirmedCount, claimedPackageCount);
+        return new NewUserGiftStats(triggeredCount, issuedCount, issuedCouponCount, failedCount, shownCount, confirmedCount, claimedPackageCount);
     }
 
     private MarketingAdminRecords.MarketingRecord toNewUserGiftRecord(NewUserGiftRecordRow row) {
@@ -2069,6 +2074,7 @@ public class MarketingAdminRepository {
         payload.remove("activityCode");
         payload.remove("triggeredCount");
         payload.remove("issuedCount");
+        payload.remove("issuedCouponCount");
         payload.remove("failedCount");
         payload.remove("shownCount");
         payload.remove("confirmedCount");
@@ -4261,6 +4267,7 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("activityStatus", "draft");
                 payload.putIfAbsent("triggeredCount", 0);
                 payload.putIfAbsent("issuedCount", 0);
+                payload.putIfAbsent("issuedCouponCount", 0);
                 payload.putIfAbsent("failedCount", 0);
                 payload.putIfAbsent("shownCount", 0);
                 payload.putIfAbsent("confirmedCount", 0);
@@ -5464,7 +5471,7 @@ public class MarketingAdminRepository {
             upper = "HOTEL";
         }
         if (!PROMOTION_DISCOUNT_SCENES.contains(upper)) {
-            throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "scenes 只支持 TICKET/HOTEL/MALL");
+            throw new BizException(PROMOTION_DISCOUNT_FIELD_INVALID_CODE, "scenes 只支持 TICKET/HOTEL/MALL/DINING");
         }
         scenes.add(upper);
     }
@@ -6283,6 +6290,7 @@ public class MarketingAdminRepository {
     private record NewUserGiftStats(
             long triggeredCount,
             long issuedCount,
+            long issuedCouponCount,
             long failedCount,
             long shownCount,
             long confirmedCount,
