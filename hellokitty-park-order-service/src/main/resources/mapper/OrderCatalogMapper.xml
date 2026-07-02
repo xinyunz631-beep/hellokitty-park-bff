@@ -348,4 +348,38 @@
             ''
         )
     </select>
+
+    <update id="increaseMallProductSales">
+        UPDATE admin_mall_product
+           SET sales_count = GREATEST(COALESCE(sales_count, 0) + #{quantity}, 0),
+               updated_by = 'order-service',
+               updated_at = CURRENT_TIMESTAMP,
+               version = COALESCE(version, 0) + 1
+         WHERE deleted = FALSE
+           AND #{quantity} &gt; 0
+           AND #{productCode} IS NOT NULL
+           AND #{productCode} != ''
+           AND (
+                spu_id = #{productCode}
+                OR product_code = #{productCode}
+                OR linked_biz_id = #{productCode}
+           )
+    </update>
+
+    <update id="decreaseMallProductSales">
+        UPDATE admin_mall_product
+           SET sales_count = GREATEST(COALESCE(sales_count, 0) - #{quantity}, 0),
+               updated_by = 'order-service',
+               updated_at = CURRENT_TIMESTAMP,
+               version = COALESCE(version, 0) + 1
+         WHERE deleted = FALSE
+           AND #{quantity} &gt; 0
+           AND #{productCode} IS NOT NULL
+           AND #{productCode} != ''
+           AND (
+                spu_id = #{productCode}
+                OR product_code = #{productCode}
+                OR linked_biz_id = #{productCode}
+           )
+    </update>
 </mapper>
