@@ -33,15 +33,18 @@ public class BffMallReviewController {
     }
 
     @GetMapping
-    @Operation(summary = "查询商品评价列表", description = "商品详情与评价列表页使用，只返回审核通过的真实评价。")
+    @Operation(summary = "查询商品评价列表", description = "商品详情默认只返回审核通过评价；订单查看评价可传 includeMine=true 查看当前用户自己的待审核评价。")
     @RateLimited(resource = "bff-mall-review-list")
     public ApiResponse<MallReviewsData> reviews(
+            @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam String productId,
+            @RequestParam(required = false) String orderNo,
+            @RequestParam(defaultValue = "false") boolean includeMine,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        log.info("bff.mall.reviews.list productId={} page={} size={}", productId, page, size);
-        return ApiResponse.ok(bffMallReviewService.reviews(productId, page, size));
+        log.info("bff.mall.reviews.list productId={} orderNo={} includeMine={} page={} size={}", productId, orderNo, includeMine, page, size);
+        return ApiResponse.ok(bffMallReviewService.reviews(user, productId, orderNo, includeMine, page, size));
     }
 
     @GetMapping("/mine")

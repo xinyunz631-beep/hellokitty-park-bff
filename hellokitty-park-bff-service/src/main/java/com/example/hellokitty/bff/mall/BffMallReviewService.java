@@ -60,6 +60,37 @@ public class BffMallReviewService {
     }
 
     /**
+     * 查询商品评价列表；订单“查看评价”场景可按当前会员查询自己的待审核评价。
+     */
+    public MallReviewsData reviews(
+            AuthenticatedUser user,
+            String productId,
+            String orderNo,
+            boolean includeMine,
+            int page,
+            int size
+    ) {
+        if (!includeMine) {
+            return reviews(productId, page, size);
+        }
+        if (!StringUtils.hasText(productId)) {
+            throw new BizException("BFF_MALL_REVIEW_PRODUCT_REQUIRED", "商品不能为空");
+        }
+        String memberNo = safeMemberNo(user);
+        if (!StringUtils.hasText(memberNo)) {
+            return new MallReviewsData(List.of(), 0);
+        }
+        PageResult<Map<String, Object>> response = requireOk(
+                orderClient.miniProgramOrderReviews(memberNo, optionalText(orderNo), productId.trim(), "mall", null, page, size),
+                "商城评价服务暂不可用"
+        );
+        List<MallReviewItem> items = response == null || response.list() == null
+                ? List.of()
+                : response.list().stream().map(this::toMallReview).toList();
+        return new MallReviewsData(items, response == null ? 0 : response.total());
+    }
+
+    /**
      * 查询当前会员已提交的商城评价，用于订单待评价判断。
      */
     public MemberReviewLookupData mine(AuthenticatedUser user) {
@@ -221,5 +252,9 @@ public class BffMallReviewService {
             }
         }
         return "";
+    }
+
+    private String optionalText(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 }
