@@ -127,7 +127,7 @@ public class ShendaMallInventorySyncService {
         int updatedCount = 0;
         int skippedCount = 0;
         Set<String> seenProductCodes = new HashSet<>();
-        while (viewIndex < totalSize) {
+        while (viewIndex * pageSize < totalSize) {
             Map<String, Object> fields = h5MallSalesClient.searchProducts(viewIndex, pageSize);
             int nextTotalSize = nonNegativeInt(firstValue(fields, "listSize", "total", "totalCount"));
             if (nextTotalSize > 0) {
@@ -152,7 +152,10 @@ public class ShendaMallInventorySyncService {
                 matchedCount++;
                 updatedCount += mapper.updateMallProductSalesSnapshot(productCode, salesCount);
             }
-            viewIndex += pageSize;
+            viewIndex++;
+            if (rows.size() < pageSize) {
+                break;
+            }
         }
         return new SalesSyncStats("h5-searchProduct", fetchedCount, matchedCount, updatedCount, skippedCount);
     }
