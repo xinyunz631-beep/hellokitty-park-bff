@@ -9,11 +9,13 @@ import com.example.hellokitty.bff.order.BffOrderRejectedCouponView;
 import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
@@ -430,6 +432,87 @@ class BffOrderControllerTest {
     }
 
     @Test
+    void pendingReviewShouldExcludeMallOrderWhenEveryItemAlreadyReviewed() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                memberClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-01T14:59:38Z")
+        );
+        OrderView reviewedOrder = buildMallCompletedOrderWithItems(
+                "MAL2026070122593867685222H",
+                List.of("H5MALL_PRODUCT_9080050355", "H5MALL_PRODUCT_9080050350")
+        );
+
+        when(memberClient.findProfile(any())).thenReturn(ApiResponse.ok(memberProfile("L1")));
+        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(reviewedOrder), 1, 100)));
+        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
+                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+        when(orderClient.miniProgramOrderReviews(
+                eq("MBR-TEST-001"),
+                eq(null),
+                eq(null),
+                eq("mall"),
+                eq(null),
+                eq(1),
+                eq(500)
+        )).thenReturn(ApiResponse.ok(new PageResult<>(
+                2,
+                List.of(
+                        reviewLookup("MAL2026070122593867685222H", "H5MALL_PRODUCT_9080050355"),
+                        reviewLookup("MAL2026070122593867685222H", "H5MALL_PRODUCT_9080050350")
+                ),
+                1,
+                500
+        )));
+
+        ApiResponse<BffOrderController.BffOrderPageResponse> pageResponse = controller.page(
+                user,
+                "ALL",
+                "pendingReview",
+                null,
+                null,
+                1,
+                null,
+                null,
+                10
+        );
+        ApiResponse<BffOrderController.BffOrderStatusCountsResponse> countResponse = controller.statusCounts(
+                user,
+                "ALL",
+                null,
+                null
+        );
+
+        assertThat(pageResponse.success()).isTrue();
+        assertThat(pageResponse.data().list()).isEmpty();
+        assertThat(pageResponse.data().total()).isZero();
+        assertThat(pageResponse.data().tabCounts()).containsEntry("all", 1L).containsEntry("pendingReview", 0L);
+        assertThat(countResponse.success()).isTrue();
+        assertThat(countResponse.data().tabCounts()).containsEntry("all", 1L).containsEntry("pendingReview", 0L);
+        assertThat(countResponse.data().tabs())
+                .filteredOn(tab -> "pendingReview".equals(tab.key()))
+                .extracting(BffOrderController.BffOrderTabCount::count)
+                .containsExactly(0L);
+    }
+
+    @Test
     void pageShouldNotReturnCanceledOrderForPendingReceiveTab() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
@@ -833,6 +916,61 @@ class BffOrderControllerTest {
 
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt);
+    }
+
+    private OrderView buildMallCompletedOrderWithItems(String orderNo, List<String> itemIds) {
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-07-01T22:59:38+08:00");
+        return new OrderView(
+                orderNo,
+                "external-user-1",
+                "MALL",
+                "COMPLETED",
+                "WECHAT",
+                "WECHAT",
+                10800L,
+                0L,
+                0L,
+                0L,
+                10800L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "paid",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(),
+                itemIds.stream()
+                        .map(itemId -> new OrderItemView(
+                                itemId,
+                                itemId,
+                                "MALL_PRODUCT",
+                                "商城商品",
+                                "category",
+                                "brand",
+                                10800L,
+                                1,
+                                10800L,
+                                Map.of()
+                        ))
+                        .toList(),
+                List.of(),
+                List.of(),
+                createdAt,
+                createdAt.plusMinutes(30),
+                createdAt,
+                createdAt.plusMinutes(5)
+        );
+    }
+
+    private Map<String, Object> reviewLookup(String orderNo, String itemId) {
+        return Map.of(
+                "orderNo", orderNo,
+                "itemId", itemId,
+                "reviewId", "RV-" + itemId,
+                "reviewStatus", "pendingReview"
+        );
     }
 
     private CrmMemberProfileView memberProfile(String levelCode) {

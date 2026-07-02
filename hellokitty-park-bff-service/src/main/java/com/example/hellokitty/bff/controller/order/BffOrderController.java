@@ -8,6 +8,7 @@ import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
@@ -52,6 +53,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +116,8 @@ public class BffOrderController {
     );
 
     private static final Set<String> REVIEW_STATUSES = Set.of("FULFILLED", "USED", "COMPLETED");
+
+    private static final int REVIEW_LOOKUP_SIZE = 500;
 
     private final OrderClient orderClient;
 
@@ -454,8 +458,9 @@ public class BffOrderController {
                 sceneType, status, startAt, endAt, page, current, size, pageSize);
         try {
             List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
+            Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, allOrders);
             List<BffOrderView> filteredOrders = allOrders.stream()
-                    .filter(order -> matchesOrderStatus(order, status))
+                    .filter(order -> matchesOrderStatus(order, status, reviewedMallItemKeys))
                     .toList();
             int normalizedPage = normalizePage(current == null ? page : current);
             int normalizedPageSize = normalizePageSize(pageSize == null ? size : pageSize);
@@ -471,9 +476,9 @@ public class BffOrderController {
                     normalizedPageSize,
                     normalizedPageSize,
                     statusCounts(allOrders),
-                    tabCounts(allOrders),
+                    tabCounts(allOrders, reviewedMallItemKeys),
                     sceneCounts(allOrders),
-                    tabs(allOrders)
+                    tabs(allOrders, reviewedMallItemKeys)
             ));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_PAGE_FAILED", "订单分页查询失败");
@@ -492,12 +497,13 @@ public class BffOrderController {
         log.info("bff.order.status-counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
             List<BffOrderView> orders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
+            Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, orders);
             return ApiResponse.ok(new BffOrderStatusCountsResponse(
                     orders.size(),
                     statusCounts(orders),
-                    tabCounts(orders),
+                    tabCounts(orders, reviewedMallItemKeys),
                     sceneCounts(orders),
-                    tabs(orders)
+                    tabs(orders, reviewedMallItemKeys)
             ));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_STATUS_COUNTS_FAILED", "订单状态计数查询失败");
@@ -800,12 +806,12 @@ public class BffOrderController {
         throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
     }
 
-    private boolean matchesOrderStatus(BffOrderView order, String status) {
+    private boolean matchesOrderStatus(BffOrderView order, String status, Set<String> reviewedMallItemKeys) {
         if (!StringUtils.hasText(status) || "ALL".equalsIgnoreCase(status)) {
             return true;
         }
         String normalizedStatus = status.trim();
-        String tabKey = orderTabKey(order);
+        String tabKey = orderTabKey(order, reviewedMallItemKeys);
         if (tabKey.equalsIgnoreCase(normalizedStatus)) {
             return true;
         }
@@ -821,11 +827,11 @@ public class BffOrderController {
         return counts;
     }
 
-    private Map<String, Long> tabCounts(List<BffOrderView> orders) {
+    private Map<String, Long> tabCounts(List<BffOrderView> orders, Set<String> reviewedMallItemKeys) {
         Map<String, Long> counts = defaultTabCounts();
         counts.put("all", (long) orders.size());
         for (BffOrderView order : orders) {
-            String tabKey = orderTabKey(order);
+            String tabKey = orderTabKey(order, reviewedMallItemKeys);
             if (!"all".equals(tabKey)) {
                 counts.put(tabKey, counts.getOrDefault(tabKey, 0L) + 1);
             }
@@ -846,8 +852,8 @@ public class BffOrderController {
         return counts;
     }
 
-    private List<BffOrderTabCount> tabs(List<BffOrderView> orders) {
-        Map<String, Long> counts = tabCounts(orders);
+    private List<BffOrderTabCount> tabs(List<BffOrderView> orders, Set<String> reviewedMallItemKeys) {
+        Map<String, Long> counts = tabCounts(orders, reviewedMallItemKeys);
         return ORDER_TAB_KEYS.stream()
                 .map(key -> new BffOrderTabCount(key, ORDER_TAB_TEXTS.get(key), counts.getOrDefault(key, 0L)))
                 .toList();
@@ -861,7 +867,7 @@ public class BffOrderController {
         return counts;
     }
 
-    private String orderTabKey(BffOrderView order) {
+    private String orderTabKey(BffOrderView order, Set<String> reviewedMallItemKeys) {
         String normalizedStatus = normalizeUpperDefault(order.orderStatus(), "");
         if (PENDING_PAY_STATUSES.contains(normalizedStatus)) {
             return "pendingPay";
@@ -870,12 +876,100 @@ public class BffOrderController {
             return "aftersale";
         }
         if (REVIEW_STATUSES.contains(normalizedStatus)) {
-            return "pendingReview";
+            return hasPendingMallReview(order, reviewedMallItemKeys) ? "pendingReview" : "all";
         }
         if (PENDING_RECEIVE_STATUSES.contains(normalizedStatus)) {
             return "pendingReceive";
         }
         return "all";
+    }
+
+    private Set<String> reviewedMallItemKeys(AuthenticatedUser user, List<BffOrderView> orders) {
+        if (orders == null || orders.stream().noneMatch(this::mallReviewCandidate)) {
+            return Set.of();
+        }
+        String memberNo = currentMemberNo(user);
+        if (!StringUtils.hasText(memberNo)) {
+            return Set.of();
+        }
+        try {
+            ApiResponse<PageResult<Map<String, Object>>> response = orderClient.miniProgramOrderReviews(
+                    memberNo,
+                    null,
+                    null,
+                    "mall",
+                    null,
+                    1,
+                    REVIEW_LOOKUP_SIZE
+            );
+            if (response == null || !response.success() || response.data() == null || response.data().list() == null) {
+                log.warn("bff.order.review.lookup-missing memberNo={} code={} message={}",
+                        memberNo,
+                        response == null ? null : response.code(),
+                        response == null ? null : response.message());
+                return Set.of();
+            }
+            Set<String> reviewedKeys = new HashSet<>();
+            for (Map<String, Object> row : response.data().list()) {
+                if (row == null) {
+                    continue;
+                }
+                String orderNo = firstText(asString(row.get("orderNo")));
+                String itemId = firstText(asString(row.get("itemId")));
+                if (StringUtils.hasText(orderNo) && StringUtils.hasText(itemId)) {
+                    reviewedKeys.add(mallReviewItemKey(orderNo, itemId));
+                }
+            }
+            return reviewedKeys;
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.review.lookup-degraded memberNo={} message={}", memberNo, exception.getMessage());
+            return Set.of();
+        }
+    }
+
+    private String currentMemberNo(AuthenticatedUser user) {
+        if (user == null) {
+            return "";
+        }
+        try {
+            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+            if (response == null || !response.success() || response.data() == null) {
+                return "";
+            }
+            return firstText(response.data().memberNo());
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.member-no.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
+            return "";
+        }
+    }
+
+    private boolean mallReviewCandidate(BffOrderView order) {
+        return order != null
+                && "MALL".equals(normalizeUpperDefault(order.sceneType(), ""))
+                && REVIEW_STATUSES.contains(normalizeUpperDefault(order.orderStatus(), ""));
+    }
+
+    private boolean hasPendingMallReview(BffOrderView order, Set<String> reviewedMallItemKeys) {
+        if (!mallReviewCandidate(order)) {
+            return false;
+        }
+        if (order.items() == null || order.items().isEmpty()) {
+            return true;
+        }
+        List<String> itemIds = order.items().stream()
+                .filter(Objects::nonNull)
+                .map(item -> firstText(item.itemId(), item.lineNo()))
+                .filter(StringUtils::hasText)
+                .toList();
+        if (itemIds.isEmpty()) {
+            return true;
+        }
+        Set<String> reviewedKeys = reviewedMallItemKeys == null ? Set.of() : reviewedMallItemKeys;
+        return itemIds.stream().anyMatch(itemId -> !reviewedKeys.contains(mallReviewItemKey(order.orderNo(), itemId)));
+    }
+
+    private String mallReviewItemKey(String orderNo, String itemId) {
+        return firstText(orderNo) + "#" + firstText(itemId);
     }
 
     private int normalizePage(int value) {
