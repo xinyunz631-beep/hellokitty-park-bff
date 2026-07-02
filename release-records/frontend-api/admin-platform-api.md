@@ -1221,6 +1221,8 @@ admin-config 会在启动完成后和运行中定时扫描超时 `processing` �
 
 `/api/admin-config/activity-center/promotion-discount-activities/**` 是活动中心“促销折扣”配置前缀。后台可配置 `ORDER_THRESHOLD_REDUCTION`、`ORDER_DISCOUNT`、`MEMBER_LEVEL_DISCOUNT` 三类活动；发布后后端按 `TICKET/HOTEL/MALL` 场景拆写 `promotion_activity`，会员等级折扣再按 `memberLevelRules[]` 拆成运行态活动，供既有小程序促销报价链路读取。
 
+2026-07-02 运行态修复：新增 `V81__ensure_admin_promotion_discount_activity.sql` 幂等确保 `admin_marketing_promotion_discount_activity` 表、索引、约束和促销折扣 API 权限存在。该修复不新增路径、不改变请求或响应字段，用于关闭登录态列表接口因运行库表/权限缺失导致的 `500 INTERNAL_ERROR`。
+
 | 模块 | 方法 | 路径 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 活动中心促销折扣 | GET | `/api/admin-config/activity-center/promotion-discount-activities` | query `keyword?`, `activityStatus?`, `publishStatus?`, `page/current?`, `size/pageSize?` | `PageResult<MarketingRecord>` | 分页查询促销折扣活动 |
