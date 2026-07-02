@@ -86,7 +86,10 @@ public interface PromotionDataRepository {
             String source,
             String sourceName,
             String activityId,
-            String activityName
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId
     );
 
     /**

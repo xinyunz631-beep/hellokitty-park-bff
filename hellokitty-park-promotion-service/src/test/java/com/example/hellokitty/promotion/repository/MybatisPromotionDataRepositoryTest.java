@@ -89,11 +89,14 @@ class MybatisPromotionDataRepositoryTest {
                 org.mockito.ArgumentMatchers.eq("手工领取"),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.eq("手工领取")
         )).thenReturn(1);
 
         OffsetDateTime before = OffsetDateTime.now();
-        repository.issueCoupon("CP_AFTER_CLAIM_001", template, "USER10001", "manual", "手工领取", null, null);
+        repository.issueCoupon("CP_AFTER_CLAIM_001", template, "USER10001", "manual", "手工领取", null, null, null, null, null);
         OffsetDateTime after = OffsetDateTime.now();
 
         ArgumentCaptor<OffsetDateTime> issuedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
@@ -125,6 +128,9 @@ class MybatisPromotionDataRepositoryTest {
                 crmExpiredAtCaptor.capture(),
                 org.mockito.ArgumentMatchers.eq("manual"),
                 org.mockito.ArgumentMatchers.eq("手工领取"),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.eq("手工领取")
@@ -170,6 +176,9 @@ class MybatisPromotionDataRepositoryTest {
                 org.mockito.ArgumentMatchers.eq("618 领券活动"),
                 org.mockito.ArgumentMatchers.eq("claim_activity_001"),
                 org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("gift_activity_001"),
+                org.mockito.ArgumentMatchers.eq("batch_activity_001"),
+                org.mockito.ArgumentMatchers.eq("batch_activity_001"),
                 org.mockito.ArgumentMatchers.eq("领券活动领取")
         )).thenReturn(1);
 
@@ -180,7 +189,10 @@ class MybatisPromotionDataRepositoryTest {
                 "claimActivity",
                 "618 领券活动",
                 "claim_activity_001",
-                "618 领券活动"
+                "618 领券活动",
+                "gift_activity_001",
+                "batch_activity_001",
+                "batch_activity_001"
         );
 
         verify(memberCouponMapper).insertCrmCouponInstance(
@@ -197,6 +209,9 @@ class MybatisPromotionDataRepositoryTest {
                 org.mockito.ArgumentMatchers.eq("618 领券活动"),
                 org.mockito.ArgumentMatchers.eq("claim_activity_001"),
                 org.mockito.ArgumentMatchers.eq("618 领券活动"),
+                org.mockito.ArgumentMatchers.eq("gift_activity_001"),
+                org.mockito.ArgumentMatchers.eq("batch_activity_001"),
+                org.mockito.ArgumentMatchers.eq("batch_activity_001"),
                 org.mockito.ArgumentMatchers.eq("领券活动领取")
         );
         verify(memberCouponMapper).increaseClaimActivityClaimedCount("claim_activity_001", 1);

@@ -1005,7 +1005,10 @@ class PromotionServiceTest {
                 String source,
                 String sourceName,
                 String activityId,
-                String activityName
+                String activityName,
+                String giftId,
+                String giftObjectId,
+                String batchId
         ) {
             issueCount++;
             lastIssuedUserId = userId;

@@ -125,7 +125,10 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
             String source,
             String sourceName,
             String activityId,
-            String activityName
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId
     ) {
         throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券领取需要真实 promotion 数据源");
     }

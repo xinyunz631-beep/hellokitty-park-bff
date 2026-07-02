@@ -129,6 +129,9 @@ public interface PromotionMemberCouponMapper {
             @Param("sourceName") String sourceName,
             @Param("activityId") String activityId,
             @Param("activityName") String activityName,
+            @Param("giftId") String giftId,
+            @Param("giftObjectId") String giftObjectId,
+            @Param("batchId") String batchId,
             @Param("operationName") String operationName
     );
 

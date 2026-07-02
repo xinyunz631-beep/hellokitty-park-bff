@@ -140,7 +140,10 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             String source,
             String sourceName,
             String activityId,
-            String activityName
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId
     ) {
         int stockAffected = memberCouponMapper.increaseIssuedStock(template.getTemplateNo());
         if (stockAffected == 0) {
@@ -179,6 +182,9 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
                 sourceName,
                 activityId,
                 activityName,
+                giftId,
+                giftObjectId,
+                batchId,
                 claimOperationName(source, sourceName)
         );
         if (crmInserted == 0) {
