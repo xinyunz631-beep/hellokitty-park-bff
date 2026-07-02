@@ -51,7 +51,7 @@ public class PromotionDiscountActivityCenterController {
 
     private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private static final Set<String> SUPPORTED_SCENES = Set.of("TICKET", "HOTEL", "MALL");
+    private static final Set<String> SUPPORTED_SCENES = Set.of("TICKET", "HOTEL", "MALL", "DINING");
 
     private final MarketingAdminService marketingAdminService;
 
