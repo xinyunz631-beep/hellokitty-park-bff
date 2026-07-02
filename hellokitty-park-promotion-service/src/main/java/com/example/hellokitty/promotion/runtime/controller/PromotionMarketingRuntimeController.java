@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,13 +203,26 @@ public class PromotionMarketingRuntimeController {
         if (remainingStock != null) {
             view.put("remainingStock", remainingStock);
         }
-        int claimedByCurrentMember = giftClaimedByCurrentMember(
+        ClaimedGiftCoupons claimedGiftCoupons = claimedGiftCoupons(
                 text(activity.get("activityId")),
                 userId,
                 templateNo,
+                batchId,
                 view
         );
+        int claimedByCurrentMember = claimedGiftCoupons.count();
         view.put("claimedByCurrentMember", claimedByCurrentMember);
+        if (!claimedGiftCoupons.couponInstances().isEmpty()) {
+            List<String> couponNos = claimedGiftCoupons.couponInstances().stream()
+                    .map(couponInstance -> text(couponInstance.get("couponNo")))
+                    .filter(StringUtils::hasText)
+                    .toList();
+            if (!couponNos.isEmpty()) {
+                view.put("couponNo", couponNos.get(0));
+                view.put("couponNos", couponNos);
+                view.put("couponInstances", claimedGiftCoupons.couponInstances());
+            }
+        }
         boolean canClaim = activityClaimable
                 && StringUtils.hasText(templateNo)
                 && booleanValue(view.getOrDefault("canClaim", true))
@@ -230,18 +244,92 @@ public class PromotionMarketingRuntimeController {
         return view;
     }
 
-    private int giftClaimedByCurrentMember(String activityId, String userId, String templateNo, Map<String, Object> giftItem) {
+    private ClaimedGiftCoupons claimedGiftCoupons(
+            String activityId,
+            String userId,
+            String templateNo,
+            String batchId,
+            Map<String, Object> giftItem
+    ) {
+        int fallbackCount = intValue(giftItem.get("claimedByCurrentMember"), intValue(giftItem.get("currentMemberClaimedCount"), 0));
         if (!StringUtils.hasText(text(userId)) || !StringUtils.hasText(activityId) || !StringUtils.hasText(templateNo)) {
-            return intValue(giftItem.get("claimedByCurrentMember"), intValue(giftItem.get("currentMemberClaimedCount"), 0));
+            return new ClaimedGiftCoupons(fallbackCount, List.of());
         }
         Map<String, String> query = new LinkedHashMap<>();
         query.put("couponTemplateId", templateNo);
         query.put("page", "1");
-        query.put("pageSize", "1");
-        return Math.toIntExact(Math.min(
-                Integer.MAX_VALUE,
-                marketingRuntimeService.claimActivityMemberRecords(activityId, userId, query).total()
-        ));
+        query.put("pageSize", "100");
+        PageResult<MarketingRuntimeRecords.MarketingRecord> records = marketingRuntimeService.claimActivityMemberRecords(activityId, userId, query);
+        List<Map<String, Object>> rawRecords = records.list().stream()
+                .map(this::objectMap)
+                .toList();
+        List<Map<String, Object>> couponInstances = rawRecords.stream()
+                .filter(record -> matchesGiftCouponRecord(giftItem, templateNo, batchId, record))
+                .map(this::couponInstanceSummary)
+                .filter(item -> StringUtils.hasText(text(item.get("couponNo"))))
+                .sorted(this::compareCouponInstance)
+                .toList();
+        boolean hasGiftSpecificRecords = rawRecords.stream().anyMatch(record -> StringUtils.hasText(text(record.get("giftId"))));
+        int count = hasGiftSpecificRecords
+                ? couponInstances.size()
+                : Math.toIntExact(Math.min(Integer.MAX_VALUE, records.total()));
+        return new ClaimedGiftCoupons(Math.max(fallbackCount, count), couponInstances);
+    }
+
+    private boolean matchesGiftCouponRecord(
+            Map<String, Object> giftItem,
+            String templateNo,
+            String batchId,
+            Map<String, Object> record
+    ) {
+        String recordTemplateNo = firstText(text(record.get("couponTemplateId")), text(record.get("templateNo")), text(record.get("templateId")));
+        if (StringUtils.hasText(recordTemplateNo) && StringUtils.hasText(templateNo) && !templateNo.equals(recordTemplateNo)) {
+            return false;
+        }
+        String recordBatchId = firstText(text(record.get("issueBatchId")), text(record.get("batchId")));
+        if (StringUtils.hasText(recordBatchId) && StringUtils.hasText(batchId) && !batchId.equals(recordBatchId)) {
+            return false;
+        }
+        String giftId = text(giftItem.get("giftId"));
+        String recordGiftId = text(record.get("giftId"));
+        return !StringUtils.hasText(giftId) || !StringUtils.hasText(recordGiftId) || giftId.equals(recordGiftId);
+    }
+
+    private Map<String, Object> couponInstanceSummary(Map<String, Object> record) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        copyFirstText(summary, "couponNo", record, "couponNo", "memberCouponNo", "claimedCouponNo");
+        copyFirstText(summary, "couponTemplateId", record, "couponTemplateId", "templateNo", "templateId");
+        copyFirstText(summary, "templateNo", record, "templateNo", "couponTemplateId", "templateId");
+        copyFirstText(summary, "batchId", record, "batchId", "issueBatchId");
+        copyFirstText(summary, "issueBatchId", record, "issueBatchId", "batchId");
+        copyFirstText(summary, "couponStatus", record, "couponStatus", "status");
+        copyFirstText(summary, "status", record, "status", "couponStatus");
+        copyFirstText(summary, "claimAt", record, "claimAt", "claimedAt", "createdAt");
+        copyFirstText(summary, "expiredAt", record, "expiredAt", "validEndAt");
+        copyFirstText(summary, "giftId", record, "giftId");
+        return summary;
+    }
+
+    private int compareCouponInstance(Map<String, Object> left, Map<String, Object> right) {
+        String leftClaimAt = firstText(text(left.get("claimAt")), "");
+        String rightClaimAt = firstText(text(right.get("claimAt")), "");
+        int claimAtCompare = Comparator.<String>naturalOrder().compare(rightClaimAt, leftClaimAt);
+        if (claimAtCompare != 0) {
+            return claimAtCompare;
+        }
+        String leftCouponNo = firstText(text(left.get("couponNo")), "");
+        String rightCouponNo = firstText(text(right.get("couponNo")), "");
+        return leftCouponNo.compareTo(rightCouponNo);
+    }
+
+    private void copyFirstText(Map<String, Object> target, String targetKey, Map<String, Object> source, String... sourceKeys) {
+        for (String sourceKey : sourceKeys) {
+            String value = text(source.get(sourceKey));
+            if (StringUtils.hasText(value)) {
+                target.put(targetKey, value);
+                return;
+            }
+        }
     }
 
     private String giftTemplateNo(Map<String, Object> giftItem, Map<String, Object> batch) {
@@ -392,5 +480,8 @@ public class PromotionMarketingRuntimeController {
         }
         String text = String.valueOf(value).trim();
         return text.isEmpty() ? null : text;
+    }
+
+    private record ClaimedGiftCoupons(int count, List<Map<String, Object>> couponInstances) {
     }
 }

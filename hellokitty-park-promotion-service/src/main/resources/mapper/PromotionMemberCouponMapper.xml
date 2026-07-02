@@ -588,6 +588,10 @@
                     'activityName', #{activityName,jdbcType=VARCHAR}::text,
                     'claimActivityId', #{activityId,jdbcType=VARCHAR}::text,
                     'claimActivityName', #{activityName,jdbcType=VARCHAR}::text,
+                    'giftId', #{giftId,jdbcType=VARCHAR}::text,
+                    'giftObjectId', #{giftObjectId,jdbcType=VARCHAR}::text,
+                    'batchId', #{batchId,jdbcType=VARCHAR}::text,
+                    'issueBatchId', #{batchId,jdbcType=VARCHAR}::text,
                     'operationRecords', jsonb_build_array(
                         jsonb_strip_nulls(
                             jsonb_build_object(

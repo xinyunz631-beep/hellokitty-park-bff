@@ -457,7 +457,10 @@ public class PromotionService {
                 source,
                 sourceName,
                 request.activityId(),
-                request.activityName()
+                request.activityName(),
+                request.giftId(),
+                request.giftObjectId(),
+                firstNonBlank(request.issueBatchId(), request.batchId())
         );
         log.info("优惠券领取成功 userId={} templateNo={} couponNo={}",
                 request.userId(), request.templateNo(), coupon.couponNo());
@@ -486,6 +489,9 @@ public class PromotionService {
                 bizTime,
                 "exchange",
                 "兑换码兑换",
+                null,
+                null,
+                null,
                 null,
                 null
         );
@@ -896,7 +902,10 @@ public class PromotionService {
                 firstNonBlank(request.userId(), ""),
                 firstNonBlank(request.templateNo(), ""),
                 firstNonBlank(request.activityId(), ""),
-                firstNonBlank(request.activityName(), "")
+                firstNonBlank(request.activityName(), ""),
+                firstNonBlank(request.giftId(), ""),
+                firstNonBlank(request.giftObjectId(), ""),
+                firstNonBlank(request.issueBatchId(), request.batchId(), "")
         );
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -1273,11 +1282,14 @@ public class PromotionService {
             String source,
             String sourceName,
             String activityId,
-            String activityName
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId
     ) {
         requireClaimable(template);
         String couponNo = nextNo("CP");
-        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName);
+        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName, giftId, giftObjectId, batchId);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
         if (asset != null) {
             return toAssetView(asset);

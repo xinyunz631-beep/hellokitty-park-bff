@@ -16,6 +16,23 @@ public record PromotionCouponClaimRequest(
 
         String activityName,
 
-        String idempotentKey
+        String idempotentKey,
+
+        String giftId,
+
+        String giftObjectId,
+
+        String issueBatchId,
+
+        String batchId
 ) {
+    public PromotionCouponClaimRequest(
+            String userId,
+            String templateNo,
+            String activityId,
+            String activityName,
+            String idempotentKey
+    ) {
+        this(userId, templateNo, activityId, activityName, idempotentKey, null, null, null, null);
+    }
 }

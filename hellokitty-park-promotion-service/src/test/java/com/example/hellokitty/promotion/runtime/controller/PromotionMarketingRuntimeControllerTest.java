@@ -32,7 +32,12 @@ class PromotionMarketingRuntimeControllerTest {
                 eq("claim_activity_001"),
                 eq("OPENID-001"),
                 argThat(query -> "TPL_A".equals(query.get("couponTemplateId")))
-        )).thenReturn(new PageResult<>(1, List.of()));
+        )).thenReturn(new PageResult<>(1, List.of(new MarketingRuntimeRecords.MarketingRecord(Map.of(
+                "couponNo", "CP202607020001",
+                "couponTemplateId", "TPL_A",
+                "couponStatus", "AVAILABLE",
+                "claimAt", "2026-07-02 19:40:00"
+        )))));
         when(marketingRuntimeService.claimActivityMemberRecords(
                 eq("claim_activity_001"),
                 eq("OPENID-001"),
@@ -48,8 +53,19 @@ class PromotionMarketingRuntimeControllerTest {
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("giftId", "gift_a")
                 .containsEntry("claimedByCurrentMember", 1)
+                .containsEntry("couponNo", "CP202607020001")
+                .containsEntry("couponNos", List.of("CP202607020001"))
                 .containsEntry("canClaim", false)
                 .containsEntry("cannotClaimReason", "当前会员已领取");
+        assertThat(response.data().get("giftItems")).asList()
+                .element(0)
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .extracting(item -> item.get("couponInstances"))
+                .asList()
+                .singleElement()
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("couponNo", "CP202607020001")
+                .containsEntry("couponTemplateId", "TPL_A");
         assertThat(response.data().get("giftItems")).asList()
                 .element(1)
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
@@ -77,7 +93,13 @@ class PromotionMarketingRuntimeControllerTest {
                 eq("claim_activity_001"),
                 eq("OPENID-001"),
                 argThat(query -> "coupon_family_center_001".equals(query.get("couponTemplateId")))
-        )).thenReturn(new PageResult<>(1, List.of()));
+        )).thenReturn(new PageResult<>(1, List.of(new MarketingRuntimeRecords.MarketingRecord(Map.of(
+                "couponNo", "CP202607020002",
+                "couponTemplateId", "coupon_family_center_001",
+                "batchId", "batch_family_center_001",
+                "couponStatus", "AVAILABLE",
+                "claimAt", "2026-07-02 19:41:00"
+        )))));
 
         ApiResponse<Map<String, Object>> response = controller.claimActivity("claim_activity_001", "OPENID-001");
 
@@ -92,6 +114,8 @@ class PromotionMarketingRuntimeControllerTest {
                 .containsEntry("templateNo", "coupon_family_center_001")
                 .containsEntry("couponTemplateId", "coupon_family_center_001")
                 .containsEntry("claimedByCurrentMember", 1)
+                .containsEntry("couponNo", "CP202607020002")
+                .containsEntry("couponNos", List.of("CP202607020002"))
                 .containsEntry("canClaim", false)
                 .containsEntry("cannotClaimReason", "当前会员已领取");
         verify(marketingRuntimeService).detail(RecordType.COUPON_BATCH, "batch_family_center_001");

@@ -301,13 +301,13 @@ public class BffFreeClaimActivityController {
         if (remainingStock != null) {
             view.put("remainingStock", remainingStock);
         }
-        boolean claimedByCurrentMember = giftClaimedByCurrentMember(view);
+        int claimedByCurrentMember = giftClaimedByCurrentMember(view);
         view.put("claimedByCurrentMember", claimedByCurrentMember);
         String cannotClaimReason = firstText(text(view.get("cannotClaimReason")), text(view.get("unavailableReason")));
         boolean canClaim = activityCanClaim
                 && booleanValue(view.getOrDefault("canClaim", true))
                 && StringUtils.hasText(templateNo)
-                && !claimedByCurrentMember
+                && claimedByCurrentMember <= 0
                 && (remainingStock == null || remainingStock > 0)
                 && couponTemplateClaimable(view);
         if (!canClaim) {
@@ -315,7 +315,7 @@ public class BffFreeClaimActivityController {
                     cannotClaimReason,
                     !activityCanClaim ? activityReason : null,
                     !StringUtils.hasText(templateNo) ? "优惠券模板缺失" : null,
-                    claimedByCurrentMember ? "当前会员已领取" : null,
+                    claimedByCurrentMember > 0 ? "当前会员已领取" : null,
                     remainingStock != null && remainingStock <= 0 ? "礼品库存不足" : null,
                     !couponTemplateClaimable(view) ? "优惠券模板当前不可领取" : null,
                     "当前礼品不可领取"
@@ -490,15 +490,15 @@ public class BffFreeClaimActivityController {
         return Math.max(0, total - used);
     }
 
-    private boolean giftClaimedByCurrentMember(Map<String, Object> item) {
+    private int giftClaimedByCurrentMember(Map<String, Object> item) {
         if (item.containsKey("claimedByCurrentMember")) {
             Object value = item.get("claimedByCurrentMember");
             if (value instanceof Number number) {
-                return number.intValue() > 0;
+                return Math.max(0, number.intValue());
             }
-            return booleanValue(value);
+            return booleanValue(value) ? 1 : 0;
         }
-        return intValue(item.get("currentMemberClaimedCount"), 0) > 0;
+        return Math.max(0, intValue(item.get("currentMemberClaimedCount"), 0));
     }
 
     private boolean couponTemplateClaimable(Map<String, Object> item) {
