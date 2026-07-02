@@ -274,6 +274,17 @@ public interface MarketingAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int upsertPromotionExchangeCode(
+            @Param("exchangeCode") String exchangeCode,
+            @Param("templateNo") String templateNo,
+            @Param("codeStatus") String codeStatus,
+            @Param("expiredAt") OffsetDateTime expiredAt,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    List<ExchangeCodeSnapshotRow> findExchangeCodeSnapshots(@Param("exchangeCodes") List<String> exchangeCodes);
+
     int updatePromotionMemberCouponOperation(
             @Param("couponNo") String couponNo,
             @Param("targetStatus") String targetStatus,
@@ -444,6 +455,17 @@ public interface MarketingAdminMapper {
     }
 
     record MemberProfileRow(String memberNo, String memberName, String memberPhone, String externalUserId) {
+    }
+
+    record ExchangeCodeSnapshotRow(
+            String exchangeCode,
+            String exchangeStatus,
+            String exchangeMemberNo,
+            String exchangeMemberName,
+            String exchangeMemberPhone,
+            OffsetDateTime exchangeUsedAt,
+            String issuedCouponNo
+    ) {
     }
 
     record IssueRecipientRow(
