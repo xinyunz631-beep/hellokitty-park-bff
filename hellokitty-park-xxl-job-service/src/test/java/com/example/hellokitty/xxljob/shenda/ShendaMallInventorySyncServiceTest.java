@@ -201,12 +201,53 @@ class ShendaMallInventorySyncServiceTest {
         verify(mapper).updateInventoryRecord("", "", "", "20100066527", "", 7);
     }
 
+    @Test
+    void syncMallShouldUpdateH5SalesCountWhenEnabled() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("disabled");
+        properties.setHotelMethodName("disabled");
+        properties.setH5SalesSyncEnabled(true);
+        properties.setH5MallPageSize(100);
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper);
+
+        when(h5MallSalesClient.searchProducts(0, 100)).thenReturn(Map.of(
+                "listSize", 1,
+                "productList", List.of(Map.of(
+                        "productId", "10707067103",
+                        "quantity", "26.000000"
+                ))
+        ));
+        when(mapper.countMatchingMallProduct("10707067103")).thenReturn(1);
+        when(mapper.updateMallProductSalesSnapshot("10707067103", 26)).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.h5SalesSource()).isEqualTo("h5-searchProduct");
+        assertThat(result.h5SalesFetchedCount()).isEqualTo(1);
+        assertThat(result.h5SalesMatchedCount()).isEqualTo(1);
+        assertThat(result.h5SalesUpdatedCount()).isEqualTo(1);
+        assertThat(result.h5SalesSkippedCount()).isZero();
+        verify(mapper).updateMallProductSalesSnapshot("10707067103", 26);
+    }
+
     private ShendaMallInventorySyncService service(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
             ShendaMallInventorySyncMapper mapper
     ) {
-        return new ShendaMallInventorySyncService(properties, client, mapper,
+        return service(properties, client, mock(H5MallSalesClient.class), mapper);
+    }
+
+    private ShendaMallInventorySyncService service(
+            ShendaMallInventorySyncProperties properties,
+            ShendaMallInventoryClient client,
+            H5MallSalesClient h5MallSalesClient,
+            ShendaMallInventorySyncMapper mapper
+    ) {
+        return new ShendaMallInventorySyncService(properties, client, h5MallSalesClient, mapper,
                 JsonMapper.builder().findAndAddModules().build());
     }
 

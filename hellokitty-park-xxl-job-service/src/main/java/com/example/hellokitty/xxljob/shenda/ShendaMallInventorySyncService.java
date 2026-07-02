@@ -59,6 +59,8 @@ public class ShendaMallInventorySyncService {
 
     private final ShendaMallInventoryClient client;
 
+    private final H5MallSalesClient h5MallSalesClient;
+
     private final ShendaMallInventorySyncMapper mapper;
 
     private final ObjectMapper objectMapper;
@@ -66,11 +68,13 @@ public class ShendaMallInventorySyncService {
     public ShendaMallInventorySyncService(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
+            H5MallSalesClient h5MallSalesClient,
             ShendaMallInventorySyncMapper mapper,
             ObjectMapper objectMapper
     ) {
         this.properties = properties;
         this.client = client;
+        this.h5MallSalesClient = h5MallSalesClient;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
     }
@@ -79,6 +83,7 @@ public class ShendaMallInventorySyncService {
     public ShendaMallInventorySyncResult syncByJobParam(String jobParam) {
         SyncMethods methods = resolveMethods(jobParam);
         SyncStats mallStats = syncMall(methods.mallMethodName(), methods.storageCode(), methods.locationCode());
+        SalesSyncStats h5SalesStats = syncH5MallSalesSafely();
         SyncStats hotelStats = syncHotel(methods.hotelMethodName());
         ShendaMallInventorySyncResult result = new ShendaMallInventorySyncResult(
                 methods.mallMethodName(),
@@ -87,6 +92,11 @@ public class ShendaMallInventorySyncService {
                 mallStats.matchedCount(),
                 mallStats.updatedCount(),
                 mallStats.skippedCount(),
+                h5SalesStats.source(),
+                h5SalesStats.fetchedCount(),
+                h5SalesStats.matchedCount(),
+                h5SalesStats.updatedCount(),
+                h5SalesStats.skippedCount(),
                 hotelStats.fetchedCount(),
                 hotelStats.matchedCount(),
                 hotelStats.updatedCount(),
@@ -94,6 +104,57 @@ public class ShendaMallInventorySyncService {
         );
         log.info("shenda.inventory.sync.completed result={}", result);
         return result;
+    }
+
+    private SalesSyncStats syncH5MallSalesSafely() {
+        if (!properties.isH5SalesSyncEnabled()) {
+            return SalesSyncStats.disabled();
+        }
+        try {
+            return syncH5MallSales();
+        } catch (RuntimeException exception) {
+            log.warn("h5.mall.sales.sync.failed", exception);
+            return SalesSyncStats.failed();
+        }
+    }
+
+    private SalesSyncStats syncH5MallSales() {
+        int pageSize = Math.max(1, Math.min(properties.getH5MallPageSize(), 500));
+        int viewIndex = 0;
+        int totalSize = Integer.MAX_VALUE;
+        int fetchedCount = 0;
+        int matchedCount = 0;
+        int updatedCount = 0;
+        int skippedCount = 0;
+        Set<String> seenProductCodes = new HashSet<>();
+        while (viewIndex < totalSize) {
+            Map<String, Object> fields = h5MallSalesClient.searchProducts(viewIndex, pageSize);
+            int nextTotalSize = nonNegativeInt(firstValue(fields, "listSize", "total", "totalCount"));
+            if (nextTotalSize > 0) {
+                totalSize = nextTotalSize;
+            }
+            List<Map<String, Object>> rows = normalizeRows(firstValue(fields, "productList", "products", "list", "items"));
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (Map<String, Object> row : rows) {
+                String productCode = text(firstValue(row, "productId", "parentProductId", "productCode", "goodsCode", "GOODSCODE"));
+                if (!StringUtils.hasText(productCode) || !seenProductCodes.add(productCode)) {
+                    skippedCount++;
+                    continue;
+                }
+                fetchedCount++;
+                int salesCount = nonNegativeInt(firstValue(row, "quantity", "salesCount", "soldNumber", "saleNum"));
+                if (mapper.countMatchingMallProduct(productCode) <= 0) {
+                    skippedCount++;
+                    continue;
+                }
+                matchedCount++;
+                updatedCount += mapper.updateMallProductSalesSnapshot(productCode, salesCount);
+            }
+            viewIndex += pageSize;
+        }
+        return new SalesSyncStats("h5-searchProduct", fetchedCount, matchedCount, updatedCount, skippedCount);
     }
 
     private SyncStats syncMall(String methodName, String storageCode, String locationCode) {
@@ -599,7 +660,8 @@ public class ShendaMallInventorySyncService {
             return 0;
         }
         try {
-            return Math.max(0, Integer.parseInt(String.valueOf(value).trim()));
+            BigDecimal decimal = new BigDecimal(String.valueOf(value).trim());
+            return Math.max(0, decimal.setScale(0, RoundingMode.DOWN).intValue());
         } catch (NumberFormatException exception) {
             return 0;
         }
@@ -743,6 +805,23 @@ public class ShendaMallInventorySyncService {
 
         private static SyncStats empty() {
             return new SyncStats(0, 0, 0, 0);
+        }
+    }
+
+    private record SalesSyncStats(
+            String source,
+            int fetchedCount,
+            int matchedCount,
+            int updatedCount,
+            int skippedCount
+    ) {
+
+        private static SalesSyncStats disabled() {
+            return new SalesSyncStats("disabled", 0, 0, 0, 0);
+        }
+
+        private static SalesSyncStats failed() {
+            return new SalesSyncStats("failed", 0, 0, 0, 0);
         }
     }
 }

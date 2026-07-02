@@ -38,12 +38,17 @@ public class ShendaMallInventorySyncJobHandler {
         XxlJobHelper.log("开始执行深大商城/酒店库存同步任务，参数：{}", jobParam);
         ShendaMallInventorySyncResult result = syncService.syncByJobParam(jobParam);
         XxlJobHelper.log(
-                "深大商城/酒店库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallUpdated={} mallSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
+                "深大商城/酒店库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallUpdated={} mallSkipped={} h5SalesSource={} h5SalesFetched={} h5SalesMatched={} h5SalesUpdated={} h5SalesSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
                 result.mallMethodName(),
                 result.mallFetchedCount(),
                 result.mallMatchedCount(),
                 result.mallUpdatedCount(),
                 result.mallSkippedCount(),
+                result.h5SalesSource(),
+                result.h5SalesFetchedCount(),
+                result.h5SalesMatchedCount(),
+                result.h5SalesUpdatedCount(),
+                result.h5SalesSkippedCount(),
                 result.hotelMethodName(),
                 result.hotelFetchedCount(),
                 result.hotelMatchedCount(),

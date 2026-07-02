@@ -23,6 +23,16 @@ public class ShendaMallInventorySyncProperties {
 
     private int goodsCodeLimit = 500;
 
+    private boolean h5SalesSyncEnabled = false;
+
+    private String h5MallBaseUrl = "https://dms.hellokittypark.cn";
+
+    private String h5MallProductStoreId = "OnlineStore";
+
+    private String h5MallProdCatalogId = "RetailCatalog";
+
+    private int h5MallPageSize = 100;
+
     private List<String> mallGoodsTypeCodes = List.of("10702");
 
     private List<String> diningGoodsTypeCodes = List.of();
@@ -81,6 +91,46 @@ public class ShendaMallInventorySyncProperties {
 
     public void setGoodsCodeLimit(int goodsCodeLimit) {
         this.goodsCodeLimit = goodsCodeLimit;
+    }
+
+    public boolean isH5SalesSyncEnabled() {
+        return h5SalesSyncEnabled;
+    }
+
+    public void setH5SalesSyncEnabled(boolean h5SalesSyncEnabled) {
+        this.h5SalesSyncEnabled = h5SalesSyncEnabled;
+    }
+
+    public String getH5MallBaseUrl() {
+        return h5MallBaseUrl;
+    }
+
+    public void setH5MallBaseUrl(String h5MallBaseUrl) {
+        this.h5MallBaseUrl = h5MallBaseUrl;
+    }
+
+    public String getH5MallProductStoreId() {
+        return h5MallProductStoreId;
+    }
+
+    public void setH5MallProductStoreId(String h5MallProductStoreId) {
+        this.h5MallProductStoreId = h5MallProductStoreId;
+    }
+
+    public String getH5MallProdCatalogId() {
+        return h5MallProdCatalogId;
+    }
+
+    public void setH5MallProdCatalogId(String h5MallProdCatalogId) {
+        this.h5MallProdCatalogId = h5MallProdCatalogId;
+    }
+
+    public int getH5MallPageSize() {
+        return h5MallPageSize;
+    }
+
+    public void setH5MallPageSize(int h5MallPageSize) {
+        this.h5MallPageSize = h5MallPageSize;
     }
 
     public List<String> getMallGoodsTypeCodes() {
