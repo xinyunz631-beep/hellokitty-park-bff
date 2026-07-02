@@ -4,6 +4,8 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.order.client.ThirdPartyOrderClient;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanSmsSendResponse;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
@@ -46,6 +48,12 @@ public class OrderThirdPartyService {
         return callThirdParty("shenda.uploadBill",
                 () -> thirdPartyOrderClient.uploadShendaBill(request),
                 "ORDER_SHENDA_BILL_UPLOAD_FAILED");
+    }
+
+    public ChuanglanSmsSendResponse sendChuanglanTicketIssueFailedSms(ChuanglanTicketIssueFailedSmsRequest request) {
+        return callThirdParty("chuanglan.ticketIssueFailedSms",
+                () -> thirdPartyOrderClient.sendChuanglanTicketIssueFailedSms(request),
+                "ORDER_CHUANGLAN_TICKET_ISSUE_FAILED_SMS_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse sendZhiyoubaoCode(ZhiyoubaoSendCodeRequest request) {

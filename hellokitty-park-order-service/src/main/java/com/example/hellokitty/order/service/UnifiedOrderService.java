@@ -26,6 +26,7 @@ import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
@@ -1898,6 +1899,31 @@ public class UnifiedOrderService {
     ) {
         for (ZhiyoubaoTicketIssueUnit unit : issueUnits) {
             markTicketIssueFailed(row, unit.fulfillmentNo(), response, errorMessage);
+        }
+        notifyTicketIssueFailedQuietly(row);
+    }
+
+    private void notifyTicketIssueFailedQuietly(OrderLifecycleMapper.OrderRow row) {
+        String phoneNumber = firstNonBlank(
+                row.contactPhone(),
+                valueFromContext(row, "contactPhone", ""),
+                valueFromContext(row, "phone", ""),
+                valueFromContext(row, "mobile", "")
+        );
+        if (!StringUtils.hasText(phoneNumber)) {
+            log.warn("order.ticket.issue.failed.sms.skipped orderNo={} reason=no_contact_phone", row.orderNo());
+            return;
+        }
+        try {
+            thirdPartyService.sendChuanglanTicketIssueFailedSms(new ChuanglanTicketIssueFailedSmsRequest(
+                    row.orderNo(),
+                    phoneNumber,
+                    Map.of("param1", row.orderNo())
+            ));
+            log.info("order.ticket.issue.failed.sms.sent orderNo={}", row.orderNo());
+        } catch (RuntimeException exception) {
+            log.warn("order.ticket.issue.failed.sms.failed orderNo={} error={}",
+                    row.orderNo(), exception.getMessage(), exception);
         }
     }
 

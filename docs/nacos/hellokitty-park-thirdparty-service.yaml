@@ -3,6 +3,24 @@
 
 hellokitty:
   thirdparty:
+    chuanglan:
+      sms:
+        enabled: ${CHUANGLAN_SMS_ENABLED:false}
+        # 创蓝国内短信模板发送接口；真实地址只配置在 Nacos 或环境变量。
+        send-url: ${CHUANGLAN_SMS_SEND_URL:}
+        # 通知短信 API 账号，需使用 N 开头账号。
+        account: ${CHUANGLAN_SMS_ACCOUNT:}
+        # API 密码只放 Nacos/环境变量，不写入代码仓库。
+        password: ${CHUANGLAN_SMS_PASSWORD:}
+        # 出票失败短信模板 ID，模板审核通过后填写。
+        template-id: ${CHUANGLAN_SMS_TICKET_ISSUE_FAILED_TEMPLATE_ID:1022394153}
+        # 若模板未关联签名，则这里配置已审核通过的短信签名。
+        signature: ${CHUANGLAN_SMS_SIGNATURE:安吉天使小镇乐园}
+        # 需要短信到达回执时打开；打开后创蓝会按 callback-url 或控制台配置推送回执。
+        report: ${CHUANGLAN_SMS_REPORT:false}
+        callback-url: ${CHUANGLAN_SMS_CALLBACK_URL:}
+        connect-timeout: ${CHUANGLAN_SMS_CONNECT_TIMEOUT:3s}
+        read-timeout: ${CHUANGLAN_SMS_READ_TIMEOUT:10s}
     pos-mobile-api:
       enabled: ${POS_MOBILE_API_ENABLED:false}
       # POS 生产切换域名参考：https://ty.hellokittypark.cn
