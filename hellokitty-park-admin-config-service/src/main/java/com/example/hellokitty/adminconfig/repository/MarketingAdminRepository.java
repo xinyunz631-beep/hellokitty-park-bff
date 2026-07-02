@@ -154,18 +154,22 @@ public class MarketingAdminRepository {
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> list(RecordType type, Map<String, String> query) {
-        PageWindow window = pageWindow(query);
-        String keyword = trimToNull(query.get("keyword"));
-        String publishStatus = normalizeOptionalPublishStatus(query.get("publishStatus"));
+        if (type == RecordType.COUPON_CODE) {
+            return couponCodes(query);
+        }
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery);
+        String keyword = trimToNull(safeQuery.get("keyword"));
+        String publishStatus = normalizeOptionalPublishStatus(safeQuery.get("publishStatus"));
         String status = firstNonBlank(
-                query.get("status"),
-                query.get(type.statusKey()),
-                query.get("codeStatus"),
-                query.get("batchStatus"),
-                query.get("activityStatus"),
-                query.get("taskStatus"),
-                query.get("packageStatus"),
-                query.get("reconcileStatus")
+                safeQuery.get("status"),
+                safeQuery.get(type.statusKey()),
+                safeQuery.get("codeStatus"),
+                safeQuery.get("batchStatus"),
+                safeQuery.get("activityStatus"),
+                safeQuery.get("taskStatus"),
+                safeQuery.get("packageStatus"),
+                safeQuery.get("reconcileStatus")
         );
         long total = marketingAdminMapper.countRecords(type.tableName(), keyword, publishStatus, trimToNull(status));
         List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findRecords(
@@ -179,9 +183,59 @@ public class MarketingAdminRepository {
                 .stream()
                 .map(row -> toRecord(type, row))
                 .toList();
-        if (type == RecordType.COUPON_CODE) {
-            enrichCouponCodeExchangeFields(list);
-        }
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponCodes(Map<String, String> query) {
+        return couponCodes(query, 200);
+    }
+
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponCodes(Map<String, String> query, int maxPageSize) {
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        PageWindow window = pageWindow(safeQuery, maxPageSize);
+        CouponCodeQuery criteria = couponCodeQuery(safeQuery);
+        long total = marketingAdminMapper.countCouponCodeRecords(
+                criteria.keyword(),
+                criteria.publishStatus(),
+                criteria.codeStatus(),
+                criteria.codeType(),
+                criteria.couponTemplateId(),
+                criteria.batchId(),
+                criteria.exchangeStatus(),
+                criteria.issueTaskId(),
+                criteria.activityId(),
+                criteria.memberNo(),
+                criteria.memberPhone(),
+                criteria.exchangeMemberNo(),
+                criteria.exchangeMemberPhone(),
+                criteria.importBatchNo(),
+                criteria.providerName(),
+                criteria.externalBatchNo()
+        );
+        List<MarketingAdminRecords.MarketingRecord> list = marketingAdminMapper.findCouponCodeRecords(
+                        criteria.keyword(),
+                        criteria.publishStatus(),
+                        criteria.codeStatus(),
+                        criteria.codeType(),
+                        criteria.couponTemplateId(),
+                        criteria.batchId(),
+                        criteria.exchangeStatus(),
+                        criteria.issueTaskId(),
+                        criteria.activityId(),
+                        criteria.memberNo(),
+                        criteria.memberPhone(),
+                        criteria.exchangeMemberNo(),
+                        criteria.exchangeMemberPhone(),
+                        criteria.importBatchNo(),
+                        criteria.providerName(),
+                        criteria.externalBatchNo(),
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(row -> toRecord(RecordType.COUPON_CODE, row))
+                .toList();
+        enrichCouponCodeExchangeFields(list);
         return new PageResult<>(total, list);
     }
 
@@ -5254,10 +5308,14 @@ public class MarketingAdminRepository {
     }
 
     private PageWindow pageWindow(Map<String, String> query) {
+        return pageWindow(query, 200);
+    }
+
+    private PageWindow pageWindow(Map<String, String> query, int maxPageSize) {
         int page = intValue(firstNonBlank(query.get("current"), query.get("page")), 1);
         int size = intValue(firstNonBlank(query.get("pageSize"), query.get("size")), 20);
         int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safeSize = Math.min(Math.max(size, 1), Math.max(maxPageSize, 1));
         return new PageWindow(safePage, safeSize, (safePage - 1) * safeSize);
     }
 
@@ -5275,6 +5333,28 @@ public class MarketingAdminRepository {
                 trimToNull(safeQuery.get("packageNo")),
                 trimToNull(safeQuery.get("orderNo")),
                 crmSceneTypeQuery(safeQuery.get("businessType"))
+        );
+    }
+
+    private CouponCodeQuery couponCodeQuery(Map<String, String> query) {
+        Map<String, String> safeQuery = query == null ? Map.of() : query;
+        return new CouponCodeQuery(
+                trimToNull(safeQuery.get("keyword")),
+                normalizeOptionalPublishStatus(safeQuery.get("publishStatus")),
+                trimToNull(firstNonBlank(safeQuery.get("codeStatus"), safeQuery.get("status"))),
+                trimToNull(safeQuery.get("codeType")),
+                trimToNull(firstNonBlank(safeQuery.get("couponTemplateId"), safeQuery.get("templateId"), safeQuery.get("templateNo"))),
+                trimToNull(firstNonBlank(safeQuery.get("batchId"), safeQuery.get("issueBatchId"))),
+                trimToNull(safeQuery.get("exchangeStatus")),
+                trimToNull(firstNonBlank(safeQuery.get("issueTaskId"), safeQuery.get("taskId"))),
+                trimToNull(firstNonBlank(safeQuery.get("activityId"), safeQuery.get("claimActivityId"))),
+                trimToNull(firstNonBlank(safeQuery.get("memberNo"), safeQuery.get("assignedMemberNo"))),
+                trimToNull(firstNonBlank(safeQuery.get("memberPhone"), safeQuery.get("assignedMemberPhone"), safeQuery.get("phone"))),
+                trimToNull(safeQuery.get("exchangeMemberNo")),
+                trimToNull(firstNonBlank(safeQuery.get("exchangeMemberPhone"), safeQuery.get("exchangePhone"))),
+                trimToNull(safeQuery.get("importBatchNo")),
+                trimToNull(safeQuery.get("providerName")),
+                trimToNull(safeQuery.get("externalBatchNo"))
         );
     }
 
@@ -6265,6 +6345,26 @@ public class MarketingAdminRepository {
             String packageNo,
             String orderNo,
             String businessType
+    ) {
+    }
+
+    private record CouponCodeQuery(
+            String keyword,
+            String publishStatus,
+            String codeStatus,
+            String codeType,
+            String couponTemplateId,
+            String batchId,
+            String exchangeStatus,
+            String issueTaskId,
+            String activityId,
+            String memberNo,
+            String memberPhone,
+            String exchangeMemberNo,
+            String exchangeMemberPhone,
+            String importBatchNo,
+            String providerName,
+            String externalBatchNo
     ) {
     }
 

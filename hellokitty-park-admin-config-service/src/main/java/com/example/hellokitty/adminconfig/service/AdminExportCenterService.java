@@ -133,6 +133,7 @@ public class AdminExportCenterService {
         rejectOrderExportObject(exportObject);
         Map<String, Object> filters = filters(payload);
         long total = switch (exportObject) {
+            case "couponCode" -> genericRows(user, exportObject, filters, 1).total();
             case "ticketProduct", "ticketInventory", "ticketInstance", "ticketVerification",
                     "ticketAudit", "mallProduct", "mallInventory", "hotelProfile", "hotelRoomInventory",
                     "operationAudit", "loginLog" -> genericRows(user, exportObject, filters, 1).total();
@@ -175,15 +176,18 @@ public class AdminExportCenterService {
         Map<String, Object> filters = filters(payload);
         requireRangeForHeavyObject(exportObject, filters);
         Object columns = columns(payload.get("columns"));
+        long totalCount = "couponCode".equals(exportObject)
+                ? genericRows(user, exportObject, filters, 1).total()
+                : 0;
         Map<String, Object> created = exportCenterRepository.createGenericTask(new GenericExportTask(
-                taskName(exportObject),
+                firstNonBlank(text(payload.get("taskName")), taskName(exportObject)),
                 bizDomain(exportObject),
                 exportObject,
                 exportFormat,
                 operator,
                 filters,
                 columns,
-                0
+                totalCount
         ));
         String taskId = text(created.get("taskId"));
         String taskName = text(created.get("taskName"));
@@ -230,6 +234,7 @@ public class AdminExportCenterService {
 
     private ExportRows genericRows(AdminConsoleUser user, String exportObject, Map<String, Object> filters, int size) {
         return switch (exportObject) {
+            case "couponCode" -> couponCodeRows(marketingAdminService.couponCodesForExport(exportQuery(filters, size), size));
             case "ticketProduct" -> pageRows(ticketAdminService.products(
                     text(filters.get("keyword")),
                     text(filters.get("publishStatus")),
@@ -367,6 +372,60 @@ public class AdminExportCenterService {
         return new ExportRows(page.total(), toMapList(page.items()));
     }
 
+    private ExportRows couponCodeRows(PageResult<?> page) {
+        return new ExportRows(
+                page.total(),
+                toMapList(page.list()).stream()
+                        .map(this::couponCodeExportRow)
+                        .toList()
+        );
+    }
+
+    private Map<String, Object> couponCodeExportRow(Map<String, Object> row) {
+        Map<String, Object> data = new LinkedHashMap<>(row);
+        String exchangeCode = firstNonBlank(text(data.get("exchangeCodeDisplay")), text(data.get("exchangeCode")));
+        if (exchangeCode != null) {
+            data.put("exchangeCode", exchangeCode);
+        }
+        data.put("issuedCouponNos", joinedValue(data.get("issuedCouponNos"), data.get("issuedCouponNo")));
+        data.put("riskTags", joinedValue(data.get("riskTags"), null));
+        return data;
+    }
+
+    private Map<String, String> exportQuery(Map<String, Object> filters, int size) {
+        Map<String, String> query = new LinkedHashMap<>();
+        filters.forEach((key, value) -> {
+            String text = text(value);
+            if (StringUtils.hasText(key) && StringUtils.hasText(text)) {
+                query.put(key, text.trim());
+            }
+        });
+        query.put("page", "1");
+        query.put("pageSize", String.valueOf(Math.max(1, Math.min(size, MAX_EXPORT_ROWS))));
+        return query;
+    }
+
+    private String joinedValue(Object value, Object fallback) {
+        if (value instanceof Iterable<?> iterable) {
+            List<String> values = new java.util.ArrayList<>();
+            for (Object item : iterable) {
+                String text = text(item);
+                if (StringUtils.hasText(text)) {
+                    values.add(text.trim());
+                }
+            }
+            if (!values.isEmpty()) {
+                return String.join(",", values);
+            }
+        }
+        String text = text(value);
+        if (StringUtils.hasText(text)) {
+            return text.trim();
+        }
+        String fallbackText = text(fallback);
+        return StringUtils.hasText(fallbackText) ? fallbackText.trim() : null;
+    }
+
     private List<Map<String, Object>> toMapList(List<?> values) {
         if (values == null) {
             return List.of();
@@ -459,6 +518,7 @@ public class AdminExportCenterService {
     private String bizDomain(String exportObject) {
         return switch (exportObject) {
             case "orderDetail", "orderFinance" -> "order";
+            case "couponCode" -> "coupon";
             case "ticketProduct", "ticketInventory", "ticketInstance", "ticketVerification", "ticketAudit" -> "ticket";
             case "mallProduct", "mallInventory" -> "mall";
             case "hotelProfile", "hotelRoomInventory" -> "hotel";
@@ -470,6 +530,7 @@ public class AdminExportCenterService {
     private String taskName(String exportObject) {
         return switch (exportObject) {
             case "orderDetail" -> "订单明细导出";
+            case "couponCode" -> "券码清单导出";
             case "ticketProduct" -> "票务商品导出";
             case "ticketInventory" -> "票务库存导出";
             case "ticketInstance" -> "票码实例导出";

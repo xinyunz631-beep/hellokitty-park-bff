@@ -84,6 +84,154 @@
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <sql id="CouponCodeFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+          AND (
+              r.record_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.title ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                    FROM promotion_coupon_exchange_code ec
+                    LEFT JOIN crm_member_profile p
+                      ON p.deleted = FALSE
+                     AND (
+                          p.external_user_id = ec.user_id
+                          OR p.member_no = ec.user_id
+                     )
+                   WHERE ec.exchange_code = COALESCE(
+                         NULLIF(r.payload ->> 'exchangeCode', ''),
+                         NULLIF(r.payload ->> 'couponNo', '')
+                   )
+                     AND (
+                          ec.exchange_code ILIKE CONCAT('%', #{keyword}, '%')
+                          OR ec.exchange_code ILIKE CONCAT('%', REPLACE(REPLACE(UPPER(#{keyword}), '-', ''), ' ', ''), '%')
+                          OR ec.coupon_no ILIKE CONCAT('%', #{keyword}, '%')
+                          OR ec.user_id ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                     )
+              )
+          )
+        </if>
+        <if test="publishStatus != null">
+          AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="codeStatus != null">
+          AND (r.status = #{codeStatus} OR r.payload ->> 'codeStatus' = #{codeStatus})
+        </if>
+        <if test="codeType != null">
+          AND r.payload ->> 'codeType' = #{codeType}
+        </if>
+        <if test="couponTemplateId != null">
+          AND (
+              r.payload ->> 'couponTemplateId' = #{couponTemplateId}
+              OR r.payload ->> 'templateId' = #{couponTemplateId}
+              OR r.payload ->> 'templateNo' = #{couponTemplateId}
+          )
+        </if>
+        <if test="batchId != null">
+          AND (
+              r.payload ->> 'batchId' = #{batchId}
+              OR r.payload ->> 'issueBatchId' = #{batchId}
+          )
+        </if>
+        <if test="issueTaskId != null">
+          AND (
+              r.payload ->> 'issueTaskId' = #{issueTaskId}
+              OR r.payload ->> 'taskId' = #{issueTaskId}
+          )
+        </if>
+        <if test="activityId != null">
+          AND (
+              r.payload ->> 'activityId' = #{activityId}
+              OR r.payload ->> 'claimActivityId' = #{activityId}
+          )
+        </if>
+        <if test="memberNo != null">
+          AND (
+              r.payload ->> 'memberNo' = #{memberNo}
+              OR r.payload ->> 'assignedMemberNo' = #{memberNo}
+          )
+        </if>
+        <if test="memberPhone != null">
+          AND (
+              r.payload ->> 'memberPhone' ILIKE CONCAT('%', #{memberPhone}, '%')
+              OR r.payload ->> 'assignedMemberPhone' ILIKE CONCAT('%', #{memberPhone}, '%')
+          )
+        </if>
+        <if test="importBatchNo != null">
+          AND r.payload ->> 'importBatchNo' = #{importBatchNo}
+        </if>
+        <if test="providerName != null">
+          AND r.payload ->> 'providerName' ILIKE CONCAT('%', #{providerName}, '%')
+        </if>
+        <if test="externalBatchNo != null">
+          AND r.payload ->> 'externalBatchNo' = #{externalBatchNo}
+        </if>
+        <if test="exchangeStatus != null">
+          AND EXISTS (
+              SELECT 1
+                FROM promotion_coupon_exchange_code ec
+               WHERE ec.exchange_code = COALESCE(
+                     NULLIF(r.payload ->> 'exchangeCode', ''),
+                     NULLIF(r.payload ->> 'couponNo', '')
+               )
+                 AND ec.code_status = #{exchangeStatus}
+          )
+        </if>
+        <if test="exchangeMemberNo != null">
+          AND EXISTS (
+              SELECT 1
+                FROM promotion_coupon_exchange_code ec
+                LEFT JOIN crm_member_profile p
+                  ON p.deleted = FALSE
+                 AND (
+                      p.external_user_id = ec.user_id
+                      OR p.member_no = ec.user_id
+                 )
+               WHERE ec.exchange_code = COALESCE(
+                     NULLIF(r.payload ->> 'exchangeCode', ''),
+                     NULLIF(r.payload ->> 'couponNo', '')
+               )
+                 AND (ec.user_id = #{exchangeMemberNo} OR p.member_no = #{exchangeMemberNo})
+          )
+        </if>
+        <if test="exchangeMemberPhone != null">
+          AND EXISTS (
+              SELECT 1
+                FROM promotion_coupon_exchange_code ec
+                JOIN crm_member_profile p
+                  ON p.deleted = FALSE
+                 AND (
+                      p.external_user_id = ec.user_id
+                      OR p.member_no = ec.user_id
+                 )
+               WHERE ec.exchange_code = COALESCE(
+                     NULLIF(r.payload ->> 'exchangeCode', ''),
+                     NULLIF(r.payload ->> 'couponNo', '')
+               )
+                 AND p.phone ILIKE CONCAT('%', #{exchangeMemberPhone}, '%')
+          )
+        </if>
+    </sql>
+
+    <select id="countCouponCodeRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_marketing_coupon_code r
+        <include refid="CouponCodeFilters"/>
+    </select>
+
+    <select id="findCouponCodeRecords" resultMap="MarketingRowMap">
+        SELECT <include refid="MarketingColumns"/>
+          FROM admin_marketing_coupon_code r
+        <include refid="CouponCodeFilters"/>
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
     <select id="findRecordByIdentity" resultMap="MarketingRowMap">
         SELECT <include refid="MarketingColumns"/>
           FROM ${tableName} r

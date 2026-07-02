@@ -297,7 +297,7 @@ public class MarketingAdminController {
     @Operation(summary = "分页查询券码")
     @RateLimited(resource = "admin-config-http-marketing-code-list")
     public ApiResponse<PageResult<MarketingAdminRecords.MarketingRecord>> couponCodes(@RequestParam Map<String, String> query) {
-        return ApiResponse.ok(marketingAdminService.list(RecordType.COUPON_CODE, query));
+        return ApiResponse.ok(marketingAdminService.couponCodes(query));
     }
 
     @PostMapping("/coupon-codes/generate")

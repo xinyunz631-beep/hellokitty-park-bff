@@ -28,6 +28,16 @@ public class MarketingAdminService {
         return marketingAdminRepository.list(type, query);
     }
 
+    @RateLimited(resource = "admin-config-marketing-code-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponCodes(Map<String, String> query) {
+        return marketingAdminRepository.couponCodes(query);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-code-export-list")
+    public PageResult<MarketingAdminRecords.MarketingRecord> couponCodesForExport(Map<String, String> query, int maxRows) {
+        return marketingAdminRepository.couponCodes(query, maxRows);
+    }
+
     @RateLimited(resource = "admin-config-marketing-detail")
     public MarketingAdminRecords.MarketingRecord detail(RecordType type, String id) {
         return marketingAdminRepository.detail(type, id);
