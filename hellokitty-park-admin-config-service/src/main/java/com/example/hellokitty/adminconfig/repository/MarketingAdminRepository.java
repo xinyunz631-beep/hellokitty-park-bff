@@ -6,6 +6,7 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInst
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceStatisticsRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceVerifyHistoryRow;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.ExchangeCodeSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.IssueRecipientRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberCouponAssetRow;
@@ -167,11 +168,18 @@ public class MarketingAdminRepository {
                 .stream()
                 .map(row -> toRecord(type, row))
                 .toList();
+        if (type == RecordType.COUPON_CODE) {
+            enrichCouponCodeExchangeFields(list);
+        }
         return new PageResult<>(total, list);
     }
 
     public MarketingAdminRecords.MarketingRecord detail(RecordType type, String identity) {
-        return toRecord(type, resolve(type, identity));
+        MarketingAdminRecords.MarketingRecord record = toRecord(type, resolve(type, identity));
+        if (type == RecordType.COUPON_CODE) {
+            enrichCouponCodeExchangeFields(List.of(record));
+        }
+        return record;
     }
 
     public MarketingAdminRecords.MarketingRecord create(RecordType type, Map<String, Object> payload) {
@@ -199,15 +207,20 @@ public class MarketingAdminRepository {
         if (type == RecordType.ISSUE_TASK) {
             return operateIssueTask(identity, payload);
         }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         MarketingRow row = resolve(type, identity);
         Map<String, Object> next = readPayload(row.payload());
         next.putAll(mutablePayload(payload));
         applyOperationDefaults(type, next);
         if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
-            validateNewUserGiftActivityOperation(row.recordId(), next, OffsetDateTime.now(DEFAULT_ZONE));
+            validateNewUserGiftActivityOperation(row.recordId(), next, now);
         }
         appendOperation(type, next, "状态调整", text(next.get("remark")));
-        return persist(type, row.recordId(), next, OffsetDateTime.now(), false);
+        MarketingAdminRecords.MarketingRecord record = persist(type, row.recordId(), next, now, false);
+        if (type == RecordType.COUPON_CODE) {
+            syncPromotionExchangeCode(record, now);
+        }
+        return record;
     }
 
     public MarketingAdminRecords.MarketingRecord updateBatchStock(String identity, Map<String, Object> payload) {
@@ -1905,9 +1918,100 @@ public class MarketingAdminRepository {
             next.put("syncStatus", "thirdParty".equals(codeType) ? "pending" : null);
             next.put("riskTags", List.of());
             next.put("operationRecords", List.of(operationRecord(action, "券码生成导入")));
-            records.add(persist(RecordType.COUPON_CODE, recordId, next, now, true));
+            MarketingAdminRecords.MarketingRecord record = persist(RecordType.COUPON_CODE, recordId, next, now, true);
+            syncPromotionExchangeCode(record, now);
+            records.add(record);
         }
         return records;
+    }
+
+    private void syncPromotionExchangeCode(MarketingAdminRecords.MarketingRecord record, OffsetDateTime now) {
+        String exchangeCode = trimToNull(text(record.get("couponNo")));
+        String templateNo = trimToNull(firstNonBlank(
+                text(record.get("couponTemplateId")),
+                text(record.get("templateNo")),
+                text(record.get("templateId"))
+        ));
+        if (exchangeCode == null || templateNo == null) {
+            throw new BizException("ADMIN_MARKETING_COUPON_CODE_EXCHANGE_SYNC_REQUIRED", "券码兑换同步缺少兑换码或券模板");
+        }
+        String exchangeStatus = promotionExchangeStatus(text(record.get("codeStatus")));
+        OffsetDateTime expiredAt = parseApiTime(firstNonBlank(
+                text(record.get("exchangeExpiredAt")),
+                text(record.get("expiredAt")),
+                text(record.get("validEndAt")),
+                text(record.get("endAt"))
+        ));
+        int affected = marketingAdminMapper.upsertPromotionExchangeCode(
+                exchangeCode,
+                templateNo,
+                exchangeStatus,
+                expiredAt,
+                normalizeOperator(text(record.get("operator"))),
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_MARKETING_COUPON_CODE_EXCHANGE_SYNC_FAILED", "券码兑换同步失败");
+        }
+        record.put("exchangeCode", exchangeCode);
+        record.put("exchangeStatus", exchangeStatus);
+    }
+
+    private void enrichCouponCodeExchangeFields(List<MarketingAdminRecords.MarketingRecord> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        List<String> exchangeCodes = new ArrayList<>();
+        for (MarketingAdminRecords.MarketingRecord record : records) {
+            String exchangeCode = trimToNull(text(record.get("couponNo")));
+            if (exchangeCode != null && !exchangeCodes.contains(exchangeCode)) {
+                exchangeCodes.add(exchangeCode);
+            }
+        }
+        if (exchangeCodes.isEmpty()) {
+            return;
+        }
+        Map<String, ExchangeCodeSnapshotRow> snapshots = new HashMap<>();
+        for (ExchangeCodeSnapshotRow snapshot : marketingAdminMapper.findExchangeCodeSnapshots(exchangeCodes)) {
+            snapshots.put(snapshot.exchangeCode(), snapshot);
+        }
+        for (MarketingAdminRecords.MarketingRecord record : records) {
+            String exchangeCode = trimToNull(text(record.get("couponNo")));
+            if (exchangeCode == null) {
+                continue;
+            }
+            record.put("exchangeCode", exchangeCode);
+            ExchangeCodeSnapshotRow snapshot = snapshots.get(exchangeCode);
+            if (snapshot == null) {
+                record.put("exchangeStatus", "NOT_SYNCED");
+                record.put("exchangeMemberNo", null);
+                record.put("exchangeMemberName", null);
+                record.put("exchangeMemberPhone", null);
+                record.put("exchangeUsedAt", null);
+                record.put("issuedCouponNo", null);
+                continue;
+            }
+            record.put("exchangeStatus", snapshot.exchangeStatus());
+            record.put("exchangeMemberNo", snapshot.exchangeMemberNo());
+            record.put("exchangeMemberName", snapshot.exchangeMemberName());
+            record.put("exchangeMemberPhone", snapshot.exchangeMemberPhone());
+            record.put("exchangeUsedAt", snapshot.exchangeUsedAt() == null ? null : formatTime(snapshot.exchangeUsedAt()));
+            record.put("issuedCouponNo", snapshot.issuedCouponNo());
+        }
+    }
+
+    private String promotionExchangeStatus(String codeStatus) {
+        String normalized = trimToNull(codeStatus);
+        if (normalized == null) {
+            return "AVAILABLE";
+        }
+        return switch (normalized.toLowerCase(Locale.ROOT)) {
+            case "used", "redeemed", "exchanged" -> "USED";
+            case "expired", "expire" -> "EXPIRED";
+            case "disabled", "disable", "void", "voided", "invalid", "cancelled", "canceled", "stopped", "stop",
+                    "offline", "unavailable" -> "DISABLED";
+            default -> "AVAILABLE";
+        };
     }
 
     private Map<String, Object> sanitizeCreatePayload(RecordType type, Map<String, Object> payload) {

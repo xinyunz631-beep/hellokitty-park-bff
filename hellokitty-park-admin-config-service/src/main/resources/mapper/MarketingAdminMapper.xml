@@ -235,6 +235,18 @@
          ORDER BY updated_at DESC, id DESC
     </select>
 
+    <resultMap id="ExchangeCodeSnapshotRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$ExchangeCodeSnapshotRow">
+        <constructor>
+            <arg column="exchange_code" javaType="java.lang.String"/>
+            <arg column="exchange_status" javaType="java.lang.String"/>
+            <arg column="exchange_member_no" javaType="java.lang.String"/>
+            <arg column="exchange_member_name" javaType="java.lang.String"/>
+            <arg column="exchange_member_phone" javaType="java.lang.String"/>
+            <arg column="exchange_used_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="issued_coupon_no" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <insert id="upsertIssueTask">
         INSERT INTO crm_coupon_issue_task (
             task_no,
@@ -1061,6 +1073,62 @@
             updated_at = EXCLUDED.updated_at,
             version = promotion_member_coupon.version + 1
     </insert>
+
+    <insert id="upsertPromotionExchangeCode">
+        INSERT INTO promotion_coupon_exchange_code (
+            exchange_code,
+            template_no,
+            code_status,
+            expired_at,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{exchangeCode},
+            #{templateNo},
+            #{codeStatus},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (exchange_code) DO UPDATE SET
+            template_no = EXCLUDED.template_no,
+            code_status = CASE
+                WHEN promotion_coupon_exchange_code.code_status = 'USED' THEN promotion_coupon_exchange_code.code_status
+                ELSE EXCLUDED.code_status
+            END,
+            expired_at = COALESCE(EXCLUDED.expired_at, promotion_coupon_exchange_code.expired_at),
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            version = promotion_coupon_exchange_code.version + 1
+    </insert>
+
+    <select id="findExchangeCodeSnapshots" resultMap="ExchangeCodeSnapshotRowMap">
+        SELECT
+            ec.exchange_code,
+            ec.code_status AS exchange_status,
+            p.member_no AS exchange_member_no,
+            p.nick_name AS exchange_member_name,
+            p.phone AS exchange_member_phone,
+            ec.issued_at AS exchange_used_at,
+            ec.coupon_no AS issued_coupon_no
+          FROM promotion_coupon_exchange_code ec
+          LEFT JOIN crm_member_profile p
+            ON p.deleted = FALSE
+           AND (
+                p.external_user_id = ec.user_id
+                OR p.member_no = ec.user_id
+           )
+         WHERE ec.exchange_code IN
+        <foreach collection="exchangeCodes" item="exchangeCode" open="(" separator="," close=")">
+            #{exchangeCode}
+        </foreach>
+    </select>
 
     <update id="updatePromotionMemberCouponOperation">
         UPDATE promotion_member_coupon
