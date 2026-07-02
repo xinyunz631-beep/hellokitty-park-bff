@@ -12,6 +12,7 @@ import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
+import com.example.hellokitty.promotion.dto.PromotionCouponExchangeRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
@@ -127,6 +128,41 @@ class PromotionServiceTest {
 
         assertThat(second.coupon().couponNo()).isEqualTo(first.coupon().couponNo());
         assertThat(repository.issueCount).isEqualTo(1);
+    }
+
+    @Test
+    void exchangeCouponShouldNormalizeSubmittedExchangeCode() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
+        template.setTemplateNo("TPL_EXCHANGE");
+        template.setTemplateName("兑换券");
+        template.setSceneType("MALL");
+        template.setCouponType("AMOUNT");
+        template.setThresholdAmountCent(0L);
+        template.setDiscountAmountCent(1000L);
+        template.setValidityType("FIXED");
+        template.setValidStartAt(OffsetDateTime.parse("2026-06-01T00:00:00+08:00"));
+        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        repository.exchangeTemplate = template;
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionCouponClaimResponse response = service.exchangeCoupon(new PromotionCouponExchangeRequest(
+                "USER10001",
+                " ab7k-q2mx "
+        ));
+
+        assertThat(response.coupon().templateNo()).isEqualTo("TPL_EXCHANGE");
+        assertThat(repository.lastLockedExchangeCode).isEqualTo("AB7KQ2MX");
+        assertThat(repository.lastMarkedExchangeCode).isEqualTo("AB7KQ2MX");
+        assertThat(repository.lastMarkedExchangeUserId).isEqualTo("USER10001");
+        assertThat(repository.lastMarkedExchangeCouponNo).isEqualTo(response.coupon().couponNo());
     }
 
     @Test
@@ -912,6 +948,7 @@ class PromotionServiceTest {
         private PromotionSceneType lastBackfillSceneType;
         private List<PromotionCouponAssetRecord> memberCoupons = List.of();
         private List<PromotionCouponTemplateRecord> claimableTemplates = List.of();
+        private PromotionCouponTemplateRecord exchangeTemplate;
         private List<MemberCoupon> coupons = List.of();
         private Map<LocalDate, PromotionHolidayInfo> holidays = Map.of();
         private List<PromotionCouponAssetRecord> usedCoupons = List.of();
@@ -930,6 +967,10 @@ class PromotionServiceTest {
         private String lastIssuedSourceName;
         private String lastIssuedActivityId;
         private String lastIssuedActivityName;
+        private String lastLockedExchangeCode;
+        private String lastMarkedExchangeCode;
+        private String lastMarkedExchangeUserId;
+        private String lastMarkedExchangeCouponNo;
 
         @Override
         public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
@@ -994,7 +1035,8 @@ class PromotionServiceTest {
 
         @Override
         public PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime) {
-            return null;
+            lastLockedExchangeCode = exchangeCode;
+            return exchangeTemplate;
         }
 
         @Override
@@ -1037,6 +1079,9 @@ class PromotionServiceTest {
 
         @Override
         public void markExchangeCodeUsed(String exchangeCode, String userId, String couponNo) {
+            lastMarkedExchangeCode = exchangeCode;
+            lastMarkedExchangeUserId = userId;
+            lastMarkedExchangeCouponNo = couponNo;
         }
 
         @Override

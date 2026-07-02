@@ -5,6 +5,8 @@
 - 类型：行为修复、响应字段补齐、无新增路径
 - 来源契约：`hkp-admin@feature/admin-business-platform:docs/codex/admin-api-requirements/coupon-code-mini-program-exchange-2026-07-02.md`
 
+> 后续修订：同日 `2026-07-02-admin-coupon-code-short-exchange-code.md` 已把新生成自有码调整为独立 8 位短 `exchangeCode`。本文件保留早期“同步兑换表”背景，最新前端展示和小程序兑换口径以后续短兑换码记录为准。
+
 ## 涉及接口
 
 | 端 | 方法 | 路径 | 变化 |

@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -55,6 +56,12 @@ public class MarketingAdminRepository {
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE = "ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED";
 
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE = "目标会员未绑定小程序身份，不能同步小程序券资产";
+
+    private static final char[] EXCHANGE_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
+
+    private static final char[] EXCHANGE_CODE_DIGITS = "23456789".toCharArray();
+
+    private static final SecureRandom EXCHANGE_CODE_RANDOM = new SecureRandom();
 
     private static final String ISSUE_TASK_ASYNC_WORKER_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED";
 
@@ -1899,13 +1906,28 @@ public class MarketingAdminRepository {
         List<MarketingAdminRecords.MarketingRecord> records = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now();
         String prefix = firstText(text(payload.get("codePrefix")), "HKP");
+        Set<String> generatedExchangeCodes = new LinkedHashSet<>();
         for (int index = 0; index < count; index++) {
             String recordId = "code_" + UUID.randomUUID().toString().replace("-", "");
             String couponNo = prefix + now.toInstant().toEpochMilli() + String.format("%04d", index + 1);
+            String externalCouponNo = "thirdParty".equals(codeType)
+                    ? firstText(text(payload.get("externalCouponNo")), text(payload.get("exchangeCode")), couponNo)
+                    : null;
+            String exchangeCodeSource = firstText(text(payload.get("exchangeCode")), externalCouponNo, couponNo);
+            String exchangeCode = "thirdParty".equals(codeType)
+                    ? normalizeExchangeCode(exchangeCodeSource)
+                    : newUniqueExchangeCode(generatedExchangeCodes);
+            String exchangeCodeDisplay = "thirdParty".equals(codeType)
+                    ? firstText(exchangeCodeSource, exchangeCode)
+                    : exchangeCode;
             Map<String, Object> next = new LinkedHashMap<>();
             next.put("codeRecordId", recordId);
             next.put("codeType", codeType);
             next.put("couponNo", couponNo);
+            next.put("exchangeCode", exchangeCode);
+            next.put("exchangeCodeDisplay", exchangeCodeDisplay);
+            next.put("legacyExchangeCode", exchangeCode.equals(couponNo) ? null : couponNo);
+            next.put("exchangeCodeGeneratedAt", formatTime(now));
             next.put("couponPassword", "selfPassword".equals(text(payload.get("generateMode"))) ? randomShortCode() : null);
             next.put("couponTemplateId", firstText(text(payload.get("couponTemplateId")), "coupon_template"));
             next.put("couponTemplateName", firstText(text(payload.get("couponTemplateName")), "优惠券模板"));
@@ -1913,7 +1935,7 @@ public class MarketingAdminRepository {
             next.put("batchId", firstText(text(payload.get("batchId")), "batch_default"));
             next.put("batchTitle", firstText(text(payload.get("batchTitle")), text(payload.get("batchName")), text(payload.get("importBatchName")), "发券批次"));
             next.put("providerName", text(payload.get("providerName")));
-            next.put("externalCouponNo", "thirdParty".equals(codeType) ? firstText(text(payload.get("externalCouponNo")), couponNo) : null);
+            next.put("externalCouponNo", externalCouponNo);
             next.put("externalBatchNo", text(payload.get("externalBatchNo")));
             next.put("issueSource", "thirdParty".equals(codeType) ? "thirdParty" : "batch");
             next.put("issueSceneName", firstText(text(payload.get("batchName")), text(payload.get("importBatchName")), "后台批量生成"));
@@ -1931,7 +1953,7 @@ public class MarketingAdminRepository {
     }
 
     private void syncPromotionExchangeCode(MarketingAdminRecords.MarketingRecord record, OffsetDateTime now) {
-        String exchangeCode = trimToNull(text(record.get("couponNo")));
+        String exchangeCode = couponExchangeCode(record);
         String templateNo = trimToNull(firstNonBlank(
                 text(record.get("couponTemplateId")),
                 text(record.get("templateNo")),
@@ -1959,6 +1981,11 @@ public class MarketingAdminRepository {
             throw new BizException("ADMIN_MARKETING_COUPON_CODE_EXCHANGE_SYNC_FAILED", "券码兑换同步失败");
         }
         record.put("exchangeCode", exchangeCode);
+        record.put("exchangeCodeDisplay", exchangeCodeDisplay(record, exchangeCode));
+        String legacyExchangeCode = legacyExchangeCode(record, exchangeCode);
+        if (legacyExchangeCode != null) {
+            record.put("legacyExchangeCode", legacyExchangeCode);
+        }
         record.put("exchangeStatus", exchangeStatus);
     }
 
@@ -1968,7 +1995,7 @@ public class MarketingAdminRepository {
         }
         List<String> exchangeCodes = new ArrayList<>();
         for (MarketingAdminRecords.MarketingRecord record : records) {
-            String exchangeCode = trimToNull(text(record.get("couponNo")));
+            String exchangeCode = couponExchangeCode(record);
             if (exchangeCode != null && !exchangeCodes.contains(exchangeCode)) {
                 exchangeCodes.add(exchangeCode);
             }
@@ -1981,11 +2008,16 @@ public class MarketingAdminRepository {
             snapshots.put(snapshot.exchangeCode(), snapshot);
         }
         for (MarketingAdminRecords.MarketingRecord record : records) {
-            String exchangeCode = trimToNull(text(record.get("couponNo")));
+            String exchangeCode = couponExchangeCode(record);
             if (exchangeCode == null) {
                 continue;
             }
             record.put("exchangeCode", exchangeCode);
+            record.put("exchangeCodeDisplay", exchangeCodeDisplay(record, exchangeCode));
+            String legacyExchangeCode = legacyExchangeCode(record, exchangeCode);
+            if (legacyExchangeCode != null) {
+                record.put("legacyExchangeCode", legacyExchangeCode);
+            }
             ExchangeCodeSnapshotRow snapshot = snapshots.get(exchangeCode);
             if (snapshot == null) {
                 record.put("exchangeStatus", "NOT_SYNCED");
@@ -2002,7 +2034,73 @@ public class MarketingAdminRepository {
             record.put("exchangeMemberPhone", snapshot.exchangeMemberPhone());
             record.put("exchangeUsedAt", snapshot.exchangeUsedAt() == null ? null : formatTime(snapshot.exchangeUsedAt()));
             record.put("issuedCouponNo", snapshot.issuedCouponNo());
+            record.put("issuedCouponNos", StringUtils.hasText(snapshot.issuedCouponNo())
+                    ? List.of(snapshot.issuedCouponNo())
+                    : List.of());
         }
+    }
+
+    private String couponExchangeCode(Map<String, Object> record) {
+        return trimToNull(firstNonBlank(text(record.get("exchangeCode")), text(record.get("couponNo"))));
+    }
+
+    private String exchangeCodeDisplay(Map<String, Object> record, String exchangeCode) {
+        return firstText(text(record.get("exchangeCodeDisplay")), exchangeCode);
+    }
+
+    private String legacyExchangeCode(Map<String, Object> record, String exchangeCode) {
+        String legacyExchangeCode = trimToNull(text(record.get("legacyExchangeCode")));
+        if (legacyExchangeCode != null) {
+            return legacyExchangeCode;
+        }
+        String couponNo = trimToNull(text(record.get("couponNo")));
+        if (couponNo == null || couponNo.equals(exchangeCode)) {
+            return null;
+        }
+        return couponNo;
+    }
+
+    private String newUniqueExchangeCode(Set<String> generatedExchangeCodes) {
+        for (int attempt = 0; attempt < 64; attempt++) {
+            String exchangeCode = randomExchangeCode();
+            if (generatedExchangeCodes.contains(exchangeCode)) {
+                continue;
+            }
+            if (!marketingAdminMapper.findExchangeCodeSnapshots(List.of(exchangeCode)).isEmpty()) {
+                continue;
+            }
+            generatedExchangeCodes.add(exchangeCode);
+            return exchangeCode;
+        }
+        throw new BizException("ADMIN_MARKETING_EXCHANGE_CODE_GENERATE_FAILED", "券码兑换码生成失败，请重试");
+    }
+
+    private String randomExchangeCode() {
+        List<Character> chars = new ArrayList<>(8);
+        for (int index = 0; index < 6; index++) {
+            chars.add(EXCHANGE_CODE_LETTERS[EXCHANGE_CODE_RANDOM.nextInt(EXCHANGE_CODE_LETTERS.length)]);
+        }
+        for (int index = 0; index < 2; index++) {
+            chars.add(EXCHANGE_CODE_DIGITS[EXCHANGE_CODE_RANDOM.nextInt(EXCHANGE_CODE_DIGITS.length)]);
+        }
+        for (int index = chars.size() - 1; index > 0; index--) {
+            int swap = EXCHANGE_CODE_RANDOM.nextInt(index + 1);
+            Character current = chars.get(index);
+            chars.set(index, chars.get(swap));
+            chars.set(swap, current);
+        }
+        StringBuilder builder = new StringBuilder(chars.size());
+        for (Character value : chars) {
+            builder.append(value);
+        }
+        return builder.toString();
+    }
+
+    private String normalizeExchangeCode(String value) {
+        if (!StringUtils.hasText(value)) {
+            return value;
+        }
+        return value.replaceAll("[\\s-]+", "").toUpperCase(Locale.ROOT);
     }
 
     private String promotionExchangeStatus(String codeStatus) {
