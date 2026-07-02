@@ -37,6 +37,29 @@
               r.record_id ILIKE CONCAT('%', #{keyword}, '%')
               OR r.title ILIKE CONCAT('%', #{keyword}, '%')
               OR r.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                    FROM promotion_coupon_exchange_code ec
+                    LEFT JOIN crm_member_profile p
+                      ON p.deleted = FALSE
+                     AND (
+                          p.external_user_id = ec.user_id
+                          OR p.member_no = ec.user_id
+                     )
+                   WHERE ec.exchange_code = COALESCE(
+                         NULLIF(r.payload ->> 'exchangeCode', ''),
+                         NULLIF(r.payload ->> 'couponNo', '')
+                   )
+                     AND (
+                          ec.exchange_code ILIKE CONCAT('%', #{keyword}, '%')
+                          OR ec.exchange_code ILIKE CONCAT('%', REPLACE(REPLACE(UPPER(#{keyword}), '-', ''), ' ', ''), '%')
+                          OR ec.coupon_no ILIKE CONCAT('%', #{keyword}, '%')
+                          OR ec.user_id ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                          OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                     )
+              )
           )
         </if>
         <if test="publishStatus != null">

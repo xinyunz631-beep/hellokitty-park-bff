@@ -159,6 +159,36 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
+    void generateCodesCreatesShortExchangeCodeSeparateFromInternalCouponNo() throws Exception {
+        installRecordStore(Map.of());
+
+        List<MarketingAdminRecords.MarketingRecord> records = repository.generateCodes(Map.of(
+                "batchId", "batch_1",
+                "codePrefix", "BATCHCOUPONC",
+                "generateTotal", 1,
+                "defaultCodeStatus", "available"
+        ));
+
+        assertThat(records).hasSize(1);
+        Map<String, Object> record = records.getFirst();
+        String couponNo = String.valueOf(record.get("couponNo"));
+        String exchangeCode = String.valueOf(record.get("exchangeCode"));
+        assertThat(couponNo).startsWith("BATCHCOUPONC");
+        assertThat(exchangeCode).matches("[A-HJ-NP-Z2-9]{8}");
+        assertThat(exchangeCode).isNotEqualTo(couponNo);
+        assertThat(record.get("exchangeCodeDisplay")).isEqualTo(exchangeCode);
+        assertThat(record.get("legacyExchangeCode")).isEqualTo(couponNo);
+        verify(mapper).upsertPromotionExchangeCode(
+                eq(exchangeCode),
+                eq("coupon_template"),
+                eq("AVAILABLE"),
+                isNull(),
+                anyString(),
+                any()
+        );
+    }
+
+    @Test
     void generateCodesStillIgnoresLegacyResultFields() throws Exception {
         installRecordStore(Map.of());
 
@@ -1871,6 +1901,9 @@ class MarketingAdminRepositoryTest {
             }
             return row(tableName, identity, payload);
         });
+        when(mapper.upsertPromotionExchangeCode(anyString(), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn(1);
+        when(mapper.findExchangeCodeSnapshots(any())).thenReturn(List.of());
     }
 
     private MarketingRow row(String tableName, String recordId, String payload) throws JacksonException {

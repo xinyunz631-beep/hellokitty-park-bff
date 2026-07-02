@@ -475,9 +475,10 @@ public class PromotionService {
     @Transactional
     public PromotionCouponClaimResponse exchangeCoupon(PromotionCouponExchangeRequest request) {
         OffsetDateTime bizTime = OffsetDateTime.now();
+        String exchangeCode = normalizeExchangeCode(request.exchangeCode());
         PromotionCouponTemplateRecord template = dataRepository.lockExchangeTemplate(
                 request.userId(),
-                request.exchangeCode(),
+                exchangeCode,
                 bizTime
         );
         if (template == null) {
@@ -495,7 +496,7 @@ public class PromotionService {
                 null,
                 null
         );
-        dataRepository.markExchangeCodeUsed(request.exchangeCode(), request.userId(), coupon.couponNo());
+        dataRepository.markExchangeCodeUsed(exchangeCode, request.userId(), coupon.couponNo());
         log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
                 request.userId(), template.getTemplateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
@@ -1461,6 +1462,13 @@ public class PromotionService {
             }
         }
         return "";
+    }
+
+    private String normalizeExchangeCode(String value) {
+        if (!StringUtils.hasText(value)) {
+            return value;
+        }
+        return value.replaceAll("[\\s-]+", "").toUpperCase(Locale.ROOT);
     }
 
     private long value(Long value) {
