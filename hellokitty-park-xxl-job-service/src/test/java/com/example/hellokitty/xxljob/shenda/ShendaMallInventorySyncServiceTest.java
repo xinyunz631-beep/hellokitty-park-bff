@@ -233,6 +233,50 @@ class ShendaMallInventorySyncServiceTest {
         verify(mapper).updateMallProductSalesSnapshot("10707067103", 26);
     }
 
+    @Test
+    void syncMallShouldReadH5SalesByPageIndex() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setMallMethodName("disabled");
+        properties.setHotelMethodName("disabled");
+        properties.setH5SalesSyncEnabled(true);
+        properties.setH5MallPageSize(2);
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper);
+
+        when(h5MallSalesClient.searchProducts(0, 2)).thenReturn(Map.of(
+                "listSize", 3,
+                "productList", List.of(
+                        Map.of("productId", "10707067102", "quantity", "18.000000"),
+                        Map.of("productId", "10707067103", "quantity", "26.000000")
+                )
+        ));
+        when(h5MallSalesClient.searchProducts(1, 2)).thenReturn(Map.of(
+                "listSize", 3,
+                "productList", List.of(Map.of(
+                        "productId", "9080050461",
+                        "quantity", "13.000000"
+                ))
+        ));
+        when(mapper.countMatchingMallProduct("10707067102")).thenReturn(1);
+        when(mapper.countMatchingMallProduct("10707067103")).thenReturn(1);
+        when(mapper.countMatchingMallProduct("9080050461")).thenReturn(1);
+        when(mapper.updateMallProductSalesSnapshot("10707067102", 18)).thenReturn(1);
+        when(mapper.updateMallProductSalesSnapshot("10707067103", 26)).thenReturn(1);
+        when(mapper.updateMallProductSalesSnapshot("9080050461", 13)).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.h5SalesFetchedCount()).isEqualTo(3);
+        assertThat(result.h5SalesMatchedCount()).isEqualTo(3);
+        assertThat(result.h5SalesUpdatedCount()).isEqualTo(3);
+        assertThat(result.h5SalesSkippedCount()).isZero();
+        verify(h5MallSalesClient).searchProducts(0, 2);
+        verify(h5MallSalesClient).searchProducts(1, 2);
+        verify(h5MallSalesClient, never()).searchProducts(2, 2);
+    }
+
     private ShendaMallInventorySyncService service(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
