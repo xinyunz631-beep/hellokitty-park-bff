@@ -13,7 +13,7 @@ hellokitty:
         # API 密码只放 Nacos/环境变量，不写入代码仓库。
         password: ${CHUANGLAN_SMS_PASSWORD:}
         # 出票失败短信模板 ID，模板审核通过后填写。
-        template-id: ${CHUANGLAN_SMS_TICKET_ISSUE_FAILED_TEMPLATE_ID:1022394203}
+        template-id: ${CHUANGLAN_SMS_TICKET_ISSUE_FAILED_TEMPLATE_ID:1022394225}
         # 若模板未关联签名，则这里配置已审核通过的短信签名。
         signature: ${CHUANGLAN_SMS_SIGNATURE:安吉天使小镇乐园}
         # 需要短信到达回执时打开；打开后创蓝会按 callback-url 或控制台配置推送回执。
