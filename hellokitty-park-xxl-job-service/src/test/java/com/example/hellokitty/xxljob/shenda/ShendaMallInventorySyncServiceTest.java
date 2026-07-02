@@ -3,6 +3,8 @@ package com.example.hellokitty.xxljob.shenda;
 import com.example.hellokitty.xxljob.config.ShendaMallInventorySyncProperties;
 import com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
@@ -23,6 +25,22 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ShendaMallInventorySyncServiceTest {
+
+    @Test
+    void syncServiceShouldBeCreatedBySpringWhenTestConstructorExists() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(ShendaMallInventorySyncProperties.class, ShendaMallInventorySyncProperties::new);
+            context.registerBean(ShendaMallInventoryClient.class, () -> mock(ShendaMallInventoryClient.class));
+            context.registerBean(H5MallSalesClient.class, () -> mock(H5MallSalesClient.class));
+            context.registerBean(ShendaMallInventorySyncMapper.class, () -> mock(ShendaMallInventorySyncMapper.class));
+            context.registerBean(ObjectMapper.class, () -> JsonMapper.builder().findAndAddModules().build());
+            context.registerBean(ShendaMallInventorySyncService.class);
+
+            context.refresh();
+
+            assertThat(context.getBean(ShendaMallInventorySyncService.class)).isNotNull();
+        }
+    }
 
     @Test
     void syncMallShouldUseStorageCountMethodAndParseUppercaseData() {
