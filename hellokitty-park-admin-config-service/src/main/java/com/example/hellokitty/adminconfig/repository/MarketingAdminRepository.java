@@ -99,6 +99,10 @@ public class MarketingAdminRepository {
 
     private static final String NEW_USER_GIFT_FIELD_INVALID_CODE = "ADMIN_NEW_USER_GIFT_FIELD_INVALID";
 
+    private static final String COUPON_CODE_TEMPLATE_REQUIRED_CODE = "ADMIN_MARKETING_COUPON_CODE_TEMPLATE_REQUIRED";
+
+    private static final String COUPON_CODE_TEMPLATE_UNAVAILABLE_CODE = "ADMIN_MARKETING_COUPON_CODE_TEMPLATE_UNAVAILABLE";
+
     private static final int NEW_USER_GIFT_REQUIRED_ITEM_COUNT = 1;
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
@@ -1903,9 +1907,18 @@ public class MarketingAdminRepository {
             String codeType,
             String action
     ) {
+        MarketingAdminRecords.MarketingRecord couponTemplate = requireCouponCodeTemplate(payload);
         List<MarketingAdminRecords.MarketingRecord> records = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now();
         String prefix = firstText(text(payload.get("codePrefix")), "HKP");
+        String couponTemplateId = text(couponTemplate.get("couponTemplateId"));
+        String couponTemplateName = firstText(
+                text(couponTemplate.get("title")),
+                text(couponTemplate.get("templateDisplay")),
+                text(couponTemplate.get("couponCode")),
+                couponTemplateId
+        );
+        String couponType = firstText(text(couponTemplate.get("couponType")), text(payload.get("couponType")), "amount");
         Set<String> generatedExchangeCodes = new LinkedHashSet<>();
         for (int index = 0; index < count; index++) {
             String recordId = "code_" + UUID.randomUUID().toString().replace("-", "");
@@ -1929,9 +1942,9 @@ public class MarketingAdminRepository {
             next.put("legacyExchangeCode", exchangeCode.equals(couponNo) ? null : couponNo);
             next.put("exchangeCodeGeneratedAt", formatTime(now));
             next.put("couponPassword", "selfPassword".equals(text(payload.get("generateMode"))) ? randomShortCode() : null);
-            next.put("couponTemplateId", firstText(text(payload.get("couponTemplateId")), "coupon_template"));
-            next.put("couponTemplateName", firstText(text(payload.get("couponTemplateName")), "优惠券模板"));
-            next.put("couponType", firstText(text(payload.get("couponType")), "amount"));
+            next.put("couponTemplateId", couponTemplateId);
+            next.put("couponTemplateName", couponTemplateName);
+            next.put("couponType", couponType);
             next.put("batchId", firstText(text(payload.get("batchId")), "batch_default"));
             next.put("batchTitle", firstText(text(payload.get("batchTitle")), text(payload.get("batchName")), text(payload.get("importBatchName")), "发券批次"));
             next.put("providerName", text(payload.get("providerName")));
@@ -1950,6 +1963,26 @@ public class MarketingAdminRepository {
             records.add(record);
         }
         return records;
+    }
+
+    private MarketingAdminRecords.MarketingRecord requireCouponCodeTemplate(Map<String, Object> payload) {
+        String templateId = trimToNull(firstText(
+                text(payload.get("couponTemplateId")),
+                text(payload.get("templateId")),
+                text(payload.get("templateNo"))
+        ));
+        if (templateId == null) {
+            throw new BizException(COUPON_CODE_TEMPLATE_REQUIRED_CODE, "券码必须绑定券模板");
+        }
+        MarketingRow row = marketingAdminMapper.findRecordByIdentity(RecordType.COUPON_TEMPLATE.tableName(), templateId);
+        if (row == null) {
+            throw new BizException(COUPON_CODE_TEMPLATE_UNAVAILABLE_CODE, "券码绑定的券模板不存在，不能生成或导入兑换码");
+        }
+        MarketingAdminRecords.MarketingRecord record = toRecord(RecordType.COUPON_TEMPLATE, row);
+        if (!"ENABLED".equals(promotionTemplateStatus(record))) {
+            throw new BizException(COUPON_CODE_TEMPLATE_UNAVAILABLE_CODE, "券码绑定的券模板未发布，不能生成或导入兑换码");
+        }
+        return record;
     }
 
     private void syncPromotionExchangeCode(MarketingAdminRecords.MarketingRecord record, OffsetDateTime now) {
