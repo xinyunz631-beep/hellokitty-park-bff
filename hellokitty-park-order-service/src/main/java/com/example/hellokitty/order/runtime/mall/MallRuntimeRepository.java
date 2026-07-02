@@ -1409,6 +1409,7 @@ public class MallRuntimeRepository {
                 readList(row.fulfillmentMethods(), STRING_LIST_TYPE, List.of()),
                 readList(row.tags(), STRING_LIST_TYPE, List.of()),
                 row.salesText(),
+                row.salesCount(),
                 row.minPrice(),
                 row.maxPrice(),
                 row.marketMinPrice(),

@@ -148,6 +148,7 @@ public final class MallRuntimeSanitizer {
                 view.fulfillmentMethods(),
                 sanitizeTextList(view.tags()),
                 sanitizeText(view.salesText()),
+                Math.max(view.salesCount(), 0),
                 view.minPrice(),
                 view.maxPrice(),
                 view.marketMinPrice(),

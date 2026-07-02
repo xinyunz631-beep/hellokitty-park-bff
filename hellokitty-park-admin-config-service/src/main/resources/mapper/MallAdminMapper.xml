@@ -28,6 +28,7 @@
             <arg column="fulfillment_methods" javaType="java.lang.String"/>
             <arg column="tags" javaType="java.lang.String"/>
             <arg column="sales_text" javaType="java.lang.String"/>
+            <arg column="sales_count" javaType="_int"/>
             <arg column="min_price" javaType="_long"/>
             <arg column="max_price" javaType="_long"/>
             <arg column="market_min_price" javaType="java.lang.Long"/>
@@ -235,6 +236,7 @@
         COALESCE(p.fulfillment_methods, '[]'::jsonb)::text AS fulfillment_methods,
         p.tags::text AS tags,
         p.sales_text,
+        COALESCE(p.sales_count, 0) AS sales_count,
         p.min_price,
         p.max_price,
         p.market_min_price,

@@ -43,6 +43,7 @@ public class BffMallController {
     private static final Logger log = LoggerFactory.getLogger(BffMallController.class);
 
     private static final int SOURCE_SIZE = 500;
+    private static final int HOME_RECOMMENDED_PRODUCT_LIMIT = 6;
     private static final String HOME_AD_PAGE_CODE = "index";
     private static final String HOME_TOP_BANNER_SLOT_CODE = "legacy_shop_home_banner";
     private static final String HOME_SECONDARY_BANNER_SLOT_CODE = "legacy_shop_home_secondary_ad";
@@ -70,10 +71,10 @@ public class BffMallController {
                 "mall.recommendations",
                 orderClient.miniProgramMallRecommendations(null, null, 1, SOURCE_SIZE)
         ), null);
-        List<Map<String, Object>> products = visibleProducts(sourceList(
+        List<Map<String, Object>> products = homeRecommendedProducts(visibleProducts(sourceList(
                 "mall.products",
                 orderClient.miniProgramMallProducts(null, null, null, 1, SOURCE_SIZE)
-        ));
+        )));
         List<Map<String, Object>> gifts = visibleGifts(sourceList(
                 "mall.gifts",
                 orderClient.miniProgramMallGifts(null, 1, SOURCE_SIZE)
@@ -82,7 +83,7 @@ public class BffMallController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("categories", categories);
         data.put("recommendations", recommendations);
-        data.put("products", products.stream().limit(20).toList());
+        data.put("products", products);
         data.put("gifts", gifts);
         data.put("banners", adSlots.getOrDefault(HOME_TOP_BANNER_SLOT_CODE, List.of()));
         data.put("secondaryBanners", adSlots.getOrDefault(HOME_SECONDARY_BANNER_SLOT_CODE, List.of()));
@@ -283,6 +284,43 @@ public class BffMallController {
         return status(row.get("publishStatus"), "published")
                 && status(row.get("saleStatus"), "onSale")
                 && hasMiniProgramChannel(row.get("channels"));
+    }
+
+    private List<Map<String, Object>> homeRecommendedProducts(List<Map<String, Object>> rows) {
+        return rows.stream()
+                .filter(this::homeRenderableProduct)
+                .sorted(Comparator.<Map<String, Object>>comparingLong(this::salesCount).reversed()
+                        .thenComparing((left, right) -> text(right.get("updatedAt")).compareTo(text(left.get("updatedAt"))))
+                        .thenComparing(row -> productIdentity(row, "")))
+                .limit(HOME_RECOMMENDED_PRODUCT_LIMIT)
+                .toList();
+    }
+
+    private boolean homeRenderableProduct(Map<String, Object> row) {
+        return hasText(productIdentity(row, ""))
+                && hasText(text(row.get("title")))
+                && hasProductImage(row);
+    }
+
+    private boolean hasProductImage(Map<String, Object> row) {
+        if (hasText(text(row.get("mainImageUrl"))) || hasText(text(row.get("shareImageUrl")))) {
+            return true;
+        }
+        Object galleryImages = row.get("galleryImages");
+        if (galleryImages instanceof List<?> images) {
+            for (Object image : images) {
+                if (image instanceof Map<?, ?> map
+                        && (hasText(text(map.get("url"))) || hasText(text(map.get("src"))))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private long salesCount(Map<String, Object> row) {
+        Long value = number(row.get("salesCount"));
+        return value == null ? 0 : Math.max(value, 0);
     }
 
     private List<Map<String, Object>> visibleCategories(List<Map<String, Object>> rows) {

@@ -118,6 +118,7 @@ public final class MallAdminRecords {
             List<String> fulfillmentMethods,
             List<String> tags,
             String salesText,
+            int salesCount,
             long minPrice,
             long maxPrice,
             Long marketMinPrice,

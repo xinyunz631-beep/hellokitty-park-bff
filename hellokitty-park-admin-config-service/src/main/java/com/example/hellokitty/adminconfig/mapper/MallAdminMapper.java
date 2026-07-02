@@ -365,6 +365,7 @@ public interface MallAdminMapper {
             String fulfillmentMethods,
             String tags,
             String salesText,
+            int salesCount,
             long minPrice,
             long maxPrice,
             Long marketMinPrice,
