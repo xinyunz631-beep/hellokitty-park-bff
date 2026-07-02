@@ -29,6 +29,46 @@ public interface MarketingAdminMapper {
             @Param("offset") int offset
     );
 
+    long countCouponCodeRecords(
+            @Param("keyword") String keyword,
+            @Param("publishStatus") String publishStatus,
+            @Param("codeStatus") String codeStatus,
+            @Param("codeType") String codeType,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("batchId") String batchId,
+            @Param("exchangeStatus") String exchangeStatus,
+            @Param("issueTaskId") String issueTaskId,
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo,
+            @Param("memberPhone") String memberPhone,
+            @Param("exchangeMemberNo") String exchangeMemberNo,
+            @Param("exchangeMemberPhone") String exchangeMemberPhone,
+            @Param("importBatchNo") String importBatchNo,
+            @Param("providerName") String providerName,
+            @Param("externalBatchNo") String externalBatchNo
+    );
+
+    List<MarketingRow> findCouponCodeRecords(
+            @Param("keyword") String keyword,
+            @Param("publishStatus") String publishStatus,
+            @Param("codeStatus") String codeStatus,
+            @Param("codeType") String codeType,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("batchId") String batchId,
+            @Param("exchangeStatus") String exchangeStatus,
+            @Param("issueTaskId") String issueTaskId,
+            @Param("activityId") String activityId,
+            @Param("memberNo") String memberNo,
+            @Param("memberPhone") String memberPhone,
+            @Param("exchangeMemberNo") String exchangeMemberNo,
+            @Param("exchangeMemberPhone") String exchangeMemberPhone,
+            @Param("importBatchNo") String importBatchNo,
+            @Param("providerName") String providerName,
+            @Param("externalBatchNo") String externalBatchNo,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
     MarketingRow findRecordByIdentity(
             @Param("tableName") String tableName,
             @Param("identity") String identity
