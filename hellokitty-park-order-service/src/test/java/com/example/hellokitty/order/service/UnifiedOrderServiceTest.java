@@ -17,6 +17,7 @@ import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
@@ -2108,6 +2109,12 @@ class UnifiedOrderServiceTest {
         ));
 
         verify(promotionClient).confirm(any());
+        verify(thirdPartyService).sendChuanglanTicketIssueFailedSms(argThat(
+                (ChuanglanTicketIssueFailedSmsRequest request) ->
+                        "TKT202606221259444A3BD06F".equals(request.businessOrderNo())
+                                && "13800000000".equals(request.phoneNumber())
+                                && "TKT202606221259444A3BD06F".equals(request.templateParams().get("param1"))
+        ));
         verify(promotionClient).refundReturnCoupons(any());
         verify(promotionClient, never()).release(any());
     }

@@ -2,7 +2,10 @@ package com.example.hellokitty.thirdparty.controller;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.thirdparty.client.chuanglan.ChuanglanSmsClient;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
+import com.example.hellokitty.thirdparty.dto.chuanglan.ChuanglanSmsSendResponse;
+import com.example.hellokitty.thirdparty.dto.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMethodCallRequest;
@@ -37,12 +40,16 @@ public class ThirdPartyOrderController {
 
     private static final Logger log = LoggerFactory.getLogger(ThirdPartyOrderController.class);
 
+    private final ChuanglanSmsClient chuanglanSmsClient;
+
     private final ShendaMobileApiClient shendaMobileApiClient;
 
     private final ZhiyoubaoGatewayClient zhiyoubaoGatewayClient;
 
-    public ThirdPartyOrderController(ShendaMobileApiClient shendaMobileApiClient,
+    public ThirdPartyOrderController(ChuanglanSmsClient chuanglanSmsClient,
+                                     ShendaMobileApiClient shendaMobileApiClient,
                                      ZhiyoubaoGatewayClient zhiyoubaoGatewayClient) {
+        this.chuanglanSmsClient = chuanglanSmsClient;
         this.shendaMobileApiClient = shendaMobileApiClient;
         this.zhiyoubaoGatewayClient = zhiyoubaoGatewayClient;
     }
@@ -77,6 +84,18 @@ public class ThirdPartyOrderController {
             @RequestBody ShendaBillUploadRequest request
     ) {
         return callVendor("shenda.uploadBill", () -> shendaMobileApiClient.uploadBill(request));
+    }
+
+    /**
+     * 发送创蓝出票失败短信，通知游客票务订单未出票成功。
+     */
+    @PostMapping("/chuanglan/sms/ticket-issue-failed")
+    @Operation(summary = "创蓝出票失败短信", description = "使用创蓝通知短信模板发送出票失败提醒。")
+    public ApiResponse<ChuanglanSmsSendResponse> sendChuanglanTicketIssueFailedSms(
+            @Valid @RequestBody ChuanglanTicketIssueFailedSmsRequest request
+    ) {
+        return callVendor("chuanglan.ticketIssueFailedSms",
+                () -> chuanglanSmsClient.sendTicketIssueFailed(request));
     }
 
     /**

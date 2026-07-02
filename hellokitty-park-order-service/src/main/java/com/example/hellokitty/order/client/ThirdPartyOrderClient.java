@@ -2,6 +2,8 @@ package com.example.hellokitty.order.client;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanSmsSendResponse;
+import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
@@ -40,6 +42,14 @@ public interface ThirdPartyOrderClient {
      */
     @PostMapping("/shenda/bills/upload")
     ApiResponse<ShendaMobileApiResponse> uploadShendaBill(@RequestBody ShendaBillUploadRequest request);
+
+    /**
+     * 发送创蓝出票失败短信，通知游客票务订单未出票成功。
+     */
+    @PostMapping("/chuanglan/sms/ticket-issue-failed")
+    ApiResponse<ChuanglanSmsSendResponse> sendChuanglanTicketIssueFailedSms(
+            @RequestBody ChuanglanTicketIssueFailedSmsRequest request
+    );
 
     /**
      * 调用智游宝发送电子码接口，为订单下发入园凭证。
