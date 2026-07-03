@@ -203,6 +203,7 @@ public class OrderController {
     @Operation(summary = "查询订单列表", description = "按用户、场景和创建时间查询订单列表，支持 page/current 与 size/pageSize 分页；默认最近 1 年，最大跨度 1 年。")
     public ApiResponse<OrderPageResult<OrderView>> list(
             @RequestParam String userId,
+            @RequestParam(required = false) String phone,
             @RequestParam(required = false) String sceneType,
             @RequestParam(required = false) String startAt,
             @RequestParam(required = false) String endAt,
@@ -210,7 +211,7 @@ public class OrderController {
             @RequestParam(defaultValue = "20") int size
     ) {
         log.info("order.list sceneType={} startAt={} endAt={} page={} size={}", sceneType, startAt, endAt, page, size);
-        return ApiResponse.ok(unifiedOrderService.list(userId, sceneType, startAt, endAt, page, size));
+        return ApiResponse.ok(unifiedOrderService.list(userId, phone, sceneType, startAt, endAt, page, size));
     }
 
     @GetMapping("/orders/status-counts")

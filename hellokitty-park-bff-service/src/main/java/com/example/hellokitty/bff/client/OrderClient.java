@@ -106,6 +106,17 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("size") int size
     );
 
+    @GetMapping("/orders")
+    ApiResponse<OrderPageResult<OrderView>> listWithPhone(
+            @RequestParam("userId") String userId,
+            @RequestParam("phone") String phone,
+            @RequestParam(value = "sceneType", required = false) String sceneType,
+            @RequestParam(value = "startAt", required = false) String startAt,
+            @RequestParam(value = "endAt", required = false) String endAt,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
     @GetMapping("/orders/status-counts")
     ApiResponse<OrderStatusCountsView> statusCounts(@RequestParam("userId") String userId);
 
