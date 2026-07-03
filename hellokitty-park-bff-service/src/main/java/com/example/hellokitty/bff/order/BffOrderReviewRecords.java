@@ -17,7 +17,15 @@ public final class BffOrderReviewRecords {
             String productTitle,
             String productImageUrl,
             boolean alreadySubmitted,
-            String submitTip
+            String submitTip,
+            String reviewId,
+            String reviewStatus,
+            Integer rating,
+            List<String> tags,
+            String content,
+            List<String> imageUrls,
+            Boolean anonymous,
+            String createdAt
     ) {
     }
 

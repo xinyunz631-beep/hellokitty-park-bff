@@ -56,17 +56,27 @@ public class BffOrderReviewService {
     public ReviewDraftData draft(AuthenticatedUser user, String orderNo, String itemId) {
         OrderView order = requireMallReviewableOrder(loadOrder(user, orderNo));
         OrderItemView item = resolveReviewItem(order, itemId);
-        boolean alreadySubmitted = hasSubmittedReview(user, order.orderNo(), item.itemId());
+        String resolvedItemId = firstText(item.itemId(), item.lineNo());
+        Map<String, Object> submittedReview = findSubmittedReview(user, order.orderNo(), resolvedItemId);
+        boolean alreadySubmitted = submittedReview != null;
         return new ReviewDraftData(
                 order.orderNo(),
-                firstText(item.itemId(), item.lineNo()),
-                firstText(item.itemId(), item.lineNo()),
+                resolvedItemId,
+                resolvedItemId,
                 firstText(item.itemName()),
                 firstText(item.attributes() == null ? null : item.attributes().get("imageUrl"),
                         item.attributes() == null ? null : item.attributes().get("imageSrc"),
                         item.attributes() == null ? null : item.attributes().get("mainImageUrl")),
                 alreadySubmitted,
-                alreadySubmitted ? "该商品已提交评价，请勿重复提交" : "提交后将进入审核，审核通过后展示在商品详情页"
+                alreadySubmitted ? "该商品已提交评价，请勿重复提交" : "提交后将进入审核，审核通过后展示在商品详情页",
+                alreadySubmitted ? firstText(text(submittedReview.get("reviewId"))) : null,
+                alreadySubmitted ? firstText(text(submittedReview.get("reviewStatus"))) : null,
+                alreadySubmitted ? numberValue(submittedReview.get("rating")) : null,
+                alreadySubmitted ? stringListValue(submittedReview.get("tags")) : List.of(),
+                alreadySubmitted ? firstText(text(submittedReview.get("content"))) : null,
+                alreadySubmitted ? stringListValue(submittedReview.get("imageUrls")) : List.of(),
+                alreadySubmitted ? boolValue(submittedReview.get("anonymous")) : null,
+                alreadySubmitted ? firstText(text(submittedReview.get("createdAt"))) : null
         );
     }
 
@@ -167,9 +177,16 @@ public class BffOrderReviewService {
      * 查询当前用户是否已经提交过该商品评价。
      */
     private boolean hasSubmittedReview(AuthenticatedUser user, String orderNo, String itemId) {
+        return findSubmittedReview(user, orderNo, itemId) != null;
+    }
+
+    /**
+     * 查询当前用户已提交的指定商品评价，供草稿页切换只读详情使用。
+     */
+    private Map<String, Object> findSubmittedReview(AuthenticatedUser user, String orderNo, String itemId) {
         String memberNo = safeMemberNo(user);
         if (!StringUtils.hasText(memberNo) || !StringUtils.hasText(orderNo) || !StringUtils.hasText(itemId)) {
-            return false;
+            return null;
         }
         try {
             PageResult<Map<String, Object>> pageResult = requireOk(
@@ -177,10 +194,13 @@ public class BffOrderReviewService {
                     "商城评价服务暂不可用",
                     "BFF_ORDER_REVIEW_QUERY_FAILED"
             );
-            return pageResult != null && pageResult.total() > 0;
+            if (pageResult == null || pageResult.total() <= 0 || pageResult.list() == null || pageResult.list().isEmpty()) {
+                return null;
+            }
+            return pageResult.list().getFirst();
         } catch (RuntimeException exception) {
             log.warn("bff.order.review.lookup.degraded orderNo={} itemId={} message={}", orderNo, itemId, exception.getMessage());
-            return false;
+            return null;
         }
     }
 
@@ -256,6 +276,54 @@ public class BffOrderReviewService {
                 .filter(StringUtils::hasText)
                 .map(String::trim)
                 .toList();
+    }
+
+    /**
+     * 从上游 Map 响应安全读取字符串列表。
+     */
+    private List<String> stringListValue(Object value) {
+        if (!(value instanceof List<?> values)) {
+            return List.of();
+        }
+        return values.stream()
+                .map(this::text)
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .toList();
+    }
+
+    /**
+     * 从上游 Map 响应读取整数。
+     */
+    private Integer numberValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (!StringUtils.hasText(text(value))) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(text(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    /**
+     * 从上游 Map 响应读取布尔值。
+     */
+    private Boolean boolValue(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value == null) {
+            return null;
+        }
+        String normalized = text(value);
+        if (!StringUtils.hasText(normalized)) {
+            return null;
+        }
+        return "true".equalsIgnoreCase(normalized) || "1".equals(normalized) || "yes".equalsIgnoreCase(normalized);
     }
 
     /**
