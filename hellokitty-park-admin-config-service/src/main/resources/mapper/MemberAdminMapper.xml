@@ -835,20 +835,44 @@
 
     <sql id="ProfileCouponCountJoin">
         LEFT JOIN LATERAL (
-            SELECT COUNT(*)::int AS available_coupon_count
-              FROM promotion_member_coupon mc
-              INNER JOIN promotion_coupon_template ct
-                      ON ct.template_no = mc.template_no
-                     AND ct.deleted = FALSE
-             WHERE mc.user_id = p.external_user_id
-               AND mc.coupon_status = 'AVAILABLE'
-               AND (
-                   CASE
-                       WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                       THEN COALESCE(mc.expired_at, ct.valid_end_at)
-                       ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
-                   END
-               ) &gt;= CURRENT_TIMESTAMP
+            SELECT CASE
+                       WHEN COALESCE(ci.available_coupon_count, 0) > 0
+                           THEN COALESCE(ci.available_coupon_count, 0)
+                           ELSE COALESCE(pm.available_coupon_count, 0)
+                   END AS available_coupon_count
+              FROM (
+                  SELECT COUNT(*)::int AS available_coupon_count
+                    FROM crm_member_coupon_instance c
+                    LEFT JOIN admin_marketing_coupon_template t
+                           ON t.record_id = c.template_no
+                          AND t.deleted = FALSE
+                   WHERE c.member_no = p.member_no
+                     AND c.coupon_status = 'AVAILABLE'
+                     AND c.deleted = FALSE
+                     AND (
+                         CASE
+                             WHEN COALESCE(t.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                             THEN COALESCE(c.expired_at, t.valid_end_at)
+                             ELSE LEAST(COALESCE(c.expired_at, t.valid_end_at), t.valid_end_at)
+                         END
+                     ) &gt;= CURRENT_TIMESTAMP
+                 ) ci,
+                 (
+                  SELECT COUNT(*)::int AS available_coupon_count
+                    FROM promotion_member_coupon mc
+                    INNER JOIN promotion_coupon_template ct
+                            ON ct.template_no = mc.template_no
+                           AND ct.deleted = FALSE
+                   WHERE mc.user_id = p.external_user_id
+                     AND mc.coupon_status = 'AVAILABLE'
+                     AND (
+                         CASE
+                             WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                             THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                             ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                         END
+                     ) &gt;= CURRENT_TIMESTAMP
+                     ) pm
         ) pc ON TRUE
     </sql>
 

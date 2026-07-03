@@ -1019,6 +1019,7 @@ class MarketingAdminRepositoryTest {
                 anyString(), any())).thenReturn(1);
         when(mapper.insertIssueFlowLog(anyString(), anyString(), anyString(), anyString(), eq("COUPON_ISSUED"),
                 eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any())).thenReturn(1);
 
         Map<String, Object> response = repository.grantMemberCouponAsset("MBR-001", Map.of(
                 "couponTemplateId", "coupon_tpl_1",
@@ -1030,6 +1031,7 @@ class MarketingAdminRepositoryTest {
         verify(mapper).findMemberProfileByMemberNo("MBR-001");
         verify(mapper, times(2)).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
                 anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any());
+        verify(mapper, times(2)).upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any());
         assertThat(response.get("successCount")).isEqualTo(2);
         assertThat(response.get("memberPhone")).isEqualTo("138****8000");
         assertThat(response.get("couponNos")).asList().hasSize(2);
@@ -1053,6 +1055,7 @@ class MarketingAdminRepositoryTest {
 
         verify(mapper, never()).insertCouponInstance(anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), any(), any(), anyString(), anyString(), anyString(), any());
+        verify(mapper, never()).upsertMemberStatCouponCount(anyString(), anyInt(), any());
     }
 
     @Test
@@ -1070,6 +1073,7 @@ class MarketingAdminRepositoryTest {
                 anyString(), any())).thenReturn(1);
         when(mapper.insertIssueFlowLog(anyString(), anyString(), anyString(), anyString(), eq("COUPON_ISSUED"),
                 eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any())).thenReturn(1);
 
         Map<String, Object> response = repository.grantMemberCouponAsset("MBR-001", Map.of(
                 "couponTemplateId", "coupon_tpl_1",
@@ -1085,6 +1089,7 @@ class MarketingAdminRepositoryTest {
 
         verify(mapper, times(2)).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
                 anyString(), eq("AVAILABLE"), any(), any(), anyString(), eq("MANUAL"), anyString(), any());
+        verify(mapper, times(2)).upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any());
         assertThat(response.get("successCount")).isEqualTo(2);
         assertThat(response.get("couponNos")).asList().hasSize(2);
     }
@@ -1193,6 +1198,7 @@ class MarketingAdminRepositoryTest {
                 anyString(), any())).thenReturn(1);
         when(mapper.insertIssueFlowLog(anyString(), eq("task_target_mobile"), anyString(), anyString(), eq("COUPON_ISSUED"),
                 eq("SUCCESS"), anyString(), anyString(), anyString(), any())).thenReturn(1);
+        when(mapper.upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any())).thenReturn(1);
 
         Map<String, Object> response = repository.patchStatus(
                 MarketingAdminRepository.RecordType.ISSUE_TASK,
@@ -1207,6 +1213,7 @@ class MarketingAdminRepositoryTest {
         verify(mapper).findMemberProfilesByPhones(List.of("13800138000"));
         verify(mapper).insertCouponInstance(anyString(), anyString(), eq("MBR-001"), eq("coupon_tpl_1"),
                 anyString(), eq("AVAILABLE"), any(), any(), anyString(), anyString(), anyString(), any());
+        verify(mapper).upsertMemberStatCouponCount(eq("MBR-001"), eq(1), any());
     }
 
     @Test

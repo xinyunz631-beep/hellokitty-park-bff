@@ -667,7 +667,25 @@
             #{operator},
             #{now}
         )
-        ON CONFLICT (flow_no) DO NOTHING
+            ON CONFLICT (flow_no) DO NOTHING
+    </insert>
+
+    <insert id="upsertMemberStatCouponCount">
+        INSERT INTO crm_member_stat (
+            member_no, favorite_count, coupon_count, distribution_amount_cent, created_at, updated_at, version
+        ) VALUES (
+            #{memberNo},
+            0,
+            #{couponCount},
+            0,
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (member_no) DO UPDATE SET
+            coupon_count = crm_member_stat.coupon_count + EXCLUDED.coupon_count,
+            updated_at = EXCLUDED.updated_at,
+            version = crm_member_stat.version + 1
     </insert>
 
     <resultMap id="IssueRecipientRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$IssueRecipientRow">

@@ -200,6 +200,12 @@ public interface MarketingAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int upsertMemberStatCouponCount(
+            @Param("memberNo") String memberNo,
+            @Param("couponCount") int couponCount,
+            @Param("now") OffsetDateTime now
+    );
+
     long countIssueRecipients(
             @Param("taskId") String taskId,
             @Param("status") String status,
