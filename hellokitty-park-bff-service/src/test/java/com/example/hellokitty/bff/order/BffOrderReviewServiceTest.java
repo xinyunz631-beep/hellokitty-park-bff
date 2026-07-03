@@ -36,8 +36,14 @@ class BffOrderReviewServiceTest {
         String orderNo = "MAL2026070122593867685222H";
         String itemId = "H5MALL_PRODUCT_9080050350";
 
-        when(orderClient.detail(orderNo, "HKP-OPENID-001")).thenReturn(ApiResponse.ok(mallOrder(orderNo, itemId)));
         when(memberClient.findProfile(eq(memberIdentity()))).thenReturn(ApiResponse.ok(memberProfile()));
+        when(orderClient.detailForScope(
+                eq(orderNo),
+                eq("HKP-OPENID-001"),
+                eq("MBR-HKP-001"),
+                eq("13400000000"),
+                eq(true)
+        )).thenReturn(ApiResponse.ok(mallOrder(orderNo, itemId)));
         when(orderClient.miniProgramOrderReviews(
                 eq("MBR-HKP-001"),
                 eq(orderNo),
@@ -88,6 +94,34 @@ class BffOrderReviewServiceTest {
         verify(orderClient).miniProgramOrderReviews("MBR-HKP-001", orderNo, itemId, "mall", null, 1, 1);
     }
 
+    @Test
+    void draftShouldLoadLegacyImportedMallOrderByCurrentMemberPhone() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderReviewService service = new BffOrderReviewService(orderClient, memberClient);
+        AuthenticatedUser user = authenticatedUser();
+        String orderNo = "KT15366055126M0703";
+        String itemId = "KT15366055126M0703_ITEM_1";
+
+        when(memberClient.findProfile(eq(memberIdentity())))
+                .thenReturn(ApiResponse.ok(memberProfile("MBRYA5XT3NEGJZ2PTRHY", "15366055126")));
+        when(orderClient.detailForScope(
+                eq(orderNo),
+                eq("HKP-OPENID-001"),
+                eq("MBRYA5XT3NEGJZ2PTRHY"),
+                eq("15366055126"),
+                eq(true)
+        )).thenReturn(ApiResponse.ok(legacyMallOrder(orderNo, itemId)));
+
+        ReviewDraftData draft = service.draft(user, orderNo, null);
+
+        assertThat(draft.orderNo()).isEqualTo(orderNo);
+        assertThat(draft.itemId()).isEqualTo(itemId);
+        assertThat(draft.productTitle()).isEqualTo("版权-城堡廊桥店");
+        assertThat(draft.alreadySubmitted()).isFalse();
+        verify(orderClient).detailForScope(orderNo, "HKP-OPENID-001", "MBRYA5XT3NEGJZ2PTRHY", "15366055126", true);
+    }
+
     private List<String> recordComponentNames(Record record) {
         return Arrays.stream(record.getClass().getRecordComponents())
                 .map(component -> component.getName())
@@ -119,14 +153,18 @@ class BffOrderReviewServiceTest {
     }
 
     private CrmMemberProfileView memberProfile() {
+        return memberProfile("MBR-HKP-001", "13400000000");
+    }
+
+    private CrmMemberProfileView memberProfile(String memberNo, String phone) {
         return new CrmMemberProfileView(
-                "MBR-HKP-001",
+                memberNo,
                 "WECHAT",
                 "wx72b9e08ce45d3e79",
                 "HKP-OPENID-001",
                 "微信用户",
                 null,
-                "13400000000",
+                phone,
                 null,
                 null,
                 "UNKNOWN",
@@ -195,6 +233,49 @@ class BffOrderReviewServiceTest {
                 null,
                 OffsetDateTime.parse("2026-07-01T22:59:38+08:00"),
                 OffsetDateTime.parse("2026-07-01T22:59:38+08:00")
+        );
+    }
+
+    private OrderView legacyMallOrder(String orderNo, String itemId) {
+        return new OrderView(
+                orderNo,
+                "LP15366055126",
+                "MALL",
+                "FULFILLED",
+                "OFFLINE",
+                "OFFLINE_LEGACY_IMPORT",
+                16500L,
+                0L,
+                0L,
+                0L,
+                16500L,
+                null,
+                null,
+                null,
+                "paid",
+                List.of(),
+                "微信用户",
+                "15366055126",
+                "老系统消费记录导入-手机号切换验证",
+                Map.of("legacyImported", "true"),
+                List.of(new OrderItemView(
+                        "1",
+                        itemId,
+                        "SKU",
+                        "版权-城堡廊桥店",
+                        "版权_城堡廊桥店",
+                        "LEGACY_IMPORT",
+                        16500L,
+                        1,
+                        16500L,
+                        Map.of("imageUrl", "")
+                )),
+                List.of(),
+                List.of(),
+                OffsetDateTime.parse("2026-07-03T18:38:00+08:00"),
+                null,
+                OffsetDateTime.parse("2026-07-03T18:38:00+08:00"),
+                OffsetDateTime.parse("2026-07-03T18:38:00+08:00")
         );
     }
 }
