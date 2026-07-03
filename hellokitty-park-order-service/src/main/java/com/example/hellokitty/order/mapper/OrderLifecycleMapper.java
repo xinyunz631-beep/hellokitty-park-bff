@@ -54,6 +54,16 @@ public interface OrderLifecycleMapper {
 
     OrderRow findOrder(@Param("userId") String userId, @Param("orderNo") String orderNo);
 
+    OrderRow findOrderByOrderNo(@Param("orderNo") String orderNo);
+
+    OrderRow findScopedOrder(
+            @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
+            @Param("orderNo") String orderNo
+    );
+
     OrderRow findOrderForUpdate(@Param("orderNo") String orderNo);
 
     OrderRow findLinkedChildOrder(
@@ -85,17 +95,21 @@ public interface OrderLifecycleMapper {
             @Param("offset") int offset
     );
 
-    long countUserOrdersWithPhone(
+    long countScopedUserOrders(
             @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive
     );
 
-    List<String> findUserOrderNosWithPhone(
+    List<String> findScopedUserOrderNos(
             @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,

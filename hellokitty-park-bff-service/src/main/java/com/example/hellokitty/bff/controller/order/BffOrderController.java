@@ -406,7 +406,14 @@ public class BffOrderController {
     ) {
         log.info("bff.order.detail orderNo={}", orderNo);
         try {
-            return mapOrderResponse(orderClient.detail(orderNo, user.externalUserId()), user.externalUserId());
+            MemberOrderScope orderScope = currentMemberOrderScope(user);
+            return mapOrderResponse(orderClient.detailForScope(
+                    orderNo,
+                    user.externalUserId(),
+                    orderScope.memberNo(),
+                    orderScope.memberPhone(),
+                    orderScope.includeNonMemberOrders()
+            ), user.externalUserId());
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_DETAIL_FAILED", "订单详情查询失败");
         }
@@ -439,8 +446,8 @@ public class BffOrderController {
         log.info("bff.order.list sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
             String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
-            String memberPhone = currentMemberPhone(user);
-            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), memberPhone, normalizedSceneType, startAt, endAt)));
+            MemberOrderScope orderScope = currentMemberOrderScope(user);
+            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), orderScope, normalizedSceneType, startAt, endAt)));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
         }
@@ -463,8 +470,8 @@ public class BffOrderController {
         log.info("bff.order.page sceneType={} status={} startAt={} endAt={} page={} current={} size={} pageSize={}",
                 sceneType, status, startAt, endAt, page, current, size, pageSize);
         try {
-            String memberPhone = currentMemberPhone(user);
-            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), memberPhone, sceneType, startAt, endAt));
+            MemberOrderScope orderScope = currentMemberOrderScope(user);
+            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), orderScope, sceneType, startAt, endAt));
             Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, allOrders);
             List<BffOrderView> filteredOrders = allOrders.stream()
                     .filter(order -> matchesOrderStatus(order, status, reviewedMallItemKeys))
@@ -503,10 +510,10 @@ public class BffOrderController {
     ) {
         log.info("bff.order.status-counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
-            String memberPhone = currentMemberPhone(user);
+            MemberOrderScope orderScope = currentMemberOrderScope(user);
             List<BffOrderView> orders = BffOrderViews.orders(loadOrders(
                     user.externalUserId(),
-                    memberPhone,
+                    orderScope,
                     sceneType,
                     startAt,
                     endAt
@@ -650,7 +657,13 @@ public class BffOrderController {
             if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
                 return MemberCheckoutContext.noMember("NO_BOUND_MEMBER_PHONE");
             }
-            return new MemberCheckoutContext(true, firstText(profile.levelCode()), "MEMBER_AUTHORIZED");
+            return new MemberCheckoutContext(
+                    true,
+                    firstText(profile.levelCode()),
+                    "MEMBER_AUTHORIZED",
+                    firstText(profile.memberNo()),
+                    firstText(profile.phone())
+            );
         } catch (RuntimeException exception) {
             log.warn("bff.order.member-level.resolve-failed externalUserId={}", user.externalUserId(), exception);
             return MemberCheckoutContext.noMember("MEMBER_PROFILE_UNAVAILABLE");
@@ -661,6 +674,13 @@ public class BffOrderController {
         LinkedHashMap<String, String> payload = new LinkedHashMap<>(context == null ? Map.of() : context);
         payload.put("memberCheckout", String.valueOf(memberContext.memberCheckout()));
         payload.put("memberIdentitySource", memberContext.source());
+        if (memberContext.memberCheckout()) {
+            payload.put("memberNo", memberContext.memberNo());
+            payload.put("memberPhone", memberContext.memberPhone());
+        } else {
+            payload.remove("memberNo");
+            payload.remove("memberPhone");
+        }
         return payload;
     }
 
@@ -748,7 +768,7 @@ public class BffOrderController {
         }
     }
 
-    private List<OrderView> loadOrders(String userId, String memberPhone, String sceneType, String startAt, String endAt) {
+    private List<OrderView> loadOrders(String userId, MemberOrderScope orderScope, String sceneType, String startAt, String endAt) {
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         List<OrderView> orders = new ArrayList<>();
         for (String normalizedSceneType : orderScenes(sceneType)) {
@@ -757,7 +777,7 @@ public class BffOrderController {
             do {
                 ApiResponse<OrderPageResult<OrderView>> response = resolveOrderList(
                         userId,
-                        normalizeTextDefault(memberPhone, null),
+                        orderScope,
                         normalizedSceneType,
                         formatOrderListTime(timeWindow.startAt()),
                         formatOrderListTime(timeWindow.endAt()),
@@ -791,35 +811,47 @@ public class BffOrderController {
 
     private ApiResponse<OrderPageResult<OrderView>> resolveOrderList(
             String userId,
-            String memberPhone,
+            MemberOrderScope orderScope,
             String sceneType,
             String startAt,
             String endAt,
             int page,
             int size
     ) {
-        if (StringUtils.hasText(memberPhone)) {
-            return orderClient.listWithPhone(userId, memberPhone, sceneType, startAt, endAt, page, size);
-        }
-        return orderClient.list(userId, sceneType, startAt, endAt, page, size);
+        MemberOrderScope resolvedScope = orderScope == null ? MemberOrderScope.nonMember() : orderScope;
+        return orderClient.listForScope(
+                userId,
+                resolvedScope.memberNo(),
+                resolvedScope.memberPhone(),
+                resolvedScope.includeNonMemberOrders(),
+                sceneType,
+                startAt,
+                endAt,
+                page,
+                size
+        );
     }
 
-    private String currentMemberPhone(AuthenticatedUser user) {
+    private MemberOrderScope currentMemberOrderScope(AuthenticatedUser user) {
         if (user == null) {
-            return "";
+            return MemberOrderScope.nonMember();
         }
         if (miniProgramAuthService.isMemberLoggedOut(user)) {
-            return "";
+            return MemberOrderScope.nonMember();
         }
         try {
             ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
             if (response == null || !response.success() || response.data() == null) {
-                return "";
+                return MemberOrderScope.nonMember();
             }
-            return firstText(response.data().phone());
+            CrmMemberProfileView profile = response.data();
+            if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
+                return MemberOrderScope.nonMember();
+            }
+            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true);
         } catch (RuntimeException exception) {
-            log.warn("bff.order.member-phone.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
-            return "";
+            log.warn("bff.order.member-scope.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
+            return MemberOrderScope.nonMember();
         }
     }
 
@@ -1094,10 +1126,17 @@ public class BffOrderController {
         return "";
     }
 
-    private record MemberCheckoutContext(boolean memberCheckout, String memberLevel, String source) {
+    private record MemberOrderScope(String memberNo, String memberPhone, boolean includeNonMemberOrders) {
+
+        private static MemberOrderScope nonMember() {
+            return new MemberOrderScope("", "", true);
+        }
+    }
+
+    private record MemberCheckoutContext(boolean memberCheckout, String memberLevel, String source, String memberNo, String memberPhone) {
 
         private static MemberCheckoutContext noMember(String source) {
-            return new MemberCheckoutContext(false, "", source);
+            return new MemberCheckoutContext(false, "", source, "", "");
         }
     }
 

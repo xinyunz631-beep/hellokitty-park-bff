@@ -180,9 +180,15 @@ public class OrderController {
     @Operation(summary = "查询订单详情", description = "先查 Redis 缓存，未命中再查 PostgreSQL 并回填缓存。")
     public ApiResponse<OrderView> detail(
             @PathVariable String orderNo,
-            @RequestParam String userId
+            @RequestParam String userId,
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) Boolean includeNonMemberOrders
     ) {
         log.info("order.detail orderNo={} sceneTypeSource=detail", orderNo);
+        if (hasOrderScope(memberNo, phone, includeNonMemberOrders)) {
+            return ApiResponse.ok(unifiedOrderService.detailForScope(userId, memberNo, phone, Boolean.TRUE.equals(includeNonMemberOrders), orderNo));
+        }
         return ApiResponse.ok(unifiedOrderService.detail(userId, orderNo));
     }
 
@@ -203,7 +209,9 @@ public class OrderController {
     @Operation(summary = "查询订单列表", description = "按用户、场景和创建时间查询订单列表，支持 page/current 与 size/pageSize 分页；默认最近 1 年，最大跨度 1 年。")
     public ApiResponse<OrderPageResult<OrderView>> list(
             @RequestParam String userId,
+            @RequestParam(required = false) String memberNo,
             @RequestParam(required = false) String phone,
+            @RequestParam(required = false) Boolean includeNonMemberOrders,
             @RequestParam(required = false) String sceneType,
             @RequestParam(required = false) String startAt,
             @RequestParam(required = false) String endAt,
@@ -211,7 +219,20 @@ public class OrderController {
             @RequestParam(defaultValue = "20") int size
     ) {
         log.info("order.list sceneType={} startAt={} endAt={} page={} size={}", sceneType, startAt, endAt, page, size);
-        return ApiResponse.ok(unifiedOrderService.list(userId, phone, sceneType, startAt, endAt, page, size));
+        if (hasOrderScope(memberNo, phone, includeNonMemberOrders)) {
+            return ApiResponse.ok(unifiedOrderService.listForScope(
+                    userId,
+                    memberNo,
+                    phone,
+                    Boolean.TRUE.equals(includeNonMemberOrders),
+                    sceneType,
+                    startAt,
+                    endAt,
+                    page,
+                    size
+            ));
+        }
+        return ApiResponse.ok(unifiedOrderService.list(userId, sceneType, startAt, endAt, page, size));
     }
 
     @GetMapping("/orders/status-counts")
@@ -219,5 +240,11 @@ public class OrderController {
     public ApiResponse<OrderStatusCountsView> statusCounts(@RequestParam String userId) {
         log.info("order.status.counts");
         return ApiResponse.ok(unifiedOrderService.statusCounts(userId));
+    }
+
+    private boolean hasOrderScope(String memberNo, String phone, Boolean includeNonMemberOrders) {
+        return org.springframework.util.StringUtils.hasText(memberNo)
+                || org.springframework.util.StringUtils.hasText(phone)
+                || includeNonMemberOrders != null;
     }
 }

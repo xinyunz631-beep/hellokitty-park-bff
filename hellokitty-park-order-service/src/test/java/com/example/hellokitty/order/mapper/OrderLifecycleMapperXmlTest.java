@@ -16,6 +16,13 @@ class OrderLifecycleMapperXmlTest {
             assertThat(stream).isNotNull();
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             assertThat(xml).contains("<select id=\"countUserOrders\"");
+            assertThat(xml).contains("<sql id=\"ScopedOrderVisibilityPredicate\">");
+            assertThat(xml).contains("<select id=\"countScopedUserOrders\"");
+            assertThat(xml).contains("<select id=\"findScopedUserOrderNos\"");
+            assertThat(xml).contains("<select id=\"findScopedOrder\" resultMap=\"OrderRowMap\">");
+            assertThat(xml).contains("app_id = 'LEGACY_IMPORT'");
+            assertThat(xml).contains("context_payload -&gt;&gt; 'legacyImported' = 'true'");
+            assertThat(xml).contains("context_payload -&gt;&gt; 'memberPhone' = #{phone}");
             assertThat(xml).contains("OFFSET #{offset}");
             assertThat(xml).contains("AND created_at &gt;= #{startAt}");
             assertThat(xml).contains("AND created_at &lt; #{endExclusive}");

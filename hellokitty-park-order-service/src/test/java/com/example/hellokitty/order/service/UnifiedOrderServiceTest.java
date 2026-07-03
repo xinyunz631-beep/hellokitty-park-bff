@@ -8,6 +8,7 @@ import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderOperationResponse;
+import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
@@ -616,6 +617,115 @@ class UnifiedOrderServiceTest {
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ORDER_TIME_RANGE_TOO_LARGE");
+    }
+
+    @Test
+    void listForScopeShouldLoadOpenIdAndLegacyImportedOrders() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 3, 18, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow nonMemberOrder = new OrderLifecycleMapper.OrderRow(
+                "MAL20260703182000HKP001",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "MALL",
+                "FULFILLED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "",
+                6800L,
+                0L,
+                0L,
+                0L,
+                6800L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY20260703182000HKP001",
+                "FULFILLED",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"memberCheckout\":\"false\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderRow legacyOrder = legacyImportedOrderRow(updatedAt.minusMinutes(1));
+
+        when(lifecycleMapper.countScopedUserOrders(
+                eq("external-user-1"),
+                eq("MBR-TEST-001"),
+                eq("13800000000"),
+                eq(true),
+                eq("ALL"),
+                any(),
+                any()
+        )).thenReturn(2L);
+        when(lifecycleMapper.findScopedUserOrderNos(
+                eq("external-user-1"),
+                eq("MBR-TEST-001"),
+                eq("13800000000"),
+                eq(true),
+                eq("ALL"),
+                any(),
+                any(),
+                eq(20),
+                eq(0)
+        )).thenReturn(List.of("MAL20260703182000HKP001", "KT157475"));
+        when(lifecycleMapper.findOrderByOrderNo("MAL20260703182000HKP001")).thenReturn(nonMemberOrder);
+        when(lifecycleMapper.findOrderByOrderNo("KT157475")).thenReturn(legacyOrder);
+        when(lifecycleMapper.findOrderItems("MAL20260703182000HKP001")).thenReturn(List.of());
+        when(lifecycleMapper.findOrderItems("KT157475")).thenReturn(List.of());
+
+        OrderPageResult<OrderView> result = service.listForScope(
+                "external-user-1",
+                "MBR-TEST-001",
+                "13800000000",
+                true,
+                "ALL",
+                null,
+                null,
+                1,
+                20
+        );
+
+        assertThat(result.total()).isEqualTo(2L);
+        assertThat(result.list()).extracting(OrderView::orderNo)
+                .containsExactly("MAL20260703182000HKP001", "KT157475");
+        assertThat(result.list().get(1).userId()).isEqualTo("LP00435193");
+    }
+
+    @Test
+    void detailForScopeShouldOpenLegacyImportedOrderWithoutOpenIdOwnership() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 3, 18, 25, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow legacyOrder = legacyImportedOrderRow(updatedAt);
+
+        when(lifecycleMapper.findScopedOrder(
+                "external-user-1",
+                "MBR-TEST-001",
+                "13800000000",
+                true,
+                "KT157475"
+        )).thenReturn(legacyOrder);
+        when(lifecycleMapper.findOrderItems("KT157475")).thenReturn(List.of());
+
+        OrderView view = service.detailForScope(
+                "external-user-1",
+                "MBR-TEST-001",
+                "13800000000",
+                true,
+                "KT157475"
+        );
+
+        assertThat(view.orderNo()).isEqualTo("KT157475");
+        assertThat(view.userId()).isEqualTo("LP00435193");
+        assertThat(view.context()).containsEntry("legacyImported", "true");
     }
 
     @Test
@@ -2877,6 +2987,39 @@ class UnifiedOrderServiceTest {
                 "",
                 "{\"idCard\":\"310123199001015678\"}",
                 updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow legacyImportedOrderRow(OffsetDateTime updatedAt) {
+        return new OrderLifecycleMapper.OrderRow(
+                "KT157475",
+                "LP00435193",
+                "WECHAT",
+                "LEGACY_IMPORT",
+                "LEGACY:LP00435193",
+                "TICKET",
+                "FULFILLED",
+                "OFFLINE",
+                "OFFLINE_LEGACY_IMPORT",
+                "L1",
+                43100L,
+                0L,
+                0L,
+                0L,
+                43100L,
+                null,
+                null,
+                "[]",
+                null,
+                "FULFILLED",
+                "NONE",
+                "微信用户",
+                "13800000000",
+                "老系统消费记录导入",
+                "{\"legacyImported\":true,\"legacyOrderNo\":\"KT157475\",\"legacyMemberNo\":\"LP00435193\"}",
+                updatedAt,
                 updatedAt.minusHours(1),
                 updatedAt
         );

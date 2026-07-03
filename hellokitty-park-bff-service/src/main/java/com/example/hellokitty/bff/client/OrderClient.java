@@ -90,6 +90,15 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId
     );
 
+    @GetMapping("/orders/{orderNo}")
+    ApiResponse<OrderView> detailForScope(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders
+    );
+
     @GetMapping("/orders/{orderNo}/status-snapshot")
     ApiResponse<OrderStatusSnapshotView> statusSnapshot(
             @PathVariable("orderNo") String orderNo,
@@ -107,9 +116,11 @@ public interface OrderClient extends ModuleStatusClient {
     );
 
     @GetMapping("/orders")
-    ApiResponse<OrderPageResult<OrderView>> listWithPhone(
+    ApiResponse<OrderPageResult<OrderView>> listForScope(
             @RequestParam("userId") String userId,
-            @RequestParam("phone") String phone,
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
             @RequestParam(value = "sceneType", required = false) String sceneType,
             @RequestParam(value = "startAt", required = false) String startAt,
             @RequestParam(value = "endAt", required = false) String endAt,
