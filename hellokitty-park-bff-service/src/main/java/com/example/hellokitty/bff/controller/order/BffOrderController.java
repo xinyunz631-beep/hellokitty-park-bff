@@ -439,7 +439,8 @@ public class BffOrderController {
         log.info("bff.order.list sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
             String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
-            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), normalizedSceneType, startAt, endAt)));
+            String memberPhone = currentMemberPhone(user);
+            return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), memberPhone, normalizedSceneType, startAt, endAt)));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
         }
@@ -462,7 +463,8 @@ public class BffOrderController {
         log.info("bff.order.page sceneType={} status={} startAt={} endAt={} page={} current={} size={} pageSize={}",
                 sceneType, status, startAt, endAt, page, current, size, pageSize);
         try {
-            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
+            String memberPhone = currentMemberPhone(user);
+            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), memberPhone, sceneType, startAt, endAt));
             Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, allOrders);
             List<BffOrderView> filteredOrders = allOrders.stream()
                     .filter(order -> matchesOrderStatus(order, status, reviewedMallItemKeys))
@@ -501,7 +503,14 @@ public class BffOrderController {
     ) {
         log.info("bff.order.status-counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
-            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(user.externalUserId(), sceneType, startAt, endAt));
+            String memberPhone = currentMemberPhone(user);
+            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(
+                    user.externalUserId(),
+                    memberPhone,
+                    sceneType,
+                    startAt,
+                    endAt
+            ));
             Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, orders);
             return ApiResponse.ok(new BffOrderStatusCountsResponse(
                     orders.size(),
@@ -739,15 +748,16 @@ public class BffOrderController {
         }
     }
 
-    private List<OrderView> loadOrders(String userId, String sceneType, String startAt, String endAt) {
+    private List<OrderView> loadOrders(String userId, String memberPhone, String sceneType, String startAt, String endAt) {
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         List<OrderView> orders = new ArrayList<>();
         for (String normalizedSceneType : orderScenes(sceneType)) {
             int page = 1;
             boolean hasMore;
             do {
-                ApiResponse<OrderPageResult<OrderView>> response = orderClient.list(
+                ApiResponse<OrderPageResult<OrderView>> response = resolveOrderList(
                         userId,
+                        normalizeTextDefault(memberPhone, null),
                         normalizedSceneType,
                         formatOrderListTime(timeWindow.startAt()),
                         formatOrderListTime(timeWindow.endAt()),
@@ -777,6 +787,40 @@ public class BffOrderController {
                         .comparing(OrderView::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(OrderView::orderNo, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    private ApiResponse<OrderPageResult<OrderView>> resolveOrderList(
+            String userId,
+            String memberPhone,
+            String sceneType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        if (StringUtils.hasText(memberPhone)) {
+            return orderClient.listWithPhone(userId, memberPhone, sceneType, startAt, endAt, page, size);
+        }
+        return orderClient.list(userId, sceneType, startAt, endAt, page, size);
+    }
+
+    private String currentMemberPhone(AuthenticatedUser user) {
+        if (user == null) {
+            return "";
+        }
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return "";
+        }
+        try {
+            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+            if (response == null || !response.success() || response.data() == null) {
+                return "";
+            }
+            return firstText(response.data().phone());
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.member-phone.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
+            return "";
+        }
     }
 
     private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {

@@ -308,6 +308,27 @@
            )
     </select>
 
+    <select id="countUserOrdersWithPhone" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND contact_phone = #{phone}
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
+    </select>
+
     <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
         SELECT COALESCE(SUM(CASE WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 1 ELSE 0 END), 0) AS pending_pay_count,
                COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
@@ -374,6 +395,30 @@
         SELECT order_no
           FROM park_order
          WHERE user_id = #{userId}
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
+         ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <select id="findUserOrderNosWithPhone" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND contact_phone = #{phone}
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>

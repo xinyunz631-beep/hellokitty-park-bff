@@ -564,12 +564,33 @@ class BffOrderControllerTest {
         );
 
         when(memberClient.findProfile(any())).thenReturn(ApiResponse.ok(memberProfile("L1")));
-        when(orderClient.list(eq("external-user-1"), eq("TICKET"), any(), any(), eq(1), eq(100)))
-                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
-        when(orderClient.list(eq("external-user-1"), eq("MALL"), any(), any(), eq(1), eq(100)))
-                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(reviewedOrder), 1, 100)));
-        when(orderClient.list(eq("external-user-1"), eq("HOTEL"), any(), any(), eq(1), eq(100)))
-                .thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+        when(orderClient.listWithPhone(
+                eq("external-user-1"),
+                eq("13800000000"),
+                eq("TICKET"),
+                any(),
+                any(),
+                eq(1),
+                eq(100)
+        )).thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
+        when(orderClient.listWithPhone(
+                eq("external-user-1"),
+                eq("13800000000"),
+                eq("MALL"),
+                any(),
+                any(),
+                eq(1),
+                eq(100)
+        )).thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(1, List.of(reviewedOrder), 1, 100)));
+        when(orderClient.listWithPhone(
+                eq("external-user-1"),
+                eq("13800000000"),
+                eq("HOTEL"),
+                any(),
+                any(),
+                eq(1),
+                eq(100)
+        )).thenReturn(ApiResponse.ok(new com.example.hellokitty.common.order.OrderPageResult<>(0, List.of(), 1, 100)));
         when(orderClient.miniProgramOrderReviews(
                 eq("MBR-TEST-001"),
                 eq(null),

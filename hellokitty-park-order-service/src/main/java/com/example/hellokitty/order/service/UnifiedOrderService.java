@@ -322,34 +322,76 @@ public class UnifiedOrderService {
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
-        return list(userId, sceneType, null, null, page, size);
+        return list(userId, null, sceneType, null, null, page, size);
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, String startAt, String endAt, int page, int size) {
+        return list(userId, null, sceneType, startAt, endAt, page, size);
+    }
+
+    public OrderPageResult<OrderView> list(
+            String userId,
+            String phone,
+            String sceneType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
         String normalizedUserId = required(userId, "userId");
+        String normalizedPhone = normalizeText(phone);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         int resolvedPage = resolvePage(page);
         int resolvedSize = resolvePageSize(size);
         int offset = (resolvedPage - 1) * resolvedSize;
-        long total = lifecycleMapper.countUserOrders(
-                normalizedUserId,
-                normalizedSceneType,
-                timeWindow.startAt(),
-                timeWindow.endExclusive()
-        );
-        List<OrderView> orders = lifecycleMapper.findUserOrderNos(
-                        normalizedUserId,
-                        normalizedSceneType,
-                        timeWindow.startAt(),
-                        timeWindow.endExclusive(),
-                        resolvedSize,
-                        offset
-                )
-                .stream()
+        long total;
+        List<String> orderNos;
+        if (StringUtils.hasText(normalizedPhone)) {
+            total = lifecycleMapper.countUserOrdersWithPhone(
+                    normalizedUserId,
+                    normalizedPhone,
+                    normalizedSceneType,
+                    timeWindow.startAt(),
+                    timeWindow.endExclusive()
+            );
+            orderNos = lifecycleMapper.findUserOrderNosWithPhone(
+                            normalizedUserId,
+                            normalizedPhone,
+                            normalizedSceneType,
+                            timeWindow.startAt(),
+                            timeWindow.endExclusive(),
+                            resolvedSize,
+                            offset
+                    )
+                    .stream()
+                    .toList();
+        } else {
+            total = lifecycleMapper.countUserOrders(
+                    normalizedUserId,
+                    normalizedSceneType,
+                    timeWindow.startAt(),
+                    timeWindow.endExclusive()
+            );
+            orderNos = lifecycleMapper.findUserOrderNos(
+                    normalizedUserId,
+                    normalizedSceneType,
+                    timeWindow.startAt(),
+                    timeWindow.endExclusive(),
+                    resolvedSize,
+                    offset
+            )
+                    .stream()
+                    .toList();
+        }
+        List<OrderView> orders = orderNos.stream()
                 .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
+    }
+
+    private String normalizeText(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     public OrderStatusCountsView statusCounts(String userId) {

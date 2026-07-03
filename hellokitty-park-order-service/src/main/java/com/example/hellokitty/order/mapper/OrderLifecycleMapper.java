@@ -85,6 +85,24 @@ public interface OrderLifecycleMapper {
             @Param("offset") int offset
     );
 
+    long countUserOrdersWithPhone(
+            @Param("userId") String userId,
+            @Param("phone") String phone,
+            @Param("sceneType") String sceneType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<String> findUserOrderNosWithPhone(
+            @Param("userId") String userId,
+            @Param("phone") String phone,
+            @Param("sceneType") String sceneType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
     List<String> findAutoRefundableTicketOrderNos(
             @Param("visitDate") LocalDate visitDate,
             @Param("limit") int limit
