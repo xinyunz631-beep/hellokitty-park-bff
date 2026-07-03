@@ -266,6 +266,86 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
+    void updateProfileShouldSwitchToNewMemberWhenAuthorizedPhoneChanges() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+
+        AtomicBoolean newProfileCreated = new AtomicBoolean(false);
+        CrmMemberIdentity identity = new CrmMemberIdentity("WECHAT", "wx-app", "openid-new");
+        CrmMemberProfileView current = profile("MBR_PHONE_134", "wx-app", "openid-new", "13451896732");
+        CrmMemberProfileView nextPhoneProfile = profile("MBR_PHONE_153", "wx-app", "openid-new", "15366055126");
+
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.platform = ?") && sql.contains("p.external_user_id = ?")),
+                any(RowMapper.class),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new")
+        )).thenAnswer(invocation -> newProfileCreated.get() ? nextPhoneProfile : current);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15366055126")
+        )).thenThrow(new EmptyResultDataAccessException(1));
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(level("L1", "初级会员", 1, 0, "")));
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("external_user_id = CONCAT('UNBOUND:'")),
+                eq("MBR_PHONE_134")
+        )).thenReturn(1);
+        doAnswer(invocation -> {
+            newProfileCreated.set(true);
+            return 1;
+        }).when(jdbcTemplate).update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile") && sql.contains("phone_country_code")),
+                anyString(),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-new"),
+                isNull(),
+                isNull(),
+                eq("86"),
+                eq("15366055126"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull()
+        );
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_stat")),
+                eq("MBR_PHONE_153")
+        )).thenReturn(1);
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        CrmMemberProfileView result = repository.updateProfile(
+                identity,
+                new CrmMemberProfileUpdateRequest(null, null, "15366055126", null, null, null, null, null, null, null)
+        );
+
+        assertThat(result.memberNo()).isEqualTo("MBR_PHONE_153");
+        assertThat(result.phone()).isEqualTo("15366055126");
+        assertThat(newProfileCreated).isTrue();
+        verify(jdbcTemplate).update(
+                argThat(sql -> sql != null && sql.contains("external_user_id = CONCAT('UNBOUND:'")),
+                eq("MBR_PHONE_134")
+        );
+    }
+
+    @Test
     void updateProfileShouldAutoBindLegacyProfileWhenPhoneAlreadyBelongsToLegacyMember() {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);

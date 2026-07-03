@@ -178,10 +178,18 @@ public class CrmMemberRepository {
             Optional<CrmMemberProfileView> boundProfile = loadProfileByPhone(DEFAULT_PHONE_COUNTRY_CODE, phone);
             if (boundProfile.isPresent() && !boundProfile.get().memberNo().equals(current.memberNo())) {
                 CrmMemberProfileView profileWithPhone = boundProfile.get();
-                if (isLegacyImportProfile(profileWithPhone)) {
-                    return autoBindLegacyProfile(identity, request, current, profileWithPhone, phone);
-                }
-                throw new BizException("CRM_MEMBER_PHONE_ALREADY_BOUND", "手机号已绑定其他会员");
+                return switchIdentityToPhoneProfile(
+                        identity,
+                        request,
+                        current,
+                        profileWithPhone,
+                        phone,
+                        isLegacyImportProfile(profileWithPhone)
+                );
+            }
+            String currentPhone = blankToNull(current.phone());
+            if (boundProfile.isEmpty() && currentPhone != null && !currentPhone.equals(phone)) {
+                return createProfileForAuthorizedPhone(identity, request, current, phone);
             }
         }
         jdbcTemplate.update(
@@ -218,6 +226,81 @@ public class CrmMemberRepository {
         return findOrCreateProfile(identity);
     }
 
+    private CrmMemberProfileView createProfileForAuthorizedPhone(
+            CrmMemberIdentity identity,
+            CrmMemberProfileUpdateRequest request,
+            CrmMemberProfileView current,
+            String phone
+    ) {
+        String platform = normalizePlatform(identity.platform());
+        String appId = normalizeText(identity.appId(), "appId");
+        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
+
+        detachCurrentIdentity(current);
+        String memberNo = BusinessNoGenerator.nextMemberNo();
+        jdbcTemplate.update(
+                """
+                        INSERT INTO crm_member_profile (
+                            member_no, platform, app_id, external_user_id, nick_name, avatar_url,
+                            phone_country_code, phone, id_card_no, birthday, gender, region_code, region_name,
+                            car_plate_no, online_store_url, level_code, growth_value, status,
+                            created_at, updated_at, deleted, version
+                        )
+                        VALUES (?, ?, ?, ?, COALESCE(?, '微信用户'), COALESCE(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                                'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                        ON CONFLICT (platform, app_id, external_user_id) DO NOTHING
+                        """,
+                memberNo,
+                platform,
+                appId,
+                externalUserId,
+                blankToNull(request.nickName()),
+                blankToNull(request.avatarUrl()),
+                DEFAULT_PHONE_COUNTRY_CODE,
+                phone,
+                blankToNull(request.idCardNo()),
+                request.birthday(),
+                normalizeNullableGender(request.gender()),
+                blankToNull(request.regionCode()),
+                blankToNull(request.regionName()),
+                blankToNull(request.carPlateNo()),
+                blankToNull(request.onlineStoreUrl())
+        );
+        evictProfile(identity);
+        evictProfile(current.platform(), current.appId(), current.externalUserId());
+        CrmMemberProfileView profile = findOrCreateProfile(identity);
+        ensureMemberStat(profile.memberNo());
+        return profile;
+    }
+
+    private CrmMemberProfileView switchIdentityToPhoneProfile(
+            CrmMemberIdentity identity,
+            CrmMemberProfileUpdateRequest request,
+            CrmMemberProfileView current,
+            CrmMemberProfileView targetProfile,
+            String phone,
+            boolean upsertLegacyBind
+    ) {
+        if (StringUtils.hasText(current.phone())) {
+            detachCurrentIdentity(current);
+        } else {
+            retireCurrentProfileForMerge(current);
+        }
+        CrmMemberProfileView profile = assignIdentityToProfile(identity, request, targetProfile, phone);
+        if (upsertLegacyBind) {
+            upsertLegacyBind(targetProfile.memberNo(), phone, resolveLegacyMemberNo(targetProfile));
+        }
+        ensureMemberStat(targetProfile.memberNo());
+        evictProfile(identity);
+        evictProfile(current.platform(), current.appId(), current.externalUserId());
+        evictProfile(targetProfile.platform(), targetProfile.appId(), targetProfile.externalUserId());
+        redisTemplate.delete(CrmRedisKeys.memberCode(current.memberNo()));
+        redisTemplate.delete(CrmRedisKeys.memberCode(targetProfile.memberNo()));
+        redisTemplate.delete(CrmRedisKeys.legacyBind(current.memberNo()));
+        redisTemplate.delete(CrmRedisKeys.legacyBind(targetProfile.memberNo()));
+        return profile;
+    }
+
     private CrmMemberProfileView autoBindLegacyProfile(
             CrmMemberIdentity identity,
             CrmMemberProfileUpdateRequest request,
@@ -225,10 +308,28 @@ public class CrmMemberRepository {
             CrmMemberProfileView legacyProfile,
             String phone
     ) {
-        String platform = normalizePlatform(identity.platform());
-        String appId = normalizeText(identity.appId(), "appId");
-        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
+        return switchIdentityToPhoneProfile(identity, request, current, legacyProfile, phone, true);
+    }
 
+    private void detachCurrentIdentity(CrmMemberProfileView current) {
+        int detached = jdbcTemplate.update(
+                """
+                        UPDATE crm_member_profile
+                           SET app_id = 'UNBOUND',
+                               external_user_id = CONCAT('UNBOUND:', member_no, ':', md5(app_id || ':' || external_user_id)),
+                               updated_at = CURRENT_TIMESTAMP,
+                               version = version + 1
+                         WHERE member_no = ?
+                           AND deleted = FALSE
+                        """,
+                current.memberNo()
+        );
+        if (detached == 0) {
+            throw new BizException("CRM_MEMBER_PROFILE_UNBIND_FAILED", "会员身份切换失败，请稍后重试");
+        }
+    }
+
+    private void retireCurrentProfileForMerge(CrmMemberProfileView current) {
         int retired = jdbcTemplate.update(
                 """
                         UPDATE crm_member_profile
@@ -245,7 +346,17 @@ public class CrmMemberRepository {
         if (retired == 0) {
             throw new BizException("CRM_MEMBER_PROFILE_MERGE_FAILED", "会员档案绑定失败，请稍后重试");
         }
+    }
 
+    private CrmMemberProfileView assignIdentityToProfile(
+            CrmMemberIdentity identity,
+            CrmMemberProfileUpdateRequest request,
+            CrmMemberProfileView targetProfile,
+            String phone
+    ) {
+        String platform = normalizePlatform(identity.platform());
+        String appId = normalizeText(identity.appId(), "appId");
+        String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
         int assigned = jdbcTemplate.update(
                 """
                         UPDATE crm_member_profile
@@ -282,20 +393,12 @@ public class CrmMemberRepository {
                 blankToNull(request.regionName()),
                 blankToNull(request.carPlateNo()),
                 blankToNull(request.onlineStoreUrl()),
-                legacyProfile.memberNo()
+                targetProfile.memberNo()
         );
         if (assigned == 0) {
             throw new BizException("CRM_MEMBER_PROFILE_MERGE_FAILED", "会员档案绑定失败，请稍后重试");
         }
 
-        upsertLegacyBind(legacyProfile.memberNo(), phone, resolveLegacyMemberNo(legacyProfile));
-        ensureMemberStat(legacyProfile.memberNo());
-        evictProfile(identity);
-        evictProfile(legacyProfile.platform(), legacyProfile.appId(), legacyProfile.externalUserId());
-        redisTemplate.delete(CrmRedisKeys.memberCode(current.memberNo()));
-        redisTemplate.delete(CrmRedisKeys.memberCode(legacyProfile.memberNo()));
-        redisTemplate.delete(CrmRedisKeys.legacyBind(current.memberNo()));
-        redisTemplate.delete(CrmRedisKeys.legacyBind(legacyProfile.memberNo()));
         return findOrCreateProfile(identity);
     }
 
