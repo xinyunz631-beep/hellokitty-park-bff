@@ -2680,7 +2680,10 @@ public class OrderAdminRepository {
     }
 
     private boolean memberCheckout(OrderRow row) {
-        String memberCheckout = firstText(text(payload(row.contextPayload()).get("memberCheckout")), "false");
+        String memberCheckout = text(payload(row.contextPayload()).get("memberCheckout"));
+        if (!StringUtils.hasText(memberCheckout)) {
+            return true;
+        }
         return "true".equalsIgnoreCase(memberCheckout);
     }
 
