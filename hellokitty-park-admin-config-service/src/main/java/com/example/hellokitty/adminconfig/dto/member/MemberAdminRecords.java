@@ -685,7 +685,26 @@ public final class MemberAdminRecords {
     public record PhoneChangeRecord(String changeNo, String oldPhone, String newPhone, String changedAt, String channel, String operatorName, String remark) {
     }
 
-    public record CouponPackageRecord(String packageNo, String packageName, String brandName, String changedAt, String status, String sourceActivityName) {
+    public record CouponPackageRecord(
+            String packageNo,
+            String packageInstanceId,
+            String packageId,
+            String packageName,
+            String brandName,
+            String memberNo,
+            String source,
+            String sourceId,
+            String sourceName,
+            List<String> couponNos,
+            int couponInstanceCount,
+            long redeemedCouponCount,
+            String claimAt,
+            String expiredAt,
+            String changedAt,
+            String status,
+            String packageStatus,
+            String sourceActivityName
+    ) {
     }
 
     public record RiskRecord(String riskNo, String riskType, String triggerCondition, String triggeredAt, String status, String action, String operatorName) {

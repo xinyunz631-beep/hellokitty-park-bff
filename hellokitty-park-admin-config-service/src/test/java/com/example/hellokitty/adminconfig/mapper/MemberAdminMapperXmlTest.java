@@ -146,6 +146,47 @@ class MemberAdminMapperXmlTest {
                 .contains("tpl.payload ->> 'minSpendCent'");
     }
 
+    @Test
+    void profileCouponPackagesUseOnlyRealPackageInstanceNo() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+        String couponPackageSelect = section(
+                mapperXml,
+                "<select id=\"findProfileCouponPackageRows\"",
+                "</select>"
+        );
+
+        assertThat(couponPackageSelect)
+                .contains("SELECT NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no")
+                .contains("NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL")
+                .contains("package_instance_id")
+                .contains("coupon_nos")
+                .contains("coupon_instance_count")
+                .doesNotContain("NULLIF(c.source_task_no, '')\n                       ) AS package_no")
+                .doesNotContain("c.coupon_instance_no\n                       ) AS package_no");
+    }
+
+    @Test
+    void memberAddressSearchIncludesRegisteredMemberPhone() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+        String countAddresses = section(
+                mapperXml,
+                "<select id=\"countAddresses\"",
+                "</select>"
+        );
+        String findAddressRows = section(
+                mapperXml,
+                "<select id=\"findAddressRows\"",
+                "</select>"
+        );
+
+        assertThat(countAddresses).contains("p.phone ILIKE CONCAT('%', #{keyword}, '%')");
+        assertThat(findAddressRows).contains("p.phone ILIKE CONCAT('%', #{keyword}, '%')");
+    }
+
     private static String section(String text, String start, String end) {
         int startIndex = text.indexOf(start);
         assertThat(startIndex).isNotNegative();
