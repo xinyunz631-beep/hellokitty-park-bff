@@ -651,8 +651,19 @@ public interface MemberAdminMapper {
 
     record MemberProfileCouponPackageRow(
             String packageNo,
+            String packageInstanceId,
+            String packageId,
             String packageName,
             String brandName,
+            String memberNo,
+            String source,
+            String sourceId,
+            String sourceName,
+            String couponNos,
+            int couponInstanceCount,
+            long redeemedCouponCount,
+            OffsetDateTime claimAt,
+            OffsetDateTime expiredAt,
             OffsetDateTime changedAt,
             String status,
             String sourceActivityName

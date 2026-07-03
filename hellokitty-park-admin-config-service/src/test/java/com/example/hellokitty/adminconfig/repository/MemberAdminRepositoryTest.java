@@ -9,6 +9,7 @@ import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberGrowthR
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberGrowthSchemeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberLevelRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponHoldingRow;
+import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileCouponPackageRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberProfileRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberSchemeRow;
 import com.example.hellokitty.adminconfig.mapper.MemberAdminMapper.MemberTransactionRow;
@@ -603,6 +604,43 @@ class MemberAdminRepositoryTest {
         assertThat(profile.pointsRecords()).singleElement().satisfies(item -> {
             assertThat(item.orderNo()).isEqualTo("ORD-POINT-1");
             assertThat(item.orderNoDisplay()).isEqualTo("ORD-POINT-1");
+        });
+    }
+
+    @Test
+    void findProfileShouldExposeRealCouponPackageInstanceFields() {
+        when(mapper.findProfileRowByMemberNo("MBR-1", null, null)).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
+        when(mapper.findProfileCouponPackageRows("MBR-1")).thenReturn(List.of(new MemberProfileCouponPackageRow(
+                "PKG-HKP-001",
+                "PKG-HKP-001",
+                "PKG-TPL-001",
+                "游客增长券包",
+                "Hello Kitty Park",
+                "MBR-1",
+                "freeClaimActivity",
+                "ACT-HKP-001",
+                "游客增长活动",
+                "[\"CP-HKP-001\",\"CP-HKP-002\"]",
+                2,
+                1L,
+                OffsetDateTime.parse("2026-07-03T10:00:00+08:00"),
+                OffsetDateTime.parse("2026-07-31T23:59:59+08:00"),
+                OffsetDateTime.parse("2026-07-03T10:05:00+08:00"),
+                "partiallyUsed",
+                "游客增长活动"
+        )));
+
+        var profile = repository.findProfile("MBR-1");
+
+        assertThat(profile.couponPackages()).singleElement().satisfies(item -> {
+            assertThat(item.packageNo()).isEqualTo("PKG-HKP-001");
+            assertThat(item.packageInstanceId()).isEqualTo("PKG-HKP-001");
+            assertThat(item.memberNo()).isEqualTo("MBR-1");
+            assertThat(item.couponNos()).containsExactly("CP-HKP-001", "CP-HKP-002");
+            assertThat(item.couponInstanceCount()).isEqualTo(2);
+            assertThat(item.redeemedCouponCount()).isEqualTo(1L);
+            assertThat(item.packageStatus()).isEqualTo("partiallyUsed");
+            assertThat(item.sourceActivityName()).isEqualTo("游客增长活动");
         });
     }
 

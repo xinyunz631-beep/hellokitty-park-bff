@@ -113,8 +113,19 @@
     <resultMap id="MemberProfileCouponPackageRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileCouponPackageRow">
         <constructor>
             <arg column="package_no" javaType="java.lang.String"/>
+            <arg column="package_instance_id" javaType="java.lang.String"/>
+            <arg column="package_id" javaType="java.lang.String"/>
             <arg column="package_name" javaType="java.lang.String"/>
             <arg column="brand_name" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="source_id" javaType="java.lang.String"/>
+            <arg column="source_name" javaType="java.lang.String"/>
+            <arg column="coupon_nos" javaType="java.lang.String"/>
+            <arg column="coupon_instance_count" javaType="_int"/>
+            <arg column="redeemed_coupon_count" javaType="_long"/>
+            <arg column="claim_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
             <arg column="package_status" javaType="java.lang.String"/>
             <arg column="source_activity_name" javaType="java.lang.String"/>
@@ -1263,31 +1274,56 @@
 
     <select id="findProfileCouponPackageRows" resultMap="MemberProfileCouponPackageRowMap">
         SELECT package_no,
+               package_no AS package_instance_id,
+               MAX(package_id) AS package_id,
                package_name,
                brand_name,
+               member_no,
+               MAX(source) AS source,
+               MAX(source_id) AS source_id,
+               MAX(source_name) AS source_name,
+               jsonb_agg(coupon_no ORDER BY claim_at DESC NULLS LAST, changed_at DESC, coupon_no DESC)::text AS coupon_nos,
+               COUNT(*)::int AS coupon_instance_count,
+               COUNT(*) FILTER (WHERE coupon_status = 'USED') AS redeemed_coupon_count,
+               MIN(claim_at) AS claim_at,
+               MAX(expired_at) AS expired_at,
                MAX(changed_at) AS changed_at,
                CASE
-                   WHEN COUNT(*) FILTER (WHERE coupon_status IN ('AVAILABLE', 'LOCKED', 'FROZEN')) &gt; 0 THEN 'available'
-                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'USED') &gt; 0 THEN 'used'
-                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'EXPIRED') &gt; 0 THEN 'expired'
-                   WHEN COUNT(*) FILTER (WHERE coupon_status = 'VOIDED') &gt; 0 THEN 'voided'
+                   WHEN BOOL_AND(coupon_status = 'VOIDED') THEN 'voided'
+                   WHEN BOOL_AND(coupon_status = 'EXPIRED') THEN 'expired'
+                   WHEN BOOL_AND(coupon_status = 'USED') THEN 'used'
+                   WHEN BOOL_OR(coupon_status IN ('USED', 'LOCKED')) THEN 'partiallyUsed'
                    ELSE 'available'
                END AS package_status,
                MAX(source_activity_name) AS source_activity_name
           FROM (
-                SELECT COALESCE(
-                           NULLIF(c.extra_payload ->> 'packageNo', ''),
+                SELECT NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no,
+                       COALESCE(
                            NULLIF(c.extra_payload ->> 'packageId', ''),
-                           NULLIF(c.source_task_no, ''),
-                           c.coupon_instance_no
-                       ) AS package_no,
+                           NULLIF(c.extra_payload ->> 'packageCode', '')
+                       ) AS package_id,
                        COALESCE(
                            NULLIF(c.extra_payload ->> 'packageName', ''),
-                           NULLIF(c.extra_payload ->> 'batchTitle', ''),
-                           NULLIF(t.task_name, ''),
-                           '发券任务'
+                           NULLIF(c.extra_payload ->> 'couponPackageName', ''),
+                           '券包'
                        ) AS package_name,
                        COALESCE(NULLIF(c.extra_payload ->> 'brandName', ''), 'Hello Kitty Park') AS brand_name,
+                       c.member_no,
+                       COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS source,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceId', ''),
+                           NULLIF(c.extra_payload ->> 'issueTaskId', ''),
+                           NULLIF(c.extra_payload ->> 'taskId', ''),
+                           NULLIF(c.source_task_no, '')
+                       ) AS source_id,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceName', ''),
+                           NULLIF(c.extra_payload ->> 'issueSceneName', ''),
+                           NULLIF(t.task_name, '')
+                       ) AS source_name,
+                       c.coupon_instance_no AS coupon_no,
+                       c.issued_at AS claim_at,
+                       COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
                        COALESCE(c.updated_at, c.issued_at, c.created_at) AS changed_at,
                        c.coupon_status,
                        COALESCE(
@@ -1301,8 +1337,9 @@
                    AND t.deleted = FALSE
                  WHERE c.member_no = #{memberNo}
                    AND c.deleted = FALSE
+                   AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
                ) packages
-         GROUP BY package_no, package_name, brand_name
+         GROUP BY package_no, package_name, brand_name, member_no
          ORDER BY MAX(changed_at) DESC
          LIMIT 20
     </select>
@@ -2298,7 +2335,7 @@
           LEFT JOIN crm_member_profile p ON p.member_no = a.member_no AND p.deleted = FALSE
          WHERE a.deleted = FALSE
         <if test="keyword != null">
-           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
+           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
     </select>
 
@@ -2311,7 +2348,7 @@
           LEFT JOIN crm_member_profile p ON p.member_no = a.member_no AND p.deleted = FALSE
          WHERE a.deleted = FALSE
         <if test="keyword != null">
-           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
+           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
          ORDER BY a.updated_at DESC, a.id DESC
          LIMIT #{limit} OFFSET #{offset}

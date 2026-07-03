@@ -2276,15 +2276,32 @@ public class MemberAdminRepository {
     private List<CouponPackageRecord> couponPackages(String memberNo) {
         return memberAdminMapper.findProfileCouponPackageRows(memberNo)
                 .stream()
-                .map(row -> new CouponPackageRecord(
-                        row.packageNo(),
-                        defaultText(row.packageName(), "发券任务"),
-                        defaultText(row.brandName(), "Hello Kitty Park"),
-                        formatTime(row.changedAt()),
-                        defaultText(row.status(), "available"),
-                        row.sourceActivityName()
-                ))
+                .map(this::toCouponPackageRecord)
                 .toList();
+    }
+
+    private CouponPackageRecord toCouponPackageRecord(MemberProfileCouponPackageRow row) {
+        String packageStatus = defaultText(row.status(), "available");
+        return new CouponPackageRecord(
+                row.packageNo(),
+                firstText(row.packageInstanceId(), row.packageNo()),
+                row.packageId(),
+                defaultText(row.packageName(), "券包"),
+                defaultText(row.brandName(), "Hello Kitty Park"),
+                row.memberNo(),
+                row.source(),
+                row.sourceId(),
+                row.sourceName(),
+                readList(row.couponNos(), STRING_LIST_TYPE, List.of()),
+                row.couponInstanceCount(),
+                row.redeemedCouponCount(),
+                formatTime(row.claimAt()),
+                formatTime(row.expiredAt()),
+                formatTime(row.changedAt()),
+                packageStatus,
+                packageStatus,
+                firstText(row.sourceActivityName(), row.sourceName())
+        );
     }
 
     private List<RiskRecord> riskRecords(MemberProfileRow row) {
