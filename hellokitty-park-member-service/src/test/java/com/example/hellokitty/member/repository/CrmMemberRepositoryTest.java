@@ -315,7 +315,7 @@ class CrmMemberRepositoryTest {
                 eq("15366055126"),
                 isNull(),
                 isNull(),
-                isNull(),
+                eq("UNKNOWN"),
                 isNull(),
                 isNull(),
                 isNull(),

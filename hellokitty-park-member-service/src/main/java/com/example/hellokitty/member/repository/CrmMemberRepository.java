@@ -260,7 +260,7 @@ public class CrmMemberRepository {
                 phone,
                 blankToNull(request.idCardNo()),
                 request.birthday(),
-                normalizeNullableGender(request.gender()),
+                firstText(normalizeNullableGender(request.gender()), "UNKNOWN"),
                 blankToNull(request.regionCode()),
                 blankToNull(request.regionName()),
                 blankToNull(request.carPlateNo()),
