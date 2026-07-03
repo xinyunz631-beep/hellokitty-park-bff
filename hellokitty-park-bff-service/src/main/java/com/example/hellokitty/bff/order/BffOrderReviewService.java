@@ -136,9 +136,29 @@ public class BffOrderReviewService {
         if (!StringUtils.hasText(orderNo)) {
             throw new BizException("BFF_ORDER_REVIEW_ORDER_REQUIRED", "订单号不能为空");
         }
+        MemberReviewScope scope = resolveMemberReviewScope(user);
         return MallRuntimeSanitizer.sanitizeMallOrder(
-                requireOk(orderClient.detail(orderNo.trim(), user.externalUserId()), "订单服务暂不可用", "BFF_ORDER_REVIEW_ORDER_UNAVAILABLE")
+                requireOk(orderClient.detailForScope(
+                                orderNo.trim(),
+                                user.externalUserId(),
+                                scope.memberNo(),
+                                scope.phone(),
+                                true
+                        ),
+                        "订单服务暂不可用",
+                        "BFF_ORDER_REVIEW_ORDER_UNAVAILABLE")
         );
+    }
+
+    private MemberReviewScope resolveMemberReviewScope(AuthenticatedUser user) {
+        try {
+            CrmMemberProfileView profile = requireMemberProfile(user);
+            return new MemberReviewScope(firstText(profile.memberNo()), firstText(profile.phone()));
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.review.member-scope.degraded externalUserId={} message={}",
+                    user == null ? null : user.externalUserId(), exception.getMessage());
+            return MemberReviewScope.nonMember();
+        }
     }
 
     /**
@@ -346,5 +366,12 @@ public class BffOrderReviewService {
             }
         }
         return "";
+    }
+
+    private record MemberReviewScope(String memberNo, String phone) {
+
+        private static MemberReviewScope nonMember() {
+            return new MemberReviewScope("", "");
+        }
     }
 }
