@@ -321,17 +321,69 @@ public class UnifiedOrderService {
         return loadOrder(userId, orderNo, true);
     }
 
+    @Transactional
+    public OrderView detailForScope(
+            String userId,
+            String memberNo,
+            String phone,
+            boolean includeNonMemberOrders,
+            String orderNo
+    ) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedOrderNo = required(orderNo, "orderNo");
+        String normalizedMemberNo = normalizeText(memberNo);
+        String normalizedPhone = normalizeText(phone);
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findScopedOrder(
+                normalizedUserId,
+                normalizedMemberNo,
+                normalizedPhone,
+                includeNonMemberOrders,
+                normalizedOrderNo
+        );
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        return loadOrder(row, true);
+    }
+
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
-        return list(userId, null, sceneType, null, null, page, size);
+        return list(userId, sceneType, null, null, page, size);
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, String startAt, String endAt, int page, int size) {
-        return list(userId, null, sceneType, startAt, endAt, page, size);
+        String normalizedUserId = required(userId, "userId");
+        String normalizedSceneType = normalizeListSceneType(sceneType);
+        OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
+        int resolvedPage = resolvePage(page);
+        int resolvedSize = resolvePageSize(size);
+        int offset = (resolvedPage - 1) * resolvedSize;
+        long total = lifecycleMapper.countUserOrders(
+                normalizedUserId,
+                normalizedSceneType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<String> orderNos = lifecycleMapper.findUserOrderNos(
+                normalizedUserId,
+                normalizedSceneType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                resolvedSize,
+                offset
+        )
+                .stream()
+                .toList();
+        List<OrderView> orders = orderNos.stream()
+                .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
+                .toList();
+        return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
 
-    public OrderPageResult<OrderView> list(
+    public OrderPageResult<OrderView> listForScope(
             String userId,
+            String memberNo,
             String phone,
+            boolean includeNonMemberOrders,
             String sceneType,
             String startAt,
             String endAt,
@@ -339,53 +391,37 @@ public class UnifiedOrderService {
             int size
     ) {
         String normalizedUserId = required(userId, "userId");
+        String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         int resolvedPage = resolvePage(page);
         int resolvedSize = resolvePageSize(size);
         int offset = (resolvedPage - 1) * resolvedSize;
-        long total;
-        List<String> orderNos;
-        if (StringUtils.hasText(normalizedPhone)) {
-            total = lifecycleMapper.countUserOrdersWithPhone(
-                    normalizedUserId,
-                    normalizedPhone,
-                    normalizedSceneType,
-                    timeWindow.startAt(),
-                    timeWindow.endExclusive()
-            );
-            orderNos = lifecycleMapper.findUserOrderNosWithPhone(
-                            normalizedUserId,
-                            normalizedPhone,
-                            normalizedSceneType,
-                            timeWindow.startAt(),
-                            timeWindow.endExclusive(),
-                            resolvedSize,
-                            offset
-                    )
-                    .stream()
-                    .toList();
-        } else {
-            total = lifecycleMapper.countUserOrders(
-                    normalizedUserId,
-                    normalizedSceneType,
-                    timeWindow.startAt(),
-                    timeWindow.endExclusive()
-            );
-            orderNos = lifecycleMapper.findUserOrderNos(
-                    normalizedUserId,
-                    normalizedSceneType,
-                    timeWindow.startAt(),
-                    timeWindow.endExclusive(),
-                    resolvedSize,
-                    offset
-            )
-                    .stream()
-                    .toList();
-        }
+        long total = lifecycleMapper.countScopedUserOrders(
+                normalizedUserId,
+                normalizedMemberNo,
+                normalizedPhone,
+                includeNonMemberOrders,
+                normalizedSceneType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<String> orderNos = lifecycleMapper.findScopedUserOrderNos(
+                        normalizedUserId,
+                        normalizedMemberNo,
+                        normalizedPhone,
+                        includeNonMemberOrders,
+                        normalizedSceneType,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        resolvedSize,
+                        offset
+                )
+                .stream()
+                .toList();
         List<OrderView> orders = orderNos.stream()
-                .map(orderNo -> loadOrder(normalizedUserId, orderNo, false))
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
@@ -3932,6 +3968,9 @@ public class UnifiedOrderService {
                 null
         );
         if (fulfillments.isEmpty()) {
+            if (legacyImportedOrder(row)) {
+                return List.of();
+            }
             if (requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && requiresAnyTicketVoucherFulfillment(items)) {
@@ -3965,6 +4004,15 @@ public class UnifiedOrderService {
             vouchers.add(ticketVoucher(fulfillment, fields));
         }
         return vouchers;
+    }
+
+    private boolean legacyImportedOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return false;
+        }
+        Map<String, String> context = attributesOf(row.contextPayload());
+        return "LEGACY_IMPORT".equalsIgnoreCase(row.appId())
+                || "true".equalsIgnoreCase(context.get("legacyImported"));
     }
 
     private boolean requiresAnyTicketVoucherFulfillment(List<OrderLifecycleMapper.OrderItemRow> items) {
@@ -4885,9 +4933,21 @@ public class UnifiedOrderService {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
+        return loadOrder(row, requireTicketVoucherImage);
+    }
+
+    private OrderView loadOrderByOrderNo(String orderNo, boolean requireTicketVoucherImage) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderByOrderNo(required(orderNo, "orderNo"));
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        return loadOrder(row, requireTicketVoucherImage);
+    }
+
+    private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage) {
         row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.OrderRow resolvedRow = row;
-        List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(orderNo);
+        List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
         List<OrderItemView> items = itemRows.stream()
                 .map(item -> new OrderItemView(
                         item.lineNo(),

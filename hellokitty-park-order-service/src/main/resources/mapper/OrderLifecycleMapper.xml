@@ -179,6 +179,57 @@
         updated_at
     </sql>
 
+    <sql id="ScopedOrderVisibilityPredicate">
+        (
+            (
+                user_id = #{userId}
+                AND (
+                    (
+                        #{includeNonMemberOrders} = TRUE
+                        AND (
+                            context_payload -&gt;&gt; 'memberCheckout' = 'false'
+                            OR (
+                                NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                                AND COALESCE(member_level, '') = ''
+                            )
+                        )
+                    )
+                    OR (
+                        (
+                            (#{memberNo} IS NOT NULL AND #{memberNo} &lt;&gt; '')
+                            OR (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '')
+                        )
+                        AND (
+                            context_payload -&gt;&gt; 'memberCheckout' = 'true'
+                            OR (
+                                NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                                AND COALESCE(member_level, '') &lt;&gt; ''
+                            )
+                        )
+                        AND (
+                            (#{memberNo} IS NOT NULL AND #{memberNo} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo})
+                            OR (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone})
+                            OR (
+                                NULLIF(context_payload -&gt;&gt; 'memberNo', '') IS NULL
+                                AND NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
+                                AND #{phone} IS NOT NULL
+                                AND #{phone} &lt;&gt; ''
+                                AND contact_phone = #{phone}
+                            )
+                        )
+                    )
+                )
+            )
+            OR (
+                #{phone} IS NOT NULL
+                AND #{phone} &lt;&gt; ''
+                AND app_id = 'LEGACY_IMPORT'
+                AND context_payload -&gt;&gt; 'legacyImported' = 'true'
+                AND contact_phone = #{phone}
+            )
+        )
+    </sql>
+
     <insert id="insertOrder">
         INSERT INTO park_order (
             order_no, user_id, platform, app_id, external_user_id, scene_type,
@@ -212,6 +263,21 @@
           FROM park_order
          WHERE user_id = #{userId}
            AND order_no = #{orderNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findOrderByOrderNo" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findScopedOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND <include refid="ScopedOrderVisibilityPredicate"/>
            AND deleted = FALSE
     </select>
 
@@ -308,11 +374,10 @@
            )
     </select>
 
-    <select id="countUserOrdersWithPhone" resultType="long">
+    <select id="countScopedUserOrders" resultType="long">
         SELECT COUNT(1)
           FROM park_order
-         WHERE user_id = #{userId}
-           AND contact_phone = #{phone}
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -414,11 +479,10 @@
         OFFSET #{offset}
     </select>
 
-    <select id="findUserOrderNosWithPhone" resultType="java.lang.String">
+    <select id="findScopedUserOrderNos" resultType="java.lang.String">
         SELECT order_no
           FROM park_order
-         WHERE user_id = #{userId}
-           AND contact_phone = #{phone}
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
