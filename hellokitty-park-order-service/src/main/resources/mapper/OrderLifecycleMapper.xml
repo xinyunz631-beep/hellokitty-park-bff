@@ -196,8 +196,8 @@
                     )
                     OR (
                         (
-                            (#{memberNo} IS NOT NULL AND #{memberNo} &lt;&gt; '')
-                            OR (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '')
+                            (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '')
+                            OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '')
                         )
                         AND (
                             context_payload -&gt;&gt; 'memberCheckout' = 'true'
@@ -207,25 +207,25 @@
                             )
                         )
                         AND (
-                            (#{memberNo} IS NOT NULL AND #{memberNo} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo})
-                            OR (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone})
+                            (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR})
+                            OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR})
                             OR (
                                 NULLIF(context_payload -&gt;&gt; 'memberNo', '') IS NULL
                                 AND NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
-                                AND #{phone} IS NOT NULL
-                                AND #{phone} &lt;&gt; ''
-                                AND contact_phone = #{phone}
+                                AND #{phone,jdbcType=VARCHAR} IS NOT NULL
+                                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                                AND contact_phone = #{phone,jdbcType=VARCHAR}
                             )
                         )
                     )
                 )
             )
             OR (
-                #{phone} IS NOT NULL
-                AND #{phone} &lt;&gt; ''
+                #{phone,jdbcType=VARCHAR} IS NOT NULL
+                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
                 AND app_id = 'LEGACY_IMPORT'
                 AND context_payload -&gt;&gt; 'legacyImported' = 'true'
-                AND contact_phone = #{phone}
+                AND contact_phone = #{phone,jdbcType=VARCHAR}
             )
         )
     </sql>
