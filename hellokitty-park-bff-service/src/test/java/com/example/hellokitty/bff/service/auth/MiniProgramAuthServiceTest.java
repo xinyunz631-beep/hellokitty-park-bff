@@ -20,16 +20,70 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MiniProgramAuthServiceTest {
+
+    @Test
+    void authorizePhoneShouldTriggerNewUserGiftWhenAuthorizedPhoneSwitchesMember() {
+        MiniProgramIdentityClient identityClient = mock(MiniProgramIdentityClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        MiniProgramAuthService service = new MiniProgramAuthService(
+                identityClient,
+                mock(JwtTokenService.class),
+                mock(AuthTokenStore.class),
+                memberClient,
+                promotionClient,
+                new MiniProgramSecurityProperties()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "hkp-session-phone-switch",
+                MiniProgramPlatform.WECHAT,
+                "hkp-openid-phone-switch",
+                "wx-hkp-app",
+                "hkp-token-phone-switch",
+                Instant.now().plusSeconds(1800)
+        );
+        CrmMemberProfileView beforeProfile = profile("MBR_HKP_PHONE_134", "13451896732");
+        CrmMemberProfileView switchedProfile = profile("MBR_HKP_PHONE_153", "15366055126");
+        Map<String, Object> newGift = Map.of("activityId", "NEW_USER_GIFT", "couponCount", 5);
+        when(memberClient.findProfile(any(CrmMemberIdentity.class))).thenReturn(ApiResponse.ok(beforeProfile));
+        when(identityClient.getPhoneNumber(
+                any(MiniProgramPlatform.class),
+                any(String.class),
+                any(MiniProgramPhoneCredential.class)
+        )).thenReturn(new MiniProgramPhoneNumber(
+                MiniProgramPlatform.WECHAT,
+                "wx-hkp-app",
+                "15366055126",
+                "15366055126",
+                "86"
+        ));
+        when(memberClient.updateProfile(any(CrmMemberProfileSaveRequest.class))).thenReturn(ApiResponse.ok(switchedProfile));
+        when(promotionClient.triggerNewUserGift(anyMap())).thenReturn(ApiResponse.ok(newGift));
+
+        MiniProgramPhoneAuthorizeResponse response = service.authorizePhone(
+                user,
+                new MiniProgramPhoneAuthorizeRequest("hkp-phone-code", null, null, null, null)
+        );
+
+        assertThat(response.registeredNow()).isTrue();
+        assertThat(response.newUserGift()).containsEntry("couponCount", 5);
+        verify(promotionClient).triggerNewUserGift(argThat(payload ->
+                "MBR_HKP_PHONE_153".equals(payload.get("memberNo"))
+                        && "register".equals(payload.get("triggerScene"))
+        ));
+    }
 
     @Test
     void authorizePhoneShouldNotTriggerNewUserGiftWhenLegacyProfileIsAutoBound() {

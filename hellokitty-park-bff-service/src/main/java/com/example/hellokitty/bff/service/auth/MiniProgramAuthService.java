@@ -185,8 +185,10 @@ public class MiniProgramAuthService {
         }
 
         CrmMemberProfileView profile = response.data();
-        boolean registeredNow = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
-        boolean legacyProfileAutoBound = registeredNow && isLegacyProfileAutoBound(beforeProfile, profile);
+        boolean phoneWasUnbound = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
+        boolean memberSwitched = isMemberProfileSwitched(beforeProfile, profile);
+        boolean registeredNow = phoneWasUnbound || memberSwitched;
+        boolean legacyProfileAutoBound = phoneWasUnbound && memberSwitched;
         Map<String, Object> newUserGift = registeredNow
                 ? (legacyProfileAutoBound ? currentNewUserGift(profile) : triggerNewUserGift(profile))
                 : currentNewUserGift(profile);
@@ -215,7 +217,7 @@ public class MiniProgramAuthService {
         return response.data();
     }
 
-    private boolean isLegacyProfileAutoBound(CrmMemberProfileView beforeProfile, CrmMemberProfileView profile) {
+    private boolean isMemberProfileSwitched(CrmMemberProfileView beforeProfile, CrmMemberProfileView profile) {
         return beforeProfile != null
                 && profile != null
                 && StringUtils.hasText(beforeProfile.memberNo())
