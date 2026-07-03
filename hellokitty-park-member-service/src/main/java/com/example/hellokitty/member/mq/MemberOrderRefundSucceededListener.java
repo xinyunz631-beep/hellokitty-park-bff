@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 订单退款成功后扣减 CRM 成长值和 K 币。
+ * 订单退款成功后扣减 CRM 成长值。
  */
 @Component
 public class MemberOrderRefundSucceededListener {

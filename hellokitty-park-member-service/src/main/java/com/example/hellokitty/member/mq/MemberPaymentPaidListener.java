@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 支付成功后推动 CRM 成长值和 K 币入账。
+ * 支付成功后推动 CRM 成长值入账。
  */
 @Component
 public class MemberPaymentPaidListener {
