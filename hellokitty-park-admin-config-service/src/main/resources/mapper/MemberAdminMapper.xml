@@ -843,19 +843,11 @@
               FROM (
                   SELECT COUNT(*)::int AS available_coupon_count
                     FROM crm_member_coupon_instance c
-                    LEFT JOIN admin_marketing_coupon_template t
-                           ON t.record_id = c.template_no
-                          AND t.deleted = FALSE
                    WHERE c.member_no = p.member_no
                      AND c.coupon_status = 'AVAILABLE'
                      AND c.deleted = FALSE
-                     AND (
-                         CASE
-                             WHEN COALESCE(t.validity_type, 'FIXED') = 'AFTER_CLAIM'
-                             THEN COALESCE(c.expired_at, t.valid_end_at)
-                             ELSE LEAST(COALESCE(c.expired_at, t.valid_end_at), t.valid_end_at)
-                         END
-                     ) &gt;= CURRENT_TIMESTAMP
+                     AND (COALESCE(c.expired_at, c.valid_end_at) IS NULL
+                          OR COALESCE(c.expired_at, c.valid_end_at) &gt;= CURRENT_TIMESTAMP)
                  ) ci,
                  (
                   SELECT COUNT(*)::int AS available_coupon_count
