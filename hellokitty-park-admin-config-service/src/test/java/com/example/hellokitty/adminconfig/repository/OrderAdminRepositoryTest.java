@@ -97,6 +97,33 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void orderMapsMemberProfilePhoneSeparatelyFromContactPhone() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null,
+                "MBR-001",
+                "张信云",
+                "15366055126",
+                "张信云",
+                "13451896732"
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> response = repository.order("ORD-1");
+
+        assertThat(response.get("memberNo")).isEqualTo("MBR-001");
+        assertThat(response.get("memberName")).isEqualTo("张信云");
+        assertThat(response.get("memberPhone")).isEqualTo("153****5126");
+        assertThat(response.get("contactName")).isEqualTo("张信云");
+        assertThat(response.get("contactPhone")).isEqualTo("134****6732");
+    }
+
+    @Test
     void ordersAppliesMinuteRangeToMapper() {
         when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(0L);
         when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0))).thenReturn(List.of());
@@ -767,8 +794,66 @@ class OrderAdminRepositoryTest {
                 null,
                 "[]",
                 "{}",
+                null,
+                null,
+                null,
                 "张三",
                 "13800138000",
+                "退款中",
+                now.minusDays(1),
+                now,
+                now.minusHours(23),
+                null
+        );
+    }
+
+    private OrderRow orderRow(
+            String orderStatus,
+            String frontendOrderStatus,
+            String paymentStatus,
+            String refundStatus,
+            long refundAmountCent,
+            String refundNo,
+            String payRefundNo,
+            String memberNo,
+            String memberName,
+            String memberPhone,
+            String contactName,
+            String contactPhone
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        return new OrderRow(
+                "1",
+                "ORD-1",
+                "member-openid-001",
+                "MALL",
+                "mall",
+                orderStatus,
+                frontendOrderStatus,
+                paymentStatus,
+                "shipping",
+                "WECHAT",
+                "PAY-1",
+                refundStatus,
+                refundAmountCent,
+                refundNo,
+                payRefundNo,
+                "WECHAT",
+                "miniProgram",
+                12000L,
+                0L,
+                2000L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                "{}",
+                memberNo,
+                memberName,
+                memberPhone,
+                contactName,
+                contactPhone,
                 "退款中",
                 now.minusDays(1),
                 now,

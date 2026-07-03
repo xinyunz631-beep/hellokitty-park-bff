@@ -1561,9 +1561,9 @@ public class OrderAdminRepository {
         view.put("paymentStatus", row.paymentStatus());
         view.put("fulfillmentStatus", row.fulfillmentStatus());
         view.put("channel", row.frontendChannel());
-        view.put("memberNo", memberNo(row.userId()));
-        view.put("memberName", firstText(row.contactName(), memberNo(row.userId())));
-        view.put("memberPhone", maskPhone(row.contactPhone()));
+        view.put("memberNo", memberNo(row));
+        view.put("memberName", firstText(row.memberName(), row.contactName(), memberNo(row)));
+        view.put("memberPhone", maskPhone(firstText(row.memberPhone(), row.contactPhone())));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
         view.put("productSummary", productSummary);
@@ -1656,9 +1656,9 @@ public class OrderAdminRepository {
         view.put("paymentStatus", row.paymentStatus());
         view.put("fulfillmentStatus", row.fulfillmentStatus());
         view.put("channel", row.frontendChannel());
-        view.put("memberNo", memberNo(row.userId()));
-        view.put("memberName", firstText(row.contactName(), memberNo(row.userId())));
-        view.put("memberPhone", maskPhone(row.contactPhone()));
+        view.put("memberNo", memberNo(row));
+        view.put("memberName", firstText(row.memberName(), row.contactName(), memberNo(row)));
+        view.put("memberPhone", maskPhone(firstText(row.memberPhone(), row.contactPhone())));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
         view.put("amount", amount);
@@ -2522,8 +2522,8 @@ public class OrderAdminRepository {
     }
 
     private String memberText(OrderRow order) {
-        String name = maskName(firstText(order.contactName(), memberNo(order.userId()), "会员"));
-        String phone = maskPhone(order.contactPhone());
+        String name = maskName(firstText(order.memberName(), order.contactName(), memberNo(order), "会员"));
+        String phone = maskPhone(firstText(order.memberPhone(), order.contactPhone()));
         return limitText(StringUtils.hasText(phone) ? name + " / " + phone : name, 160);
     }
 
@@ -2649,6 +2649,10 @@ public class OrderAdminRepository {
             return "";
         }
         return userId.trim();
+    }
+
+    private String memberNo(OrderRow row) {
+        return firstText(row.memberNo(), memberNo(row.userId()));
     }
 
     private String maskPhone(String value) {

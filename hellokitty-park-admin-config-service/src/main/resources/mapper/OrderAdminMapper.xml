@@ -32,6 +32,9 @@
             <arg column="promotion_snapshot_no" javaType="java.lang.String"/>
             <arg column="selected_coupon_nos" javaType="java.lang.String"/>
             <arg column="context_payload" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
             <arg column="contact_name" javaType="java.lang.String"/>
             <arg column="contact_phone" javaType="java.lang.String"/>
             <arg column="remark" javaType="java.lang.String"/>
@@ -436,6 +439,9 @@
         o.promotion_snapshot_no,
         COALESCE(o.selected_coupon_nos, '[]'::jsonb)::text AS selected_coupon_nos,
         COALESCE(o.context_payload, '{}'::jsonb)::text AS context_payload,
+        member_profile.member_no AS member_no,
+        member_profile.nick_name AS member_name,
+        member_profile.phone AS member_phone,
         o.contact_name,
         o.contact_phone,
         o.remark,
@@ -509,6 +515,46 @@
         SELECT <include refid="OrderDerivedColumns"/>
           FROM park_order o
           LEFT JOIN LATERAL (
+              SELECT p.member_no, p.nick_name, p.phone
+                FROM crm_member_profile p
+               WHERE p.deleted = FALSE
+                 AND (
+                     p.member_no = o.user_id
+                     OR p.member_no = o.external_user_id
+                     OR (
+                         p.external_user_id IS NOT NULL
+                         AND p.external_user_id &lt;&gt; ''
+                         AND p.external_user_id = o.user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                     OR (
+                         p.external_user_id IS NOT NULL
+                         AND p.external_user_id &lt;&gt; ''
+                         AND p.external_user_id = o.external_user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                 )
+               ORDER BY CASE
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.external_user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 0
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 1
+                            WHEN p.member_no = o.user_id THEN 2
+                            ELSE 3
+                        END,
+                        p.updated_at DESC,
+                        p.id DESC
+               LIMIT 1
+          ) member_profile ON TRUE
+          LEFT JOIN LATERAL (
               SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
                      (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,
                      (ARRAY_AGG(r.pay_refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS pay_refund_no
@@ -523,6 +569,46 @@
     <select id="findOrderByIdentity" resultMap="OrderRowMap">
         SELECT <include refid="OrderDerivedColumns"/>
           FROM park_order o
+          LEFT JOIN LATERAL (
+              SELECT p.member_no, p.nick_name, p.phone
+                FROM crm_member_profile p
+               WHERE p.deleted = FALSE
+                 AND (
+                     p.member_no = o.user_id
+                     OR p.member_no = o.external_user_id
+                     OR (
+                         p.external_user_id IS NOT NULL
+                         AND p.external_user_id &lt;&gt; ''
+                         AND p.external_user_id = o.user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                     OR (
+                         p.external_user_id IS NOT NULL
+                         AND p.external_user_id &lt;&gt; ''
+                         AND p.external_user_id = o.external_user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                 )
+               ORDER BY CASE
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.external_user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 0
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 1
+                            WHEN p.member_no = o.user_id THEN 2
+                            ELSE 3
+                        END,
+                        p.updated_at DESC,
+                        p.id DESC
+               LIMIT 1
+          ) member_profile ON TRUE
           LEFT JOIN LATERAL (
               SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
                      (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,

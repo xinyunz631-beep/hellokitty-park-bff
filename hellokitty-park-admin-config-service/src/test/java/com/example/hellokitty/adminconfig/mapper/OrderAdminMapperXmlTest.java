@@ -27,4 +27,20 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("check_in_date::date &lt;= #{checkOutDate}::date");
         }
     }
+
+    @Test
+    void orderDetailShouldReadMemberSnapshotFromMemberProfile() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("member_profile.member_no AS member_no");
+            assertThat(xml).contains("member_profile.nick_name AS member_name");
+            assertThat(xml).contains("member_profile.phone AS member_phone");
+            assertThat(xml).contains("FROM crm_member_profile p");
+            assertThat(xml).contains("p.platform = o.platform");
+            assertThat(xml).contains("p.app_id = o.app_id");
+            assertThat(xml).contains(") member_profile ON TRUE");
+        }
+    }
 }
