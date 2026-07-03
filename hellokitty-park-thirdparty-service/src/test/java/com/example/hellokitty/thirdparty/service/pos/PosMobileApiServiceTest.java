@@ -59,7 +59,11 @@ class PosMobileApiServiceTest {
         when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
                 .thenReturn(ApiResponse.ok(member()));
         when(memberClient.kcoinBalance(any()))
-                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 100L)));
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "availablePoints", 999L,
+                        "availableCardCoinCent", 10000L,
+                        "availableActivityCoinCent", 500L
+                )));
         PosPromotionClient promotionClient = mock(PosPromotionClient.class);
         when(promotionClient.quote(any()))
                 .thenReturn(ApiResponse.ok(quote()));
@@ -72,6 +76,7 @@ class PosMobileApiServiceTest {
         assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("60.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("40.00");
         assertThat((BigDecimal) response.get("availCardCoin")).isEqualByComparingTo("100.00");
+        assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("5.00");
         assertThat((BigDecimal) response.get("canUseKCoin")).isEqualByComparingTo("40.00");
         assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("0.00");
         assertThat(response.get("paymentMethodList")).asList().hasSize(3);
@@ -92,7 +97,7 @@ class PosMobileApiServiceTest {
         when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
                 .thenReturn(ApiResponse.ok(member()));
         when(memberClient.kcoinBalance(any()))
-                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 100L)));
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 10000L)));
         PosPromotionClient promotionClient = mock(PosPromotionClient.class);
         when(promotionClient.quote(any()))
                 .thenReturn(ApiResponse.ok(quote()));
@@ -109,6 +114,36 @@ class PosMobileApiServiceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
         assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("CARDCOIN_PAY");
+    }
+
+    @Test
+    void tryCalcOrderShouldApplySelectedActivityCoinAmount() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "availableCardCoinCent", 0L,
+                        "availableActivityCoinCent", 2000L
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(quote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("actCoin", "15.00");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("25.00");
+        assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("20.00");
+        assertThat((BigDecimal) response.get("yetActCoin")).isEqualByComparingTo("15.00");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
+        assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("ACTCOIN_PAY");
     }
 
     @Test
@@ -153,7 +188,7 @@ class PosMobileApiServiceTest {
         when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
                 .thenReturn(ApiResponse.ok(member()));
         when(memberClient.kcoinBalance(any()))
-                .thenReturn(ApiResponse.ok(Map.of("availablePoints", 0L)));
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
         PosPromotionClient promotionClient = mock(PosPromotionClient.class);
         when(promotionClient.quote(any()))
                 .thenReturn(ApiResponse.ok(diningCouponQuote()));

@@ -16,11 +16,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.sql.ResultSet;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +70,62 @@ class CrmMemberRepositoryTest {
                 any(RowMapper.class),
                 eq("ITEM_EXCHANGE_1")
         );
+    }
+
+    @Test
+    void kcoinBalanceShouldReadCardCoinAndActivityCentColumns() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+        CrmMemberProfileView profile = profile("MBR_1", "wx-app", "openid-1", null);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.platform = ?") && sql.contains("p.external_user_id = ?")),
+                any(RowMapper.class),
+                eq("WECHAT"),
+                eq("wx-app"),
+                eq("openid-1")
+        )).thenReturn(profile);
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(level("L1", "初级会员", 1, 0, "")));
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null
+                        && sql.contains("card_coin_balance_cent")
+                        && sql.contains("activity_balance_cent")
+                        && !sql.contains("points_balance")),
+                any(RowMapper.class),
+                eq("MBR_1")
+        )).thenAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            RowMapper<Object> mapper = invocation.getArgument(1);
+            ResultSet resultSet = mock(ResultSet.class);
+            when(resultSet.getLong("card_coin_balance_cent")).thenReturn(127123L);
+            when(resultSet.getLong("activity_coin_balance_cent")).thenReturn(484364590L);
+            when(resultSet.getLong("frozen_balance_cent")).thenReturn(594910L);
+            when(resultSet.getObject("updated_at", OffsetDateTime.class))
+                    .thenReturn(OffsetDateTime.parse("2026-07-03T14:15:08+08:00"));
+            return mapper.mapRow(resultSet, 0);
+        });
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        Map<String, Object> balance = repository.kcoinBalance(new CrmMemberIdentity("WECHAT", "wx-app", "openid-1"));
+
+        assertThat(balance)
+                .containsEntry("cardCoinBalanceCent", 127123L)
+                .containsEntry("availableCardCoinCent", 127123L)
+                .containsEntry("activityCoinBalanceCent", 484364590L)
+                .containsEntry("availableActivityCoinCent", 484364590L)
+                .containsEntry("frozenActivityCoinCent", 594910L);
+        assertThat((BigDecimal) balance.get("availablePoints")).isEqualByComparingTo("1271.23");
     }
 
     @Test

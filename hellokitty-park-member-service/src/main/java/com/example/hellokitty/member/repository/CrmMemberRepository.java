@@ -35,6 +35,8 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -742,11 +744,20 @@ public class CrmMemberRepository {
     public Map<String, Object> kcoinBalance(CrmMemberIdentity identity) {
         CrmMemberProfileView profile = findOrCreateProfile(identity);
         KcoinBalanceRow balance = loadKcoinBalanceForUpdate(profile.memberNo(), false);
+        long availableCardCoinCent = Math.max(0L, balance.cardCoinBalanceCent());
+        long activityCoinBalanceCent = Math.max(0L, balance.activityCoinBalanceCent());
+        long frozenActivityCoinCent = Math.max(0L, balance.frozenBalanceCent());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("memberNo", profile.memberNo());
-        view.put("pointsBalance", balance.pointsBalance());
-        view.put("availablePoints", Math.max(0L, balance.pointsBalance() - balance.frozenPoints()));
-        view.put("frozenPoints", balance.frozenPoints());
+        view.put("pointsBalance", yuanAmount(availableCardCoinCent));
+        view.put("availablePoints", yuanAmount(availableCardCoinCent));
+        view.put("frozenPoints", BigDecimal.ZERO);
+        view.put("cardCoinBalanceCent", balance.cardCoinBalanceCent());
+        view.put("availableCardCoinCent", availableCardCoinCent);
+        view.put("activityCoinBalanceCent", activityCoinBalanceCent);
+        view.put("availableActivityCoinCent", activityCoinBalanceCent);
+        view.put("frozenActivityCoinCent", frozenActivityCoinCent);
+        view.put("totalCoinBalanceCent", availableCardCoinCent + activityCoinBalanceCent + frozenActivityCoinCent);
         view.put("updatedAt", balance.updatedAt());
         return view;
     }
@@ -835,9 +846,10 @@ public class CrmMemberRepository {
                 extraPayload.get("exchangeCouponQuantity")
         ), 1));
         long pointsCost = Math.max(0L, item.pointsCost()) * quantity;
+        long kcoinCostCent = pointsCost * 100L;
         KcoinBalanceRow balance = loadKcoinBalanceForUpdate(memberNo, true);
-        long beforeBalance = balance.pointsBalance();
-        if (beforeBalance < pointsCost) {
+        long beforeBalanceCent = balance.cardCoinBalanceCent();
+        if (beforeBalanceCent < kcoinCostCent) {
             throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
         }
         if (item.stockAvailable() != null && item.stockAvailable() < quantity) {
@@ -849,16 +861,18 @@ public class CrmMemberRepository {
         int updatedBalance = jdbcTemplate.update(
                 """
                         UPDATE crm_member_profile
-                           SET points_balance = COALESCE(points_balance, 0) - ?,
+                           SET card_coin_balance_cent = COALESCE(card_coin_balance_cent, 0) - ?,
+                               card_balance_cent = GREATEST(COALESCE(card_balance_cent, 0) - ?, 0),
                                updated_at = CURRENT_TIMESTAMP,
                                version = version + 1
                          WHERE member_no = ?
                            AND deleted = FALSE
-                           AND COALESCE(points_balance, 0) >= ?
+                           AND COALESCE(card_coin_balance_cent, 0) >= ?
                         """,
-                pointsCost,
+                kcoinCostCent,
+                kcoinCostCent,
                 memberNo,
-                pointsCost
+                kcoinCostCent
         );
         if (updatedBalance <= 0) {
             throw new BizException("POINTS_BALANCE_NOT_ENOUGH", "K 币余额不足");
@@ -885,7 +899,7 @@ public class CrmMemberRepository {
             }
         }
 
-        long afterBalance = beforeBalance - pointsCost;
+        long afterBalanceCent = beforeBalanceCent - kcoinCostCent;
         String sceneType = promotionSceneTypeForWrite(firstText(
                 stringValue(payload.get("sceneType")),
                 stringValue(payload.get("businessType")),
@@ -927,7 +941,7 @@ public class CrmMemberRepository {
                 bizNo,
                 "K 币兑换-" + item.itemName(),
                 -pointsCost,
-                afterBalance,
+                afterBalanceCent / 100L,
                 itemNo
         );
         jdbcTemplate.update(
@@ -941,7 +955,7 @@ public class CrmMemberRepository {
                 couponNos.size()
         );
         evictProfile(identity);
-        return kcoinExchangeResponse(exchangeNo, itemNo, quantity, couponNos, pointsCost, beforeBalance, afterBalance);
+        return kcoinExchangeResponse(exchangeNo, itemNo, quantity, couponNos, pointsCost, kcoinCostCent, beforeBalanceCent, afterBalanceCent);
     }
 
     private Optional<CrmMemberProfileView> loadProfile(String platform, String appId, String externalUserId) {
@@ -1436,8 +1450,9 @@ public class CrmMemberRepository {
 
     private KcoinBalanceRow loadKcoinBalanceForUpdate(String memberNo, boolean forUpdate) {
         String sql = """
-                SELECT COALESCE(points_balance, 0) AS points_balance,
-                       COALESCE(pending_points, 0) AS frozen_points,
+                SELECT COALESCE(card_coin_balance_cent, 0) AS card_coin_balance_cent,
+                       COALESCE(activity_balance_cent, gift_balance_cent, 0) AS activity_coin_balance_cent,
+                       COALESCE(frozen_balance_cent, 0) AS frozen_balance_cent,
                        updated_at
                   FROM crm_member_profile
                  WHERE member_no = ?
@@ -1446,8 +1461,9 @@ public class CrmMemberRepository {
         return jdbcTemplate.queryForObject(
                 sql,
                 (rs, rowNum) -> new KcoinBalanceRow(
-                        rs.getLong("points_balance"),
-                        rs.getLong("frozen_points"),
+                        rs.getLong("card_coin_balance_cent"),
+                        rs.getLong("activity_coin_balance_cent"),
+                        rs.getLong("frozen_balance_cent"),
                         rs.getObject("updated_at", OffsetDateTime.class)
                 ),
                 memberNo
@@ -1512,6 +1528,8 @@ public class CrmMemberRepository {
             if (ledger == null) {
                 return Optional.empty();
             }
+            long kcoinCostCent = ledger.pointsCost() * 100L;
+            long afterBalanceCent = ledger.afterBalance() * 100L;
             List<String> couponNos = jdbcTemplate.queryForList(
                     """
                             SELECT coupon_instance_no
@@ -1531,8 +1549,9 @@ public class CrmMemberRepository {
                     0,
                     couponNos,
                     ledger.pointsCost(),
-                    ledger.afterBalance() + ledger.pointsCost(),
-                    ledger.afterBalance()
+                    kcoinCostCent,
+                    afterBalanceCent + kcoinCostCent,
+                    afterBalanceCent
             );
             response.put("idempotent", true);
             return Optional.of(response);
@@ -1658,8 +1677,9 @@ public class CrmMemberRepository {
             int quantity,
             List<String> couponNos,
             long pointsCost,
-            long beforeBalance,
-            long afterBalance
+            long kcoinCostCent,
+            long beforeBalanceCent,
+            long afterBalanceCent
     ) {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("exchangeNo", exchangeNo);
@@ -1668,10 +1688,17 @@ public class CrmMemberRepository {
         response.put("couponNos", couponNos);
         response.put("packageNos", List.of());
         response.put("pointsCost", pointsCost);
-        response.put("beforeBalance", beforeBalance);
-        response.put("afterBalance", afterBalance);
-        response.put("pointsBalance", afterBalance);
+        response.put("kcoinCostCent", kcoinCostCent);
+        response.put("beforeBalance", yuanAmount(beforeBalanceCent));
+        response.put("afterBalance", yuanAmount(afterBalanceCent));
+        response.put("pointsBalance", yuanAmount(afterBalanceCent));
+        response.put("beforeCardCoinBalanceCent", beforeBalanceCent);
+        response.put("afterCardCoinBalanceCent", afterBalanceCent);
         return response;
+    }
+
+    private BigDecimal yuanAmount(long cent) {
+        return BigDecimal.valueOf(Math.max(0L, cent), 2).setScale(2, RoundingMode.HALF_UP);
     }
 
     private CrmMemberIdentity identityFrom(Object value) {
@@ -1958,7 +1985,12 @@ public class CrmMemberRepository {
     ) {
     }
 
-    private record KcoinBalanceRow(long pointsBalance, long frozenPoints, OffsetDateTime updatedAt) {
+    private record KcoinBalanceRow(
+            long cardCoinBalanceCent,
+            long activityCoinBalanceCent,
+            long frozenBalanceCent,
+            OffsetDateTime updatedAt
+    ) {
     }
 
     private record KcoinItemRow(

@@ -353,7 +353,9 @@ public class PosMobileApiService {
         long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));
         long discountAmountCent = longValue(quote.get("discountAmountCent"), 0L);
         long payableAmountCent = longValue(quote.get("payableAmountCent"), Math.max(0, productAmountCent - discountAmountCent));
-        long availableCardCoinCent = availableKcoinCent(member);
+        Map<String, Object> balance = kcoinBalance(member);
+        long availableCardCoinCent = availableCardCoinCent(balance);
+        long availableActCoinCent = availableActivityCoinCent(balance);
         long usableCardCoinCent = Math.min(Math.max(0L, payableAmountCent), availableCardCoinCent);
         long usedCardCoinCent = Math.min(
                 requestedAmountCent(form, "cardCoin", "yetCardCoin", "KCoinOffsetAmount", "useCardCoin"),
@@ -361,13 +363,13 @@ public class PosMobileApiService {
         );
         long usedActCoinCent = Math.min(
                 requestedAmountCent(form, "actCoin", "yetActCoin", "useActCoin"),
-                Math.max(0L, payableAmountCent - usedCardCoinCent)
+                Math.min(availableActCoinCent, Math.max(0L, payableAmountCent - usedCardCoinCent))
         );
         long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
         response.put("cors.isCorsRequest", false);
         response.put("favorable", yuan(discountAmountCent));
         response.put("checkOutPaymentId", paymentMethodId(usedActCoinCent, usedCardCoinCent));
-        response.put("availActCoin", BigDecimal.ZERO);
+        response.put("availActCoin", yuan(availableActCoinCent));
         response.put("availCardCoin", yuan(availableCardCoinCent));
         response.put("yetActCoin", yuan(usedActCoinCent));
         response.put("yetCardCoin", yuan(usedCardCoinCent));
@@ -594,13 +596,24 @@ public class PosMobileApiService {
         return "EXT_OFFLINE";
     }
 
-    private long availableKcoinCent(CrmMemberCodeResolveView member) {
-        Map<String, Object> balance = kcoinBalance(member);
-        long availablePoints = Math.max(0L, longValue(
-                balance.get("availablePoints"),
-                longValue(balance.get("pointsBalance"), 0L)
-        ));
-        return availablePoints * 100L;
+    private long availableCardCoinCent(Map<String, Object> balance) {
+        if (balance == null || balance.isEmpty()) {
+            return 0L;
+        }
+        if (balance.containsKey("availableCardCoinCent")) {
+            return Math.max(0L, longValue(balance.get("availableCardCoinCent"), 0L));
+        }
+        Object availablePoints = balance.containsKey("availablePoints")
+                ? balance.get("availablePoints")
+                : balance.get("pointsBalance");
+        return Math.max(0L, amountCentOrZero(availablePoints));
+    }
+
+    private long availableActivityCoinCent(Map<String, Object> balance) {
+        if (balance == null || balance.isEmpty()) {
+            return 0L;
+        }
+        return Math.max(0L, longValue(balance.get("availableActivityCoinCent"), 0L));
     }
 
     private Map<String, Object> kcoinBalance(CrmMemberCodeResolveView member) {
