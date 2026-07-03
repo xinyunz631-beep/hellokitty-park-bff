@@ -48,4 +48,17 @@ class PromotionMemberCouponMapperXmlTest {
                 .contains("AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')")
                 .contains("AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')");
     }
+
+    @Test
+    void memberCouponQueriesShouldFenceCrmAssetsToCurrentOpenIdMember() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/PromotionMemberCouponMapper.xml"
+        ));
+
+        assertThat(mapperXml)
+                .contains("<sql id=\"currentMemberNoByUserId\">")
+                .contains("p_current.external_user_id = #{userId}")
+                .contains("AND c.member_no = (")
+                .contains("<include refid=\"currentMemberNoByUserId\"/>");
+    }
 }

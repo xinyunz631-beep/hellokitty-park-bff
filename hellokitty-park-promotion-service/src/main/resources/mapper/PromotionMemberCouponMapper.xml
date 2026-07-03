@@ -108,6 +108,22 @@
         <result column="operated_at" property="operatedAt"/>
     </resultMap>
 
+    <sql id="currentMemberNoByUserId">
+        SELECT p_current.member_no
+          FROM crm_member_profile p_current
+         WHERE p_current.deleted = FALSE
+           AND p_current.status = 'ENABLED'
+           AND p_current.external_user_id = #{userId}
+         ORDER BY p_current.updated_at DESC, p_current.id DESC
+         LIMIT 1
+    </sql>
+
+    <sql id="currentMemberCouponOwnerFilter">
+        AND c.member_no = (
+            <include refid="currentMemberNoByUserId"/>
+        )
+    </sql>
+
     <select id="selectAvailableCoupons" resultMap="PromotionCouponRecordMap">
         SELECT
             mc.coupon_no,
@@ -135,6 +151,7 @@
                ON c.coupon_instance_no = mc.coupon_no
               AND c.deleted = FALSE
         WHERE mc.user_id = #{userId}
+          <include refid="currentMemberCouponOwnerFilter"/>
           AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
           AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
           AND mc.coupon_status = 'AVAILABLE'
@@ -235,6 +252,7 @@
         WHERE mc.coupon_no IS NULL
           AND c.deleted = FALSE
           AND p.external_user_id = #{userId}
+          <include refid="currentMemberCouponOwnerFilter"/>
         <if test="sceneType != null and sceneType != ''">
           AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
           AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')
@@ -246,6 +264,7 @@
         SELECT p.member_no
           FROM crm_member_profile p
          WHERE p.deleted = FALSE
+           AND p.status = 'ENABLED'
            AND p.external_user_id = #{userId}
          ORDER BY p.updated_at DESC, p.id DESC
          LIMIT 1
@@ -316,6 +335,7 @@
                    ON c.coupon_instance_no = mc.coupon_no
                   AND c.deleted = FALSE
             WHERE mc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
             <if test="sceneType != null and sceneType != ''">
               AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
               AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
@@ -394,6 +414,7 @@
                   AND c.deleted = FALSE
             WHERE mc.user_id = #{userId}
               AND mc.coupon_no = #{couponNo}
+              <include refid="currentMemberCouponOwnerFilter"/>
         ) asset
     </select>
 
@@ -424,10 +445,14 @@
             COALESCE(uc.claimed_count, 0) AS claimed_count
         FROM promotion_coupon_template ct
         LEFT JOIN (
-            SELECT template_no, COUNT(*) AS claimed_count
-            FROM promotion_member_coupon
-            WHERE user_id = #{userId}
-            GROUP BY template_no
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
         ) uc ON uc.template_no = ct.template_no
         WHERE ct.status = 'ENABLED'
           AND ct.deleted = FALSE
@@ -465,10 +490,14 @@
             COALESCE(uc.claimed_count, 0) AS claimed_count
         FROM promotion_coupon_template ct
         LEFT JOIN (
-            SELECT template_no, COUNT(*) AS claimed_count
-            FROM promotion_member_coupon
-            WHERE user_id = #{userId}
-            GROUP BY template_no
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
         ) uc ON uc.template_no = ct.template_no
         WHERE ct.template_no = #{templateNo}
           AND ct.status = 'ENABLED'
@@ -505,10 +534,14 @@
         FROM promotion_coupon_exchange_code ec
         INNER JOIN promotion_coupon_template ct ON ct.template_no = ec.template_no
         LEFT JOIN (
-            SELECT template_no, COUNT(*) AS claimed_count
-            FROM promotion_member_coupon
-            WHERE user_id = #{userId}
-            GROUP BY template_no
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
         ) uc ON uc.template_no = ct.template_no
         WHERE ec.exchange_code = #{exchangeCode}
           AND ec.code_status = 'AVAILABLE'
