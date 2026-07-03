@@ -163,15 +163,20 @@ public class PromotionService {
         List<String> targetIds = quoteTargetIds(request);
         log.info("promotion.quote.resolve sceneType={} userId={} orderAmountCent={} businessDate={} targetIds={} selectedCouponNos={}",
                 request.sceneType(), request.userId(), itemAmount(request), bizDate, targetIds, request.selectedCouponNos());
-        List<MemberCoupon> availableCoupons = availableCoupons(
-                request.userId(),
-                request.sceneType(),
-                itemAmount(request),
-                bizTime,
-                holidayMode,
-                targetIds
-        );
-        List<PromotionCandidate> couponCandidates = toCouponCandidates(request, availableCoupons);
+        boolean memberCheckout = memberCheckout(request);
+        List<MemberCoupon> availableCoupons = memberCheckout
+                ? availableCoupons(
+                        request.userId(),
+                        request.sceneType(),
+                        itemAmount(request),
+                        bizTime,
+                        holidayMode,
+                        targetIds
+                )
+                : List.of();
+        List<PromotionCandidate> couponCandidates = memberCheckout
+                ? toCouponCandidates(request, availableCoupons)
+                : List.of();
 
         List<PromotionCandidate> candidates = new ArrayList<>(automaticCandidates);
         candidates.addAll(couponCandidates);
@@ -1502,6 +1507,14 @@ public class PromotionService {
                         List.of()
                 ))
                 .toList();
+    }
+
+    private boolean memberCheckout(PromotionQuoteRequest request) {
+        if (request.context() == null) {
+            return true;
+        }
+        String value = request.context().get("memberCheckout");
+        return value == null || !"false".equalsIgnoreCase(value.trim());
     }
 
     private List<PromotionCouponView> toCouponViews(

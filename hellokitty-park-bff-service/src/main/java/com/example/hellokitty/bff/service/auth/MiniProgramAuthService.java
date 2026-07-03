@@ -119,12 +119,21 @@ public class MiniProgramAuthService {
         tokenStore.deleteAccessTokenSession(user.tokenId());
         tokenStore.deleteSignSecret(user.tokenId());
         tokenStore.blacklist(user.tokenId(), Duration.between(Instant.now(), user.expiresAt()));
+        tokenStore.markMemberLoggedOut(
+                user.platform().name(),
+                user.appId(),
+                user.externalUserId(),
+                properties.getJwt().getRefreshTokenTtl()
+        );
     }
 
     /**
      * 查询当前 token 是否已经关联到带手机号的会员资料。
      */
     public MiniProgramMemberStatusResponse memberStatus(AuthenticatedUser user) {
+        if (isMemberLoggedOut(user)) {
+            return new MiniProgramMemberStatusResponse(false, null, null);
+        }
         CrmMemberProfileView profile = queryProfile(user);
         if (profile == null || !StringUtils.hasText(profile.phone())) {
             return new MiniProgramMemberStatusResponse(false, null, null);
@@ -185,6 +194,7 @@ public class MiniProgramAuthService {
         }
 
         CrmMemberProfileView profile = response.data();
+        tokenStore.clearMemberLoggedOut(user.platform().name(), user.appId(), user.externalUserId());
         boolean phoneWasUnbound = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
         boolean memberSwitched = isMemberProfileSwitched(beforeProfile, profile);
         boolean registeredNow = phoneWasUnbound || memberSwitched;
@@ -226,6 +236,9 @@ public class MiniProgramAuthService {
     }
 
     public Map<String, Object> currentNewUserGift(AuthenticatedUser user) {
+        if (isMemberLoggedOut(user)) {
+            return null;
+        }
         CrmMemberProfileView profile = queryProfile(user);
         if (profile == null || !StringUtils.hasText(profile.phone())) {
             return null;
@@ -246,6 +259,13 @@ public class MiniProgramAuthService {
             );
         }
         return response.data();
+    }
+
+    public boolean isMemberLoggedOut(AuthenticatedUser user) {
+        if (user == null) {
+            return false;
+        }
+        return tokenStore.isMemberLoggedOut(user.platform().name(), user.appId(), user.externalUserId());
     }
 
     private AuthTokenResponse issueTokenPair(RefreshTokenSession session) {
@@ -325,6 +345,9 @@ public class MiniProgramAuthService {
     }
 
     private CrmMemberProfileView requireBoundProfile(AuthenticatedUser user) {
+        if (isMemberLoggedOut(user)) {
+            throw new BizException("BFF_MEMBER_LOGGED_OUT", "当前用户已退出会员，请重新授权手机号后继续");
+        }
         CrmMemberProfileView profile = queryProfile(user);
         if (profile == null || !StringUtils.hasText(profile.phone()) || !StringUtils.hasText(profile.memberNo())) {
             throw new BizException("BFF_NEW_USER_GIFT_MEMBER_REQUIRED", "当前登录态还未绑定会员手机号");

@@ -2,6 +2,7 @@ package com.example.hellokitty.bff.controller.promotion;
 
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import feign.FeignException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,10 +48,16 @@ public class BffPromotionController {
     );
 
     private final PromotionClient promotionClient;
+    private final MiniProgramAuthService miniProgramAuthService;
     private final ObjectMapper objectMapper;
 
-    public BffPromotionController(PromotionClient promotionClient, ObjectMapper objectMapper) {
+    public BffPromotionController(
+            PromotionClient promotionClient,
+            MiniProgramAuthService miniProgramAuthService,
+            ObjectMapper objectMapper
+    ) {
         this.promotionClient = promotionClient;
+        this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
 
@@ -123,6 +130,9 @@ public class BffPromotionController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody Map<String, Object> request
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return memberLoggedOutFailure();
+        }
         Map<String, Object> payload = withCurrentUser(request, user);
         if (StringUtils.hasText(text(payload.get("activityId"))) && !StringUtils.hasText(text(payload.get("templateNo")))) {
             return hideCurrentUser(claimActivityCoupons(payload));
@@ -144,6 +154,9 @@ public class BffPromotionController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestBody Map<String, Object> request
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return memberLoggedOutFailure();
+        }
         Map<String, Object> payload = withCurrentUser(request, user);
         log.info("bff.promotion.coupons.exchange");
         return hideCurrentUser(promotionResponse(
@@ -187,6 +200,9 @@ public class BffPromotionController {
             @RequestParam(required = false) String checkInDate,
             @RequestParam(required = false) String checkOutDate
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.ok(emptyAvailableCoupons(sceneType));
+        }
         log.info("bff.promotion.coupons.available sceneType={} orderAmountCent={} itemIds={} skuIds={} visitDate={} checkInDate={} checkOutDate={}",
                 sceneType, orderAmountCent, itemIds, skuIds, visitDate, checkInDate, checkOutDate);
         return hideCurrentUser(promotionClient.availableCoupons(
@@ -205,7 +221,34 @@ public class BffPromotionController {
         Map<String, Object> payload = request == null ? new LinkedHashMap<>() : new LinkedHashMap<>(request);
         FRONTEND_IDENTITY_FIELDS.forEach(payload::remove);
         payload.put("userId", user.externalUserId());
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            stripMemberBenefits(payload);
+        }
         return payload;
+    }
+
+    private void stripMemberBenefits(Map<String, Object> payload) {
+        payload.remove("memberLevel");
+        payload.remove("selectedCouponNos");
+        payload.remove("selectedCoupons");
+        payload.remove("couponNo");
+        payload.remove("couponNos");
+        Map<String, Object> context = new LinkedHashMap<>(objectMap(payload.get("context")));
+        context.put("memberCheckout", "false");
+        context.put("memberIdentitySource", "MEMBER_LOGGED_OUT");
+        payload.put("context", context);
+    }
+
+    private ApiResponse<Map<String, Object>> memberLoggedOutFailure() {
+        return ApiResponse.failure("BFF_MEMBER_LOGGED_OUT", "当前用户已退出会员，请重新授权手机号后继续");
+    }
+
+    private Map<String, Object> emptyAvailableCoupons(String sceneType) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sceneType", sceneType);
+        data.put("coupons", List.of());
+        data.put("list", List.of());
+        return data;
     }
 
     private ApiResponse<Map<String, Object>> claimActivityCoupons(Map<String, Object> payload) {

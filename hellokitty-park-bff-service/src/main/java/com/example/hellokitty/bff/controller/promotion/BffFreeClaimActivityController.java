@@ -2,6 +2,7 @@ package com.example.hellokitty.bff.controller.promotion;
 
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import feign.FeignException;
@@ -53,10 +54,17 @@ public class BffFreeClaimActivityController {
 
     private final PromotionClient promotionClient;
 
+    private final MiniProgramAuthService miniProgramAuthService;
+
     private final ObjectMapper objectMapper;
 
-    public BffFreeClaimActivityController(PromotionClient promotionClient, ObjectMapper objectMapper) {
+    public BffFreeClaimActivityController(
+            PromotionClient promotionClient,
+            MiniProgramAuthService miniProgramAuthService,
+            ObjectMapper objectMapper
+    ) {
         this.promotionClient = promotionClient;
+        this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
 
@@ -69,6 +77,9 @@ public class BffFreeClaimActivityController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.ok(emptyPage(page, pageSize));
+        }
         ApiResponse<PageResult<Map<String, Object>>> response = promotionResponse(
                 () -> promotionClient.freeClaimActivities(user.externalUserId(), placement, displayTab, page, pageSize),
                 "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
@@ -97,6 +108,9 @@ public class BffFreeClaimActivityController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String activityId
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return memberLoggedOutFailure();
+        }
         ApiResponse<Map<String, Object>> response = promotionResponse(
                 () -> promotionClient.freeClaimActivity(activityId, user.externalUserId()),
                 "PROMOTION_CLAIM_ACTIVITY_UNAVAILABLE",
@@ -115,6 +129,9 @@ public class BffFreeClaimActivityController {
             @PathVariable String activityId,
             @RequestBody(required = false) Map<String, Object> request
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return memberLoggedOutFailure();
+        }
         Map<String, Object> body = request == null ? Map.of() : request;
         String idempotentKey = text(body.get("idempotentKey"));
         if (!StringUtils.hasText(idempotentKey)) {
@@ -222,6 +239,9 @@ public class BffFreeClaimActivityController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.ok(emptyPage(page, pageSize));
+        }
         return promotionResponse(
                 () -> promotionClient.freeClaimActivityMemberRecords(activityId, user.externalUserId(), page, pageSize),
                 "PROMOTION_CLAIM_ACTIVITY_RECORDS_UNAVAILABLE",
@@ -234,6 +254,14 @@ public class BffFreeClaimActivityController {
         FRONTEND_IDENTITY_FIELDS.forEach(payload::remove);
         payload.put("userId", user.externalUserId());
         return payload;
+    }
+
+    private ApiResponse<Map<String, Object>> memberLoggedOutFailure() {
+        return ApiResponse.failure("BFF_MEMBER_LOGGED_OUT", "当前用户已退出会员，请重新授权手机号后继续");
+    }
+
+    private PageResult<Map<String, Object>> emptyPage(int page, int pageSize) {
+        return new PageResult<>(0, List.of(), page, page, pageSize);
     }
 
     private boolean canClaim(Map<String, Object> activity) {

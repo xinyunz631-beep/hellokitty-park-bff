@@ -8,6 +8,7 @@ import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.bff.order.BffOrderRejectedCouponView;
 import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
@@ -58,6 +59,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -152,6 +154,104 @@ class BffOrderControllerTest {
     }
 
     @Test
+    void submitTicketShouldDropMemberBenefitsAndMarkNonMemberCheckoutAfterMemberLogout() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        MiniProgramAuthService authService = mock(MiniProgramAuthService.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                memberClient,
+                authService,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-member-logout",
+                MiniProgramPlatform.WECHAT,
+                "external-user-logout",
+                "wx72b9e08ce45d3e79",
+                "token-member-logout",
+                Instant.parse("2026-07-03T08:10:00Z")
+        );
+        when(authService.isMemberLoggedOut(user)).thenReturn(true);
+        OrderSubmitItem submitItem = new OrderSubmitItem(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年单人年卡",
+                "annualCard",
+                "brand",
+                100L,
+                1,
+                Map.of("skuId", "11060_standard", "visitDate", "2026-07-04")
+        );
+        OrderView order = buildOrder(
+                "TKT20260703161000ABCDEF01",
+                "TICKET",
+                OffsetDateTime.parse("2026-07-03T16:10:00+08:00"),
+                OffsetDateTime.parse("2026-07-03T16:10:00+08:00")
+        );
+        OrderConfirmResponse confirmation = new OrderConfirmResponse(
+                "TICKET",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(submitItem),
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "QUOTE-NON-MEMBER",
+                Map.of("quoteSnapshotNo", "QUOTE-NON-MEMBER"),
+                Map.of("memberCheckout", "false", "memberIdentitySource", "MEMBER_LOGGED_OUT"),
+                List.of(),
+                OffsetDateTime.parse("2026-07-03T16:10:00+08:00")
+        );
+        when(orderClient.createUnified(
+                eq("external-user-logout"),
+                eq("WECHAT"),
+                eq("wx72b9e08ce45d3e79"),
+                eq("external-user-logout"),
+                argThat(request -> request.sceneType() == OrderSceneType.TICKET
+                        && !org.springframework.util.StringUtils.hasText(request.memberLevel())
+                        && request.selectedCouponNos() != null
+                        && request.selectedCouponNos().isEmpty()
+                        && "false".equals(request.context().get("memberCheckout"))
+                        && "MEMBER_LOGGED_OUT".equals(request.context().get("memberIdentitySource")))
+        )).thenReturn(ApiResponse.ok(new OrderCreateResult(
+                order,
+                confirmation,
+                Map.of("promotionSnapshotNo", "PROMO-NON-MEMBER")
+        )));
+
+        ApiResponse<BffOrderController.BffOrderSubmitResponse> response = controller.submit(
+                user,
+                new OrderSubmitRequest(
+                        "TICKET",
+                        "L3",
+                        "MINI_PROGRAM",
+                        "WECHAT",
+                        List.of(submitItem),
+                        0L,
+                        List.of("CP_STALE_MEMBER_COUPON"),
+                        Map.of("visitDate", "2026-07-04"),
+                        "张三",
+                        "13800000000",
+                        "",
+                        false
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().order().orderNo()).isEqualTo("TKT20260703161000ABCDEF01");
+        verify(memberClient, never()).findProfile(any());
+        verify(payClient, never()).prepay(any());
+    }
+
+    @Test
     void payShouldKeepRuntimeAppIdCase() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
@@ -161,6 +261,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -217,6 +318,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -260,6 +362,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -320,6 +423,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -367,6 +471,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -442,6 +547,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 memberClient,
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -522,6 +628,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -583,6 +690,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -662,6 +770,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -707,6 +816,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -756,6 +866,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -846,6 +957,7 @@ class BffOrderControllerTest {
                 promotionClient,
                 payClient,
                 memberClient,
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
