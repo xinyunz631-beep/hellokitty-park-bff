@@ -3951,6 +3951,7 @@ public class MarketingAdminRepository {
                         continue;
                     }
                     syncPromotionMemberCoupon(couponNo, item.couponTemplateId(), member, sceneType, payload, expiredAt, now);
+                    marketingAdminMapper.upsertMemberStatCouponCount(member.memberNo(), 1, now);
                     marketingAdminMapper.insertIssueRecipient(
                             recipientId,
                             taskId,
