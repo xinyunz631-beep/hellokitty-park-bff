@@ -7,6 +7,7 @@ import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.order.BffOrderView;
 import com.example.hellokitty.bff.order.BffOrderViews;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
@@ -127,6 +128,8 @@ public class BffOrderController {
 
     private final MemberClient memberClient;
 
+    private final MiniProgramAuthService miniProgramAuthService;
+
     private final ObjectMapper objectMapper;
 
     public BffOrderController(
@@ -134,12 +137,14 @@ public class BffOrderController {
             PromotionClient promotionClient,
             PayClient payClient,
             MemberClient memberClient,
+            MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
         this.promotionClient = promotionClient;
         this.payClient = payClient;
         this.memberClient = memberClient;
+        this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
 
@@ -566,11 +571,15 @@ public class BffOrderController {
     }
 
     private OrderSubmitRequest withResolvedMemberLevel(AuthenticatedUser user, OrderSubmitRequest request) {
-        String memberLevel = firstText(request.memberLevel());
-        if (!StringUtils.hasText(memberLevel)) {
-            memberLevel = currentMemberLevel(user);
-        }
-        if (!StringUtils.hasText(memberLevel) || memberLevel.equals(request.memberLevel())) {
+        MemberCheckoutContext memberContext = currentMemberCheckoutContext(user);
+        String memberLevel = memberContext.memberCheckout() ? memberContext.memberLevel() : "";
+        List<String> selectedCouponNos = memberContext.memberCheckout()
+                ? safeStringList(request.selectedCouponNos())
+                : List.of();
+        Map<String, String> context = checkoutContext(request.context(), memberContext);
+        if (memberLevel.equals(firstText(request.memberLevel()))
+                && selectedCouponNos.equals(safeStringList(request.selectedCouponNos()))
+                && context.equals(request.context() == null ? Map.of() : request.context())) {
             return request;
         }
         return new OrderSubmitRequest(
@@ -580,8 +589,8 @@ public class BffOrderController {
                 request.paymentChannel(),
                 request.items(),
                 request.freightAmountCent(),
-                request.selectedCouponNos(),
-                request.context(),
+                selectedCouponNos,
+                context,
                 request.contactName(),
                 request.contactPhone(),
                 request.remark(),
@@ -590,11 +599,15 @@ public class BffOrderController {
     }
 
     private OrderUnifiedRequest withResolvedMemberLevel(AuthenticatedUser user, OrderUnifiedRequest request) {
-        String memberLevel = firstText(request.memberLevel());
-        if (!StringUtils.hasText(memberLevel)) {
-            memberLevel = currentMemberLevel(user);
-        }
-        if (!StringUtils.hasText(memberLevel) || memberLevel.equals(request.memberLevel())) {
+        MemberCheckoutContext memberContext = currentMemberCheckoutContext(user);
+        String memberLevel = memberContext.memberCheckout() ? memberContext.memberLevel() : "";
+        List<String> selectedCouponNos = memberContext.memberCheckout()
+                ? safeStringList(request.selectedCouponNos())
+                : List.of();
+        Map<String, String> context = checkoutContext(request.context(), memberContext);
+        if (memberLevel.equals(firstText(request.memberLevel()))
+                && selectedCouponNos.equals(safeStringList(request.selectedCouponNos()))
+                && context.equals(request.context() == null ? Map.of() : request.context())) {
             return request;
         }
         return new OrderUnifiedRequest(
@@ -604,28 +617,46 @@ public class BffOrderController {
                 request.paymentChannel(),
                 request.items(),
                 request.freightAmountCent(),
-                request.selectedCouponNos(),
-                request.context(),
+                selectedCouponNos,
+                context,
                 request.contactName(),
                 request.contactPhone(),
                 request.remark()
         );
     }
 
-    private String currentMemberLevel(AuthenticatedUser user) {
+    private MemberCheckoutContext currentMemberCheckoutContext(AuthenticatedUser user) {
         if (user == null) {
-            return "";
+            return MemberCheckoutContext.noMember("NO_AUTHENTICATED_USER");
+        }
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return MemberCheckoutContext.noMember("MEMBER_LOGGED_OUT");
         }
         try {
             ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
             if (response == null || !response.success() || response.data() == null) {
-                return "";
+                return MemberCheckoutContext.noMember("NO_MEMBER_PROFILE");
             }
-            return firstText(response.data().levelCode());
+            CrmMemberProfileView profile = response.data();
+            if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
+                return MemberCheckoutContext.noMember("NO_BOUND_MEMBER_PHONE");
+            }
+            return new MemberCheckoutContext(true, firstText(profile.levelCode()), "MEMBER_AUTHORIZED");
         } catch (RuntimeException exception) {
             log.warn("bff.order.member-level.resolve-failed externalUserId={}", user.externalUserId(), exception);
-            return "";
+            return MemberCheckoutContext.noMember("MEMBER_PROFILE_UNAVAILABLE");
         }
+    }
+
+    private Map<String, String> checkoutContext(Map<String, String> context, MemberCheckoutContext memberContext) {
+        LinkedHashMap<String, String> payload = new LinkedHashMap<>(context == null ? Map.of() : context);
+        payload.put("memberCheckout", String.valueOf(memberContext.memberCheckout()));
+        payload.put("memberIdentitySource", memberContext.source());
+        return payload;
+    }
+
+    private List<String> safeStringList(List<String> values) {
+        return values == null ? List.of() : values;
     }
 
     private CrmMemberIdentity identity(AuthenticatedUser user) {
@@ -931,6 +962,9 @@ public class BffOrderController {
         if (user == null) {
             return "";
         }
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return "";
+        }
         try {
             ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
             if (response == null || !response.success() || response.data() == null) {
@@ -1014,6 +1048,13 @@ public class BffOrderController {
             }
         }
         return "";
+    }
+
+    private record MemberCheckoutContext(boolean memberCheckout, String memberLevel, String source) {
+
+        private static MemberCheckoutContext noMember(String source) {
+            return new MemberCheckoutContext(false, "", source);
+        }
     }
 
     public record BffOrderSubmitResponse(

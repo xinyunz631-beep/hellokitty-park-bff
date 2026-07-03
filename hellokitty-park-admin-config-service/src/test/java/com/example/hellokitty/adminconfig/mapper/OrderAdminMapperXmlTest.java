@@ -29,7 +29,7 @@ class OrderAdminMapperXmlTest {
     }
 
     @Test
-    void orderDetailShouldReadMemberSnapshotFromMemberProfile() throws IOException {
+    void orderDetailShouldReadMemberSnapshotOnlyForMemberCheckoutOrders() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
             assertThat(stream).isNotNull();
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
@@ -40,6 +40,7 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("FROM crm_member_profile p");
             assertThat(xml).contains("p.platform = o.platform");
             assertThat(xml).contains("p.app_id = o.app_id");
+            assertThat(xml).contains("COALESCE(o.context_payload -&gt;&gt; 'memberCheckout', 'false') = 'true'");
             assertThat(xml).contains(") member_profile ON TRUE");
         }
     }

@@ -57,6 +57,9 @@ public class BffMemberCouponController {
         log.info("bff.member.coupons platform={} appId={} sceneType={} status={} page={} size={}",
                 user.platform(), user.appId(), sceneType, status, page, size);
         String effectiveStatus = StringUtils.hasText(status) ? status.trim() : "AVAILABLE";
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.ok(emptyCoupons(sceneType, effectiveStatus, page, size));
+        }
         return hideCurrentUser(promotionClient.memberCoupons(user.externalUserId(), sceneType, effectiveStatus, page, size));
     }
 
@@ -72,6 +75,9 @@ public class BffMemberCouponController {
     ) {
         log.info("bff.member.coupon-packages platform={} appId={} sceneType={}",
                 user.platform(), user.appId(), sceneType);
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.ok(emptyCouponPackages(sceneType));
+        }
         return hideCurrentUser(promotionClient.couponPackages(user.externalUserId(), sceneType));
     }
 
@@ -101,7 +107,35 @@ public class BffMemberCouponController {
     ) {
         log.info("bff.member.new-user-gift.confirm platform={} appId={} activityId={}",
                 user.platform(), user.appId(), activityId);
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.failure("BFF_MEMBER_LOGGED_OUT", "当前用户已退出会员，请重新授权手机号后继续");
+        }
         return ApiResponse.ok(miniProgramAuthService.confirmNewUserGift(user, activityId, payload));
+    }
+
+    private Map<String, Object> emptyCoupons(String sceneType, String status, int page, int size) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sceneType", sceneType);
+        data.put("status", status);
+        data.put("coupons", java.util.List.of());
+        data.put("list", java.util.List.of());
+        data.put("total", 0);
+        data.put("page", page);
+        data.put("size", size);
+        data.put("hasMore", false);
+        data.put("statusCounts", Map.of());
+        return data;
+    }
+
+    private Map<String, Object> emptyCouponPackages(String sceneType) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sceneType", sceneType);
+        data.put("packages", java.util.List.of());
+        data.put("list", java.util.List.of());
+        data.put("claimablePackages", java.util.List.of());
+        data.put("total", 0);
+        data.put("hasMore", false);
+        return data;
     }
 
     private ApiResponse<Map<String, Object>> hideCurrentUser(ApiResponse<Map<String, Object>> response) {

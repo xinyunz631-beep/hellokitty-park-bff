@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.service.auth;
 
+import com.example.hellokitty.bff.auth.LogoutRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeRequest;
 import com.example.hellokitty.bff.auth.MiniProgramPhoneAuthorizeResponse;
 import com.example.hellokitty.bff.client.MemberClient;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,14 +36,46 @@ import static org.mockito.Mockito.when;
 class MiniProgramAuthServiceTest {
 
     @Test
+    void logoutShouldMarkCurrentOpenIdAsMemberLoggedOut() {
+        AuthTokenStore tokenStore = mock(AuthTokenStore.class);
+        MiniProgramSecurityProperties properties = new MiniProgramSecurityProperties();
+        MiniProgramAuthService service = new MiniProgramAuthService(
+                mock(MiniProgramIdentityClient.class),
+                mock(JwtTokenService.class),
+                tokenStore,
+                mock(MemberClient.class),
+                mock(PromotionClient.class),
+                properties
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "hkp-session-logout",
+                MiniProgramPlatform.WECHAT,
+                "hkp-openid-logout",
+                "wx-hkp-app",
+                "hkp-token-logout",
+                Instant.now().plusSeconds(1800)
+        );
+
+        service.logout(user, new LogoutRequest("hkp-refresh-logout"));
+
+        verify(tokenStore).markMemberLoggedOut(
+                eq(MiniProgramPlatform.WECHAT.name()),
+                eq("wx-hkp-app"),
+                eq("hkp-openid-logout"),
+                eq(properties.getJwt().getRefreshTokenTtl())
+        );
+    }
+
+    @Test
     void authorizePhoneShouldTriggerNewUserGiftWhenAuthorizedPhoneSwitchesMember() {
         MiniProgramIdentityClient identityClient = mock(MiniProgramIdentityClient.class);
         MemberClient memberClient = mock(MemberClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
+        AuthTokenStore tokenStore = mock(AuthTokenStore.class);
         MiniProgramAuthService service = new MiniProgramAuthService(
                 identityClient,
                 mock(JwtTokenService.class),
-                mock(AuthTokenStore.class),
+                tokenStore,
                 memberClient,
                 promotionClient,
                 new MiniProgramSecurityProperties()
@@ -83,6 +117,11 @@ class MiniProgramAuthServiceTest {
                 "MBR_HKP_PHONE_153".equals(payload.get("memberNo"))
                         && "register".equals(payload.get("triggerScene"))
         ));
+        verify(tokenStore).clearMemberLoggedOut(
+                MiniProgramPlatform.WECHAT.name(),
+                "wx-hkp-app",
+                "hkp-openid-phone-switch"
+        );
     }
 
     @Test

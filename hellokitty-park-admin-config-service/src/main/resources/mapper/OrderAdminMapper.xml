@@ -517,7 +517,8 @@
           LEFT JOIN LATERAL (
               SELECT p.member_no, p.nick_name, p.phone
                 FROM crm_member_profile p
-               WHERE p.deleted = FALSE
+               WHERE COALESCE(o.context_payload -&gt;&gt; 'memberCheckout', 'false') = 'true'
+                 AND p.deleted = FALSE
                  AND (
                      p.member_no = o.user_id
                      OR p.member_no = o.external_user_id
@@ -572,7 +573,8 @@
           LEFT JOIN LATERAL (
               SELECT p.member_no, p.nick_name, p.phone
                 FROM crm_member_profile p
-               WHERE p.deleted = FALSE
+               WHERE COALESCE(o.context_payload -&gt;&gt; 'memberCheckout', 'false') = 'true'
+                 AND p.deleted = FALSE
                  AND (
                      p.member_no = o.user_id
                      OR p.member_no = o.external_user_id

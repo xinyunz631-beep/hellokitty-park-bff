@@ -3,6 +3,7 @@ package com.example.hellokitty.bff.controller.promotion;
 import com.example.hellokitty.bff.client.PromotionClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -14,6 +15,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,6 +27,7 @@ class BffFreeClaimActivityControllerTest {
         PromotionClient promotionClient = mock(PromotionClient.class);
         BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
                 promotionClient,
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -87,6 +90,7 @@ class BffFreeClaimActivityControllerTest {
         PromotionClient promotionClient = mock(PromotionClient.class);
         BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
                 promotionClient,
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -161,6 +165,7 @@ class BffFreeClaimActivityControllerTest {
         PromotionClient promotionClient = mock(PromotionClient.class);
         BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
                 promotionClient,
+                mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -224,5 +229,39 @@ class BffFreeClaimActivityControllerTest {
                 .containsEntry("couponTemplateId", "coupon_family_center_001")
                 .containsEntry("templateNo", "coupon_family_center_001");
         verify(promotionClient, times(1)).claimCoupon(argThat(payload -> "coupon_family_center_001".equals(payload.get("templateNo"))));
+    }
+
+    @Test
+    void claimShouldRejectWhenMemberLoggedOut() {
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        MiniProgramAuthService authService = mock(MiniProgramAuthService.class);
+        BffFreeClaimActivityController controller = new BffFreeClaimActivityController(
+                promotionClient,
+                authService,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-001",
+                MiniProgramPlatform.WECHAT,
+                "OPENID-001",
+                "wx-app",
+                "token-001",
+                Instant.parse("2026-06-29T12:00:00Z")
+        );
+        when(authService.isMemberLoggedOut(user)).thenReturn(true);
+
+        ApiResponse<Map<String, Object>> response = controller.claim(
+                user,
+                "claim_activity_001",
+                Map.of("idempotentKey", "mp-key-001")
+        );
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("BFF_MEMBER_LOGGED_OUT");
+        verify(promotionClient, never()).freeClaimActivity(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()
+        );
+        verify(promotionClient, never()).claimCoupon(org.mockito.ArgumentMatchers.anyMap());
     }
 }

@@ -189,6 +189,28 @@ class PromotionServiceTest {
     }
 
     @Test
+    void quoteShouldSkipMemberCouponsWhenMemberCheckoutIsFalse() {
+        PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "USER10001",
+                null,
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem("L1", "SKU_KITTY_BAG", PromotionItemType.SKU, "HelloKitty 双肩包", "BAG", "HELLOKITTY", 15900, 1, Map.of()),
+                        new PromotionQuoteItem("L2", "SKU_KITTY_CUP", PromotionItemType.SKU, "HelloKitty 水杯", "CUP", "HELLOKITTY", 6900, 1, Map.of())
+                ),
+                1200,
+                List.of("CP_MALL_PLATFORM_20"),
+                Map.of("memberCheckout", "false")
+        ));
+
+        assertThat(response.availableCoupons()).isEmpty();
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode")
+                .doesNotContain("CP_MALL_PLATFORM_20");
+    }
+
+    @Test
     void mallQuoteShouldApplyMemberLevelDiscountFromActivityPercent() {
         PromotionQuoteResponse response = promotionService.quote(new PromotionQuoteRequest(
                 PromotionSceneType.MALL,
