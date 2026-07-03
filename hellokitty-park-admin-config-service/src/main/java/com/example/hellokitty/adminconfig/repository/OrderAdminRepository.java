@@ -1561,9 +1561,9 @@ public class OrderAdminRepository {
         view.put("paymentStatus", row.paymentStatus());
         view.put("fulfillmentStatus", row.fulfillmentStatus());
         view.put("channel", row.frontendChannel());
-        view.put("memberNo", memberNo(row));
-        view.put("memberName", firstText(row.memberName(), row.contactName(), memberNo(row)));
-        view.put("memberPhone", maskPhone(firstText(row.memberPhone(), row.contactPhone())));
+        view.put("memberNo", memberDisplayNo(row));
+        view.put("memberName", memberDisplayName(row));
+        view.put("memberPhone", memberDisplayPhone(row));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
         view.put("productSummary", productSummary);
@@ -1656,9 +1656,9 @@ public class OrderAdminRepository {
         view.put("paymentStatus", row.paymentStatus());
         view.put("fulfillmentStatus", row.fulfillmentStatus());
         view.put("channel", row.frontendChannel());
-        view.put("memberNo", memberNo(row));
-        view.put("memberName", firstText(row.memberName(), row.contactName(), memberNo(row)));
-        view.put("memberPhone", maskPhone(firstText(row.memberPhone(), row.contactPhone())));
+        view.put("memberNo", memberDisplayNo(row));
+        view.put("memberName", memberDisplayName(row));
+        view.put("memberPhone", memberDisplayPhone(row));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
         view.put("amount", amount);
@@ -2522,8 +2522,11 @@ public class OrderAdminRepository {
     }
 
     private String memberText(OrderRow order) {
-        String name = maskName(firstText(order.memberName(), order.contactName(), memberNo(order), "会员"));
-        String phone = maskPhone(firstText(order.memberPhone(), order.contactPhone()));
+        if (!memberCheckout(order)) {
+            return "";
+        }
+        String name = maskName(firstText(order.memberName(), memberDisplayNo(order), "会员"));
+        String phone = memberDisplayPhone(order);
         return limitText(StringUtils.hasText(phone) ? name + " / " + phone : name, 160);
     }
 
@@ -2652,7 +2655,33 @@ public class OrderAdminRepository {
     }
 
     private String memberNo(OrderRow row) {
+        if (!memberCheckout(row)) {
+            return "";
+        }
         return firstText(row.memberNo(), memberNo(row.userId()));
+    }
+
+    private String memberDisplayNo(OrderRow row) {
+        return memberNo(row);
+    }
+
+    private String memberDisplayName(OrderRow row) {
+        if (!memberCheckout(row)) {
+            return "";
+        }
+        return firstText(row.memberName(), memberDisplayNo(row));
+    }
+
+    private String memberDisplayPhone(OrderRow row) {
+        if (!memberCheckout(row)) {
+            return "";
+        }
+        return maskPhone(firstText(row.memberPhone(), row.contactPhone()));
+    }
+
+    private boolean memberCheckout(OrderRow row) {
+        String memberCheckout = firstText(text(payload(row.contextPayload()).get("memberCheckout")), "false");
+        return "true".equalsIgnoreCase(memberCheckout);
     }
 
     private String maskPhone(String value) {
