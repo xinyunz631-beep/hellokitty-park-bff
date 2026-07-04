@@ -28,7 +28,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -56,12 +55,6 @@ public class MarketingAdminRepository {
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE = "ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED";
 
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_MESSAGE = "目标会员未绑定小程序身份，不能同步小程序券资产";
-
-    private static final char[] EXCHANGE_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
-
-    private static final char[] EXCHANGE_CODE_DIGITS = "23456789".toCharArray();
-
-    private static final SecureRandom EXCHANGE_CODE_RANDOM = new SecureRandom();
 
     private static final String ISSUE_TASK_ASYNC_WORKER_REQUIRED_CODE = "ADMIN_MARKETING_ISSUE_TASK_ASYNC_WORKER_REQUIRED";
 
@@ -250,12 +243,19 @@ public class MarketingAdminRepository {
     public MarketingAdminRecords.MarketingRecord create(RecordType type, Map<String, Object> payload) {
         OffsetDateTime now = OffsetDateTime.now();
         Map<String, Object> next = sanitizeCreatePayload(type, mutablePayload(payload));
-        String recordId = firstText(text(next.get(type.idKey())), type.prefix() + UUID.randomUUID().toString().replace("-", ""));
+        String recordId = firstText(text(next.get(type.idKey())), newRecordId(type));
         MarketingAdminRecords.MarketingRecord record = persist(type, recordId, next, now, true);
         if (type == RecordType.ISSUE_TASK) {
             upsertCrmIssueTask(recordId, record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
         }
         return record;
+    }
+
+    private String newRecordId(RecordType type) {
+        if (type == RecordType.COUPON_TEMPLATE) {
+            return BusinessNoGenerator.nextCouponTemplateNo();
+        }
+        return type.prefix() + UUID.randomUUID().toString().replace("-", "");
     }
 
     public MarketingAdminRecords.MarketingRecord update(RecordType type, String identity, Map<String, Object> payload) {
@@ -1964,7 +1964,6 @@ public class MarketingAdminRepository {
         MarketingAdminRecords.MarketingRecord couponTemplate = requireCouponCodeTemplate(payload);
         List<MarketingAdminRecords.MarketingRecord> records = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now();
-        String prefix = firstText(text(payload.get("codePrefix")), "HKP");
         String couponTemplateId = text(couponTemplate.get("couponTemplateId"));
         String couponTemplateName = firstText(
                 text(couponTemplate.get("title")),
@@ -1976,7 +1975,7 @@ public class MarketingAdminRepository {
         Set<String> generatedExchangeCodes = new LinkedHashSet<>();
         for (int index = 0; index < count; index++) {
             String recordId = "code_" + UUID.randomUUID().toString().replace("-", "");
-            String couponNo = prefix + now.toInstant().toEpochMilli() + String.format("%04d", index + 1);
+            String couponNo = BusinessNoGenerator.nextCouponNo();
             String externalCouponNo = "thirdParty".equals(codeType)
                     ? firstText(text(payload.get("externalCouponNo")), text(payload.get("exchangeCode")), couponNo)
                     : null;
@@ -2163,24 +2162,7 @@ public class MarketingAdminRepository {
     }
 
     private String randomExchangeCode() {
-        List<Character> chars = new ArrayList<>(8);
-        for (int index = 0; index < 6; index++) {
-            chars.add(EXCHANGE_CODE_LETTERS[EXCHANGE_CODE_RANDOM.nextInt(EXCHANGE_CODE_LETTERS.length)]);
-        }
-        for (int index = 0; index < 2; index++) {
-            chars.add(EXCHANGE_CODE_DIGITS[EXCHANGE_CODE_RANDOM.nextInt(EXCHANGE_CODE_DIGITS.length)]);
-        }
-        for (int index = chars.size() - 1; index > 0; index--) {
-            int swap = EXCHANGE_CODE_RANDOM.nextInt(index + 1);
-            Character current = chars.get(index);
-            chars.set(index, chars.get(swap));
-            chars.set(swap, current);
-        }
-        StringBuilder builder = new StringBuilder(chars.size());
-        for (Character value : chars) {
-            builder.append(value);
-        }
-        return builder.toString();
+        return BusinessNoGenerator.nextCouponNo();
     }
 
     private String normalizeExchangeCode(String value) {

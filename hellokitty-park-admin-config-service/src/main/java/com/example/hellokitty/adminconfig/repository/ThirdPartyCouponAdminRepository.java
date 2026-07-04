@@ -15,6 +15,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageService;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -142,12 +143,12 @@ public class ThirdPartyCouponAdminRepository {
     public ThirdPartyCouponRecords.ThirdPartyCouponRecord createTemplate(Map<String, Object> request) {
         Map<String, Object> payload = mutable(request);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
-        String thirdPartyCouponId = firstText(
+        String requestedThirdPartyCouponId = firstNonBlank(
                 text(payload.get("thirdPartyCouponId")),
                 text(payload.get("couponId")),
-                text(payload.get("templateId")),
-                "tpc_" + UUID.randomUUID().toString().replace("-", "")
+                text(payload.get("templateId"))
         );
+        String thirdPartyCouponId = normalizeBusinessNoOrGenerate(requestedThirdPartyCouponId, "thirdPartyCouponId");
         payload.put("thirdPartyCouponId", thirdPartyCouponId);
         payload.putIfAbsent("createdAt", formatTime(now));
         applyTemplateDefaults(payload, now);
@@ -1348,6 +1349,17 @@ public class ThirdPartyCouponAdminRepository {
         String normalized = trimToNull(value);
         if (normalized == null) {
             throw new BizException("ADMIN_THIRD_PARTY_COUPON_FIELD_REQUIRED", fieldName + " 不能为空");
+        }
+        return normalized;
+    }
+
+    private String normalizeBusinessNoOrGenerate(String value, String fieldName) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return BusinessNoGenerator.nextCouponTemplateNo();
+        }
+        if (!normalized.matches("\\d{12,16}")) {
+            throw new BizException("ADMIN_THIRD_PARTY_COUPON_ID_INVALID", fieldName + " 必须为 12-16 位数字");
         }
         return normalized;
     }

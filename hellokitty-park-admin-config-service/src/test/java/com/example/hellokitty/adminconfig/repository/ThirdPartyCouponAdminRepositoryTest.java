@@ -50,6 +50,51 @@ class ThirdPartyCouponAdminRepositoryTest {
             new ThirdPartyCouponAdminRepository(mapper, objectMapper, fileStorageService, exportTaskDispatcher, exportStorage);
 
     @Test
+    void createTemplateGeneratesNumericTemplateIdWhenMissing() {
+        OffsetDateTime now = OffsetDateTime.now();
+        when(mapper.insertTemplate(anyString(), eq("三方兑换券"), eq("vendor"), eq("供应商"), eq("exchange"),
+                eq("draft"), eq("draft"), eq(1000L), eq(0L), any(), any(), anyString(), anyString(), any()))
+                .thenReturn(1);
+        when(mapper.findTemplateByIdentity(anyString())).thenReturn(templateRow(now));
+
+        repository.createTemplate(Map.of(
+                "couponName", "三方兑换券",
+                "providerCode", "vendor",
+                "providerName", "供应商",
+                "faceValueCent", 1000
+        ));
+
+        ArgumentCaptor<String> templateId = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertTemplate(
+                templateId.capture(),
+                eq("三方兑换券"),
+                eq("vendor"),
+                eq("供应商"),
+                eq("exchange"),
+                eq("draft"),
+                eq("draft"),
+                eq(1000L),
+                eq(0L),
+                any(),
+                any(),
+                anyString(),
+                anyString(),
+                any()
+        );
+        assertThat(templateId.getValue()).matches("^5\\d{15}$");
+    }
+
+    @Test
+    void createTemplateRejectsAlphabeticTemplateId() {
+        assertThatThrownBy(() -> repository.createTemplate(Map.of(
+                        "thirdPartyCouponId", "tpc_a60cb3eb0cc740afa5ef6acf7d87bade",
+                        "couponName", "三方兑换券"
+                )))
+                .isInstanceOf(com.example.hellokitty.common.error.BizException.class)
+                .hasMessageContaining("thirdPartyCouponId 必须为 12-16 位数字");
+    }
+
+    @Test
     void createBatchImportsProvidedCodesAndRecordsFailures() {
         OffsetDateTime now = OffsetDateTime.now();
         when(mapper.findTemplateByIdentity("tpc_1")).thenReturn(templateRow(now));
