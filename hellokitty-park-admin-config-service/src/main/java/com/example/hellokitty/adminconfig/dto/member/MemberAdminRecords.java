@@ -372,13 +372,16 @@ public final class MemberAdminRecords {
             String recordId,
             String memberNo,
             String bizType,
+            String bizTypeDisplay,
             String bizNo,
             String bizNoDisplay,
             String title,
             long growthValue,
             Long pointsValue,
             String changeType,
+            String changeTypeDisplay,
             String pointsStatus,
+            String pointsStatusDisplay,
             Long balanceAfter,
             String expireAt,
             String storeName,
@@ -607,11 +610,14 @@ public final class MemberAdminRecords {
             String batchId,
             String batchTitle,
             String issueSource,
+            String issueSourceDisplay,
             String issueSceneName,
             String storeName,
             String operatorName,
             String businessType,
+            String businessTypeDisplay,
             String businessNo,
+            String businessNoDisplay,
             String orderNo,
             String orderNoDisplay
     ) {
@@ -661,13 +667,30 @@ public final class MemberAdminRecords {
     public record RightsCard(String rightsCardNo, String brandName, String planName, String validUntil, String cardStatus, List<String> linkedBenefitNos) {
     }
 
-    public record TransactionRecord(String transactionNo, String cardNo, String type, String source, String storeName, String occurredAt, long amountCent, String payMethod, String orderNo, String orderNoDisplay) {
+    public record TransactionRecord(
+            String transactionNo,
+            String cardNo,
+            String type,
+            String typeDisplay,
+            String source,
+            String sourceDisplay,
+            String storeName,
+            String occurredAt,
+            long amountCent,
+            Long discountAmountCent,
+            String payMethod,
+            String payMethodDisplay,
+            String status,
+            String statusDisplay,
+            String orderNo,
+            String orderNoDisplay
+    ) {
     }
 
     public record LevelChangeRecord(String changeNo, String cardNo, String beforeLevelName, String afterLevelName, String planName, String changeType, String operatorName, String changedAt, Long paidAmountCent, String remark) {
     }
 
-    public record BenefitUsageRecord(String benefitNo, String benefitTitle, String claimMode, String claimedAt, Long paidAmountCent, String status) {
+    public record BenefitUsageRecord(String benefitNo, String benefitTitle, String claimMode, String claimModeDisplay, String claimedAt, Long paidAmountCent, String status, String statusDisplay) {
     }
 
     public record BenefitClaimRecord(String claimRecordId, String memberNo, String memberName, String memberPhone, String levelName, String claimMode, String sourceBatchNo, String sourceFileName, String claimedAt, String validUntil, Long paidAmountCent, String status, String operatorName, String remark) {
@@ -676,7 +699,22 @@ public final class MemberAdminRecords {
     public record BenefitGrantBatch(String batchNo, String benefitNo, String benefitTitle, String fileName, boolean needRegister, String memberSchemeName, String cardLevelName, String shopName, String submittedAt, String finishedAt, String resultStatus, int successCount, int failCount, long totalAmountCent, String operatorName, String failFileName) {
     }
 
-    public record PointLedgerRecord(String pointNo, String cardNo, String planName, String occurredAt, String source, String changeType, long pointsValue, long balanceAfter, String orderNo, String orderNoDisplay) {
+    public record PointLedgerRecord(
+            String pointNo,
+            String cardNo,
+            String planName,
+            String occurredAt,
+            String source,
+            String sourceDisplay,
+            String transactionType,
+            String transactionTypeDisplay,
+            String changeType,
+            String changeTypeDisplay,
+            long pointsValue,
+            long balanceAfter,
+            String orderNo,
+            String orderNoDisplay
+    ) {
     }
 
     public record FreezeRecord(String freezeNo, String assetNo, String freezeType, String frozenAt, String deadlineAt, String reason, String status, String unfrozenAt) {
@@ -693,8 +731,11 @@ public final class MemberAdminRecords {
             String brandName,
             String memberNo,
             String source,
+            String sourceDisplay,
             String sourceId,
             String sourceName,
+            String businessNo,
+            String businessNoDisplay,
             List<String> couponNos,
             int couponInstanceCount,
             long redeemedCouponCount,
@@ -702,7 +743,9 @@ public final class MemberAdminRecords {
             String expiredAt,
             String changedAt,
             String status,
+            String statusDisplay,
             String packageStatus,
+            String packageStatusDisplay,
             String sourceActivityName
     ) {
     }

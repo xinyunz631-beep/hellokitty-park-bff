@@ -32,9 +32,11 @@ final class AdminDisplayLabels {
         return switch (fieldName) {
             case "couponStatus", "codeStatus", "beforeStatus", "afterStatus" -> couponStatus(value);
             case "refundReturnStatus" -> refundReturnStatus(value);
-            case "businessType", "sceneType", "category" -> businessType(value);
+            case "businessType", "sceneType", "category", "bizType", "transactionType" -> businessType(value);
             case "todoType" -> todoType(value);
             case "paymentStatus" -> paymentStatus(value);
+            case "pointsStatus" -> taskStatus(value);
+            case "changeType" -> changeType(value);
             case "orderStatus", "frontendOrderStatus" -> orderStatus(value);
             case "fulfillmentStatus" -> fulfillmentStatus(value);
             case "refundStatus" -> refundStatus(value);
@@ -54,7 +56,7 @@ final class AdminDisplayLabels {
             case "popupStatus" -> popupStatus(value);
             case "packageStatus", "schemeStatus" -> packageStatus(value);
             case "exportType", "importType", "adjustmentType", "cardType" -> objectType(value);
-            case "transactionType", "type" -> operationType(value);
+            case "type" -> operationType(value);
             case "couponType", "packageType", "giftType" -> couponType(value);
             case "memberType" -> memberType(value);
             case "platform" -> memberPlatform(value);
@@ -63,9 +65,10 @@ final class AdminDisplayLabels {
             case "memberTag" -> memberTag(value);
             case "memberProfileStatus" -> memberProfileStatus(value);
             case "source", "issueSource", "sourceType" -> source(value);
-            case "channel", "payMethod", "relateChannel" -> channel(value);
+            case "paymentChannel", "payMethod" -> paymentChannel(value);
+            case "channel", "relateChannel" -> channel(value);
             case "operationType", "eventType" -> operationType(value);
-            case "operationStatus", "eventStatus" -> operationStatus(value);
+            case "operationStatus", "eventStatus", "transactionStatus" -> operationStatus(value);
             case "operatorType" -> operatorType(value);
             default -> fallback(value);
         };
@@ -111,11 +114,17 @@ final class AdminDisplayLabels {
 
     static String businessType(String value) {
         return switch (key(value)) {
-            case "ticket", "ticketorder", "tickets" -> "票务";
-            case "mall", "mallorder" -> "商城";
-            case "hotel", "hotelorder" -> "酒店";
+            case "ticket", "tickets" -> "门票";
+            case "ticketorder" -> "门票订单";
+            case "mall" -> "商城";
+            case "mallorder" -> "商城订单";
+            case "hotel" -> "酒店";
+            case "hotelorder" -> "酒店订单";
             case "dining", "food", "restaurant" -> "餐饮";
             case "coupon", "couponexchange" -> "优惠券";
+            case "manualadjust", "manualadjustment" -> "人工调整";
+            case "storedvalue" -> "储值";
+            case "kcoin", "points" -> "K币";
             case "all" -> "全场景";
             default -> fallback(value);
         };
@@ -389,7 +398,7 @@ final class AdminDisplayLabels {
 
     static String memberSourceChannel(String value) {
         return switch (key(value)) {
-            case "miniprogram" -> "小程序";
+            case "miniprogram", "wechatminiprogram" -> "微信小程序";
             case "admin" -> "管理端";
             case "wechat", "weixin" -> "微信生态";
             case "ota" -> "OTA 渠道";
@@ -408,7 +417,7 @@ final class AdminDisplayLabels {
             case "legacyimport" -> "老会员导入";
             case "groupimport" -> "批量导入";
             case "offlinemanual" -> "线下手工补录";
-            case "miniprogram" -> "小程序";
+            case "miniprogram", "wechatminiprogram" -> "微信小程序";
             case "wechat", "weixin" -> "微信生态";
             case "corporate" -> "企业客户";
             case "merchantservice" -> "商户服务";
@@ -432,7 +441,12 @@ final class AdminDisplayLabels {
             case "manual" -> "人工发放";
             case "batch" -> "批量发放";
             case "api" -> "API";
-            case "miniprogram" -> "小程序";
+            case "miniprogram", "wechatminiprogram" -> "微信小程序";
+            case "newusergift" -> "新人注册礼";
+            case "ticketorder" -> "门票订单";
+            case "mallorder" -> "商城订单";
+            case "hotelorder" -> "酒店订单";
+            case "manualadjust", "manualadjustment" -> "人工调整";
             case "merchantadmin", "admin" -> "商家后台";
             case "legacybinduat", "legacybind" -> "老会员绑定";
             case "wechat" -> "微信";
@@ -445,10 +459,34 @@ final class AdminDisplayLabels {
             case "wechat", "weixin" -> "微信";
             case "wechatpay" -> "微信支付";
             case "alipay" -> "支付宝";
-            case "miniprogram" -> "小程序";
+            case "miniprogram", "wechatminiprogram" -> "微信小程序";
             case "offline" -> "线下";
             case "admin", "merchantadmin" -> "后台";
             case "ota" -> "OTA";
+            default -> fallback(value);
+        };
+    }
+
+    static String paymentChannel(String value) {
+        return switch (key(value)) {
+            case "wechat", "weixin", "wechatpay" -> "微信支付";
+            case "alipay", "alipaypay" -> "支付宝";
+            case "cash" -> "现金";
+            case "bankcard", "card" -> "银行卡";
+            case "balance", "storedvalue" -> "余额支付";
+            case "kcoin", "points" -> "K币支付";
+            case "pos" -> "POS支付";
+            default -> fallback(value);
+        };
+    }
+
+    static String changeType(String value) {
+        return switch (key(value)) {
+            case "increase", "add", "plus" -> "增加";
+            case "decrease", "deduct", "minus" -> "扣减";
+            case "adjust", "manualadjust", "manualadjustment" -> "调整";
+            case "freeze" -> "冻结";
+            case "unfreeze" -> "解冻";
             default -> fallback(value);
         };
     }
@@ -473,6 +511,7 @@ final class AdminDisplayLabels {
             case "unlock" -> "解锁";
             case "payment", "paid" -> "支付";
             case "refund" -> "退款";
+            case "manualadjust", "manualadjustment" -> "人工调整";
             default -> fallback(value);
         };
     }

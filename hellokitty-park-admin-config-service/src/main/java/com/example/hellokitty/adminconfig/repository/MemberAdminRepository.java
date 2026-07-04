@@ -96,6 +96,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1784,7 +1785,7 @@ public class MemberAdminRepository {
         List<GrowthRecordView> growthRecords = includeDetail ? growthRecords(row.memberNo()) : List.of();
         List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo()) : List.of();
         List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row.memberNo()) : List.of();
-        List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row.memberNo()) : List.of();
+        List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row) : List.of();
         List<FreezeRecord> freezeRecords = includeDetail ? freezeRecords(row.memberNo()) : List.of();
         List<PhoneChangeRecord> phoneChangeRecords = includeDetail ? phoneChangeRecords(row.memberNo()) : List.of();
         List<CouponPackageRecord> couponPackages = includeDetail ? couponPackages(row.memberNo()) : List.of();
@@ -1792,6 +1793,7 @@ public class MemberAdminRepository {
         List<Map<String, Object>> storedValueRecords = includeDetail ? storedValueRecords(row.memberNo()) : List.of();
         List<Map<String, Object>> cardStateRecords = includeDetail ? cardStateRecords(row.memberNo()) : List.of();
         List<Map<String, Object>> annualCards = includeDetail ? annualCards(row.memberNo()) : List.of();
+        String sourceChannel = resolveSourceChannel(row);
         return new ProfileView(
                 row.memberNo(),
                 defaultText(row.memberType(), "member"),
@@ -1814,8 +1816,8 @@ public class MemberAdminRepository {
                 AdminDisplayLabels.memberGender(row.gender()),
                 row.regionCode(),
                 row.regionName(),
-                row.sourceChannel(),
-                AdminDisplayLabels.memberSourceChannel(row.sourceChannel()),
+                sourceChannel,
+                AdminDisplayLabels.memberSourceChannel(sourceChannel),
                 row.memberSchemeId(),
                 row.memberSchemeName(),
                 row.joinStoreId(),
@@ -1830,7 +1832,7 @@ public class MemberAdminRepository {
                 row.levelName(),
                 row.levelNo(),
                 row.badgeColor(),
-                row.iconUrl(),
+                memberLevelIconUrl(row),
                 row.growthValue(),
                 row.nextLevelCode(),
                 row.nextLevelName(),
@@ -1948,10 +1950,13 @@ public class MemberAdminRepository {
                 row.batchId(),
                 row.batchTitle(),
                 row.issueSource(),
+                AdminDisplayLabels.source(row.issueSource()),
                 row.issueSceneName(),
                 row.storeName(),
                 row.operatorName(),
                 row.businessType(),
+                AdminDisplayLabels.businessType(row.businessType()),
+                row.businessNo(),
                 row.businessNo(),
                 row.businessNo(),
                 row.businessNo()
@@ -1964,16 +1969,18 @@ public class MemberAdminRepository {
             return List.of();
         }
         String platform = defaultText(row.platform(), "WECHAT");
+        OffsetDateTime joinedAt = firstTime(row.registeredAt(), row.createdAt());
+        OffsetDateTime lastActiveAt = firstTime(row.lastVisitAt(), row.lastPaidAt(), row.lastOrderAt(), row.updatedAt(), row.createdAt());
         return List.of(new ChannelUser(
                 "CHANNEL:" + row.memberNo() + ":" + platform,
                 channelName(platform),
-                defaultText(row.sourceChannel(), "小程序"),
+                AdminDisplayLabels.memberSourceChannel(resolveSourceChannel(row)),
                 row.appId(),
                 maskSensitiveId(externalUserId),
                 null,
                 maskSensitiveId(externalUserId),
-                formatTime(row.registeredAt()),
-                formatTime(row.lastVisitAt()),
+                formatTime(joinedAt),
+                formatTime(lastActiveAt),
                 row.status()
         ));
     }
@@ -2149,20 +2156,30 @@ public class MemberAdminRepository {
     private List<TransactionRecord> transactionRecords(MemberProfileRow row) {
         return memberAdminMapper.findMemberTransactionRows(row.memberNo(), trimToNull(row.externalUserId()), 20)
                 .stream()
-                .map(this::toTransactionRecord)
+                .map(transaction -> toTransactionRecord(row, transaction))
                 .toList();
     }
 
-    private TransactionRecord toTransactionRecord(MemberTransactionRow row) {
+    private TransactionRecord toTransactionRecord(MemberProfileRow profileRow, MemberTransactionRow row) {
+        String type = defaultText(row.sceneType(), "ORDER").toLowerCase(Locale.ROOT);
+        String source = defaultText(row.channel(), "miniProgram");
+        String payMethod = row.paymentChannel();
+        String status = defaultText(row.transactionStatus(), "processing");
         return new TransactionRecord(
                 row.orderNo(),
-                null,
-                defaultText(row.sceneType(), "ORDER").toLowerCase(Locale.ROOT),
-                defaultText(row.channel(), "miniProgram"),
+                firstText(profileRow.primaryCardNo(), profileRow.memberNo()),
+                type,
+                AdminDisplayLabels.businessType(type),
+                source,
+                AdminDisplayLabels.source(source),
                 row.storeName(),
                 formatTime(row.occurredAt()),
                 row.payableAmountCent(),
-                row.paymentChannel(),
+                row.discountAmountCent(),
+                payMethod,
+                AdminDisplayLabels.paymentChannel(payMethod),
+                status,
+                AdminDisplayLabels.operationStatus(status),
                 row.orderNo(),
                 row.orderNo()
         );
@@ -2207,29 +2224,39 @@ public class MemberAdminRepository {
                                 row.benefitNo(),
                                 row.benefitTitle(),
                                 record.claimMode(),
+                                benefitClaimModeDisplay(record.claimMode()),
                                 record.claimedAt(),
                                 record.paidAmountCent(),
-                                record.status()
+                                record.status(),
+                                AdminDisplayLabels.couponStatus(record.status())
                         )))
                 .limit(20)
                 .toList();
     }
 
-    private List<PointLedgerRecord> pointsRecords(String memberNo) {
-        return memberAdminMapper.findGrowthRecordRowsByMemberNo(memberNo, 20)
+    private List<PointLedgerRecord> pointsRecords(MemberProfileRow profileRow) {
+        return memberAdminMapper.findGrowthRecordRowsByMemberNo(profileRow.memberNo(), 20)
                 .stream()
-                .map(row -> new PointLedgerRecord(
-                        row.recordId(),
-                        null,
-                        defaultText(row.title(), "成长值记录"),
-                        formatTime(row.occurredAt()),
-                        defaultText(row.bizType(), "member"),
-                        defaultText(row.changeType(), "increase"),
-                        defaultLong(row.pointsValue(), 0),
-                        defaultLong(row.balanceAfter(), 0),
-                        row.bizNo(),
-                        row.bizNo()
-                ))
+                .map(row -> {
+                    String source = defaultText(row.bizType(), "member");
+                    String changeType = defaultText(row.changeType(), "increase");
+                    return new PointLedgerRecord(
+                            row.recordId(),
+                            firstText(profileRow.primaryCardNo(), profileRow.memberNo()),
+                            defaultText(row.title(), "成长值记录"),
+                            formatTime(row.occurredAt()),
+                            source,
+                            AdminDisplayLabels.source(source),
+                            source,
+                            AdminDisplayLabels.businessType(source),
+                            changeType,
+                            AdminDisplayLabels.changeType(changeType),
+                            defaultLong(row.pointsValue(), 0),
+                            defaultLong(row.balanceAfter(), 0),
+                            row.bizNo(),
+                            row.bizNo()
+                    );
+                })
                 .toList();
     }
 
@@ -2290,8 +2317,11 @@ public class MemberAdminRepository {
                 defaultText(row.brandName(), "Hello Kitty Park"),
                 row.memberNo(),
                 row.source(),
+                AdminDisplayLabels.source(row.source()),
                 row.sourceId(),
                 row.sourceName(),
+                row.businessNo(),
+                row.businessNo(),
                 readList(row.couponNos(), STRING_LIST_TYPE, List.of()),
                 row.couponInstanceCount(),
                 row.redeemedCouponCount(),
@@ -2299,7 +2329,9 @@ public class MemberAdminRepository {
                 formatTime(row.expiredAt()),
                 formatTime(row.changedAt()),
                 packageStatus,
+                AdminDisplayLabels.packageStatus(packageStatus),
                 packageStatus,
+                AdminDisplayLabels.packageStatus(packageStatus),
                 firstText(row.sourceActivityName(), row.sourceName())
         );
     }
@@ -2497,13 +2529,16 @@ public class MemberAdminRepository {
                 row.recordId(),
                 row.memberNo(),
                 row.bizType(),
+                AdminDisplayLabels.businessType(row.bizType()),
                 row.bizNo(),
                 row.bizNo(),
                 row.title(),
                 row.growthValue(),
                 row.pointsValue(),
                 row.changeType(),
+                AdminDisplayLabels.changeType(row.changeType()),
                 row.pointsStatus(),
+                AdminDisplayLabels.displayForField("pointsStatus", row.pointsStatus()),
                 row.balanceAfter(),
                 formatTime(row.expireAt()),
                 row.storeName(),
@@ -3409,6 +3444,69 @@ public class MemberAdminRepository {
             return normalized.charAt(0) + "****" + normalized.charAt(normalized.length() - 1);
         }
         return normalized.substring(0, 4) + "****" + normalized.substring(normalized.length() - 4);
+    }
+
+    private String resolveSourceChannel(MemberProfileRow row) {
+        String sourceChannel = trimToNull(row.sourceChannel());
+        if (sourceChannel != null) {
+            return sourceChannel;
+        }
+        if ("WECHAT".equalsIgnoreCase(defaultText(row.platform(), "")) && trimToNull(row.externalUserId()) != null) {
+            return "miniProgram";
+        }
+        return sourceChannel;
+    }
+
+    private String memberLevelIconUrl(MemberProfileRow row) {
+        String iconUrl = trimToNull(row.iconUrl());
+        if (iconUrl != null && !iconUrl.toLowerCase(Locale.ROOT).contains("member-benefit-")) {
+            return iconUrl;
+        }
+        String levelCode = defaultText(row.levelCode(), "L1")
+                .toUpperCase(Locale.ROOT)
+                .replaceAll("[^A-Z0-9]", "");
+        if (!StringUtils.hasText(levelCode)) {
+            levelCode = "L1";
+        }
+        String badgeColor = normalizeHexColor(row.badgeColor());
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"96\" height=\"96\" viewBox=\"0 0 96 96\">"
+                + "<rect width=\"96\" height=\"96\" rx=\"18\" fill=\"" + badgeColor + "\"/>"
+                + "<circle cx=\"72\" cy=\"24\" r=\"14\" fill=\"#ffffff\" fill-opacity=\"0.28\"/>"
+                + "<path d=\"M24 68h48\" stroke=\"#ffffff\" stroke-width=\"8\" stroke-linecap=\"round\" opacity=\"0.45\"/>"
+                + "<text x=\"48\" y=\"55\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"30\" font-weight=\"700\" fill=\"#ffffff\">"
+                + levelCode
+                + "</text></svg>";
+        return "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(svg.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String normalizeHexColor(String value) {
+        String color = trimToNull(value);
+        if (color != null && color.matches("#[0-9a-fA-F]{6}")) {
+            return color;
+        }
+        return "#F06A9D";
+    }
+
+    private OffsetDateTime firstTime(OffsetDateTime... values) {
+        if (values == null) {
+            return null;
+        }
+        for (OffsetDateTime value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private String benefitClaimModeDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "autoissue" -> "自动发放";
+            case "manualclaim" -> "手动领取";
+            case "manual", "manualissue" -> "人工发放";
+            case "writeoffgrant" -> "核销后发放";
+            default -> defaultText(value, "-");
+        };
     }
 
     private String channelName(String platform) {
