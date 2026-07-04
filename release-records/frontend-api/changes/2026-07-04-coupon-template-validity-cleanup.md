@@ -22,8 +22,11 @@
 - 生产备份：`/tmp/hkp_coupon_template_validity_20260704_2305`
 - 生产执行结果：管理端删除 2 条、promotion 删除 2 条；管理端 9 条活跃模板、promotion 21 条活跃模板已改为领取后 180 天。
 - 生产复核：`admin_marketing_coupon_template` 活跃模板均为 `afterClaim/180`；`promotion_coupon_template` 活跃模板均为 `AFTER_CLAIM/180`。
+- 发布后接口复核：`GET https://ty.hellokittypark.cn/api/admin-config/status` 返回 `200`，模块 `hellokitty-park-admin-config-service` 状态 `UP`；匿名券模板列表按预期返回 `401 ADMIN_AUTH_TOKEN_MISSING`。
 
 ## 发布
 
 - 数据迁移：`V88__cleanup_coupon_templates_and_after_claim_180.sql`
-- 待发布模块：`admin-config`
+- 已发布模块：`admin-config`
+- Jenkins：`hellokitty-park-deploy #194`，分支 `prod`，仅启用 `DEPLOY_ADMIN_CONFIG`，结果 `SUCCESS`。
+- 生产库当前未发现 `flyway%` 历史表；本次生产效果以已执行的直连 SQL 为准，迁移文件用于后续环境和代码留痕。
