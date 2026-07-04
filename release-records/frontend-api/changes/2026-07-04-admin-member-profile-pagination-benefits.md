@@ -58,7 +58,18 @@
 
 ## 发布
 
-需要发布：
+已发布：
 
-- 后端：`hellokitty-park-admin-config-service`
-- 前端：`hkp-admin@feature/admin-business-platform`
+- 后端：`hellokitty-park-admin-config-service`，生产 `prod@964bb70`，服务器侧 Jenkins job shell fallback 构建号 `hkp-member-profile-20260704-4a1c072`。
+- 数据库：生产事务执行 `V86__complete_member_profile_pagination_and_benefits.sql`，`COMMIT` 后补齐 `490122` 条初始等级记录。
+- 前端：`hkp-admin@feature/admin-business-platform`，提交 `125f430`，服务器侧 Jenkins job shell fallback 构建号 `hkp-admin-member-profile-20260704-125f430`。
+
+发布后验证：
+
+- `https://ty.hellokittypark.cn/api/admin-config/status` 返回 `200`，`status=UP`。
+- `13451896732` 当前会员号 `1260701000000261`：
+  - `/benefit-records?current=1&pageSize=10` 返回 `total=4`，包含 `BENEFIT_L1_SHOPPING` 等等级自动权益。
+  - `/level-changes?current=1&pageSize=10` 返回 `total=1`，包含 `initialLevel` 初始等级记录。
+  - `/transactions?current=1&pageSize=5` 返回 `total=117`，首条交易含 `cardNo=1260701000000261`、`typeDisplay=门票`、`sourceDisplay=微信小程序`、`payMethodDisplay=微信支付`、`statusDisplay=成功`。
+  - `/points-records?current=1&pageSize=5` 返回 `total=24`，首条积分记录含 `cardNo=1260701000000261`、`sourceDisplay=门票订单`、`transactionTypeDisplay=门票订单`。
+- `https://ty.hellokittypark.cn/admin/` 返回 `200`，首页引用 `/admin/umi.5e6ad2b4.js` 和 `/admin/umi.0262fedb.css`。
