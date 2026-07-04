@@ -116,6 +116,7 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "ticket", "tickets" -> "门票";
             case "ticketorder" -> "门票订单";
+            case "fastpassorder", "fastpass" -> "快速通订单";
             case "mall" -> "商城";
             case "mallorder" -> "商城订单";
             case "hotel" -> "酒店";
