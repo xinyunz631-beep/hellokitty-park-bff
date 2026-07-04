@@ -3,24 +3,30 @@ package com.example.hellokitty.adminconfig.controller;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.AddressRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUsageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChangeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeRecordView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponHolding;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponPackageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeStatusRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelChangeRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PointLedgerRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileLookupView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.TransactionRecord;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.service.MemberAdminService;
@@ -168,6 +174,111 @@ public class MemberAdminController {
     public ApiResponse<ProfileView> profile(@PathVariable String memberNo) {
         log.info("查询会员档案详情 memberNo={}", memberNo);
         return ApiResponse.ok(memberAdminService.profile(memberNo));
+    }
+
+    @GetMapping("/profiles/{memberNo}/coupon-holdings")
+    @Operation(summary = "分页查询会员券明细", description = "按会员编号分页返回单券资产，供会员详情券与券包页签使用。")
+    @RateLimited(resource = "admin-config-http-member-profile-coupon-holding-list")
+    public ApiResponse<PageResult<CouponHolding>> profileCouponHoldings(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员券明细 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileCouponHoldings(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/coupon-packages")
+    @Operation(summary = "分页查询会员券包明细", description = "按会员编号分页返回券包资产，供会员详情券与券包页签使用。")
+    @RateLimited(resource = "admin-config-http-member-profile-coupon-package-list")
+    public ApiResponse<PageResult<CouponPackageRecord>> profileCouponPackages(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员券包明细 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileCouponPackages(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/transactions")
+    @Operation(summary = "分页查询会员交易记录", description = "按会员编号分页返回交易行为，供会员详情交易记录页签使用。")
+    @RateLimited(resource = "admin-config-http-member-profile-transaction-list")
+    public ApiResponse<PageResult<TransactionRecord>> profileTransactions(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员交易记录 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileTransactions(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/level-changes")
+    @Operation(summary = "分页查询会员等级异动", description = "按会员编号分页返回等级初始化和调级记录。")
+    @RateLimited(resource = "admin-config-http-member-profile-level-change-list")
+    public ApiResponse<PageResult<LevelChangeRecord>> profileLevelChanges(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员等级异动 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileLevelChanges(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/growth-records")
+    @Operation(summary = "分页查询会员成长值记录", description = "按会员编号分页返回成长值流水。")
+    @RateLimited(resource = "admin-config-http-member-profile-growth-record-list")
+    public ApiResponse<PageResult<GrowthRecordView>> profileGrowthRecords(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员成长值记录 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileGrowthRecords(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/points-records")
+    @Operation(summary = "分页查询会员积分记录", description = "按会员编号分页返回积分流水。")
+    @RateLimited(resource = "admin-config-http-member-profile-points-record-list")
+    public ApiResponse<PageResult<PointLedgerRecord>> profilePointsRecords(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员积分记录 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profilePointsRecords(memberNo, pageRequest.page(), pageRequest.size()));
+    }
+
+    @GetMapping("/profiles/{memberNo}/benefit-records")
+    @Operation(summary = "分页查询会员权益记录", description = "按会员当前等级和发放记录分页返回可用权益。")
+    @RateLimited(resource = "admin-config-http-member-profile-benefit-record-list")
+    public ApiResponse<PageResult<BenefitUsageRecord>> profileBenefitRecords(
+            @PathVariable String memberNo,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer current,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Integer pageSize
+    ) {
+        PageRequest pageRequest = pageRequest(page, current, size, pageSize);
+        log.info("分页查询会员权益记录 memberNo={} page={} size={}", memberNo, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.profileBenefitRecords(memberNo, pageRequest.page(), pageRequest.size()));
     }
 
     @GetMapping("/cards/{cardNo}")

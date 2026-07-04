@@ -107,6 +107,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 管理后台会员中心仓库。
@@ -282,6 +283,60 @@ public class MemberAdminRepository {
 
     public ProfileView findProfile(String memberNo) {
         return toProfileDetailView(resolveProfile(memberNo));
+    }
+
+    public PageResult<CouponHolding> findProfileCouponHoldings(String memberNo, int page, int size) {
+        resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        long total = memberAdminMapper.countProfileCouponHoldingRows(memberNo);
+        List<CouponHolding> list = couponHoldings(memberNo, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<CouponPackageRecord> findProfileCouponPackages(String memberNo, int page, int size) {
+        resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        long total = memberAdminMapper.countProfileCouponPackageRows(memberNo);
+        List<CouponPackageRecord> list = couponPackages(memberNo, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<TransactionRecord> findProfileTransactions(String memberNo, int page, int size) {
+        MemberProfileRow row = resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        String externalUserId = trimToNull(row.externalUserId());
+        long total = memberAdminMapper.countMemberTransactionRows(row.memberNo(), externalUserId);
+        List<TransactionRecord> list = transactionRecords(row, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<LevelChangeRecord> findProfileLevelChanges(String memberNo, int page, int size) {
+        resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        long total = memberAdminMapper.countChangeRecords(memberNo, null, "level", null, null);
+        List<LevelChangeRecord> list = levelChangeRecords(memberNo, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<GrowthRecordView> findProfileGrowthRecords(String memberNo, int page, int size) {
+        resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        long total = memberAdminMapper.countGrowthRecordsByMemberNo(memberNo);
+        List<GrowthRecordView> list = growthRecords(memberNo, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<PointLedgerRecord> findProfilePointsRecords(String memberNo, int page, int size) {
+        MemberProfileRow row = resolveProfile(memberNo);
+        PageWindow window = pageWindow(page, size);
+        long total = memberAdminMapper.countGrowthRecordsByMemberNo(row.memberNo());
+        List<PointLedgerRecord> list = pointsRecords(row, window.limit(), window.offset());
+        return new PageResult<>(total, list, page, window.limit());
+    }
+
+    public PageResult<BenefitUsageRecord> findProfileBenefitRecords(String memberNo, int page, int size) {
+        MemberProfileRow row = resolveProfile(memberNo);
+        return pageResult(benefitRecords(row), page, size);
     }
 
     public ProfileLookupView lookupProfile(String keyword, String memberNo, String phoneCountryCode, String phone, String cardNo) {
@@ -574,6 +629,22 @@ public class MemberAdminRepository {
                 writeJson(request, "{}"),
                 trimToNull(request.operatorReason()),
                 trimToNull(request.remark()),
+                operator,
+                now
+        );
+        LinkedHashMap<String, Object> levelPayload = new LinkedHashMap<>();
+        levelPayload.put("targetLevelCode", level.levelCode());
+        levelPayload.put("targetLevelName", level.levelName());
+        levelPayload.put("memberSchemeId", memberSchemeId);
+        levelPayload.put("memberSchemeName", memberSchemeName);
+        levelPayload.put("operationType", "initialLevel");
+        memberAdminMapper.insertProfileOperationLog(
+                "MEMBER_LEVEL_INIT_" + UUID.randomUUID().toString().replace("-", ""),
+                memberNo,
+                "adjustLevel",
+                writeJson(levelPayload, "{}"),
+                "会员注册初始化等级",
+                "创建会员档案时自动写入初始等级",
                 operator,
                 now
         );
@@ -1778,18 +1849,18 @@ public class MemberAdminRepository {
     }
 
     private ProfileView toProfileView(MemberProfileRow row, boolean includeDetail) {
-        List<CouponHolding> couponHoldings = includeDetail ? couponHoldings(row.memberNo()) : List.of();
+        List<CouponHolding> couponHoldings = includeDetail ? couponHoldings(row.memberNo(), 20, 0) : List.of();
         List<ChannelUser> channelUsers = includeDetail ? channelUsers(row) : List.of();
         List<CardAsset> cardAssets = includeDetail ? cardAssets(row) : List.of();
         List<RightsCard> rightsCards = includeDetail ? rightsCards(row) : List.of();
-        List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row) : List.of();
-        List<GrowthRecordView> growthRecords = includeDetail ? growthRecords(row.memberNo()) : List.of();
-        List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo()) : List.of();
-        List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row.memberNo()) : List.of();
-        List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row) : List.of();
+        List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row, 20, 0) : List.of();
+        List<GrowthRecordView> growthRecords = includeDetail ? growthRecords(row.memberNo(), 20, 0) : List.of();
+        List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo(), 20, 0) : List.of();
+        List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row) : List.of();
+        List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row, 20, 0) : List.of();
         List<FreezeRecord> freezeRecords = includeDetail ? freezeRecords(row.memberNo()) : List.of();
         List<PhoneChangeRecord> phoneChangeRecords = includeDetail ? phoneChangeRecords(row.memberNo()) : List.of();
-        List<CouponPackageRecord> couponPackages = includeDetail ? couponPackages(row.memberNo()) : List.of();
+        List<CouponPackageRecord> couponPackages = includeDetail ? couponPackages(row.memberNo(), 20, 0) : List.of();
         List<RiskRecord> riskRecords = includeDetail ? riskRecords(row) : List.of();
         List<Map<String, Object>> storedValueRecords = includeDetail ? storedValueRecords(row.memberNo()) : List.of();
         List<Map<String, Object>> cardStateRecords = includeDetail ? cardStateRecords(row.memberNo()) : List.of();
@@ -1926,8 +1997,8 @@ public class MemberAdminRepository {
         return view;
     }
 
-    private List<CouponHolding> couponHoldings(String memberNo) {
-        return memberAdminMapper.findProfileCouponHoldingRows(memberNo)
+    private List<CouponHolding> couponHoldings(String memberNo, int limit, int offset) {
+        return memberAdminMapper.findProfileCouponHoldingRows(memberNo, limit, offset)
                 .stream()
                 .map(this::toCouponHolding)
                 .toList();
@@ -2154,8 +2225,8 @@ public class MemberAdminRepository {
                 .toList();
     }
 
-    private List<TransactionRecord> transactionRecords(MemberProfileRow row) {
-        return memberAdminMapper.findMemberTransactionRows(row.memberNo(), trimToNull(row.externalUserId()), 20)
+    private List<TransactionRecord> transactionRecords(MemberProfileRow row, int limit, int offset) {
+        return memberAdminMapper.findMemberTransactionRows(row.memberNo(), trimToNull(row.externalUserId()), limit, offset)
                 .stream()
                 .map(transaction -> toTransactionRecord(row, transaction))
                 .toList();
@@ -2186,19 +2257,20 @@ public class MemberAdminRepository {
         );
     }
 
-    private List<LevelChangeRecord> levelChangeRecords(String memberNo) {
-        return memberAdminMapper.findChangeRecordRows(memberNo, null, "level", null, null, 20, 0)
+    private List<LevelChangeRecord> levelChangeRecords(String memberNo, int limit, int offset) {
+        return memberAdminMapper.findChangeRecordRows(memberNo, null, "level", null, null, limit, offset)
                 .stream()
                 .map(row -> {
                     Map<String, Object> payload = readMap(row.payload());
                     String targetLevelName = defaultText(text(payload.get("targetLevelName")), text(payload.get("targetLevelCode")));
+                    String beforeLevelName = firstText(text(payload.get("beforeLevelName")), text(payload.get("beforeLevelCode")), "未记录");
                     return new LevelChangeRecord(
                             row.changeNo(),
-                            null,
-                            "未记录",
+                            text(payload.get("cardNo")),
+                            beforeLevelName,
                             defaultText(targetLevelName, "未记录"),
-                            "会员等级",
-                            "adjustLevel",
+                            firstText(text(payload.get("memberSchemeName")), text(payload.get("memberSchemeId")), "会员等级"),
+                            "会员注册初始化等级".equals(row.reason()) ? "initialLevel" : "adjustLevel",
                             defaultText(row.operatorName(), "system"),
                             formatTime(row.changedAt()),
                             null,
@@ -2208,19 +2280,20 @@ public class MemberAdminRepository {
                 .toList();
     }
 
-    private List<GrowthRecordView> growthRecords(String memberNo) {
-        return memberAdminMapper.findGrowthRecordRowsByMemberNo(memberNo, 20)
+    private List<GrowthRecordView> growthRecords(String memberNo, int limit, int offset) {
+        return memberAdminMapper.findGrowthRecordRowsByMemberNo(memberNo, limit, offset)
                 .stream()
                 .map(this::toGrowthRecordView)
                 .toList();
     }
 
-    private List<BenefitUsageRecord> benefitRecords(String memberNo) {
-        return memberAdminMapper.findBenefitRows(null, null, 200, 0)
+    private List<BenefitUsageRecord> benefitRecords(MemberProfileRow profileRow) {
+        List<MemberBenefitRow> benefitRows = memberAdminMapper.findBenefitRows(null, "published", MAX_SYNC_ROWS, 0);
+        List<BenefitUsageRecord> claimedRecords = benefitRows
                 .stream()
                 .flatMap(row -> readList(row.claimRecords(), BENEFIT_CLAIM_LIST_TYPE, List.of())
                         .stream()
-                        .filter(record -> normalizedEquals(record.memberNo(), memberNo))
+                        .filter(record -> normalizedEquals(record.memberNo(), profileRow.memberNo()))
                         .map(record -> new BenefitUsageRecord(
                                 row.benefitNo(),
                                 row.benefitTitle(),
@@ -2231,12 +2304,42 @@ public class MemberAdminRepository {
                                 record.status(),
                                 AdminDisplayLabels.couponStatus(record.status())
                         )))
-                .limit(20)
                 .toList();
+        Set<String> claimedBenefitNos = claimedRecords.stream()
+                .map(BenefitUsageRecord::benefitNo)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<BenefitUsageRecord> levelBenefits = benefitRows.stream()
+                .filter(row -> !claimedBenefitNos.contains(row.benefitNo()))
+                .filter(row -> benefitAppliesToLevel(row, profileRow.levelCode()))
+                .map(row -> new BenefitUsageRecord(
+                        row.benefitNo(),
+                        row.benefitTitle(),
+                        firstText(row.claimMode(), "levelBenefit"),
+                        firstText(benefitClaimModeDisplay(row.claimMode()), "等级自动权益"),
+                        formatTime(firstTime(profileRow.registeredAt(), row.effectiveAt(), row.updatedAt())),
+                        0L,
+                        "claimed",
+                        "可用"
+                ))
+                .toList();
+        List<BenefitUsageRecord> records = new ArrayList<>(claimedRecords.size() + levelBenefits.size());
+        records.addAll(claimedRecords);
+        records.addAll(levelBenefits);
+        return records;
     }
 
-    private List<PointLedgerRecord> pointsRecords(MemberProfileRow profileRow) {
-        return memberAdminMapper.findGrowthRecordRowsByMemberNo(profileRow.memberNo(), 20)
+    private boolean benefitAppliesToLevel(MemberBenefitRow row, String levelCode) {
+        String normalizedLevelCode = trimToNull(levelCode);
+        if (normalizedLevelCode == null) {
+            return false;
+        }
+        List<String> targetLevelCodes = benefitLevelCodes(row);
+        return targetLevelCodes.stream().anyMatch(value -> normalizedEquals(value, normalizedLevelCode));
+    }
+
+    private List<PointLedgerRecord> pointsRecords(MemberProfileRow profileRow, int limit, int offset) {
+        return memberAdminMapper.findGrowthRecordRowsByMemberNo(profileRow.memberNo(), limit, offset)
                 .stream()
                 .map(row -> {
                     String source = defaultText(row.bizType(), "member");
@@ -2301,8 +2404,8 @@ public class MemberAdminRepository {
                 .toList();
     }
 
-    private List<CouponPackageRecord> couponPackages(String memberNo) {
-        return memberAdminMapper.findProfileCouponPackageRows(memberNo)
+    private List<CouponPackageRecord> couponPackages(String memberNo, int limit, int offset) {
+        return memberAdminMapper.findProfileCouponPackageRows(memberNo, limit, offset)
                 .stream()
                 .map(this::toCouponPackageRecord)
                 .toList();

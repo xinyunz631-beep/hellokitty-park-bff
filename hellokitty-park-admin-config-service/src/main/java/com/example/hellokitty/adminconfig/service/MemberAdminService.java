@@ -3,24 +3,30 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.AddressRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitGrantRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitUsageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BenefitView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.BlacklistView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ChangeRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CodeRecordView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponHolding;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.CouponPackageRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.EntryItemView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthRecordView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeStatusRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.GrowthSchemeView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelChangeRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.LevelRuleView;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.PointLedgerRecord;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileCreateRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileLookupView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileOperationRequest;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.ProfileView;
 import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.StoreOption;
+import com.example.hellokitty.adminconfig.dto.member.MemberAdminRecords.TransactionRecord;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository;
 import com.example.hellokitty.adminconfig.repository.MemberAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
@@ -97,6 +103,41 @@ public class MemberAdminService {
     @RateLimited(resource = "admin-config-member-profile-detail")
     public ProfileView profile(String memberNo) {
         return memberAdminRepository.findProfile(memberNo);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-coupon-holding-list")
+    public PageResult<CouponHolding> profileCouponHoldings(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileCouponHoldings(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-coupon-package-list")
+    public PageResult<CouponPackageRecord> profileCouponPackages(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileCouponPackages(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-transaction-list")
+    public PageResult<TransactionRecord> profileTransactions(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileTransactions(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-level-change-list")
+    public PageResult<LevelChangeRecord> profileLevelChanges(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileLevelChanges(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-growth-record-list")
+    public PageResult<GrowthRecordView> profileGrowthRecords(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileGrowthRecords(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-points-record-list")
+    public PageResult<PointLedgerRecord> profilePointsRecords(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfilePointsRecords(memberNo, page, size);
+    }
+
+    @RateLimited(resource = "admin-config-member-profile-benefit-record-list")
+    public PageResult<BenefitUsageRecord> profileBenefitRecords(String memberNo, int page, int size) {
+        return memberAdminRepository.findProfileBenefitRecords(memberNo, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-card-detail")

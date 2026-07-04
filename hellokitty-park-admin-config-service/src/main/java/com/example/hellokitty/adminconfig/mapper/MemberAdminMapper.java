@@ -110,19 +110,37 @@ public interface MemberAdminMapper {
             @Param("limit") int limit
     );
 
-    List<MemberProfileCouponHoldingRow> findProfileCouponHoldingRows(@Param("memberNo") String memberNo);
+    long countProfileCouponHoldingRows(@Param("memberNo") String memberNo);
 
-    List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(@Param("memberNo") String memberNo);
+    List<MemberProfileCouponHoldingRow> findProfileCouponHoldingRows(
+            @Param("memberNo") String memberNo,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    long countProfileCouponPackageRows(@Param("memberNo") String memberNo);
+
+    List<MemberProfileCouponPackageRow> findProfileCouponPackageRows(
+            @Param("memberNo") String memberNo,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     List<Map<String, Object>> findAnnualCardRowsByMemberNo(
             @Param("memberNo") String memberNo,
             @Param("limit") int limit
     );
 
+    long countMemberTransactionRows(
+            @Param("memberNo") String memberNo,
+            @Param("externalUserId") String externalUserId
+    );
+
     List<MemberTransactionRow> findMemberTransactionRows(
             @Param("memberNo") String memberNo,
             @Param("externalUserId") String externalUserId,
-            @Param("limit") int limit
+            @Param("limit") int limit,
+            @Param("offset") int offset
     );
 
     int insertProfileExportTask(
@@ -410,7 +428,13 @@ public interface MemberAdminMapper {
             @Param("offset") int offset
     );
 
-    List<MemberGrowthRecordRow> findGrowthRecordRowsByMemberNo(@Param("memberNo") String memberNo, @Param("limit") int limit);
+    long countGrowthRecordsByMemberNo(@Param("memberNo") String memberNo);
+
+    List<MemberGrowthRecordRow> findGrowthRecordRowsByMemberNo(
+            @Param("memberNo") String memberNo,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
 
     long countGrowthSchemes(
             @Param("keyword") String keyword,
