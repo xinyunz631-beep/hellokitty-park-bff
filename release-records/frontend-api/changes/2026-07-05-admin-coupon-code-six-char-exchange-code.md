@@ -4,8 +4,10 @@
 
 - 日期：2026-07-05
 - 分支：uat -> prod
-- 提交：本次提交
-- 发布环境：生产
+- 后端提交：`41d5d38`
+- 生产合并：`f7b4042`
+- 前端提交：`hkp-admin@39aa374`
+- 发布环境：生产已发布
 - 影响端：后端管理平台、hkp-admin、小程序
 - 变更类型：行为变更/展示调整
 
@@ -42,7 +44,9 @@
 
 ## 验证记录
 
-- 环境：本地
-- 请求：POST `/api/admin-config/marketing/coupon-codes/generate`
-- 结果：`admin-config -am compile/package` 通过；hkp-admin `typecheck/build` 通过；生成逻辑断言 `exchangeCode` 为 `[A-Z]{4}\d{2}`、`couponNo` 为 16 位内部券号
-- 备注：定向 JUnit 被仓库既有 `admin-config` 测试编译缺类阻断；发布模块 `admin-config`、`hkp-admin`
+- 本地后端：`admin-config -am compile/package` 通过；生成逻辑断言 `exchangeCode` 为 `[A-Z]{4}\d{2}`、`couponNo` 为 16 位内部券号。
+- 本地前端：hkp-admin `typecheck/build` 通过。
+- 后端生产发布：`hellokitty-park-admin-config-service` 已发布生产双机，构建号 `hkp-coupon-code-20260705-41d5d38`；`172.17.0.15`、`172.17.0.7` 健康检查均为 `UP`。
+- 前端生产发布：GitHub Actions run `28714737776` 发布成功；当前静态 release 为 `/opt/hellokitty-park/static/hkp-admin/releases/38-39aa374ae6c7`。
+- 生产烟测：`GET /api/admin-config/status` 返回 `200` 且 `status=UP`；匿名访问 `/api/admin-config/marketing/coupon-codes?page=1&size=1` 返回 `401 ADMIN_AUTH_TOKEN_MISSING`，鉴权边界正常；`/admin/` 返回 `200`；生产静态包命中 `ABCD12` 生成示例。
+- 备注：定向 JUnit 被仓库既有 `admin-config` 测试编译缺类阻断；发布模块 `admin-config`、`hkp-admin`。
