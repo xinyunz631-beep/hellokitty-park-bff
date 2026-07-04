@@ -121,6 +121,7 @@
             <arg column="source" javaType="java.lang.String"/>
             <arg column="source_id" javaType="java.lang.String"/>
             <arg column="source_name" javaType="java.lang.String"/>
+            <arg column="business_no" javaType="java.lang.String"/>
             <arg column="coupon_nos" javaType="java.lang.String"/>
             <arg column="coupon_instance_count" javaType="_int"/>
             <arg column="redeemed_coupon_count" javaType="_long"/>
@@ -140,6 +141,8 @@
             <arg column="channel" javaType="java.lang.String"/>
             <arg column="store_name" javaType="java.lang.String"/>
             <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="transaction_status" javaType="java.lang.String"/>
             <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
@@ -1256,8 +1259,11 @@
                COALESCE(NULLIF(c.scene_type, ''), NULLIF(c.extra_payload ->> 'businessType', '')) AS business_type,
                COALESCE(
                    NULLIF(c.extra_payload ->> 'businessNo', ''),
+                   NULLIF(c.extra_payload ->> 'bizNo', ''),
+                   NULLIF(c.extra_payload ->> 'orderNo', ''),
                    NULLIF(c.used_order_no, ''),
-                   NULLIF(c.lock_order_no, '')
+                   NULLIF(c.lock_order_no, ''),
+                   NULLIF(c.source_task_no, '')
                ) AS business_no
           FROM crm_member_coupon_instance c
           LEFT JOIN crm_coupon_issue_task t
@@ -1282,6 +1288,7 @@
                MAX(source) AS source,
                MAX(source_id) AS source_id,
                MAX(source_name) AS source_name,
+               MAX(business_no) AS business_no,
                jsonb_agg(coupon_no ORDER BY claim_at DESC NULLS LAST, changed_at DESC, coupon_no DESC)::text AS coupon_nos,
                COUNT(*)::int AS coupon_instance_count,
                COUNT(*) FILTER (WHERE coupon_status = 'USED') AS redeemed_coupon_count,
@@ -1321,6 +1328,12 @@
                            NULLIF(c.extra_payload ->> 'issueSceneName', ''),
                            NULLIF(t.task_name, '')
                        ) AS source_name,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'businessNo', ''),
+                           NULLIF(c.used_order_no, ''),
+                           NULLIF(c.lock_order_no, ''),
+                           NULLIF(c.source_task_no, '')
+                       ) AS business_no,
                        c.coupon_instance_no AS coupon_no,
                        c.issued_at AS claim_at,
                        COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
@@ -1356,6 +1369,12 @@
                    NULLIF(o.context_payload ->> 'merchantName', '')
                ) AS store_name,
                o.payable_amount_cent,
+               GREATEST(COALESCE(o.discount_amount_cent, COALESCE(o.total_amount_cent, o.payable_amount_cent) - o.payable_amount_cent, 0), 0) AS discount_amount_cent,
+               CASE
+                   WHEN o.paid_at IS NOT NULL THEN 'success'
+                   WHEN o.order_status IN ('CANCELED', 'CANCELLED', 'CLOSED', 'PAY_FAILED', 'FAILED') THEN 'failed'
+                   ELSE 'processing'
+               END AS transaction_status,
                COALESCE(o.paid_at, o.created_at) AS occurred_at
           FROM park_order o
          WHERE o.deleted = FALSE

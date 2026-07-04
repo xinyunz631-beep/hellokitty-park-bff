@@ -566,6 +566,8 @@ class MemberAdminRepositoryTest {
                 "miniProgram",
                 "园区门店",
                 19900L,
+                100L,
+                "success",
                 OffsetDateTime.parse("2026-06-20T11:00:00+08:00")
         )));
         when(mapper.findGrowthRecordRowsByMemberNo("MBR-1", 20)).thenReturn(List.of(new MemberGrowthRecordRow(
@@ -600,10 +602,15 @@ class MemberAdminRepositoryTest {
         assertThat(profile.transactionRecords()).singleElement().satisfies(item -> {
             assertThat(item.orderNo()).isEqualTo("ORD-TXN-1");
             assertThat(item.orderNoDisplay()).isEqualTo("ORD-TXN-1");
+            assertThat(item.cardNo()).isEqualTo("MBR-1");
+            assertThat(item.discountAmountCent()).isEqualTo(100L);
+            assertThat(item.statusDisplay()).isEqualTo("成功");
         });
         assertThat(profile.pointsRecords()).singleElement().satisfies(item -> {
+            assertThat(item.cardNo()).isEqualTo("MBR-1");
             assertThat(item.orderNo()).isEqualTo("ORD-POINT-1");
             assertThat(item.orderNoDisplay()).isEqualTo("ORD-POINT-1");
+            assertThat(item.sourceDisplay()).isEqualTo("商城订单");
         });
     }
 
@@ -620,6 +627,7 @@ class MemberAdminRepositoryTest {
                 "freeClaimActivity",
                 "ACT-HKP-001",
                 "游客增长活动",
+                "BIZ-HKP-001",
                 "[\"CP-HKP-001\",\"CP-HKP-002\"]",
                 2,
                 1L,
@@ -639,7 +647,10 @@ class MemberAdminRepositoryTest {
             assertThat(item.couponNos()).containsExactly("CP-HKP-001", "CP-HKP-002");
             assertThat(item.couponInstanceCount()).isEqualTo(2);
             assertThat(item.redeemedCouponCount()).isEqualTo(1L);
+            assertThat(item.businessNo()).isEqualTo("BIZ-HKP-001");
+            assertThat(item.businessNoDisplay()).isEqualTo("BIZ-HKP-001");
             assertThat(item.packageStatus()).isEqualTo("partiallyUsed");
+            assertThat(item.packageStatusDisplay()).isEqualTo("部分使用");
             assertThat(item.sourceActivityName()).isEqualTo("游客增长活动");
         });
     }

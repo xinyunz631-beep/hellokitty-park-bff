@@ -659,6 +659,7 @@ public interface MemberAdminMapper {
             String source,
             String sourceId,
             String sourceName,
+            String businessNo,
             String couponNos,
             int couponInstanceCount,
             long redeemedCouponCount,
@@ -677,6 +678,8 @@ public interface MemberAdminMapper {
             String channel,
             String storeName,
             long payableAmountCent,
+            long discountAmountCent,
+            String transactionStatus,
             OffsetDateTime occurredAt
     ) {
     }
