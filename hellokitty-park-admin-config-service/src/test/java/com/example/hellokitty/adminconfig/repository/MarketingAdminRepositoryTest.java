@@ -141,7 +141,7 @@ class MarketingAdminRepositoryTest {
     }
 
     @Test
-    void generateCodesUsesRequestedCodePrefixAndDefaultStatus() throws Exception {
+    void generateCodesIgnoresRequestedCodePrefixAndUsesDefaultStatus() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_template", "coupon_template"),
                 publishedCouponTemplate("coupon_template")
@@ -158,7 +158,8 @@ class MarketingAdminRepositoryTest {
         assertThat(records).hasSize(2);
         String codeRecordId = String.valueOf(records.getFirst().get("codeRecordId"));
         Map<String, Object> codeRecord = repository.detail(MarketingAdminRepository.RecordType.COUPON_CODE, codeRecordId);
-        assertThat(String.valueOf(codeRecord.get("couponNo"))).startsWith("FAST");
+        assertThat(String.valueOf(codeRecord.get("couponNo"))).matches("\\d{16}");
+        assertThat(String.valueOf(codeRecord.get("exchangeCode"))).matches("[A-Z]{4}\\d{2}");
         assertThat(codeRecord.get("codeStatus")).isEqualTo("locked");
     }
 
@@ -181,8 +182,8 @@ class MarketingAdminRepositoryTest {
         Map<String, Object> record = records.getFirst();
         String couponNo = String.valueOf(record.get("couponNo"));
         String exchangeCode = String.valueOf(record.get("exchangeCode"));
-        assertThat(couponNo).startsWith("BATCHCOUPONC");
-        assertThat(exchangeCode).matches("[A-HJ-NP-Z2-9]{8}");
+        assertThat(couponNo).matches("\\d{16}");
+        assertThat(exchangeCode).matches("[A-Z]{4}\\d{2}");
         assertThat(exchangeCode).isNotEqualTo(couponNo);
         assertThat(record.get("exchangeCodeDisplay")).isEqualTo(exchangeCode);
         assertThat(record.get("legacyExchangeCode")).isEqualTo(couponNo);
