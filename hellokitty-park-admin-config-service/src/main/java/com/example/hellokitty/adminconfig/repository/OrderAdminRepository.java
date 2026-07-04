@@ -1932,7 +1932,7 @@ public class OrderAdminRepository {
     private List<Map<String, Object>> dashboardChannelOrders(OffsetDateTime startAt, OffsetDateTime endExclusive) {
         Map<String, DashboardDimensionRow> rows = dimensionRows(orderAdminMapper.dashboardChannelOrders(startAt, endExclusive));
         List<Map<String, Object>> result = new ArrayList<>();
-        for (String channel : List.of("miniProgram", "wechat", "ota", "admin", "offline")) {
+        for (String channel : List.of("ticket", "hotel", "mall", "dining", "posOffline", "adminManual")) {
             DashboardDimensionRow row = rows.get(channel);
             LinkedHashMap<String, Object> item = new LinkedHashMap<>();
             item.put("channel", channelLabel(channel));
@@ -1971,15 +1971,15 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> dashboardAttractionRank(DashboardRankRow row) {
-        long accessCount = row.accessCount();
+        long verificationCount = row.verificationCount();
         LinkedHashMap<String, Object> item = new LinkedHashMap<>();
         item.put("id", row.itemId());
         item.put("name", row.itemName());
-        item.put("area", "票务项目");
-        item.put("accessCount", accessCount);
-        item.put("likeCount", 0);
-        item.put("waitingMinutes", 0);
-        item.put("status", crowdStatus(accessCount));
+        item.put("area", "票务核销");
+        item.put("verificationCount", verificationCount);
+        item.put("verifiedTickets", row.verifiedTickets());
+        item.put("lastVerifiedAt", formatTime(row.lastVerifiedAt()));
+        item.put("accessCount", verificationCount);
         return item;
     }
 
@@ -2032,11 +2032,12 @@ public class OrderAdminRepository {
 
     private String channelLabel(String channel) {
         return switch (channel) {
-            case "wechat" -> "微信渠道";
-            case "ota" -> "OTA";
-            case "admin" -> "后台录入";
-            case "offline" -> "线下渠道";
-            default -> "小程序";
+            case "hotel" -> "酒店";
+            case "mall" -> "商城";
+            case "dining" -> "餐饮";
+            case "posOffline" -> "POS线下";
+            case "adminManual" -> "后台录入";
+            default -> "门票";
         };
     }
 
@@ -2047,16 +2048,6 @@ public class OrderAdminRepository {
             case "dining" -> "餐饮";
             default -> "票务";
         };
-    }
-
-    private String crowdStatus(long accessCount) {
-        if (accessCount >= 500) {
-            return "拥挤";
-        }
-        if (accessCount >= 100) {
-            return "繁忙";
-        }
-        return "平稳";
     }
 
     private LinkedHashMap<String, Object> baseInsight(String id, String title, String category, String metricName, Number value, String status) {
