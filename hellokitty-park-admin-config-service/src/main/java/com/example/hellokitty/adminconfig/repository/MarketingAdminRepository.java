@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 管理后台营销中心配置仓库。
@@ -51,6 +52,8 @@ import java.util.UUID;
 public class MarketingAdminRepository {
 
     private static final Logger log = LoggerFactory.getLogger(MarketingAdminRepository.class);
+
+    private static final char[] EXCHANGE_CODE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray();
 
     private static final String MEMBER_EXTERNAL_USER_ID_REQUIRED_CODE = "ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED";
 
@@ -2162,7 +2165,15 @@ public class MarketingAdminRepository {
     }
 
     private String randomExchangeCode() {
-        return BusinessNoGenerator.nextCouponNo();
+        StringBuilder code = new StringBuilder(6);
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (int index = 0; index < 4; index++) {
+            code.append(EXCHANGE_CODE_LETTERS[random.nextInt(EXCHANGE_CODE_LETTERS.length)]);
+        }
+        for (int index = 0; index < 2; index++) {
+            code.append(random.nextInt(10));
+        }
+        return code.toString();
     }
 
     private String normalizeExchangeCode(String value) {
