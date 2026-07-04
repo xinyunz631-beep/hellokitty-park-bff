@@ -26,16 +26,24 @@ class BusinessNoGeneratorTest {
     void nextCouponNoUsesUnifiedPublicFormat() {
         String couponNo = BusinessNoGenerator.nextCouponNo();
 
-        assertThat(couponNo).matches("^CP" + HUMAN_BASE32_PATTERN + "{22}$");
+        assertThat(couponNo).matches("^6\\d{15}$");
         assertThat(BusinessNoGenerator.hasValidCheckChar(couponNo)).isTrue();
     }
 
     @Test
     void nextMemberNoUsesUnifiedPublicFormat() {
-        String memberNo = BusinessNoGenerator.nextMemberNo();
+        String memberNo = BusinessNoGenerator.nextMemberNo("WECHAT");
 
-        assertThat(memberNo).matches("^MBR" + HUMAN_BASE32_PATTERN + "{17}$");
+        assertThat(memberNo).matches("^1\\d{15}$");
         assertThat(BusinessNoGenerator.hasValidCheckChar(memberNo)).isTrue();
+    }
+
+    @Test
+    void nextMemberNoUsesAdminChannelDigit() {
+        String memberNo = BusinessNoGenerator.nextMemberNo("ADMIN");
+
+        assertThat(memberNo).matches("^4\\d{15}$");
+        assertThat(BusinessNoGenerator.hasValidNumericCheckDigit(memberNo)).isTrue();
     }
 
     @Test

@@ -62,6 +62,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -3617,9 +3618,7 @@ public class MemberAdminRepository {
     }
 
     private String nextMemberNo() {
-        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
-        return "MEM" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
+        return BusinessNoGenerator.nextMemberNo("ADMIN");
     }
 
     private int positiveOrDefault(Integer value, int defaultValue) {

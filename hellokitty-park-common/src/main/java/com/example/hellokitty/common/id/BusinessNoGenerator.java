@@ -4,7 +4,7 @@ import com.example.hellokitty.common.order.OrderSceneType;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -22,11 +22,13 @@ public final class BusinessNoGenerator {
 
     private static final char[] HUMAN_BASE32 = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
 
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-
     private static final AtomicLong ORDER_SEQUENCE_STATE = new AtomicLong(-1L);
 
+    private static final AtomicLong NUMERIC_SEQUENCE_STATE = new AtomicLong(-1L);
+
     private static final String NODE_CODE = resolveNodeCode();
+
+    private static final char NODE_NUMERIC_CODE = resolveNodeNumericCode();
 
     private BusinessNoGenerator() {
     }
@@ -44,19 +46,19 @@ public final class BusinessNoGenerator {
     }
 
     public static String nextCouponNo() {
-        String body = "CP" + encodeBase32(System.currentTimeMillis(), 9) + randomBase32(12);
-        return body + checkChar(body);
+        return nextNumericNo('6');
     }
 
     public static String nextMemberNo() {
-        String body = "MBR" + randomBase32(16);
-        return body + checkChar(body);
+        return nextMemberNo(null);
+    }
+
+    public static String nextMemberNo(String channel) {
+        return nextNumericNo(memberChannelDigit(channel));
     }
 
     public static String nextTimeRandomNo(String prefix) {
-        String normalizedPrefix = normalizePrefix(prefix);
-        String body = normalizedPrefix + encodeBase32(System.currentTimeMillis(), 9) + randomBase32(10);
-        return body + checkChar(body);
+        return nextNumericNo(genericNumericDigit(prefix));
     }
 
     public static boolean hasValidCheckChar(String value) {
@@ -64,15 +66,28 @@ public final class BusinessNoGenerator {
             return false;
         }
         String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if (normalized.matches("\\d{12,16}")) {
+            return hasValidNumericCheckDigit(normalized);
+        }
         String body = normalized.substring(0, normalized.length() - 1);
         return normalized.charAt(normalized.length() - 1) == checkChar(body);
+    }
+
+    public static boolean hasValidNumericCheckDigit(String value) {
+        if (value == null || !value.trim().matches("\\d{12,16}")) {
+            return false;
+        }
+        String normalized = value.trim();
+        String body = normalized.substring(0, normalized.length() - 1);
+        return normalized.charAt(normalized.length() - 1) == numericCheckDigit(body);
     }
 
     private static String nextSortableNo(String prefix) {
         String normalizedPrefix = normalizePrefix(prefix);
         long state = nextOrderSequenceState();
+        long millis = state >>> 15;
         long sequence = state & 0x7FFFL;
-        String timestamp = LocalDateTime.now(DEFAULT_ZONE).format(ORDER_TIME_FORMATTER);
+        String timestamp = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), DEFAULT_ZONE).format(ORDER_TIME_FORMATTER);
         String body = normalizedPrefix + timestamp + NODE_CODE + encodeBase32(sequence, 3);
         return body + checkChar(body);
     }
@@ -91,6 +106,38 @@ public final class BusinessNoGenerator {
             }
             long next = (nextMillis << 15) | nextSequence;
             if (ORDER_SEQUENCE_STATE.compareAndSet(current, next)) {
+                return next;
+            }
+        }
+    }
+
+    private static String nextNumericNo(char typeDigit) {
+        LocalDateTime now = LocalDateTime.now(DEFAULT_ZONE);
+        int dateNumber = Integer.parseInt(now.format(DateTimeFormatter.ofPattern("yyMMdd")));
+        long minSequence = (now.toLocalTime().toNanoOfDay() / 1_000_000L) / 10L;
+        long state = nextNumericSequenceState(dateNumber, minSequence);
+        long sequence = state & 0xFFFF_FFFFL;
+        String body = new StringBuilder(15)
+                .append(typeDigit)
+                .append(String.format(Locale.ROOT, "%06d", dateNumber))
+                .append(NODE_NUMERIC_CODE)
+                .append(String.format(Locale.ROOT, "%07d", sequence))
+                .toString();
+        return body + numericCheckDigit(body);
+    }
+
+    private static long nextNumericSequenceState(int dateNumber, long minSequence) {
+        while (true) {
+            long current = NUMERIC_SEQUENCE_STATE.get();
+            int currentDate = current < 0 ? -1 : (int) (current >>> 32);
+            long currentSequence = current < 0 ? -1L : current & 0xFFFF_FFFFL;
+            long nextSequence = currentDate == dateNumber ? Math.max(minSequence, currentSequence + 1) : minSequence;
+            if (nextSequence > 9_999_999L) {
+                Thread.yield();
+                continue;
+            }
+            long next = ((long) dateNumber << 32) | nextSequence;
+            if (NUMERIC_SEQUENCE_STATE.compareAndSet(current, next)) {
                 return next;
             }
         }
@@ -115,12 +162,35 @@ public final class BusinessNoGenerator {
         return prefix.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
     }
 
-    private static String randomBase32(int length) {
-        StringBuilder builder = new StringBuilder(length);
-        for (int index = 0; index < length; index++) {
-            builder.append(HUMAN_BASE32[SECURE_RANDOM.nextInt(HUMAN_BASE32.length)]);
+    private static char memberChannelDigit(String channel) {
+        String normalized = normalizePrefix(channel);
+        if (normalized.contains("WECHAT") || normalized.contains("WX") || normalized.contains("MINI")) {
+            return '1';
         }
-        return builder.toString();
+        if (normalized.contains("ALIPAY") || normalized.contains("ALI")) {
+            return '2';
+        }
+        if (normalized.contains("POS") || normalized.contains("STORE") || normalized.contains("OFFLINE")) {
+            return '3';
+        }
+        if (normalized.contains("ADMIN") || normalized.contains("MANUAL")) {
+            return '4';
+        }
+        if (normalized.contains("LEGACY")) {
+            return '8';
+        }
+        return '9';
+    }
+
+    private static char genericNumericDigit(String prefix) {
+        String normalized = normalizePrefix(prefix);
+        if (normalized.contains("CP") || normalized.contains("COUPON")) {
+            return '6';
+        }
+        if (normalized.contains("PROMO") || normalized.contains("QUOTE")) {
+            return '7';
+        }
+        return '9';
     }
 
     private static String encodeBase32(long value, int width) {
@@ -141,6 +211,23 @@ public final class BusinessNoGenerator {
         return HUMAN_BASE32[sum % HUMAN_BASE32.length];
     }
 
+    private static char numericCheckDigit(String body) {
+        int sum = 0;
+        boolean doubleDigit = true;
+        for (int index = body.length() - 1; index >= 0; index--) {
+            int digit = body.charAt(index) - '0';
+            if (doubleDigit) {
+                digit *= 2;
+                if (digit > 9) {
+                    digit -= 9;
+                }
+            }
+            sum += digit;
+            doubleDigit = !doubleDigit;
+        }
+        return (char) ('0' + ((10 - (sum % 10)) % 10));
+    }
+
     private static String resolveNodeCode() {
         String configured = firstNonBlank(
                 System.getProperty("hkp.nodeCode"),
@@ -154,6 +241,20 @@ public final class BusinessNoGenerator {
             return encodeBase32(Math.abs((long) normalized.hashCode()), 2);
         }
         return encodeBase32(Math.abs((long) hostName().hashCode()), 2);
+    }
+
+    private static char resolveNodeNumericCode() {
+        String configured = firstNonBlank(
+                System.getProperty("hkp.nodeNumericCode"),
+                System.getenv("HKP_NODE_NUMERIC_CODE")
+        );
+        if (configured != null) {
+            String digits = configured.replaceAll("\\D", "");
+            if (!digits.isEmpty()) {
+                return digits.charAt(0);
+            }
+        }
+        return (char) ('0' + Math.floorMod(hostName().hashCode(), 10));
     }
 
     private static String hostName() {

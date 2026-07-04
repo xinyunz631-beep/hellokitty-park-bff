@@ -124,7 +124,7 @@ public class CrmMemberRepository {
             return loaded.get();
         }
 
-        String memberNo = BusinessNoGenerator.nextMemberNo();
+        String memberNo = BusinessNoGenerator.nextMemberNo(platform);
         jdbcTemplate.update(
                 """
                         INSERT INTO crm_member_profile (
@@ -237,7 +237,7 @@ public class CrmMemberRepository {
         String externalUserId = normalizeText(identity.externalUserId(), "externalUserId");
 
         detachCurrentIdentity(current);
-        String memberNo = BusinessNoGenerator.nextMemberNo();
+        String memberNo = BusinessNoGenerator.nextMemberNo(platform);
         jdbcTemplate.update(
                 """
                         INSERT INTO crm_member_profile (
