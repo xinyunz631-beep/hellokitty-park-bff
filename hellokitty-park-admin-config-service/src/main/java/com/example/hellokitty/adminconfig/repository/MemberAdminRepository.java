@@ -311,10 +311,10 @@ public class MemberAdminRepository {
     }
 
     public PageResult<LevelChangeRecord> findProfileLevelChanges(String memberNo, int page, int size) {
-        resolveProfile(memberNo);
+        MemberProfileRow row = resolveProfile(memberNo);
         PageWindow window = pageWindow(page, size);
-        long total = memberAdminMapper.countChangeRecords(memberNo, null, "level", null, null);
-        List<LevelChangeRecord> list = levelChangeRecords(memberNo, window.limit(), window.offset());
+        long total = memberAdminMapper.countChangeRecords(row.memberNo(), null, "level", null, null);
+        List<LevelChangeRecord> list = levelChangeRecords(row, window.limit(), window.offset());
         return new PageResult<>(total, list, page, window.limit());
     }
 
@@ -1855,7 +1855,7 @@ public class MemberAdminRepository {
         List<RightsCard> rightsCards = includeDetail ? rightsCards(row) : List.of();
         List<TransactionRecord> transactionRecords = includeDetail ? transactionRecords(row, 20, 0) : List.of();
         List<GrowthRecordView> growthRecords = includeDetail ? growthRecords(row.memberNo(), 20, 0) : List.of();
-        List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row.memberNo(), 20, 0) : List.of();
+        List<LevelChangeRecord> levelChangeRecords = includeDetail ? levelChangeRecords(row, 20, 0) : List.of();
         List<BenefitUsageRecord> benefitRecords = includeDetail ? benefitRecords(row) : List.of();
         List<PointLedgerRecord> pointsRecords = includeDetail ? pointsRecords(row, 20, 0) : List.of();
         List<FreezeRecord> freezeRecords = includeDetail ? freezeRecords(row.memberNo()) : List.of();
@@ -2257,8 +2257,8 @@ public class MemberAdminRepository {
         );
     }
 
-    private List<LevelChangeRecord> levelChangeRecords(String memberNo, int limit, int offset) {
-        return memberAdminMapper.findChangeRecordRows(memberNo, null, "level", null, null, limit, offset)
+    private List<LevelChangeRecord> levelChangeRecords(MemberProfileRow profileRow, int limit, int offset) {
+        return memberAdminMapper.findChangeRecordRows(profileRow.memberNo(), null, "level", null, null, limit, offset)
                 .stream()
                 .map(row -> {
                     Map<String, Object> payload = readMap(row.payload());
@@ -2266,7 +2266,7 @@ public class MemberAdminRepository {
                     String beforeLevelName = firstText(text(payload.get("beforeLevelName")), text(payload.get("beforeLevelCode")), "未记录");
                     return new LevelChangeRecord(
                             row.changeNo(),
-                            text(payload.get("cardNo")),
+                            firstText(text(payload.get("cardNo")), profileRow.primaryCardNo(), profileRow.memberNo()),
                             beforeLevelName,
                             defaultText(targetLevelName, "未记录"),
                             firstText(text(payload.get("memberSchemeName")), text(payload.get("memberSchemeId")), "会员等级"),
@@ -2297,12 +2297,21 @@ public class MemberAdminRepository {
                         .map(record -> new BenefitUsageRecord(
                                 row.benefitNo(),
                                 row.benefitTitle(),
+                                benefitDisplay(row),
+                                benefitSummaryDisplay(row),
                                 record.claimMode(),
                                 benefitClaimModeDisplay(record.claimMode()),
+                                record.sourceBatchNo(),
+                                record.sourceFileName(),
+                                firstText(record.sourceBatchNo(), record.sourceFileName()),
                                 record.claimedAt(),
+                                firstText(record.validUntil(), formatTime(row.expiredAt())),
+                                benefitValidityDisplay(record.validUntil(), row),
                                 record.paidAmountCent(),
                                 record.status(),
-                                AdminDisplayLabels.couponStatus(record.status())
+                                AdminDisplayLabels.couponStatus(record.status()),
+                                record.operatorName(),
+                                record.remark()
                         )))
                 .toList();
         Set<String> claimedBenefitNos = claimedRecords.stream()
@@ -2315,18 +2324,52 @@ public class MemberAdminRepository {
                 .map(row -> new BenefitUsageRecord(
                         row.benefitNo(),
                         row.benefitTitle(),
+                        benefitDisplay(row),
+                        benefitSummaryDisplay(row),
                         firstText(row.claimMode(), "levelBenefit"),
                         firstText(benefitClaimModeDisplay(row.claimMode()), "等级自动权益"),
+                        null,
+                        null,
+                        null,
                         formatTime(firstTime(profileRow.registeredAt(), row.effectiveAt(), row.updatedAt())),
+                        formatTime(row.expiredAt()),
+                        benefitValidityDisplay(null, row),
                         0L,
                         "claimed",
-                        "可用"
+                        "可用",
+                        "system",
+                        null
                 ))
                 .toList();
         List<BenefitUsageRecord> records = new ArrayList<>(claimedRecords.size() + levelBenefits.size());
         records.addAll(claimedRecords);
         records.addAll(levelBenefits);
         return records;
+    }
+
+    private String benefitDisplay(MemberBenefitRow row) {
+        String title = defaultText(row.benefitTitle(), row.benefitNo());
+        String highlight = trimToNull(row.highlightText());
+        if (highlight == null || title.contains(highlight)) {
+            return title;
+        }
+        return title + " " + highlight;
+    }
+
+    private String benefitSummaryDisplay(MemberBenefitRow row) {
+        return firstText(row.highlightText(), row.benefitSummary(), row.description());
+    }
+
+    private String benefitValidityDisplay(String claimValidUntil, MemberBenefitRow row) {
+        String validUntil = firstText(claimValidUntil, formatTime(row.expiredAt()));
+        if (validUntil != null) {
+            return validUntil;
+        }
+        Integer usageWindowDays = row.usageWindowDays();
+        if (usageWindowDays != null && usageWindowDays > 0) {
+            return "领取后 " + usageWindowDays + " 天有效";
+        }
+        return "长期有效";
     }
 
     private boolean benefitAppliesToLevel(MemberBenefitRow row, String levelCode) {
