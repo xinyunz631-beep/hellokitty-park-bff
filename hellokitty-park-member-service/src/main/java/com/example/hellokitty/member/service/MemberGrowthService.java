@@ -212,7 +212,7 @@ public class MemberGrowthService {
         if (profile != null) {
             return profile;
         }
-        String memberNo = BusinessNoGenerator.nextMemberNo();
+        String memberNo = BusinessNoGenerator.nextMemberNo(platform);
         memberGrowthMapper.insertProfileIfAbsent(memberNo, platform, appId, externalUserId);
         profile = memberGrowthMapper.lockProfileByIdentity(platform, appId, externalUserId);
         if (profile != null) {
