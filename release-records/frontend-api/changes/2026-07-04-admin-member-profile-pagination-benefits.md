@@ -49,12 +49,20 @@
 - 详情接口保留原数组字段，但后续大数据会员应以分页接口为准。
 - 权益记录新增的“等级自动权益”不是领取流水，`claimMode` 兜底为 `levelBenefit`，用于解释当前等级可享折扣权益。
 
+## 2026-07-04 追补
+
+- 会员等级异动记录 `cardNo` 增加主卡号/会员号兜底，历史初始化等级记录不再显示 `-`。
+- 会员权益记录补充 `benefitDisplay/benefitSummaryDisplay/validityDisplay`，等级自动权益展示当前折扣或权益份数；没有截止日期和领取后有效天数时显示 `长期有效`。
+- 年卡会员成长方案、亲子家庭会员方案在 V87 中软删除下线；默认会员方案摘要去除中间圆点拼接。
+- 领券中心分组统一为 `会员专享 / K币兑换 / 券码兑换`；旧 `recommend` 迁移为 `memberOnly`，运行态仍兼容旧请求并按 `memberOnly` 查询。
+
 ## 验证
 
 - Flyway dry-run：生产库事务内执行 `V86__complete_member_profile_pagination_and_benefits.sql`，20.98 秒完成，回填预估 `490122` 条初始等级记录，最终 `ROLLBACK`。
 - 后端编译：`~/.local/bin/mvn -q -DskipTests -pl hellokitty-park-admin-config-service -am compile` 通过。
 - SQL 规范：触达 Java 文件 `JdbcTemplate/@Select/SELECT/INSERT/...` 扫描无业务 SQL 命中。
 - 前端类型检查：`corepack yarn --ignore-engines typecheck` 通过；本机 Node 版本高于项目声明范围，故使用 `--ignore-engines`。
+- 追补验证：`admin-config,promotion,bff -am -DskipTests compile`、hkp-admin `corepack yarn --ignore-engines typecheck` 通过；生产库事务 dry-run 执行 V87 命中会员方案 2 条、默认方案 1 条、券模板 11 条、领券活动 2 条并回滚。
 
 ## 发布
 

@@ -435,7 +435,7 @@ public class FreeClaimActivityCenterController {
         Map<String, Object> next = new LinkedHashMap<>(payload == null ? Map.of() : payload);
         next.putIfAbsent("activityType", "couponCenter");
         next.putIfAbsent("placement", "couponCenter");
-        next.putIfAbsent("displayTab", "recommend");
+        next.put("displayTab", normalizeCouponCenterDisplayTab(text(next.get("displayTab"))));
         next.putIfAbsent("claimMethod", "manualClaim");
         next.putIfAbsent("eligibilityType", "all");
         next.putIfAbsent("participateLimitType", "unlimited");
@@ -452,6 +452,13 @@ public class FreeClaimActivityCenterController {
             next.put("visibleEndAt", next.get("endAt"));
         }
         return next;
+    }
+
+    private String normalizeCouponCenterDisplayTab(String displayTab) {
+        if ("recommend".equals(displayTab)) {
+            return "memberOnly";
+        }
+        return firstText(displayTab, "memberOnly");
     }
 
     private void assertEditable(MarketingAdminRecords.MarketingRecord activity) {

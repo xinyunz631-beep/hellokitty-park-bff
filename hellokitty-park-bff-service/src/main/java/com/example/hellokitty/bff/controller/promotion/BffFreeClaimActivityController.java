@@ -73,7 +73,7 @@ public class BffFreeClaimActivityController {
     public ApiResponse<PageResult<Map<String, Object>>> list(
             @AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(required = false, defaultValue = "couponCenter") String placement,
-            @RequestParam(required = false, defaultValue = "recommend") String displayTab,
+            @RequestParam(required = false, defaultValue = "memberOnly") String displayTab,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {

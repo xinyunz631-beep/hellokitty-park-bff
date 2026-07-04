@@ -700,7 +700,25 @@ public final class MemberAdminRecords {
     public record LevelChangeRecord(String changeNo, String cardNo, String beforeLevelName, String afterLevelName, String planName, String changeType, String operatorName, String changedAt, Long paidAmountCent, String remark) {
     }
 
-    public record BenefitUsageRecord(String benefitNo, String benefitTitle, String claimMode, String claimModeDisplay, String claimedAt, Long paidAmountCent, String status, String statusDisplay) {
+    public record BenefitUsageRecord(
+            String benefitNo,
+            String benefitTitle,
+            String benefitDisplay,
+            String benefitSummaryDisplay,
+            String claimMode,
+            String claimModeDisplay,
+            String sourceBatchNo,
+            String sourceFileName,
+            String sourceBatchDisplay,
+            String claimedAt,
+            String validUntil,
+            String validityDisplay,
+            Long paidAmountCent,
+            String status,
+            String statusDisplay,
+            String operatorName,
+            String remark
+    ) {
     }
 
     public record BenefitClaimRecord(String claimRecordId, String memberNo, String memberName, String memberPhone, String levelName, String claimMode, String sourceBatchNo, String sourceFileName, String claimedAt, String validUntil, Long paidAmountCent, String status, String operatorName, String remark) {

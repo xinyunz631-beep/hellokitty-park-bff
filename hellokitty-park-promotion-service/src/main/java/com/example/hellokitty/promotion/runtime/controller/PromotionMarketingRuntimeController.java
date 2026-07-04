@@ -47,15 +47,22 @@ public class PromotionMarketingRuntimeController {
         safeQuery.putIfAbsent("publishStatus", "published");
         String userId = text(safeQuery.get("userId"));
         String placement = firstText(text(safeQuery.get("placement")), "couponCenter");
-        String displayTab = firstText(text(safeQuery.get("displayTab")), "recommend");
+        String displayTab = normalizeCouponCenterDisplayTab(firstText(text(safeQuery.get("displayTab")), "memberOnly"));
         PageResult<MarketingRuntimeRecords.MarketingRecord> records = marketingRuntimeService.list(RecordType.CLAIM_ACTIVITY, safeQuery);
         List<Map<String, Object>> list = records.list()
                 .stream()
                 .map(record -> miniProgramActivityView(record, userId))
                 .filter(view -> placement.equals(firstText(text(view.get("placement")), "couponCenter")))
-                .filter(view -> displayTab.equals(firstText(text(view.get("displayTab")), "recommend")))
+                .filter(view -> displayTab.equals(normalizeCouponCenterDisplayTab(firstText(text(view.get("displayTab")), "memberOnly"))))
                 .toList();
         return ApiResponse.ok(new PageResult<>(list.size(), list, records.page(), records.pageSize()));
+    }
+
+    private String normalizeCouponCenterDisplayTab(String displayTab) {
+        if ("recommend".equals(displayTab)) {
+            return "memberOnly";
+        }
+        return firstText(displayTab, "memberOnly");
     }
 
     @GetMapping("/claim-activities/{activityId}")

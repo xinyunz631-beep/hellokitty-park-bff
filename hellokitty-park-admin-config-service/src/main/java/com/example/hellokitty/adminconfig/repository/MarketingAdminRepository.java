@@ -2707,13 +2707,13 @@ public class MarketingAdminRepository {
                 CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
                 CLAIM_ACTIVITY_FIELD_INVALID_CODE
         ));
-        payload.put("displayTab", requireFieldEnum(
+        payload.put("displayTab", normalizeCouponCenterDisplayTab(requireFieldEnum(
                 payload,
                 "displayTab",
-                Set.of("recommend", "kcoin", "memberOnly"),
+                Set.of("recommend", "kcoin", "memberOnly", "codeExchange"),
                 CLAIM_ACTIVITY_FIELD_REQUIRED_CODE,
                 CLAIM_ACTIVITY_FIELD_INVALID_CODE
-        ));
+        )));
         payload.put("claimMethod", requireFieldEnum(
                 payload,
                 "claimMethod",
@@ -4385,7 +4385,7 @@ public class MarketingAdminRepository {
                 payload.putIfAbsent("activityCode", recordId);
                 payload.putIfAbsent("activityName", title(type, payload));
                 payload.putIfAbsent("placement", "couponCenter");
-                payload.putIfAbsent("displayTab", "recommend");
+                payload.putIfAbsent("displayTab", "memberOnly");
                 payload.putIfAbsent("claimLimitPerMember", 1);
                 payload.putIfAbsent("claimedCount", 0);
                 payload.putIfAbsent("usedCount", 0);
@@ -4510,7 +4510,7 @@ public class MarketingAdminRepository {
 
     private void applyClaimActivityEntryDefaults(Map<String, Object> payload, String activityId, OffsetDateTime now) {
         String placement = firstText(text(payload.get("placement")), "couponCenter");
-        String displayTab = firstText(text(payload.get("displayTab")), "recommend");
+        String displayTab = normalizeCouponCenterDisplayTab(firstText(text(payload.get("displayTab")), "memberOnly"));
         String claimMethod = firstText(text(payload.get("claimMethod")), "manualClaim");
         String pagePath = generateClaimActivityPagePath(placement, displayTab, claimMethod, activityId);
         if (!StringUtils.hasText(pagePath)) {
@@ -4530,6 +4530,13 @@ public class MarketingAdminRepository {
         payload.put("entryStatus", "generated");
         payload.put("entryGeneratedAt", formatTime(now));
         payload.putIfAbsent("miniCodeUrl", null);
+    }
+
+    private String normalizeCouponCenterDisplayTab(String displayTab) {
+        if ("recommend".equals(displayTab)) {
+            return "memberOnly";
+        }
+        return firstText(displayTab, "memberOnly");
     }
 
     private String generateClaimActivityPagePath(
