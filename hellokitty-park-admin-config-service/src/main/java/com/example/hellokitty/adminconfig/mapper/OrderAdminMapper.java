@@ -573,7 +573,9 @@ public interface OrderAdminMapper {
     record DashboardRankRow(
             String itemId,
             String itemName,
-            long accessCount
+            long verificationCount,
+            long verifiedTickets,
+            OffsetDateTime lastVerifiedAt
     ) {
     }
 

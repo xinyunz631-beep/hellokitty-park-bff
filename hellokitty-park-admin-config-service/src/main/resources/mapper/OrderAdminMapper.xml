@@ -154,7 +154,9 @@
         <constructor>
             <arg column="item_id" javaType="java.lang.String"/>
             <arg column="item_name" javaType="java.lang.String"/>
-            <arg column="access_count" javaType="_long"/>
+            <arg column="verification_count" javaType="_long"/>
+            <arg column="verified_tickets" javaType="_long"/>
+            <arg column="last_verified_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
@@ -341,6 +343,19 @@
             WHEN UPPER(o.channel) LIKE '%OFFLINE%' THEN 'offline'
             WHEN UPPER(o.channel) LIKE '%WECHAT_CHANNEL%' THEN 'wechat'
             ELSE 'miniProgram'
+        END
+    </sql>
+
+    <sql id="DashboardOrderSceneChannelExpression">
+        CASE
+            WHEN UPPER(COALESCE(o.channel, '')) LIKE '%ADMIN%'
+                OR UPPER(COALESCE(o.channel, '')) LIKE '%MANUAL%' THEN 'adminManual'
+            WHEN UPPER(COALESCE(o.channel, '')) LIKE '%OFFLINE%'
+                OR UPPER(COALESCE(o.channel, '')) LIKE '%POS%' THEN 'posOffline'
+            WHEN o.scene_type = 'HOTEL' THEN 'hotel'
+            WHEN o.scene_type = 'MALL' THEN 'mall'
+            WHEN o.scene_type = 'DINING' THEN 'dining'
+            ELSE 'ticket'
         END
     </sql>
 
@@ -2544,7 +2559,7 @@
     </select>
 
     <select id="dashboardChannelOrders" resultMap="DashboardDimensionRowMap">
-        SELECT <include refid="FrontendChannelExpression"/> AS dimension,
+        SELECT <include refid="DashboardOrderSceneChannelExpression"/> AS dimension,
                COUNT(1) AS orders,
                COALESCE(SUM(
                    CASE WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
@@ -2556,7 +2571,7 @@
          WHERE o.deleted = FALSE
            AND o.created_at &gt;= #{startAt}
            AND o.created_at &lt; #{endExclusive}
-         GROUP BY <include refid="FrontendChannelExpression"/>
+         GROUP BY <include refid="DashboardOrderSceneChannelExpression"/>
          ORDER BY orders DESC, amount_cent DESC
     </select>
 
@@ -2576,13 +2591,15 @@
     <select id="dashboardAttractionRanks" resultMap="DashboardRankRowMap">
         SELECT COALESCE(NULLIF(t.product_code, ''), NULLIF(t.product_id, ''), 'unknown') AS item_id,
                COALESCE(NULLIF(t.product_name, ''), NULLIF(t.product_code, ''), NULLIF(t.product_id, ''), '未知票务项目') AS item_name,
-               COALESCE(SUM(GREATEST(t.used_times, 0)), 0) AS access_count
+               COALESCE(SUM(GREATEST(t.used_times, 0)), 0) AS verification_count,
+               COUNT(DISTINCT t.ticket_no) AS verified_tickets,
+               MAX(t.last_verified_at) AS last_verified_at
           FROM admin_ticket_instance t
          WHERE t.deleted = FALSE
            AND t.last_verified_at &gt;= #{startAt}
            AND t.last_verified_at &lt; #{endExclusive}
          GROUP BY item_id, item_name
-         ORDER BY access_count DESC, item_name ASC
+         ORDER BY verification_count DESC, item_name ASC
          LIMIT 5
     </select>
 </mapper>
