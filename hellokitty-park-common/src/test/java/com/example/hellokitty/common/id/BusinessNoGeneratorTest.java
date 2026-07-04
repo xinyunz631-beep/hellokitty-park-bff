@@ -31,6 +31,14 @@ class BusinessNoGeneratorTest {
     }
 
     @Test
+    void nextCouponTemplateNoUsesUnifiedPublicFormat() {
+        String templateNo = BusinessNoGenerator.nextCouponTemplateNo();
+
+        assertThat(templateNo).matches("^5\\d{15}$");
+        assertThat(BusinessNoGenerator.hasValidCheckChar(templateNo)).isTrue();
+    }
+
+    @Test
     void nextMemberNoUsesUnifiedPublicFormat() {
         String memberNo = BusinessNoGenerator.nextMemberNo("WECHAT");
 

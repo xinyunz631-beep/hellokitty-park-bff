@@ -1547,6 +1547,7 @@ class MarketingAdminRepositoryTest {
                 payload
         );
         String generatedTemplateId = String.valueOf(response.get("couponTemplateId"));
+        assertThat(generatedTemplateId).matches("^5\\d{15}$");
 
         ArgumentCaptor<String> targetScopeCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> targetIdsCaptor = ArgumentCaptor.forClass(String.class);

@@ -160,7 +160,7 @@ public class MarketingRuntimeRepository {
     public MarketingRuntimeRecords.MarketingRecord create(RecordType type, Map<String, Object> payload) {
         OffsetDateTime now = OffsetDateTime.now();
         Map<String, Object> next = sanitizeCreatePayload(type, mutablePayload(payload));
-        String recordId = firstText(text(next.get(type.idKey())), type.prefix() + UUID.randomUUID().toString().replace("-", ""));
+        String recordId = firstText(text(next.get(type.idKey())), newRecordId(type));
         MarketingRuntimeRecords.MarketingRecord record = persist(type, recordId, next, now, true);
         if (type == RecordType.ISSUE_TASK) {
             upsertCrmIssueTask(recordId, record, now, firstText(text(record.get("source")), "ISSUE_TASK"));
@@ -1725,6 +1725,13 @@ public class MarketingRuntimeRepository {
         return record;
     }
 
+    private String newRecordId(RecordType type) {
+        if (type == RecordType.COUPON_TEMPLATE) {
+            return BusinessNoGenerator.nextCouponTemplateNo();
+        }
+        return type.prefix() + UUID.randomUUID().toString().replace("-", "");
+    }
+
     private MarketingRuntimeRecords.MarketingRecord executeIssueTask(
             String taskId,
             Map<String, Object> payload,
@@ -1789,10 +1796,9 @@ public class MarketingRuntimeRepository {
     ) {
         List<MarketingRuntimeRecords.MarketingRecord> records = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now();
-        String prefix = firstText(text(payload.get("codePrefix")), "HKP");
         for (int index = 0; index < count; index++) {
             String recordId = "code_" + UUID.randomUUID().toString().replace("-", "");
-            String couponNo = prefix + now.toInstant().toEpochMilli() + String.format("%04d", index + 1);
+            String couponNo = BusinessNoGenerator.nextCouponNo();
             Map<String, Object> next = new LinkedHashMap<>();
             next.put("codeRecordId", recordId);
             next.put("codeType", codeType);

@@ -49,6 +49,10 @@ public final class BusinessNoGenerator {
         return nextNumericNo('6');
     }
 
+    public static String nextCouponTemplateNo() {
+        return nextNumericNo('5');
+    }
+
     public static String nextMemberNo() {
         return nextMemberNo(null);
     }
