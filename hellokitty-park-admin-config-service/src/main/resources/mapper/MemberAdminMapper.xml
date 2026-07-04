@@ -1180,6 +1180,13 @@
          LIMIT #{limit}
     </select>
 
+    <select id="countProfileCouponHoldingRows" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+    </select>
+
     <select id="findProfileCouponHoldingRows" resultMap="MemberProfileCouponHoldingRowMap">
         SELECT c.coupon_instance_no AS coupon_instance_id,
                COALESCE(NULLIF(c.extra_payload ->> 'codeRecordId', ''), c.coupon_instance_no) AS coupon_code_record_id,
@@ -1275,7 +1282,15 @@
          WHERE c.member_no = #{memberNo}
            AND c.deleted = FALSE
          ORDER BY c.issued_at DESC NULLS LAST, c.created_at DESC, c.id DESC
-         LIMIT 20
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countProfileCouponPackageRows" resultType="long">
+        SELECT COUNT(DISTINCT NULLIF(c.extra_payload ->> 'packageNo', ''))
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+           AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
     </select>
 
     <select id="findProfileCouponPackageRows" resultMap="MemberProfileCouponPackageRowMap">
@@ -1354,7 +1369,21 @@
                ) packages
          GROUP BY package_no, package_name, brand_name, member_no
          ORDER BY MAX(changed_at) DESC
-         LIMIT 20
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countMemberTransactionRows" resultType="long">
+        SELECT COUNT(*)
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND (
+                o.user_id = #{memberNo}
+                OR o.external_user_id = #{memberNo}
+                <if test="externalUserId != null">
+                OR o.user_id = #{externalUserId}
+                OR o.external_user_id = #{externalUserId}
+                </if>
+           )
     </select>
 
     <select id="findMemberTransactionRows" resultMap="MemberTransactionRowMap">
@@ -1387,7 +1416,7 @@
                 </if>
            )
          ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC
-         LIMIT #{limit}
+         LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <sql id="ProfileExportTaskColumns">
@@ -2096,6 +2125,13 @@
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <select id="countGrowthRecordsByMemberNo" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+           AND member_no = #{memberNo}
+    </select>
+
     <select id="findGrowthRecordRowsByMemberNo" resultMap="MemberGrowthRecordRowMap">
         SELECT record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
                change_type, points_status, balance_after, expire_at, store_name,
@@ -2104,7 +2140,7 @@
          WHERE deleted = FALSE
            AND member_no = #{memberNo}
          ORDER BY occurred_at DESC, id DESC
-         LIMIT #{limit}
+         LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <sql id="GrowthSchemeColumns">
