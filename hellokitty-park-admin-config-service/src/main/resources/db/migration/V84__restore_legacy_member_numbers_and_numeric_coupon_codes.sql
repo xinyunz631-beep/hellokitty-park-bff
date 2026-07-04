@@ -288,12 +288,42 @@ online_members AS (
       FROM crm_member_profile p
      WHERE p.member_no ~ '[A-Za-z]'
        AND NOT (p.app_id = 'LEGACY_IMPORT' AND p.external_user_id LIKE 'LEGACY:%')
+),
+identity_member_refs AS (
+    SELECT DISTINCT pos.member_no AS old_member_no,
+           profile.member_no AS new_member_no,
+           pos.created_at,
+           2::BIGINT AS sort_group
+      FROM thirdparty_pos_mobile_order pos
+      JOIN crm_member_profile profile ON profile.external_user_id = pos.user_id
+     WHERE pos.member_no ~ '[A-Za-z]'
+       AND profile.member_no !~ '[A-Za-z]'
+),
+orphan_member_refs AS (
+    SELECT stat.member_no AS old_member_no,
+           pg_temp.hkp_numeric_public_no(
+               '9',
+               stat.created_at,
+               9000000 + ROW_NUMBER() OVER (ORDER BY stat.created_at, stat.member_no)
+           ) AS new_member_no,
+           stat.created_at,
+           3::BIGINT AS sort_group
+      FROM crm_member_stat stat
+      LEFT JOIN crm_member_profile profile ON profile.member_no = stat.member_no
+     WHERE profile.member_no IS NULL
+       AND stat.member_no ~ '[A-Za-z]'
 )
 SELECT old_member_no, new_member_no, created_at, sort_group
   FROM legacy_members
 UNION ALL
 SELECT old_member_no, new_member_no, created_at, sort_group
-  FROM online_members;
+  FROM online_members
+UNION ALL
+SELECT old_member_no, new_member_no, created_at, sort_group
+  FROM identity_member_refs
+UNION ALL
+SELECT old_member_no, new_member_no, created_at, sort_group
+  FROM orphan_member_refs;
 
 ALTER TABLE hkp_member_no_numeric_cleanup_map
     ADD PRIMARY KEY (old_member_no);
