@@ -1369,7 +1369,7 @@
                    NULLIF(o.context_payload ->> 'merchantName', '')
                ) AS store_name,
                o.payable_amount_cent,
-               GREATEST(COALESCE(o.discount_amount_cent, COALESCE(o.total_amount_cent, o.payable_amount_cent) - o.payable_amount_cent, 0), 0) AS discount_amount_cent,
+               GREATEST(COALESCE(o.discount_amount_cent, COALESCE(o.original_amount_cent, o.payable_amount_cent) - o.payable_amount_cent, 0), 0) AS discount_amount_cent,
                CASE
                    WHEN o.paid_at IS NOT NULL THEN 'success'
                    WHEN o.order_status IN ('CANCELED', 'CANCELLED', 'CLOSED', 'PAY_FAILED', 'FAILED') THEN 'failed'

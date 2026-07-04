@@ -2550,6 +2550,10 @@ public class MemberAdminRepository {
     }
 
     private GrowthSchemeView toGrowthSchemeView(MemberGrowthSchemeRow row) {
+        List<String> transactionTypes = readList(row.transactionTypes(), STRING_LIST_TYPE, List.of());
+        boolean pointsLinked = row.pointsLinked();
+        Double pointsMultiplier = pointsLinked ? row.pointsMultiplier() == null ? 1D : row.pointsMultiplier() : null;
+        List<String> channels = readList(row.channels(), STRING_LIST_TYPE, List.of("miniProgram"));
         return new GrowthSchemeView(
                 row.schemeId(),
                 row.schemeName(),
@@ -2558,26 +2562,53 @@ public class MemberAdminRepository {
                 row.schemeStatus(),
                 row.publishStatus(),
                 readList(row.levelCodes(), STRING_LIST_TYPE, List.of()),
-                readList(row.transactionTypes(), STRING_LIST_TYPE, List.of()),
+                transactionTypes,
+                transactionTypes.stream().map(AdminDisplayLabels::businessType).toList(),
                 row.settlementBase(),
+                growthSettlementBaseDisplay(row.settlementBase()),
                 row.baseAmountCent(),
                 row.growthValue(),
-                row.pointsLinked(),
-                row.pointsMultiplier(),
+                pointsLinked,
+                pointsMultiplier,
+                pointsLinked ? formatMultiplier(pointsMultiplier) + "x 积分" : null,
                 row.expireMode(),
+                growthExpireModeDisplay(row.expireMode()),
                 row.expireAfterDays(),
                 formatDate(row.expireAt()),
                 row.maxDailyTimes(),
                 row.memberDailyCap(),
                 row.totalDailyCap(),
                 row.downgradePolicy(),
-                readList(row.rules(), GROWTH_SCHEME_RULE_LIST_TYPE, List.of()),
-                readList(row.channels(), STRING_LIST_TYPE, List.of("miniProgram")),
+                growthDowngradePolicyDisplay(row.downgradePolicy()),
+                readList(row.rules(), GROWTH_SCHEME_RULE_LIST_TYPE, List.of()).stream()
+                        .map(this::toGrowthSchemeRuleView)
+                        .toList(),
+                channels,
+                channels.stream().map(AdminDisplayLabels::channel).toList(),
                 formatTime(row.effectiveAt()),
                 formatTime(row.expiredAt()),
                 row.description(),
                 row.operator(),
                 formatTime(row.updatedAt())
+        );
+    }
+
+    private GrowthSchemeRule toGrowthSchemeRuleView(GrowthSchemeRule rule) {
+        return new GrowthSchemeRule(
+                rule.ruleId(),
+                rule.sceneName(),
+                rule.sourceType(),
+                growthSourceTypeDisplay(rule.sourceType()),
+                rule.transactionType(),
+                AdminDisplayLabels.businessType(rule.transactionType()),
+                rule.settlementBase(),
+                growthSettlementBaseDisplay(rule.settlementBase()),
+                rule.baseAmountCent(),
+                rule.growthValue(),
+                rule.dailyMemberCap(),
+                rule.monthlyMemberCap(),
+                rule.effectiveAfter(),
+                growthEffectiveAfterDisplay(rule.effectiveAfter())
         );
     }
 
@@ -3507,6 +3538,67 @@ public class MemberAdminRepository {
             case "writeoffgrant" -> "核销后发放";
             default -> defaultText(value, "-");
         };
+    }
+
+    private String growthSourceTypeDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "consumption" -> "消费";
+            case "activity" -> "活跃行为";
+            case "task" -> "会员任务";
+            case "game" -> "会员游戏";
+            default -> defaultText(value, "-");
+        };
+    }
+
+    private String growthSettlementBaseDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "paidamount" -> "按实付金额";
+            case "orderamount" -> "按订单金额";
+            case "storedamount" -> "按储值金额";
+            case "visitcount" -> "按入园次数";
+            case "manualvalue" -> "按人工录入值";
+            case "eventcount" -> "按事件次数";
+            default -> defaultText(value, "-");
+        };
+    }
+
+    private String growthExpireModeDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "never" -> "永久有效";
+            case "afterdays" -> "固定天数后过期";
+            case "calendaryear" -> "自然年清零";
+            case "fixeddate" -> "指定日期过期";
+            default -> defaultText(value, "-");
+        };
+    }
+
+    private String growthDowngradePolicyDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "retain" -> "保级";
+            case "annualretain", "yearlyretain" -> "年度保级";
+            case "annualdowngrade", "yearlydowngrade" -> "按年度保级，宽限期后降级";
+            case "downgradeaftergrace" -> "宽限期后降级";
+            case "none" -> "不降级";
+            default -> defaultText(value, "-");
+        };
+    }
+
+    private String growthEffectiveAfterDisplay(String value) {
+        return switch (defaultText(value, "").replace("_", "").replace("-", "").toLowerCase(Locale.ROOT)) {
+            case "paid", "payment" -> "支付成功后";
+            case "completed", "finished" -> "订单完成后";
+            case "writeoff", "verified" -> "核销后";
+            case "manual" -> "人工确认后";
+            default -> defaultText(value, "-");
+        };
+    }
+
+    private String formatMultiplier(Double value) {
+        double normalized = value == null ? 1D : value;
+        if (normalized == Math.rint(normalized)) {
+            return String.valueOf((long) normalized);
+        }
+        return String.format(Locale.ROOT, "%.2f", normalized).replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
     private String channelName(String platform) {
