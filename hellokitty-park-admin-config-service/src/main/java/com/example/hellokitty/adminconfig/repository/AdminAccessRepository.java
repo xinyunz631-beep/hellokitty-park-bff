@@ -168,9 +168,9 @@ public class AdminAccessRepository {
             String initialPassword,
             String updatedBy
     ) {
-        String normalizedAccountNo = StringUtils.hasText(accountNo) ? normalizeCode(accountNo, "accountNo") : generateAccountNo();
-        boolean exists = accountExists(normalizedAccountNo);
         String normalizedUsername = normalizeUsername(username);
+        String normalizedAccountNo = resolveUpsertAccountNo(accountNo, normalizedUsername);
+        boolean exists = accountExists(normalizedAccountNo);
         String finalStatus = normalizeValue(status, "ENABLED", ACCOUNT_STATUS, "status");
         String passwordHash = null;
         if (StringUtils.hasText(initialPassword)) {
@@ -200,6 +200,17 @@ public class AdminAccessRepository {
         assignAccountRoles(normalizedAccountNo, roleCodes);
         return findAccount(normalizedAccountNo)
                 .orElseThrow(() -> new IllegalStateException("保存后台账号后无法读取"));
+    }
+
+    private String resolveUpsertAccountNo(String accountNo, String normalizedUsername) {
+        if (StringUtils.hasText(accountNo)) {
+            return normalizeCode(accountNo, "accountNo");
+        }
+        AdminConsoleLoginAccount existing = adminAccessMapper.findLoginAccountByUsername(normalizedUsername);
+        if (existing != null && StringUtils.hasText(existing.accountNo())) {
+            return existing.accountNo();
+        }
+        return generateAccountNo();
     }
 
     public void resetPassword(String accountNo, String newPassword, String updatedBy) {

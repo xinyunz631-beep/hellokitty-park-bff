@@ -176,7 +176,7 @@ public class AdminExportCenterRepository {
         String exportFormat = normalizeExportFormat(task.exportFormat());
         String taskName = valueOrDefault(task.taskName(),
                 exportObjectTitle(task.exportObject()) + "导出-" + now.toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
-        String fileName = taskId + "." + exportFormat;
+        String fileName = exportFilePrefix(taskName, taskId) + "." + exportFormat;
         adminExportCenterMapper.insertGenericTask(
                 taskId,
                 taskName,
@@ -354,38 +354,42 @@ public class AdminExportCenterRepository {
             List<Map<String, Object>> rows
     ) {
         try {
-            List<String> headers = exportHeaders(exportObject, columnsSnapshot);
-            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, headers, rows) : csvBytes(headers, rows);
-            return exportFileStorage.write("admin-export-center", taskId, exportFormat, content);
+            List<ExportColumn> columns = exportColumns(exportObject, columnsSnapshot);
+            byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, columns, rows) : csvBytes(columns, rows);
+            return exportFileStorage.write("admin-export-center", exportFilePrefix(taskName, taskId), exportFormat, content);
         } catch (IOException exception) {
             throw new BizException("ADMIN_EXPORT_TASK_FILE_WRITE_FAILED", "生成导出文件失败");
         }
     }
 
-    private byte[] csvBytes(List<String> headers, List<Map<String, Object>> rows) {
+    private String exportFilePrefix(String taskName, String taskId) {
+        return valueOrDefault(taskName, "通用导出") + "-" + taskId;
+    }
+
+    private byte[] csvBytes(List<ExportColumn> columns, List<Map<String, Object>> rows) {
         StringBuilder builder = new StringBuilder();
         builder.append('\uFEFF');
-        builder.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append('\n');
+        builder.append(String.join(",", columns.stream().map(column -> escapeCsv(column.title())).toList())).append('\n');
         for (Map<String, Object> row : rows) {
-            builder.append(String.join(",", headers.stream()
-                    .map(header -> escapeCsv(exportValue(row.get(header))))
+            builder.append(String.join(",", columns.stream()
+                    .map(column -> escapeCsv(exportValue(row, column)))
                     .toList())).append('\n');
         }
         return builder.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] xlsxBytes(String taskName, List<String> headers, List<Map<String, Object>> rows) throws IOException {
+    private byte[] xlsxBytes(String taskName, List<ExportColumn> columns, List<Map<String, Object>> rows) throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(safeSheetName(taskName));
             Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.size(); i++) {
-                headerRow.createCell(i).setCellValue(headers.get(i));
+            for (int i = 0; i < columns.size(); i++) {
+                headerRow.createCell(i).setCellValue(columns.get(i).title());
             }
             for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
                 Row sheetRow = sheet.createRow(rowIndex + 1);
                 Map<String, Object> row = rows.get(rowIndex);
-                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(headers.get(columnIndex))));
+                for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
+                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row, columns.get(columnIndex)));
                 }
             }
             workbook.write(out);
@@ -393,35 +397,51 @@ public class AdminExportCenterRepository {
         }
     }
 
-    private List<String> exportHeaders(String exportObject, Object columnsSnapshot) {
-        List<String> selected = columnKeys(columnsSnapshot);
+    private List<ExportColumn> exportColumns(String exportObject, Object columnsSnapshot) {
+        List<Map<String, Object>> options = columns(exportObject);
+        Map<String, String> titles = new LinkedHashMap<>();
+        for (Map<String, Object> option : options) {
+            String key = firstText(option.get("key"));
+            if (StringUtils.hasText(key)) {
+                titles.put(key.trim(), valueOrDefault(firstText(option.get("title"), option.get("label")), key.trim()));
+            }
+        }
+        List<ExportColumn> selected = selectedColumns(columnsSnapshot, titles);
         if (!selected.isEmpty()) {
             return selected;
         }
-        List<String> defaults = columns(exportObject).stream()
-                .map(column -> String.valueOf(column.get("key")))
+        List<ExportColumn> defaults = options.stream()
+                .map(column -> new ExportColumn(
+                        String.valueOf(column.get("key")),
+                        valueOrDefault(firstText(column.get("title"), column.get("label")), String.valueOf(column.get("key")))
+                ))
                 .toList();
-        return defaults.isEmpty() ? List.of("empty") : defaults;
+        return defaults.isEmpty() ? List.of(new ExportColumn("empty", "空数据")) : defaults;
     }
 
-    private List<String> columnKeys(Object columnsSnapshot) {
+    private List<ExportColumn> selectedColumns(Object columnsSnapshot, Map<String, String> titleMap) {
         if (!(columnsSnapshot instanceof List<?> values)) {
             return List.of();
         }
-        List<String> keys = new ArrayList<>();
+        List<ExportColumn> columns = new ArrayList<>();
         for (Object value : values) {
             if (value instanceof Map<?, ?> map) {
                 String key = firstText(map.get("key"), map.get("dataIndex"), map.get("value"));
                 if (StringUtils.hasText(key)) {
-                    keys.add(key.trim());
+                    String normalizedKey = key.trim();
+                    columns.add(new ExportColumn(
+                            normalizedKey,
+                            valueOrDefault(firstText(map.get("title"), map.get("label"), map.get("text"), titleMap.get(normalizedKey)), normalizedKey)
+                    ));
                 }
                 continue;
             }
             if (value != null && StringUtils.hasText(String.valueOf(value))) {
-                keys.add(String.valueOf(value).trim());
+                String key = String.valueOf(value).trim();
+                columns.add(new ExportColumn(key, valueOrDefault(titleMap.get(key), key)));
             }
         }
-        return keys;
+        return columns;
     }
 
     private String firstText(Object... values) {
@@ -433,9 +453,24 @@ public class AdminExportCenterRepository {
         return null;
     }
 
+    private String exportValue(Map<String, Object> row, ExportColumn column) {
+        Object displayValue = row.get(column.key() + "Display");
+        if (displayValue != null) {
+            return exportValue(displayValue);
+        }
+        Object rawValue = row.get(column.key());
+        if (rawValue instanceof String textValue) {
+            return AdminDisplayLabels.displayForField(column.key(), textValue);
+        }
+        return exportValue(rawValue);
+    }
+
     private String exportValue(Object value) {
         if (value == null) {
             return "";
+        }
+        if (value instanceof Boolean bool) {
+            return bool ? "是" : "否";
         }
         if (value instanceof List<?> || value instanceof Map<?, ?>) {
             return writeJson(value, value instanceof List<?> ? List.of() : Map.of());
@@ -595,20 +630,70 @@ public class AdminExportCenterRepository {
                     column("status", "状态", false, true),
                     column("updatedAt", "更新时间", false, true)
             );
-            case "ticketProduct", "ticketInventory", "ticketInstance", "ticketVerification", "ticketAudit" -> List.of(
+            case "ticketProduct" -> List.of(
                     column("productId", "商品 ID", false, true),
-                    column("productName", "商品名称", false, true),
-                    column("ticketNo", "票码", true, true),
-                    column("holderMobile", "持票人手机号", true, true),
-                    column("status", "状态", false, true),
+                    column("title", "商品名称", false, true),
+                    column("productType", "商品类型", false, true),
+                    column("publishStatus", "发布状态", false, true),
                     column("updatedAt", "更新时间", false, true)
             );
-            case "mallProduct", "mallInventory" -> List.of(
+            case "ticketInventory" -> List.of(
+                    column("productId", "商品 ID", false, true),
+                    column("skuId", "SKU", false, true),
+                    column("date", "库存日期", false, true),
+                    column("totalStock", "总库存", false, true),
+                    column("soldStock", "已售", false, true),
+                    column("lockedStock", "锁定", false, true),
+                    column("availableStock", "可售库存", false, true),
+                    column("safetyStock", "安全库存", false, true),
+                    column("publishStatus", "发布状态", false, true),
+                    column("saleStatus", "售卖状态", false, true),
+                    column("updatedAt", "更新时间", false, true)
+            );
+            case "ticketInstance" -> List.of(
+                    column("ticketNo", "票码", true, true),
+                    column("orderNo", "订单号", false, true),
+                    column("productName", "门票商品", false, true),
+                    column("skuName", "票种", false, true),
+                    column("memberNo", "会员编号", false, true),
+                    column("holderMobileMasked", "持票人手机号", true, true),
+                    column("statusDisplay", "票码状态", false, true),
+                    column("refundStatus", "退款状态", false, true),
+                    column("updatedAt", "更新时间", false, true)
+            );
+            case "ticketVerification" -> List.of(
+                    column("verificationNo", "核销流水号", false, true),
+                    column("ticketNo", "票码", true, true),
+                    column("productName", "门票商品", false, true),
+                    column("verifyPoint", "核销点位", false, true),
+                    column("statusDisplay", "核销状态", false, true),
+                    column("operatedAt", "核销时间", false, true)
+            );
+            case "ticketAudit" -> List.of(
+                    column("auditNo", "审核编号", false, true),
                     column("productId", "商品 ID", false, true),
                     column("productName", "商品名称", false, true),
-                    column("skuId", "SKU ID", false, true),
-                    column("stock", "库存", false, true),
+                    column("auditStatus", "审核状态", false, true),
+                    column("updatedAt", "更新时间", false, true)
+            );
+            case "mallProduct" -> List.of(
+                    column("productCode", "商品编码", false, true),
+                    column("title", "商品名称", false, true),
+                    column("productType", "商品类型", false, true),
+                    column("saleStatus", "售卖状态", false, true),
                     column("publishStatus", "发布状态", false, true),
+                    column("updatedAt", "更新时间", false, true)
+            );
+            case "mallInventory" -> List.of(
+                    column("spuId", "商品 ID", false, true),
+                    column("productTitle", "商品名称", false, true),
+                    column("skuId", "SKU ID", false, true),
+                    column("skuText", "SKU 名称", false, true),
+                    column("stock", "库存", false, true),
+                    column("totalStock", "总库存", false, true),
+                    column("soldStock", "已售", false, true),
+                    column("lockedStock", "锁定", false, true),
+                    column("saleStatus", "售卖状态", false, true),
                     column("updatedAt", "更新时间", false, true)
             );
             case "hotelProfile", "hotelRoomInventory" -> List.of(
@@ -809,6 +894,9 @@ public class AdminExportCenterRepository {
     }
 
     private record PageWindow(int page, int limit, int offset) {
+    }
+
+    private record ExportColumn(String key, String title) {
     }
 
     public record GenericExportTask(

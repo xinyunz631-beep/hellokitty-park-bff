@@ -813,7 +813,7 @@ public class UnifiedOrderService {
         );
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(request.reason()));
         if ("TICKET".equals(row.sceneType())) {
-            updateTicketFulfillmentsAfterRefund(row, thirdpartyPayload);
+            updateTicketFulfillmentsAfterRefund(row, thirdpartyPayload, "REFUNDED".equals(refundStatus));
         }
         lifecycleMapper.updateStatus(
                 row.orderNo(),
@@ -993,7 +993,7 @@ public class UnifiedOrderService {
         );
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(refund.reason()));
         if ("TICKET".equals(row.sceneType())) {
-            updateTicketFulfillmentsAfterRefund(row, payloadMapOf(refund.thirdpartyPayload()));
+            updateTicketFulfillmentsAfterRefund(row, payloadMapOf(refund.thirdpartyPayload()), "REFUNDED".equals(refundStatus));
         }
         int updated = lifecycleMapper.updateStatus(
                 row.orderNo(),
@@ -1121,7 +1121,8 @@ public class UnifiedOrderService {
 
     private void updateTicketFulfillmentsAfterRefund(
             OrderLifecycleMapper.OrderRow row,
-            Map<String, Object> thirdpartyPayload
+            Map<String, Object> thirdpartyPayload,
+            boolean fullRefund
     ) {
         List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
                 row.orderNo(),
@@ -1154,8 +1155,11 @@ public class UnifiedOrderService {
                     null
             );
         }
-        if (useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo()))) {
+        if (fullRefund || useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo()))) {
             for (OrderLifecycleMapper.TicketInstanceRow ticketInstance : lifecycleMapper.findTicketInstancesByOrderNo(row.orderNo())) {
+                if (ticketInstance.usedTimes() > 0 || "refunded".equalsIgnoreCase(firstNonBlank(ticketInstance.status()))) {
+                    continue;
+                }
                 lifecycleMapper.updateTicketInstanceRefunded(ticketInstance.ticketNo(), "order-service", now);
                 lifecycleMapper.insertTicketInstanceOperationLog(
                         nextBusinessNo("TL"),
@@ -2694,7 +2698,7 @@ public class UnifiedOrderService {
                 null
         );
         lifecycleMapper.updateInventoryLocks(childOrder.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason);
-        updateTicketFulfillmentsAfterRefund(childOrder, thirdpartyPayload);
+        updateTicketFulfillmentsAfterRefund(childOrder, thirdpartyPayload, true);
         lifecycleMapper.updateStatus(
                 childOrder.orderNo(),
                 List.of(childOrder.orderStatus()),

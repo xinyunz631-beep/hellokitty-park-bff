@@ -2167,10 +2167,14 @@ public class OrderAdminRepository {
     ) {
         try {
             byte[] content = "xlsx".equals(exportFormat) ? xlsxBytes(taskName, columns, rows) : csvBytes(columns, rows);
-            return exportFileStorage.write("order-exports", taskId, exportFormat, content);
+            return exportFileStorage.write("order-exports", exportFilePrefix(taskName, taskId), exportFormat, content);
         } catch (IOException exception) {
             throw new BizException("ADMIN_ORDER_EXPORT_TASK_FILE_WRITE_FAILED", "生成订单导出文件失败");
         }
+    }
+
+    private String exportFilePrefix(String taskName, String taskId) {
+        return firstText(taskName, "订单导出") + "-" + taskId;
     }
 
     private byte[] csvBytes(List<ExportColumn> columns, List<Map<String, Object>> rows) {
@@ -2179,7 +2183,7 @@ public class OrderAdminRepository {
         builder.append(String.join(",", columns.stream().map(column -> escapeCsv(column.label())).toList())).append('\n');
         for (Map<String, Object> row : rows) {
             builder.append(String.join(",", columns.stream()
-                    .map(column -> escapeCsv(exportValue(row.get(column.key()))))
+                    .map(column -> escapeCsv(exportValue(row, column)))
                     .toList())).append('\n');
         }
         return builder.toString().getBytes(StandardCharsets.UTF_8);
@@ -2196,7 +2200,7 @@ public class OrderAdminRepository {
                 Row sheetRow = sheet.createRow(rowIndex + 1);
                 Map<String, Object> row = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row.get(columns.get(columnIndex).key())));
+                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row, columns.get(columnIndex)));
                 }
             }
             workbook.write(out);
@@ -2333,9 +2337,20 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_EXPORT_TYPE_INVALID", "导出类型不合法");
     }
 
+    private String exportValue(Map<String, Object> row, ExportColumn column) {
+        Object displayValue = row.get(column.key() + "Display");
+        if (displayValue != null) {
+            return exportValue(displayValue);
+        }
+        return exportValue(row.get(column.key()));
+    }
+
     private String exportValue(Object value) {
         if (value == null) {
             return "";
+        }
+        if (value instanceof Boolean bool) {
+            return bool ? "是" : "否";
         }
         if (value instanceof List<?> || value instanceof Map<?, ?>) {
             return writeJson(value);
