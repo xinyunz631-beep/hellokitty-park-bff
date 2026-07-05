@@ -170,13 +170,16 @@ public class AdminAccessRepository {
     ) {
         String normalizedUsername = normalizeUsername(username);
         String normalizedAccountNo = resolveUpsertAccountNo(accountNo, normalizedUsername);
-        boolean exists = accountExists(normalizedAccountNo);
+        AdminConsoleLoginAccount existingAccount = adminAccessMapper.findLoginAccountByAccountNo(normalizedAccountNo);
+        boolean exists = existingAccount != null;
         String finalStatus = normalizeValue(status, "ENABLED", ACCOUNT_STATUS, "status");
         String passwordHash = null;
         if (StringUtils.hasText(initialPassword)) {
             passwordHash = hashPassword(initialPassword.trim());
         } else if (!exists) {
             throw new BizException("ADMIN_ACCESS_PASSWORD_REQUIRED", "新增后台账号必须设置初始密码");
+        } else {
+            passwordHash = existingAccount.passwordHash();
         }
         OffsetDateTime now = OffsetDateTime.now();
         try {
