@@ -917,6 +917,14 @@
               OR (c.extra_payload ->> 'orderNo') = #{orderNo}
               OR (c.extra_payload ->> 'lockOrderNo') = #{orderNo}
               OR (c.extra_payload ->> 'usedOrderNo') = #{orderNo}
+              OR EXISTS (
+                  SELECT 1
+                    FROM park_order o
+                    JOIN LATERAL jsonb_array_elements_text(COALESCE(o.selected_coupon_nos, '[]'::jsonb)) selected_coupon(coupon_no) ON TRUE
+                   WHERE o.order_no = #{orderNo}
+                     AND o.deleted = FALSE
+                     AND selected_coupon.coupon_no = c.coupon_instance_no
+              )
           )
         </if>
         <if test="businessType != null">
@@ -943,6 +951,14 @@
               OR c.lock_order_no ILIKE CONCAT('%', #{keyword}, '%')
               OR c.used_order_no ILIKE CONCAT('%', #{keyword}, '%')
               OR (c.extra_payload ->> 'orderNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR EXISTS (
+                  SELECT 1
+                    FROM park_order o
+                    JOIN LATERAL jsonb_array_elements_text(COALESCE(o.selected_coupon_nos, '[]'::jsonb)) selected_coupon(coupon_no) ON TRUE
+                   WHERE o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                     AND o.deleted = FALSE
+                     AND selected_coupon.coupon_no = c.coupon_instance_no
+              )
               OR c.scene_type ILIKE CONCAT('%', #{keyword}, '%')
               OR (c.extra_payload ->> 'businessType') ILIKE CONCAT('%', #{keyword}, '%')
               OR (c.extra_payload ->> 'storeName') ILIKE CONCAT('%', #{keyword}, '%')
