@@ -94,7 +94,12 @@ public class AdminExportFileStorage {
         if (!StringUtils.hasText(value)) {
             return "admin-export";
         }
-        return value.trim().replaceAll("[^A-Za-z0-9._-]", "-");
+        String normalized = value.trim()
+                .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "-")
+                .replaceAll("\\s+", "-")
+                .replaceAll("-{2,}", "-")
+                .replaceAll("^[.-]+|[.-]+$", "");
+        return StringUtils.hasText(normalized) ? normalized : "admin-export";
     }
 
     private String cleanExtension(String value) {

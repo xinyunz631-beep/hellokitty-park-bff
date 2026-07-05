@@ -841,6 +841,7 @@ public class HotelAdminRepository {
 
     private HotelBookingRuleView toRuleView(HotelBookingRuleRow row) {
         return new HotelBookingRuleView(
+                row.id(),
                 row.ruleId(),
                 row.maxRooms(),
                 row.maxNights(),

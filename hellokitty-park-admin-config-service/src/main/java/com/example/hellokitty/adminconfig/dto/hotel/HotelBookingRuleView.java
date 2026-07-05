@@ -6,6 +6,7 @@ import java.util.List;
  * 管理后台酒店入住和取消规则视图。
  */
 public record HotelBookingRuleView(
+        String id,
         String ruleId,
         int maxRooms,
         int maxNights,

@@ -137,6 +137,57 @@ public class MemberAdminRepository {
 
     private static final Set<String> EXPORT_OBJECTS = Set.of("profile", "profiles", "address", "code", "change", "blacklist", "asset");
 
+    private static final Map<String, String> MEMBER_EXPORT_HEADER_LABELS = Map.ofEntries(
+            Map.entry("memberNo", "会员编号"),
+            Map.entry("memberName", "会员姓名"),
+            Map.entry("phone", "手机号"),
+            Map.entry("levelCode", "等级编码"),
+            Map.entry("levelName", "会员等级"),
+            Map.entry("memberSchemeName", "会员方案"),
+            Map.entry("primaryCardNo", "主卡号"),
+            Map.entry("pointsBalance", "可用积分"),
+            Map.entry("growthValue", "成长值"),
+            Map.entry("principalBalanceCent", "本金余额(分)"),
+            Map.entry("giftBalanceCent", "赠送余额(分)"),
+            Map.entry("frozenBalanceCent", "冻结余额(分)"),
+            Map.entry("cardBalanceCent", "卡余额(分)"),
+            Map.entry("memberType", "会员类型"),
+            Map.entry("status", "状态"),
+            Map.entry("blacklistFlag", "是否黑名单"),
+            Map.entry("legacyBound", "是否绑定老会员"),
+            Map.entry("legacyMemberNo", "老会员编号"),
+            Map.entry("joinStoreId", "入会门店编码"),
+            Map.entry("joinStoreName", "入会门店"),
+            Map.entry("registeredAt", "注册时间"),
+            Map.entry("lastPaidAt", "最近支付时间"),
+            Map.entry("ticketPurchaseCount", "门票购买次数"),
+            Map.entry("fastPassPurchaseCount", "快速通购买次数"),
+            Map.entry("annualCardPurchaseCount", "年卡购买次数"),
+            Map.entry("hasPurchasedTicket", "是否买过门票"),
+            Map.entry("hasPurchasedFastPass", "是否买过快速通"),
+            Map.entry("hasPurchasedAnnualCard", "是否买过年卡"),
+            Map.entry("updatedAt", "更新时间"),
+            Map.entry("addressNo", "地址编号"),
+            Map.entry("contactName", "联系人"),
+            Map.entry("provinceName", "省"),
+            Map.entry("cityName", "市"),
+            Map.entry("districtName", "区县"),
+            Map.entry("detailAddress", "详细地址"),
+            Map.entry("defaultAddress", "是否默认地址"),
+            Map.entry("writeOffCount", "核销次数"),
+            Map.entry("lastWriteOffAt", "最近核销时间"),
+            Map.entry("changeNo", "变更编号"),
+            Map.entry("changeType", "变更类型"),
+            Map.entry("beforeValue", "变更前"),
+            Map.entry("afterValue", "变更后"),
+            Map.entry("reason", "原因"),
+            Map.entry("operatorName", "操作人"),
+            Map.entry("changedAt", "变更时间"),
+            Map.entry("remark", "备注"),
+            Map.entry("riskTags", "风险标签"),
+            Map.entry("joinedAt", "加入时间")
+    );
+
     private static final Set<String> CHANGE_TYPES = Set.of("phone", "level", "points", "asset", "freeze", "blacklist", "status");
 
     private static final Pattern PHONE_KEYWORD_PATTERN = Pattern.compile("\\d{7,15}");
@@ -3841,13 +3892,17 @@ public class MemberAdminRepository {
                 operator,
                 OffsetDateTime.now(DEFAULT_ZONE)
         );
-        StoredExport storedExport = exportFileStorage.writeStreaming("member-exports", taskId, exportFormat, outputStream -> {
+        StoredExport storedExport = exportFileStorage.writeStreaming("member-exports", exportFilePrefix(taskName, taskId), exportFormat, outputStream -> {
             long writtenRows = "xlsx".equals(exportFormat)
                     ? writeXlsx(taskName, exportObject, filters, timeWindow, outputStream, progressReporter)
                     : writeCsv(exportObject, filters, timeWindow, outputStream, progressReporter);
             rowCount.set(writtenRows);
         });
         return new ExportFile(Path.of(storedExport.filePath()), storedExport.downloadUrl(), storedExport.fileSizeBytes(), rowCount.get());
+    }
+
+    private String exportFilePrefix(String taskName, String taskId) {
+        return defaultText(taskName, exportObjectTitle("profile") + "导出") + "-" + taskId;
     }
 
     private long estimateExportRowCount(String exportObject, Map<String, Object> filters, TimeWindow timeWindow) {
@@ -4088,7 +4143,7 @@ public class MemberAdminRepository {
         item.put("cityName", row.cityName());
         item.put("districtName", row.districtName());
         item.put("detailAddress", row.detailAddress());
-        item.put("defaultAddress", row.defaultAddress());
+        item.put("defaultAddress", yesNo(row.defaultAddress()));
         item.put("updatedAt", formatTime(row.updatedAt()));
         return item;
     }
@@ -4097,7 +4152,7 @@ public class MemberAdminRepository {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("memberNo", row.memberNo());
         item.put("memberName", row.nickName());
-        item.put("legacyBound", row.legacyBound());
+        item.put("legacyBound", yesNo(row.legacyBound()));
         item.put("legacyMemberNo", row.legacyMemberNo());
         item.put("writeOffCount", row.writeOffCount());
         item.put("lastWriteOffAt", formatTime(row.lastWriteOffAt()));
@@ -4110,7 +4165,7 @@ public class MemberAdminRepository {
         item.put("changeNo", view.changeNo());
         item.put("memberNo", view.memberNo());
         item.put("memberName", view.memberName());
-        item.put("changeType", view.changeType());
+        item.put("changeType", AdminDisplayLabels.changeType(view.changeType()));
         item.put("beforeValue", view.beforeValue());
         item.put("afterValue", view.afterValue());
         item.put("reason", view.reason());
@@ -4130,7 +4185,7 @@ public class MemberAdminRepository {
         item.put("reason", view.reason());
         item.put("operatorName", view.operatorName());
         item.put("joinedAt", view.joinedAt());
-        item.put("status", view.status());
+        item.put("status", memberBlacklistStatus(view.status()));
         return item;
     }
 
@@ -4150,10 +4205,10 @@ public class MemberAdminRepository {
         item.put("frozenBalanceCent", row.frozenBalanceCent());
         item.put("cardBalanceCent", row.cardBalanceCent());
         if (!assetOnly) {
-            item.put("memberType", row.memberType());
-            item.put("status", row.status());
-            item.put("blacklistFlag", row.blacklistFlag());
-            item.put("legacyBound", row.legacyBound());
+            item.put("memberType", AdminDisplayLabels.memberType(defaultText(row.memberType(), "member")));
+            item.put("status", AdminDisplayLabels.memberProfileStatus(row.status()));
+            item.put("blacklistFlag", yesNo(row.blacklistFlag()));
+            item.put("legacyBound", yesNo(row.legacyBound()));
             item.put("legacyMemberNo", row.legacyMemberNo());
             item.put("joinStoreId", row.joinStoreId());
             item.put("joinStoreName", row.joinStoreName());
@@ -4162,12 +4217,27 @@ public class MemberAdminRepository {
             item.put("ticketPurchaseCount", row.ticketPurchaseCount());
             item.put("fastPassPurchaseCount", row.fastPassPurchaseCount());
             item.put("annualCardPurchaseCount", row.annualCardPurchaseCount());
-            item.put("hasPurchasedTicket", row.ticketPurchaseCount() > 0);
-            item.put("hasPurchasedFastPass", row.fastPassPurchaseCount() > 0);
-            item.put("hasPurchasedAnnualCard", row.annualCardPurchaseCount() > 0);
+            item.put("hasPurchasedTicket", yesNo(row.ticketPurchaseCount() > 0));
+            item.put("hasPurchasedFastPass", yesNo(row.fastPassPurchaseCount() > 0));
+            item.put("hasPurchasedAnnualCard", yesNo(row.annualCardPurchaseCount() > 0));
         }
         item.put("updatedAt", formatTime(row.updatedAt()));
         return item;
+    }
+
+    private String yesNo(boolean value) {
+        return value ? "是" : "否";
+    }
+
+    private String memberBlacklistStatus(String status) {
+        if (!StringUtils.hasText(status)) {
+            return "";
+        }
+        return switch (status.trim().toLowerCase(Locale.ROOT)) {
+            case "active" -> "生效中";
+            case "removed" -> "已移出";
+            default -> AdminDisplayLabels.taskStatus(status);
+        };
     }
 
     @FunctionalInterface
@@ -4219,7 +4289,7 @@ public class MemberAdminRepository {
         private void writeHeader(List<String> exportHeaders) throws IOException {
             headers = exportHeaders;
             writer.append('\uFEFF');
-            writeLine(headers.stream().map(MemberAdminRepository.this::escapeCsv).toList());
+            writeLine(headers.stream().map(header -> escapeCsv(memberExportHeaderLabel(header))).toList());
         }
 
         private void writeLine(List<String> values) throws IOException {
@@ -4280,14 +4350,21 @@ public class MemberAdminRepository {
             rowIndex = 0;
             Row headerRow = sheet.createRow(rowIndex++);
             for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
-                headerRow.createCell(columnIndex).setCellValue(headers.get(columnIndex));
+                headerRow.createCell(columnIndex).setCellValue(memberExportHeaderLabel(headers.get(columnIndex)));
             }
         }
+    }
+
+    private String memberExportHeaderLabel(String header) {
+        return MEMBER_EXPORT_HEADER_LABELS.getOrDefault(header, header);
     }
 
     private String exportValue(Object value) {
         if (value == null) {
             return "";
+        }
+        if (value instanceof Boolean bool) {
+            return bool ? "是" : "否";
         }
         if (value instanceof List<?> || value instanceof Map<?, ?>) {
             return writeJson(value, value instanceof List<?> ? List.of() : Map.of());
