@@ -504,8 +504,8 @@ public class MemberAdminService {
     }
 
     @RateLimited(resource = "admin-config-member-entry-list")
-    public PageResult<EntryItemView> entries(String keyword, String publishStatus, int page, int size) {
-        return memberAdminRepository.findEntries(keyword, publishStatus, page, size);
+    public PageResult<EntryItemView> entries(String keyword, String itemType, String publishStatus, int page, int size) {
+        return memberAdminRepository.findEntries(keyword, itemType, publishStatus, page, size);
     }
 
     @RateLimited(resource = "admin-config-member-entry-detail")

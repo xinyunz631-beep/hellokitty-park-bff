@@ -524,10 +524,15 @@ public interface MemberAdminMapper {
 
     List<MemberAddressRow> findAddressRows(@Param("keyword") String keyword, @Param("limit") int limit, @Param("offset") int offset);
 
-    long countEntries(@Param("keyword") String keyword, @Param("publishStatus") String publishStatus);
+    long countEntries(
+            @Param("keyword") String keyword,
+            @Param("itemType") String itemType,
+            @Param("publishStatus") String publishStatus
+    );
 
     List<MemberEntryRow> findEntryRows(
             @Param("keyword") String keyword,
+            @Param("itemType") String itemType,
             @Param("publishStatus") String publishStatus,
             @Param("limit") int limit,
             @Param("offset") int offset
