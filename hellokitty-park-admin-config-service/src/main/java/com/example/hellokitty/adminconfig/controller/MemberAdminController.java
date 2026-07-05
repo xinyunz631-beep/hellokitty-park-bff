@@ -984,6 +984,7 @@ public class MemberAdminController {
     @RateLimited(resource = "admin-config-http-member-entry-list")
     public ApiResponse<PageResult<EntryItemView>> entries(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String itemType,
             @RequestParam(required = false) String publishStatus,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
@@ -991,8 +992,8 @@ public class MemberAdminController {
             @RequestParam(required = false) Integer pageSize
     ) {
         PageRequest pageRequest = pageRequest(page, current, size, pageSize);
-        log.info("查询会员入口 keyword={} publishStatus={} page={} size={}", keyword, publishStatus, pageRequest.page(), pageRequest.size());
-        return ApiResponse.ok(memberAdminService.entries(keyword, publishStatus, pageRequest.page(), pageRequest.size()));
+        log.info("查询会员入口 keyword={} itemType={} publishStatus={} page={} size={}", keyword, itemType, publishStatus, pageRequest.page(), pageRequest.size());
+        return ApiResponse.ok(memberAdminService.entries(keyword, itemType, publishStatus, pageRequest.page(), pageRequest.size()));
     }
 
     @GetMapping("/entries/{id}")

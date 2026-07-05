@@ -1799,12 +1799,14 @@ public class MemberAdminRepository {
         return new PageResult<>(total, list);
     }
 
-    public PageResult<EntryItemView> findEntries(String keyword, String publishStatus, int page, int size) {
+    public PageResult<EntryItemView> findEntries(String keyword, String itemType, String publishStatus, int page, int size) {
         PageWindow window = pageWindow(page, size);
+        String normalizedItemType = StringUtils.hasText(itemType) ? normalizeEntryType(itemType) : null;
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
-        long total = memberAdminMapper.countEntries(trimToNull(keyword), normalizedPublishStatus);
+        long total = memberAdminMapper.countEntries(trimToNull(keyword), normalizedItemType, normalizedPublishStatus);
         List<EntryItemView> list = memberAdminMapper.findEntryRows(
                         trimToNull(keyword),
+                        normalizedItemType,
                         normalizedPublishStatus,
                         window.limit(),
                         window.offset()

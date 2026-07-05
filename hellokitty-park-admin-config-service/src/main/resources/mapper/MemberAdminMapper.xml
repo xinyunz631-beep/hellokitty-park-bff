@@ -2423,6 +2423,9 @@
         <if test="keyword != null">
            AND (item_no ILIKE CONCAT('%', #{keyword}, '%') OR item_name ILIKE CONCAT('%', #{keyword}, '%') OR subtitle ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
+        <if test="itemType != null">
+           AND item_type = #{itemType}
+        </if>
         <if test="publishStatus != null">
            AND publish_status = #{publishStatus}
         </if>
