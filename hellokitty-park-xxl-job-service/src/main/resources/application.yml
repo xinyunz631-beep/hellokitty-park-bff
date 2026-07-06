@@ -111,12 +111,6 @@ shenda:
     storage-code: ${SHENDA_MALL_INVENTORY_STORAGE_CODE:${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}}
     location-code: ${SHENDA_MALL_INVENTORY_LOCATION_CODE:${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}}
     goods-code-limit: ${SHENDA_MALL_INVENTORY_GOODS_CODE_LIMIT:500}
-    h5-sales-sync-enabled: ${H5_MALL_SALES_SYNC_ENABLED:true}
-    h5-sales-sync-stop-date: ${H5_MALL_SALES_SYNC_STOP_DATE:2026-07-15}
-    h5-mall-base-url: ${H5_MALL_BASE_URL:https://dms.hellokittypark.cn}
-    h5-mall-product-store-id: ${H5_MALL_PRODUCT_STORE_ID:OnlineStore}
-    h5-mall-prod-catalog-id: ${H5_MALL_PROD_CATALOG_ID:RetailCatalog}
-    h5-mall-page-size: ${H5_MALL_PAGE_SIZE:100}
     mall-goods-type-codes: ${SHENDA_MALL_GOODS_TYPE_CODES:10702}
     dining-goods-type-codes: ${SHENDA_DINING_GOODS_TYPE_CODES:}
     mall-location-codes: ${SHENDA_MALL_LOCATION_CODES:001,001045}

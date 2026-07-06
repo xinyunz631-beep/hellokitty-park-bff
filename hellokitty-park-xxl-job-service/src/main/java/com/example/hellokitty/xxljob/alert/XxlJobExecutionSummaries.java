@@ -4,6 +4,7 @@ import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseResult;
+import com.example.hellokitty.xxljob.shenda.ShendaMallInventoryChangedItem;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncResult;
 
 import java.util.LinkedHashMap;
@@ -45,16 +46,20 @@ public final class XxlJobExecutionSummaries {
         summary.put("mallMatchedCount", result.mallMatchedCount());
         summary.put("mallUpdatedCount", result.mallUpdatedCount());
         summary.put("mallSkippedCount", result.mallSkippedCount());
-        summary.put("h5SalesSource", result.h5SalesSource());
-        summary.put("h5SalesFetchedCount", result.h5SalesFetchedCount());
-        summary.put("h5SalesMatchedCount", result.h5SalesMatchedCount());
-        summary.put("h5SalesUpdatedCount", result.h5SalesUpdatedCount());
-        summary.put("h5SalesSkippedCount", result.h5SalesSkippedCount());
-        summary.put("hotelMethodName", result.hotelMethodName());
-        summary.put("hotelFetchedCount", result.hotelFetchedCount());
-        summary.put("hotelMatchedCount", result.hotelMatchedCount());
-        summary.put("hotelUpdatedCount", result.hotelUpdatedCount());
-        summary.put("hotelSkippedCount", result.hotelSkippedCount());
+        summary.put("mallInsertedCount", result.mallInsertedItems().size());
+        if (!result.mallInsertedItems().isEmpty()) {
+            summary.put("mallInsertedItems", limitChangedItems(result.mallInsertedItems(), 10));
+        }
+        if (!result.mallUpdatedItems().isEmpty()) {
+            summary.put("mallUpdatedItems", limitChangedItems(result.mallUpdatedItems(), 10));
+        }
+        if (!disabled(result.hotelMethodName())) {
+            summary.put("hotelMethodName", result.hotelMethodName());
+            summary.put("hotelFetchedCount", result.hotelFetchedCount());
+            summary.put("hotelMatchedCount", result.hotelMatchedCount());
+            summary.put("hotelUpdatedCount", result.hotelUpdatedCount());
+            summary.put("hotelSkippedCount", result.hotelSkippedCount());
+        }
         return summary;
     }
 
@@ -74,6 +79,26 @@ public final class XxlJobExecutionSummaries {
             return List.of();
         }
         return values.stream().limit(limit).toList();
+    }
+
+    private static List<Map<String, Object>> limitChangedItems(List<ShendaMallInventoryChangedItem> items, int limit) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        return items.stream()
+                .limit(limit)
+                .map(item -> {
+                    Map<String, Object> value = new LinkedHashMap<>();
+                    value.put("productCode", item.productCode());
+                    value.put("goodsName", item.goodsName());
+                    value.put("stock", item.stock());
+                    return value;
+                })
+                .toList();
+    }
+
+    private static boolean disabled(String value) {
+        return value == null || value.isBlank() || "disabled".equalsIgnoreCase(value) || "none".equalsIgnoreCase(value);
     }
 
     private static List<Map<String, Object>> limitFailures(List<OrderAutoRefundFailure> failures, int limit) {

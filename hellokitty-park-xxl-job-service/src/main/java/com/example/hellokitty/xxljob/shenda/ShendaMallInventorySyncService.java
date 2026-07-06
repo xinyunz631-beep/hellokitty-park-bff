@@ -15,9 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,8 +50,6 @@ public class ShendaMallInventorySyncService {
 
     private static final String BUSINESS_SCENE_DINING = "DINING";
 
-    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
-
     private static final Set<String> GOODS_CODE_METHODS = Set.of(
             GOODS_DETAIL_METHOD,
             "getLocationGoodsSellPrice",
@@ -64,46 +60,27 @@ public class ShendaMallInventorySyncService {
 
     private final ShendaMallInventoryClient client;
 
-    private final H5MallSalesClient h5MallSalesClient;
-
     private final ShendaMallInventorySyncMapper mapper;
 
     private final ObjectMapper objectMapper;
-
-    private final Clock clock;
 
     @Autowired
     public ShendaMallInventorySyncService(
             ShendaMallInventorySyncProperties properties,
             ShendaMallInventoryClient client,
-            H5MallSalesClient h5MallSalesClient,
             ShendaMallInventorySyncMapper mapper,
             ObjectMapper objectMapper
     ) {
-        this(properties, client, h5MallSalesClient, mapper, objectMapper, Clock.system(DEFAULT_ZONE));
-    }
-
-    ShendaMallInventorySyncService(
-            ShendaMallInventorySyncProperties properties,
-            ShendaMallInventoryClient client,
-            H5MallSalesClient h5MallSalesClient,
-            ShendaMallInventorySyncMapper mapper,
-            ObjectMapper objectMapper,
-            Clock clock
-    ) {
         this.properties = properties;
         this.client = client;
-        this.h5MallSalesClient = h5MallSalesClient;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
-        this.clock = clock;
     }
 
     @Transactional
     public ShendaMallInventorySyncResult syncByJobParam(String jobParam) {
         SyncMethods methods = resolveMethods(jobParam);
         SyncStats mallStats = syncMall(methods.mallMethodName(), methods.storageCode(), methods.locationCode());
-        SalesSyncStats h5SalesStats = syncH5MallSalesSafely();
         SyncStats hotelStats = syncHotel(methods.hotelMethodName());
         ShendaMallInventorySyncResult result = new ShendaMallInventorySyncResult(
                 methods.mallMethodName(),
@@ -112,76 +89,15 @@ public class ShendaMallInventorySyncService {
                 mallStats.matchedCount(),
                 mallStats.updatedCount(),
                 mallStats.skippedCount(),
-                h5SalesStats.source(),
-                h5SalesStats.fetchedCount(),
-                h5SalesStats.matchedCount(),
-                h5SalesStats.updatedCount(),
-                h5SalesStats.skippedCount(),
                 hotelStats.fetchedCount(),
                 hotelStats.matchedCount(),
                 hotelStats.updatedCount(),
-                hotelStats.skippedCount()
+                hotelStats.skippedCount(),
+                mallStats.insertedItems(),
+                mallStats.updatedItems()
         );
         log.info("shenda.inventory.sync.completed result={}", result);
         return result;
-    }
-
-    private SalesSyncStats syncH5MallSalesSafely() {
-        if (!properties.isH5SalesSyncEnabled()) {
-            return SalesSyncStats.disabled();
-        }
-        LocalDate stopDate = properties.getH5SalesSyncStopDate();
-        if (stopDate != null && !LocalDate.now(clock).isBefore(stopDate)) {
-            return SalesSyncStats.disabled();
-        }
-        try {
-            return syncH5MallSales();
-        } catch (RuntimeException exception) {
-            log.warn("h5.mall.sales.sync.failed", exception);
-            return SalesSyncStats.failed();
-        }
-    }
-
-    private SalesSyncStats syncH5MallSales() {
-        int pageSize = Math.max(1, Math.min(properties.getH5MallPageSize(), 500));
-        int viewIndex = 0;
-        int totalSize = Integer.MAX_VALUE;
-        int fetchedCount = 0;
-        int matchedCount = 0;
-        int updatedCount = 0;
-        int skippedCount = 0;
-        Set<String> seenProductCodes = new HashSet<>();
-        while (viewIndex * pageSize < totalSize) {
-            Map<String, Object> fields = h5MallSalesClient.searchProducts(viewIndex, pageSize);
-            int nextTotalSize = nonNegativeInt(firstValue(fields, "listSize", "total", "totalCount"));
-            if (nextTotalSize > 0) {
-                totalSize = nextTotalSize;
-            }
-            List<Map<String, Object>> rows = normalizeRows(firstValue(fields, "productList", "products", "list", "items"));
-            if (rows.isEmpty()) {
-                break;
-            }
-            for (Map<String, Object> row : rows) {
-                String productCode = text(firstValue(row, "productId", "parentProductId", "productCode", "goodsCode", "GOODSCODE"));
-                if (!StringUtils.hasText(productCode) || !seenProductCodes.add(productCode)) {
-                    skippedCount++;
-                    continue;
-                }
-                fetchedCount++;
-                int salesCount = nonNegativeInt(firstValue(row, "quantity", "salesCount", "soldNumber", "saleNum"));
-                if (mapper.countMatchingMallProduct(productCode) <= 0) {
-                    skippedCount++;
-                    continue;
-                }
-                matchedCount++;
-                updatedCount += mapper.updateMallProductSalesSnapshot(productCode, salesCount);
-            }
-            viewIndex++;
-            if (rows.size() < pageSize) {
-                break;
-            }
-        }
-        return new SalesSyncStats("h5-searchProduct", fetchedCount, matchedCount, updatedCount, skippedCount);
     }
 
     private SyncStats syncMall(String methodName, String storageCode, String locationCode) {
@@ -192,21 +108,33 @@ public class ShendaMallInventorySyncService {
         int matchedCount = 0;
         int updatedCount = 0;
         int skippedCount = 0;
+        List<ShendaMallInventoryChangedItem> insertedItems = new ArrayList<>();
+        List<ShendaMallInventoryChangedItem> updatedItems = new ArrayList<>();
         for (ShendaMallInventoryItem item : items) {
-            if (!ensureLocalMallItem(methodName, item)) {
+            MallItemSyncOutcome localItem = ensureLocalMallItem(methodName, item);
+            if (!localItem.matched()) {
                 skippedCount++;
                 continue;
             }
             matchedCount++;
+            if (localItem.inserted()) {
+                insertedItems.add(changedItem(item, localItem.goodsName()));
+            }
             if (item.stockPresent()) {
-                updatedCount += updateStockIfChanged(item);
+                int itemUpdated = updateStockIfChanged(item);
+                updatedCount += itemUpdated;
+                if (itemUpdated > 0) {
+                    updatedItems.add(changedItem(item, localItem.goodsName()));
+                }
             }
         }
         return new SyncStats(
                 items.size(),
                 matchedCount,
                 updatedCount,
-                skippedCount
+                skippedCount,
+                insertedItems,
+                updatedItems
         );
     }
 
@@ -238,7 +166,9 @@ public class ShendaMallInventorySyncService {
                 items.size(),
                 matchedCount,
                 updatedCount,
-                skippedCount
+                skippedCount,
+                List.of(),
+                List.of()
         );
     }
 
@@ -314,27 +244,32 @@ public class ShendaMallInventorySyncService {
         return count > 0;
     }
 
-    private boolean ensureLocalMallItem(String methodName, ShendaMallInventoryItem item) {
+    private MallItemSyncOutcome ensureLocalMallItem(String methodName, ShendaMallInventoryItem item) {
         String productCode = text(item.productCode());
         if (!StringUtils.hasText(productCode)) {
-            return false;
+            return MallItemSyncOutcome.notMatched();
         }
+        String goodsName = text(item.goodsName());
         if (StringUtils.hasText(item.businessScene()) && StringUtils.hasText(item.goodsName())) {
             upsertGoodsMaster(methodName, item);
         }
         boolean localExists = matchesLocalItem(item);
         if (!localExists && STORAGE_COUNT_METHOD.equals(methodName)) {
-            hydrateMallGoodsMasterByCode(productCode);
+            ShendaMallInventoryItem hydratedItem = hydrateMallGoodsMasterByCode(productCode);
+            if (hydratedItem != null && StringUtils.hasText(hydratedItem.goodsName())) {
+                goodsName = hydratedItem.goodsName();
+            }
         }
         if (!localExists) {
             mapper.upsertMallProductFromShendaMaster(productCode, item.stock(), item.stockPresent());
             mapper.upsertMallSkuFromShendaMaster(productCode, item.stock(), item.stockPresent());
             mapper.upsertMallInventoryFromShendaMaster(productCode, item.stock(), item.stockPresent());
         }
-        return matchesLocalItem(item);
+        boolean matched = matchesLocalItem(item);
+        return new MallItemSyncOutcome(matched, !localExists && matched, goodsName);
     }
 
-    private void hydrateMallGoodsMasterByCode(String productCode) {
+    private ShendaMallInventoryItem hydrateMallGoodsMasterByCode(String productCode) {
         try {
             Map<String, Object> fields = successfulFields(
                     GOODS_DETAIL_METHOD,
@@ -345,11 +280,13 @@ public class ShendaMallInventorySyncService {
                         && StringUtils.hasText(detail.goodsName())
                         && StringUtils.hasText(detail.businessScene())) {
                     upsertGoodsMaster(GOODS_DETAIL_METHOD, detail);
+                    return detail;
                 }
             }
         } catch (RuntimeException exception) {
             log.warn("shenda.inventory.sync.detail-load-failed productCode={}", productCode, exception);
         }
+        return null;
     }
 
     private void upsertGoodsMaster(String methodName, ShendaMallInventoryItem item) {
@@ -364,6 +301,14 @@ public class ShendaMallInventorySyncService {
                 text(item.businessScene()),
                 text(methodName),
                 text(item.rawPayload())
+        );
+    }
+
+    private ShendaMallInventoryChangedItem changedItem(ShendaMallInventoryItem item, String goodsName) {
+        return new ShendaMallInventoryChangedItem(
+                text(item.productCode()),
+                firstNonBlank(goodsName, item.goodsName()),
+                item.stock()
         );
     }
 
@@ -828,27 +773,30 @@ public class ShendaMallInventorySyncService {
     private record SyncMethods(String mallMethodName, String hotelMethodName, String storageCode, String locationCode) {
     }
 
-    private record SyncStats(int fetchedCount, int matchedCount, int updatedCount, int skippedCount) {
-
-        private static SyncStats empty() {
-            return new SyncStats(0, 0, 0, 0);
-        }
-    }
-
-    private record SalesSyncStats(
-            String source,
+    private record SyncStats(
             int fetchedCount,
             int matchedCount,
             int updatedCount,
-            int skippedCount
+            int skippedCount,
+            List<ShendaMallInventoryChangedItem> insertedItems,
+            List<ShendaMallInventoryChangedItem> updatedItems
     ) {
 
-        private static SalesSyncStats disabled() {
-            return new SalesSyncStats("disabled", 0, 0, 0, 0);
+        private static SyncStats empty() {
+            return new SyncStats(0, 0, 0, 0, List.of(), List.of());
         }
 
-        private static SalesSyncStats failed() {
-            return new SalesSyncStats("failed", 0, 0, 0, 0);
+        private SyncStats {
+            insertedItems = insertedItems == null ? List.of() : List.copyOf(insertedItems);
+            updatedItems = updatedItems == null ? List.of() : List.copyOf(updatedItems);
         }
     }
+
+    private record MallItemSyncOutcome(boolean matched, boolean inserted, String goodsName) {
+
+        private static MallItemSyncOutcome notMatched() {
+            return new MallItemSyncOutcome(false, false, "");
+        }
+    }
+
 }

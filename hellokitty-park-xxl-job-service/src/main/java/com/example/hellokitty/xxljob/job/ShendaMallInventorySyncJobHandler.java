@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * XXL-JOB 深大商城/酒店库存同步任务。
+ * XXL-JOB 深大商城库存同步任务。
  */
 @Component
 public class ShendaMallInventorySyncJobHandler {
@@ -31,7 +31,7 @@ public class ShendaMallInventorySyncJobHandler {
     }
 
     /**
-     * 每天 00:30 执行，默认使用配置中的深大商城/酒店 METHOD 名称。
+     * 每天 00:30 执行，默认使用配置中的深大商城库存 METHOD 名称。
      *
      * <p>XXL-JOB Admin 推荐配置：
      * JobHandler = shendaMallInventorySyncJobHandler
@@ -44,33 +44,29 @@ public class ShendaMallInventorySyncJobHandler {
         String jobParam = XxlJobHelper.getJobParam();
         ShendaMallInventorySyncResult result = alertNotifier.execute(
                 "shendaMallInventorySyncJobHandler",
-                "深大库存/销量同步",
+                "深大商城库存同步",
                 jobParam,
                 () -> {
-                    log.info("开始执行深大商城/酒店库存同步任务 jobParam={}", jobParam);
-                    XxlJobHelper.log("开始执行深大商城/酒店库存同步任务，参数：{}", jobParam);
+                    log.info("开始执行深大商城库存同步任务 jobParam={}", jobParam);
+                    XxlJobHelper.log("开始执行深大商城库存同步任务，参数：{}", jobParam);
                     return syncService.syncByJobParam(jobParam);
                 },
                 XxlJobExecutionSummaries::shendaInventory
         );
         XxlJobHelper.log(
-                "深大商城/酒店库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallUpdated={} mallSkipped={} h5SalesSource={} h5SalesFetched={} h5SalesMatched={} h5SalesUpdated={} h5SalesSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
+                "深大商城库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallInserted={} mallUpdated={} mallSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
                 result.mallMethodName(),
                 result.mallFetchedCount(),
                 result.mallMatchedCount(),
+                result.mallInsertedItems().size(),
                 result.mallUpdatedCount(),
                 result.mallSkippedCount(),
-                result.h5SalesSource(),
-                result.h5SalesFetchedCount(),
-                result.h5SalesMatchedCount(),
-                result.h5SalesUpdatedCount(),
-                result.h5SalesSkippedCount(),
                 result.hotelMethodName(),
                 result.hotelFetchedCount(),
                 result.hotelMatchedCount(),
                 result.hotelUpdatedCount(),
                 result.hotelSkippedCount()
         );
-        log.info("深大商城/酒店库存同步任务完成 result={}", result);
+        log.info("深大商城库存同步任务完成 result={}", result);
     }
 }

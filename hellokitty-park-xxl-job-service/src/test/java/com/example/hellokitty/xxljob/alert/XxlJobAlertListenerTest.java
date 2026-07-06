@@ -54,7 +54,7 @@ class XxlJobAlertListenerTest {
                 "HKP-XXL-20260706051000003",
                 "PROD",
                 "shendaMallInventorySyncJobHandler",
-                "深大库存/销量同步",
+                "深大商城库存同步",
                 "",
                 XxlJobExecutionStatus.SUCCESS,
                 OffsetDateTime.parse("2026-07-06T00:30:00+08:00"),

@@ -388,26 +388,6 @@
            )
     </select>
 
-    <select id="countMatchingMallProduct" resultType="_int">
-        SELECT COUNT(1)
-          FROM admin_mall_product
-         WHERE deleted = FALSE
-           AND #{productCode} &lt;&gt; ''
-           AND (product_code = #{productCode} OR linked_biz_id = #{productCode} OR spu_id = #{productCode})
-    </select>
-
-    <update id="updateMallProductSalesSnapshot">
-        UPDATE admin_mall_product
-           SET sales_count = #{salesCount},
-               updated_by = 'xxl-job',
-               updated_at = CURRENT_TIMESTAMP,
-               version = version + 1
-         WHERE deleted = FALSE
-           AND #{productCode} &lt;&gt; ''
-           AND (product_code = #{productCode} OR linked_biz_id = #{productCode} OR spu_id = #{productCode})
-           AND COALESCE(sales_count, 0) &lt;&gt; #{salesCount}
-    </update>
-
     <update id="updateHotelInventoryDay">
         UPDATE admin_hotel_inventory_day
            SET total_stock = GREATEST(sold_stock + locked_stock + safety_stock + #{availableStock}, sold_stock + locked_stock),

@@ -7,15 +7,11 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -31,7 +27,6 @@ class ShendaMallInventorySyncServiceTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ShendaMallInventorySyncProperties.class, ShendaMallInventorySyncProperties::new);
             context.registerBean(ShendaMallInventoryClient.class, () -> mock(ShendaMallInventoryClient.class));
-            context.registerBean(H5MallSalesClient.class, () -> mock(H5MallSalesClient.class));
             context.registerBean(ShendaMallInventorySyncMapper.class, () -> mock(ShendaMallInventorySyncMapper.class));
             context.registerBean(ObjectMapper.class, () -> JsonMapper.builder().findAndAddModules().build());
             context.registerBean(ShendaMallInventorySyncService.class);
@@ -225,131 +220,39 @@ class ShendaMallInventorySyncServiceTest {
     }
 
     @Test
-    void syncMallShouldUpdateH5SalesCountWhenEnabled() {
+    void syncMallShouldReportInsertedAndUpdatedProducts() throws Exception {
         ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
-        properties.setMallMethodName("disabled");
+        properties.setStorageCode("001041");
         properties.setHotelMethodName("disabled");
-        properties.setH5SalesSyncEnabled(true);
-        properties.setH5MallPageSize(100);
         ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
-        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
-        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(h5MallSalesClient.searchProducts(0, 100)).thenReturn(Map.of(
-                "listSize", 1,
-                "productList", List.of(Map.of(
-                        "productId", "10707067103",
-                        "quantity", "26.000000"
-                ))
-        ));
-        when(mapper.countMatchingMallProduct("10707067103")).thenReturn(1);
-        when(mapper.updateMallProductSalesSnapshot("10707067103", 26)).thenReturn(1);
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+                .thenReturn(storageCountResponse(
+                        Map.of("GOODSCODE", "11012009607", "LEFTCOUNT", "15"),
+                        Map.of("GOODSCODE", "20100066527", "LEFTCOUNT", "7")
+                ));
+        when(client.callMethod("getJxcGoodsInfoByGoodsCode", Map.of("v_sGoodsCode", "20100066527")))
+                .thenReturn(goodsInfoResponse("20100066527", "库存同步补录商品", "10701", "28.50"));
+        when(mapper.countMatchingLocalItem("", "", "11012009607", "")).thenReturn(1);
+        when(mapper.countMatchingLocalItem("", "", "20100066527", "")).thenReturn(0, 1);
+        when(mapper.updateInventoryRecord("", "", "", "11012009607", "", 15)).thenReturn(1);
 
         ShendaMallInventorySyncResult result = service.syncByJobParam(null);
 
-        assertThat(result.h5SalesSource()).isEqualTo("h5-searchProduct");
-        assertThat(result.h5SalesFetchedCount()).isEqualTo(1);
-        assertThat(result.h5SalesMatchedCount()).isEqualTo(1);
-        assertThat(result.h5SalesUpdatedCount()).isEqualTo(1);
-        assertThat(result.h5SalesSkippedCount()).isZero();
-        verify(mapper).updateMallProductSalesSnapshot("10707067103", 26);
-    }
-
-    @Test
-    void syncMallShouldReadH5SalesByPageIndex() {
-        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
-        properties.setMallMethodName("disabled");
-        properties.setHotelMethodName("disabled");
-        properties.setH5SalesSyncEnabled(true);
-        properties.setH5MallPageSize(2);
-        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
-        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
-        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
-        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper);
-
-        when(h5MallSalesClient.searchProducts(0, 2)).thenReturn(Map.of(
-                "listSize", 3,
-                "productList", List.of(
-                        Map.of("productId", "10707067102", "quantity", "18.000000"),
-                        Map.of("productId", "10707067103", "quantity", "26.000000")
-                )
-        ));
-        when(h5MallSalesClient.searchProducts(1, 2)).thenReturn(Map.of(
-                "listSize", 3,
-                "productList", List.of(Map.of(
-                        "productId", "9080050461",
-                        "quantity", "13.000000"
-                ))
-        ));
-        when(mapper.countMatchingMallProduct("10707067102")).thenReturn(1);
-        when(mapper.countMatchingMallProduct("10707067103")).thenReturn(1);
-        when(mapper.countMatchingMallProduct("9080050461")).thenReturn(1);
-        when(mapper.updateMallProductSalesSnapshot("10707067102", 18)).thenReturn(1);
-        when(mapper.updateMallProductSalesSnapshot("10707067103", 26)).thenReturn(1);
-        when(mapper.updateMallProductSalesSnapshot("9080050461", 13)).thenReturn(1);
-
-        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
-
-        assertThat(result.h5SalesFetchedCount()).isEqualTo(3);
-        assertThat(result.h5SalesMatchedCount()).isEqualTo(3);
-        assertThat(result.h5SalesUpdatedCount()).isEqualTo(3);
-        assertThat(result.h5SalesSkippedCount()).isZero();
-        verify(h5MallSalesClient).searchProducts(0, 2);
-        verify(h5MallSalesClient).searchProducts(1, 2);
-        verify(h5MallSalesClient, never()).searchProducts(2, 2);
-    }
-
-    @Test
-    void syncMallShouldKeepH5SalesSyncBeforeStopDate() {
-        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
-        properties.setMallMethodName("disabled");
-        properties.setHotelMethodName("disabled");
-        properties.setH5SalesSyncEnabled(true);
-        properties.setH5SalesSyncStopDate(LocalDate.parse("2026-07-15"));
-        properties.setH5MallPageSize(100);
-        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
-        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
-        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
-        Clock clock = Clock.fixed(Instant.parse("2026-07-14T04:00:00Z"), ZoneId.of("Asia/Shanghai"));
-        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper, clock);
-
-        when(h5MallSalesClient.searchProducts(0, 100)).thenReturn(Map.of(
-                "listSize", 1,
-                "productList", List.of(Map.of(
-                        "productId", "9080050461",
-                        "quantity", "13.000000"
-                ))
-        ));
-        when(mapper.countMatchingMallProduct("9080050461")).thenReturn(1);
-        when(mapper.updateMallProductSalesSnapshot("9080050461", 13)).thenReturn(1);
-
-        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
-
-        assertThat(result.h5SalesSource()).isEqualTo("h5-searchProduct");
-        assertThat(result.h5SalesUpdatedCount()).isEqualTo(1);
-        verify(h5MallSalesClient).searchProducts(0, 100);
-    }
-
-    @Test
-    void syncMallShouldStopH5SalesSyncOnStopDate() {
-        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
-        properties.setMallMethodName("disabled");
-        properties.setHotelMethodName("disabled");
-        properties.setH5SalesSyncEnabled(true);
-        properties.setH5SalesSyncStopDate(LocalDate.parse("2026-07-15"));
-        properties.setH5MallPageSize(100);
-        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
-        H5MallSalesClient h5MallSalesClient = mock(H5MallSalesClient.class);
-        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
-        Clock clock = Clock.fixed(Instant.parse("2026-07-15T00:00:00Z"), ZoneId.of("Asia/Shanghai"));
-        ShendaMallInventorySyncService service = service(properties, client, h5MallSalesClient, mapper, clock);
-
-        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
-
-        assertThat(result.h5SalesSource()).isEqualTo("disabled");
-        assertThat(result.h5SalesFetchedCount()).isZero();
-        verify(h5MallSalesClient, never()).searchProducts(anyInt(), anyInt());
+        assertThat(result.mallFetchedCount()).isEqualTo(2);
+        assertThat(result.mallMatchedCount()).isEqualTo(2);
+        assertThat(result.mallUpdatedCount()).isEqualTo(1);
+        assertThat(result.mallSkippedCount()).isZero();
+        assertThat(result.getClass().getMethod("mallInsertedItems").invoke(result))
+                .asList()
+                .extracting("productCode", "goodsName", "stock")
+                .containsExactly(tuple("20100066527", "库存同步补录商品", 7));
+        assertThat(result.getClass().getMethod("mallUpdatedItems").invoke(result))
+                .asList()
+                .extracting("productCode", "goodsName", "stock")
+                .containsExactly(tuple("11012009607", "", 15));
     }
 
     private ShendaMallInventorySyncService service(
@@ -357,43 +260,27 @@ class ShendaMallInventorySyncServiceTest {
             ShendaMallInventoryClient client,
             ShendaMallInventorySyncMapper mapper
     ) {
-        return service(properties, client, mock(H5MallSalesClient.class), mapper);
-    }
-
-    private ShendaMallInventorySyncService service(
-            ShendaMallInventorySyncProperties properties,
-            ShendaMallInventoryClient client,
-            H5MallSalesClient h5MallSalesClient,
-            ShendaMallInventorySyncMapper mapper
-    ) {
-        return new ShendaMallInventorySyncService(properties, client, h5MallSalesClient, mapper,
+        return new ShendaMallInventorySyncService(properties, client, mapper,
                 JsonMapper.builder().findAndAddModules().build());
     }
 
-    private ShendaMallInventorySyncService service(
-            ShendaMallInventorySyncProperties properties,
-            ShendaMallInventoryClient client,
-            H5MallSalesClient h5MallSalesClient,
-            ShendaMallInventorySyncMapper mapper,
-            Clock clock
-    ) {
-        return new ShendaMallInventorySyncService(properties, client, h5MallSalesClient, mapper,
-                JsonMapper.builder().findAndAddModules().build(), clock);
+    private Map<String, Object> storageCountResponse(String goodsCode, int leftCount) {
+        return storageCountResponse(Map.of(
+                "FID", "291048",
+                "GOODSCODE", goodsCode,
+                "STORAGECODE", "001041",
+                "LEFTCOUNT", String.valueOf(leftCount)
+        ));
     }
 
-    private Map<String, Object> storageCountResponse(String goodsCode, int leftCount) {
+    private Map<String, Object> storageCountResponse(Map<String, Object>... rows) {
         return Map.of(
                 "SUCCESS", "True",
                 "DATA", Map.of(
                         "v_sRet", "True",
                         "v_sMsg", "访问成功",
                         "v_sLeftCount", "0",
-                        "DATA", List.of(Map.of(
-                                "FID", "291048",
-                                "GOODSCODE", goodsCode,
-                                "STORAGECODE", "001041",
-                                "LEFTCOUNT", String.valueOf(leftCount)
-                        ))
+                        "DATA", List.of(rows)
                 )
         );
     }
