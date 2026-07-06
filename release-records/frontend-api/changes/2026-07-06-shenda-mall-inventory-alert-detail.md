@@ -4,8 +4,8 @@
 
 - 日期：2026-07-06
 - 分支：uat -> prod
-- 提交：待提交
-- 发布环境：PROD
+- 提交：uat `00781e1`，prod `f221256`
+- 发布环境：PROD（已发布）
 - 影响端：调度任务、飞书告警
 - 变更类型：行为变更 / 响应字段调整
 
@@ -45,3 +45,8 @@
 - 请求：`mvn -q -pl hellokitty-park-xxl-job-service -am test`
 - 结果：通过
 - 备注：已覆盖 H5 字段不再出现、库存更新商品明细、新入库商品明细和飞书卡片渲染
+
+- 环境：PROD
+- 请求：发布 `hellokitty-park-xxl-job-service`，构建标识 `HKP-XXL-JOB-INVENTORY-ALERT-f221256-20260706`
+- 结果：`172.17.0.15`、`172.17.0.7` 的 `/actuator/health` 均返回 `UP`
+- 备注：通过 MQ 发布测试事件 `HKP-XXL-TEST-20260706-006`，生产日志确认 `xxl.job.alert.feishu.sent`
