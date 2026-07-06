@@ -1,6 +1,8 @@
 package com.example.hellokitty.xxljob.job;
 
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionNotifier;
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionSummaries;
 import com.example.hellokitty.xxljob.order.OrderAutoTicketRefundClient;
 import com.xxl.job.core.context.XxlJobHelper;
 import com.xxl.job.core.handler.annotation.XxlJob;
@@ -22,8 +24,14 @@ public class TicketNoShowAutoRefundJobHandler {
 
     private final OrderAutoTicketRefundClient refundClient;
 
-    public TicketNoShowAutoRefundJobHandler(OrderAutoTicketRefundClient refundClient) {
+    private final XxlJobExecutionNotifier alertNotifier;
+
+    public TicketNoShowAutoRefundJobHandler(
+            OrderAutoTicketRefundClient refundClient,
+            XxlJobExecutionNotifier alertNotifier
+    ) {
         this.refundClient = refundClient;
+        this.alertNotifier = alertNotifier;
     }
 
     /**
@@ -38,11 +46,20 @@ public class TicketNoShowAutoRefundJobHandler {
     @XxlJob("ticketNoShowAutoRefundJobHandler")
     public void ticketNoShowAutoRefundJobHandler() {
         String jobParam = XxlJobHelper.getJobParam();
-        JobParam param = parseJobParam(jobParam);
-        log.info("开始执行未核销票务自动退款任务 targetDate={} limit={} jobParam={}",
-                param.targetDate(), param.limit(), jobParam);
-        XxlJobHelper.log("开始执行未核销票务自动退款任务，targetDate={}，limit={}", param.targetDate(), param.limit());
-        OrderAutoRefundResult result = refundClient.refundNoShowTickets(param.targetDate(), param.limit());
+        OrderAutoRefundResult result = alertNotifier.execute(
+                "ticketNoShowAutoRefundJobHandler",
+                "未核销票务自动退款",
+                jobParam,
+                () -> {
+                    JobParam param = parseJobParam(jobParam);
+                    log.info("开始执行未核销票务自动退款任务 targetDate={} limit={} jobParam={}",
+                            param.targetDate(), param.limit(), jobParam);
+                    XxlJobHelper.log("开始执行未核销票务自动退款任务，targetDate={}，limit={}",
+                            param.targetDate(), param.limit());
+                    return refundClient.refundNoShowTickets(param.targetDate(), param.limit());
+                },
+                XxlJobExecutionSummaries::autoRefund
+        );
         XxlJobHelper.log(
                 "未核销票务自动退款完成，targetDate={} candidateCount={} successCount={} failedCount={} refundedOrderNos={} failures={}",
                 result.targetDate(),

@@ -1,5 +1,7 @@
 package com.example.hellokitty.xxljob.job;
 
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionNotifier;
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionSummaries;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseResult;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseService;
 import com.xxl.job.core.context.XxlJobHelper;
@@ -18,8 +20,14 @@ public class OrderUnpaidTimeoutCloseJobHandler {
 
     private final OrderUnpaidTimeoutCloseService closeService;
 
-    public OrderUnpaidTimeoutCloseJobHandler(OrderUnpaidTimeoutCloseService closeService) {
+    private final XxlJobExecutionNotifier alertNotifier;
+
+    public OrderUnpaidTimeoutCloseJobHandler(
+            OrderUnpaidTimeoutCloseService closeService,
+            XxlJobExecutionNotifier alertNotifier
+    ) {
         this.closeService = closeService;
+        this.alertNotifier = alertNotifier;
     }
 
     /**
@@ -35,10 +43,17 @@ public class OrderUnpaidTimeoutCloseJobHandler {
     @XxlJob("orderUnpaidTimeoutCloseJobHandler")
     public void orderUnpaidTimeoutCloseJobHandler() {
         String jobParam = XxlJobHelper.getJobParam();
-        log.info("开始执行未支付订单超时关闭任务 jobParam={}", jobParam);
-        XxlJobHelper.log("开始执行未支付订单超时关闭任务，参数：{}", jobParam);
-
-        OrderUnpaidTimeoutCloseResult result = closeService.closeExpiredTodayUnpaidOrders(jobParam);
+        OrderUnpaidTimeoutCloseResult result = alertNotifier.execute(
+                "orderUnpaidTimeoutCloseJobHandler",
+                "未支付订单超时关闭",
+                jobParam,
+                () -> {
+                    log.info("开始执行未支付订单超时关闭任务 jobParam={}", jobParam);
+                    XxlJobHelper.log("开始执行未支付订单超时关闭任务，参数：{}", jobParam);
+                    return closeService.closeExpiredTodayUnpaidOrders(jobParam);
+                },
+                XxlJobExecutionSummaries::unpaidClose
+        );
 
         XxlJobHelper.log(
                 "未支付订单超时关闭完成，timeoutMinutes={} closedOrderCount={} eventCount={} inventoryLocks={} promotionCoupons={} promotionSnapshots={}",

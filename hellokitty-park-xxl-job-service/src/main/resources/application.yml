@@ -70,6 +70,25 @@ xxl:
     log-path: ./logs/xxl-job/${spring.application.name}
     log-retention-days: 15
 
+hellokitty:
+  xxl-job:
+    alert:
+      enabled: ${XXL_JOB_ALERT_ENABLED:true}
+      environment: ${ALERT_ENV:PROD}
+      mq:
+        exchange: ${XXL_JOB_ALERT_MQ_EXCHANGE:hellokitty.alert.exchange}
+        routing-key: ${XXL_JOB_ALERT_MQ_ROUTING_KEY:alert.xxl-job.execution}
+        queue: ${XXL_JOB_ALERT_MQ_QUEUE:hellokitty.alert.feishu.xxl-job.queue}
+      feishu:
+        enabled: ${XXL_JOB_ALERT_FEISHU_ENABLED:true}
+        config-file: ${FEISHU_CONFIG:/etc/hellokitty-alerting/feishu.env}
+        base-url: ${FEISHU_BASE_URL:https://open.feishu.cn/open-apis}
+        app-id: ${FEISHU_APP_ID:}
+        app-secret: ${FEISHU_APP_SECRET:}
+        receive-id: ${FEISHU_RECEIVE_ID:${FEISHU_CHAT_ID:}}
+        receive-id-type: ${FEISHU_RECEIVE_ID_TYPE:chat_id}
+        timeout: ${FEISHU_REQUEST_TIMEOUT:10s}
+
 holiday:
   sync:
     # XXL-JOB Admin 推荐 cron：0 30 2 * * ?，每天凌晨 02:30 同步当前年和下一年。
