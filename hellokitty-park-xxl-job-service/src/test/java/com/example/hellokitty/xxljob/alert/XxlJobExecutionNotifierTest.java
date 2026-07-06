@@ -51,7 +51,7 @@ class XxlJobExecutionNotifierTest {
 
         assertThatThrownBy(() -> notifier.execute(
                 "shendaMallInventorySyncJobHandler",
-                "深大库存/销量同步",
+                "深大商城库存同步",
                 "",
                 () -> {
                     throw failure;

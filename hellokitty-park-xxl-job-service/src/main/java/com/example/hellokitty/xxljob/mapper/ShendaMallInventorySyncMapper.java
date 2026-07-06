@@ -75,13 +75,6 @@ public interface ShendaMallInventorySyncMapper {
             @Param("barcode") String barcode
     );
 
-    int countMatchingMallProduct(@Param("productCode") String productCode);
-
-    int updateMallProductSalesSnapshot(
-            @Param("productCode") String productCode,
-            @Param("salesCount") int salesCount
-    );
-
     int updateHotelInventoryDay(
             @Param("hotelId") String hotelId,
             @Param("roomTypeId") String roomTypeId,

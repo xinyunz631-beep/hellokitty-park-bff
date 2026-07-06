@@ -4,8 +4,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 构建 XXL-JOB 飞书卡片内容。
@@ -56,11 +58,41 @@ public class XxlJobFeishuCardBuilder {
             return;
         }
         content.append("\n\n**结果摘要**");
-        summary.forEach((key, value) -> content
-                .append("\n- ")
+        summary.forEach((key, value) -> appendSummaryItem(content, key, value));
+    }
+
+    private void appendSummaryItem(StringBuilder content, String key, Object value) {
+        content.append("\n- ")
                 .append(escape(key))
-                .append("：")
-                .append(escape(String.valueOf(value))));
+                .append("：");
+        if (value instanceof Collection<?> collection && !collection.isEmpty()) {
+            for (Object item : collection) {
+                content.append("\n  - ").append(formatSummaryValue(item));
+            }
+            return;
+        }
+        content.append(formatSummaryValue(value));
+    }
+
+    private String formatSummaryValue(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return formatSummaryMap(map);
+        }
+        return escape(String.valueOf(value));
+    }
+
+    private String formatSummaryMap(Map<?, ?> map) {
+        Object productCode = map.get("productCode");
+        Object goodsName = map.get("goodsName");
+        Object stock = map.get("stock");
+        if (productCode != null || goodsName != null || stock != null) {
+            return "商品编码：" + escape(String.valueOf(productCode == null ? "" : productCode))
+                    + "，商品名称：" + escape(String.valueOf(goodsName == null ? "" : goodsName))
+                    + "，库存：" + escape(String.valueOf(stock == null ? "" : stock));
+        }
+        return map.entrySet().stream()
+                .map(entry -> escape(String.valueOf(entry.getKey())) + "=" + escape(String.valueOf(entry.getValue())))
+                .collect(Collectors.joining(", "));
     }
 
     private void appendError(StringBuilder content, XxlJobExecutionAlertMessage message) {
