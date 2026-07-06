@@ -94,7 +94,7 @@
                AND sku.sku_id IS NOT NULL
                AND (p.visit_start_at IS NULL OR d.inventory_date::date &gt;= p.visit_start_at)
                AND (p.visit_end_at IS NULL OR d.inventory_date::date &lt;= p.visit_end_at)
-               AND NOT (COALESCE(p.blackout_dates, '[]'::jsonb) ? d.inventory_date::date::text)
+               AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), d.inventory_date::date::text)
                AND NOT EXISTS (
                    SELECT 1
                      FROM admin_ticket_inventory_day i
