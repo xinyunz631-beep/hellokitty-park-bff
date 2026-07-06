@@ -118,6 +118,14 @@ shenda:
     connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
     read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
 
+inventory:
+  replenishment:
+    # XXL-JOB Admin 推荐 cron：0 45 0 * * ?，每天 00:45 补足门票和酒店库存。
+    target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
+    ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
+    hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
+    operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
+
 order:
   auto-ticket-refund:
     # XXL-JOB Admin 推荐 cron：0 0 2 * * ?，每天 02:00 自动退款上一自然日未核销门票/快速通。

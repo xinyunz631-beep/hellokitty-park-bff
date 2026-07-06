@@ -43,6 +43,17 @@ shenda:
     connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
     read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
 
+inventory:
+  replenishment:
+    # XXL-JOB Admin:
+    # JobHandler = inventoryReplenishmentJobHandler
+    # Cron = 0 45 0 * * ?
+    # 默认每天补足已发布在售门票与酒店房态库存；补跑参数支持 targetStock=99999,ticketDays=180,hotelDays=60。
+    target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
+    ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
+    hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
+    operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
+
 order:
   auto-ticket-refund:
     # XXL-JOB Admin:
