@@ -1,5 +1,7 @@
 package com.example.hellokitty.xxljob.job;
 
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionNotifier;
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionSummaries;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncResult;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncService;
 import com.xxl.job.core.context.XxlJobHelper;
@@ -18,8 +20,14 @@ public class ShendaMallInventorySyncJobHandler {
 
     private final ShendaMallInventorySyncService syncService;
 
-    public ShendaMallInventorySyncJobHandler(ShendaMallInventorySyncService syncService) {
+    private final XxlJobExecutionNotifier alertNotifier;
+
+    public ShendaMallInventorySyncJobHandler(
+            ShendaMallInventorySyncService syncService,
+            XxlJobExecutionNotifier alertNotifier
+    ) {
         this.syncService = syncService;
+        this.alertNotifier = alertNotifier;
     }
 
     /**
@@ -34,9 +42,17 @@ public class ShendaMallInventorySyncJobHandler {
     @XxlJob("shendaMallInventorySyncJobHandler")
     public void shendaMallInventorySyncJobHandler() {
         String jobParam = XxlJobHelper.getJobParam();
-        log.info("开始执行深大商城/酒店库存同步任务 jobParam={}", jobParam);
-        XxlJobHelper.log("开始执行深大商城/酒店库存同步任务，参数：{}", jobParam);
-        ShendaMallInventorySyncResult result = syncService.syncByJobParam(jobParam);
+        ShendaMallInventorySyncResult result = alertNotifier.execute(
+                "shendaMallInventorySyncJobHandler",
+                "深大库存/销量同步",
+                jobParam,
+                () -> {
+                    log.info("开始执行深大商城/酒店库存同步任务 jobParam={}", jobParam);
+                    XxlJobHelper.log("开始执行深大商城/酒店库存同步任务，参数：{}", jobParam);
+                    return syncService.syncByJobParam(jobParam);
+                },
+                XxlJobExecutionSummaries::shendaInventory
+        );
         XxlJobHelper.log(
                 "深大商城/酒店库存同步完成，mallMethodName={} mallFetched={} mallMatched={} mallUpdated={} mallSkipped={} h5SalesSource={} h5SalesFetched={} h5SalesMatched={} h5SalesUpdated={} h5SalesSkipped={} hotelMethodName={} hotelFetched={} hotelMatched={} hotelUpdated={} hotelSkipped={}",
                 result.mallMethodName(),

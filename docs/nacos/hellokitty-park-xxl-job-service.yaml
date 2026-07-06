@@ -1,6 +1,26 @@
 # Copy this block into Nacos Data ID: hellokitty-park-xxl-job-service.yaml
 # Keep environment-specific service addresses and vendor method names in Nacos or environment variables.
 
+hellokitty:
+  xxl-job:
+    alert:
+      enabled: ${XXL_JOB_ALERT_ENABLED:true}
+      environment: ${ALERT_ENV:PROD}
+      mq:
+        exchange: ${XXL_JOB_ALERT_MQ_EXCHANGE:hellokitty.alert.exchange}
+        routing-key: ${XXL_JOB_ALERT_MQ_ROUTING_KEY:alert.xxl-job.execution}
+        queue: ${XXL_JOB_ALERT_MQ_QUEUE:hellokitty.alert.feishu.xxl-job.queue}
+      feishu:
+        enabled: ${XXL_JOB_ALERT_FEISHU_ENABLED:true}
+        # 真实 App ID、Secret、Chat ID 只放服务器受限文件或环境变量，不写入 Nacos 模板。
+        config-file: ${FEISHU_CONFIG:/etc/hellokitty-alerting/feishu.env}
+        base-url: ${FEISHU_BASE_URL:https://open.feishu.cn/open-apis}
+        app-id: ${FEISHU_APP_ID:}
+        app-secret: ${FEISHU_APP_SECRET:}
+        receive-id: ${FEISHU_RECEIVE_ID:${FEISHU_CHAT_ID:}}
+        receive-id-type: ${FEISHU_RECEIVE_ID_TYPE:chat_id}
+        timeout: ${FEISHU_REQUEST_TIMEOUT:10s}
+
 shenda:
   inventory-sync:
     # XXL-JOB Admin:
