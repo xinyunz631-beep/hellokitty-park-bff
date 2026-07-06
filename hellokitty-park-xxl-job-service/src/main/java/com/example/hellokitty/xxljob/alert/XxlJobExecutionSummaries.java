@@ -3,6 +3,7 @@ package com.example.hellokitty.xxljob.alert;
 import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
+import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseResult;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventoryChangedItem;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncResult;
@@ -60,6 +61,22 @@ public final class XxlJobExecutionSummaries {
             summary.put("hotelUpdatedCount", result.hotelUpdatedCount());
             summary.put("hotelSkippedCount", result.hotelSkippedCount());
         }
+        return summary;
+    }
+
+    public static Map<String, Object> inventoryReplenishment(InventoryReplenishmentResult result) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("targetStock", result.targetStock());
+        summary.put("ticketStartDate", result.ticketStartDate());
+        summary.put("ticketEndDate", result.ticketEndDate());
+        summary.put("hotelStartDate", result.hotelStartDate());
+        summary.put("hotelEndDate", result.hotelEndDate());
+        summary.put("ticketUpdatedCount", result.ticketUpdatedCount());
+        summary.put("ticketInsertedCount", result.ticketInsertedCount());
+        summary.put("hotelRatePlanUpdatedCount", result.hotelRatePlanUpdatedCount());
+        summary.put("hotelInventoryUpdatedCount", result.hotelInventoryUpdatedCount());
+        summary.put("hotelInventoryInsertedCount", result.hotelInventoryInsertedCount());
+        summary.put("batchNo", result.batchNo());
         return summary;
     }
 

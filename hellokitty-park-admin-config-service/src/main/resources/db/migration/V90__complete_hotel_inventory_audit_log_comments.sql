@@ -1,0 +1,22 @@
+COMMENT ON TABLE admin_hotel_inventory_audit_log IS '后台酒店房态价量态审计日志表，记录单日房态库存、价格、状态和批量补足等操作前后值';
+
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.id IS '自增主键';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.audit_no IS '房态日志编号，全局唯一';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.batch_no IS '批量处理批次号，用于关联一次批量补足或批量编辑操作';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.inventory_no IS '房态库存编号，格式 hotelId~roomTypeId~ratePlanId~date';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.hotel_id IS '酒店编码';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.room_type_id IS '房型编码';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.rate_plan_id IS '价规编码';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.inventory_date IS '库存日期';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.action IS '操作类型，例如 update、batchUpdate、autoReplenish、autoReplenishCreate';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.before_text IS '操作前快照 JSON 文本，记录价格、库存、售卖状态等关键字段';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.after_text IS '操作后快照 JSON 文本，记录价格、库存、售卖状态等关键字段';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.remark IS '操作备注';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.operator_name IS '最近操作人展示名';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.created_by IS '创建人账号';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.updated_by IS '更新人账号';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.operated_at IS '业务操作发生时间';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.created_at IS '记录创建时间';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.updated_at IS '记录更新时间';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.deleted IS '逻辑删除标记';
+COMMENT ON COLUMN admin_hotel_inventory_audit_log.version IS '乐观锁版本号';
