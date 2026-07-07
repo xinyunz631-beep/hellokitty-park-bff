@@ -18,7 +18,8 @@ public interface OrderAdminMapper {
             @Param("orderStatus") String orderStatus,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
-            @Param("endExclusive") OffsetDateTime endExclusive
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("businessTypes") List<String> businessTypes
     );
 
     List<OrderRow> findOrders(
@@ -29,7 +30,8 @@ public interface OrderAdminMapper {
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("limit") int limit,
-            @Param("offset") int offset
+            @Param("offset") int offset,
+            @Param("businessTypes") List<String> businessTypes
     );
 
     OrderRow findOrderByIdentity(@Param("identity") String identity);

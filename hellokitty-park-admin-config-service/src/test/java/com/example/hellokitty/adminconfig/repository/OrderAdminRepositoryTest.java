@@ -125,30 +125,41 @@ class OrderAdminRepositoryTest {
 
     @Test
     void ordersAppliesMinuteRangeToMapper() {
-        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(0L);
-        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0))).thenReturn(List.of());
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
 
         repository.orders(null, null, null, null, "2026-06-10 09:00", "2026-06-10 09:30", 1, 20);
 
         ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture());
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:31:00+08:00"));
     }
 
     @Test
     void ordersDefaultsToRecentSevenDayWindow() {
-        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any())).thenReturn(0L);
-        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0))).thenReturn(List.of());
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
 
         repository.orders(null, null, null, null, null, null, 1, 20);
 
         ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture());
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
         assertThat(Duration.between(startCaptor.getValue(), endCaptor.getValue()))
                 .isEqualTo(Duration.ofDays(7).plusMinutes(1));
+    }
+
+    @Test
+    void ordersPassesRoleLimitedBusinessTypesToMapper() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")))).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")))).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, null, null, 1, 20, List.of("hotel"));
+
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")));
+        verify(mapper).findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")));
     }
 
     @Test
@@ -487,7 +498,7 @@ class OrderAdminRepositoryTest {
 
     @Test
     void createReconciliationExportSupportsOrderDetailType() {
-        when(mapper.countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any()))
+        when(mapper.countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(12L);
 
         repository.createReconciliationExport(Map.of(
@@ -521,7 +532,7 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 any()
         );
-        verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any());
+        verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test
@@ -560,7 +571,7 @@ class OrderAdminRepositoryTest {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
-        when(mapper.findOrders(anyString(), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0)))
+        when(mapper.findOrders(anyString(), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
                 .thenReturn(List.of(orderRow("PAID", "paid", "paid", "NONE", 0L, null, null)));
         when(exportFileStorage.write(eq("order-exports"), anyString(), eq("xlsx"), any()))
                 .thenReturn(new StoredExport(

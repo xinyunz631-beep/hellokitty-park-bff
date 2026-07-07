@@ -56,6 +56,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -153,18 +154,34 @@ public class OrderAdminRepository {
             int page,
             int size
     ) {
+        return orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size, null);
+    }
+
+    public PageResult<Map<String, Object>> orders(
+            String keyword,
+            String businessType,
+            String orderStatus,
+            String channel,
+            String startAt,
+            String endAt,
+            int page,
+            int size,
+            List<String> businessTypes
+    ) {
         PageWindow window = pageWindow(page, size);
         TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         long total = orderAdminMapper.countOrders(
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedOrderStatus,
                 normalizedChannel,
                 timeWindow.startAt(),
-                timeWindow.endExclusive()
+                timeWindow.endExclusive(),
+                normalizedBusinessTypes
         );
         List<Map<String, Object>> list = orderAdminMapper.findOrders(
                         trimToNull(keyword),
@@ -174,7 +191,8 @@ public class OrderAdminRepository {
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
                         window.limit(),
-                        window.offset()
+                        window.offset(),
+                        normalizedBusinessTypes
                 )
                 .stream()
                 .map(this::toOrder)
@@ -1059,7 +1077,8 @@ public class OrderAdminRepository {
                         orderStatus,
                         channel,
                         timeWindow.startAt(),
-                        timeWindow.endExclusive()
+                        timeWindow.endExclusive(),
+                        null
                 )
                 : orderAdminMapper.countReconciliationRows(
                         trimToNull(text(filters.get("keyword"))),
@@ -1146,7 +1165,8 @@ public class OrderAdminRepository {
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
                             MAX_EXPORT_ROWS,
-                            0
+                            0,
+                            null
                     )
                     .stream()
                     .map(this::toOrderExport)
@@ -2739,6 +2759,19 @@ public class OrderAdminRepository {
             return null;
         }
         return normalizeRequired(value, allowed, code, message);
+    }
+
+    private List<String> normalizeBusinessTypes(List<String> values) {
+        if (values == null) {
+            return null;
+        }
+        LinkedHashSet<String> normalizedValues = new LinkedHashSet<>();
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                normalizedValues.add(normalizeRequired(value, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法"));
+            }
+        }
+        return List.copyOf(normalizedValues);
     }
 
     private String normalizeRequired(String value, Set<String> allowed, String code, String message) {
