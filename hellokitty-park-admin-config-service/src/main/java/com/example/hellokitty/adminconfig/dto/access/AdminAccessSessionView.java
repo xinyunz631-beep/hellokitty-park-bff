@@ -11,6 +11,6 @@ import java.util.List;
 public record AdminAccessSessionView(
         AdminAccessAccountView account,
         List<AdminAccessSessionRoleView> roles,
-        List<AdminAccessSessionPermissionView> permissions
+        List<AdminAccessPermissionView> permissions
 ) {
 }

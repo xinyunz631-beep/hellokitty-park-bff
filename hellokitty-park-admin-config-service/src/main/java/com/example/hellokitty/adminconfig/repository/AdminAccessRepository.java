@@ -7,7 +7,6 @@ import com.example.hellokitty.adminconfig.dto.access.AdminAccessPageResponse;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionNode;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessRoleView;
-import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionPermissionView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import com.example.hellokitty.adminconfig.mapper.AdminAccessMapper;
@@ -127,10 +126,7 @@ public class AdminAccessRepository {
                         role.status()
                 ))
                 .toList();
-        List<AdminAccessSessionPermissionView> permissions = adminAccessMapper.findPermissionCodesByAccount(account.accountNo())
-                .stream()
-                .map(AdminAccessSessionPermissionView::new)
-                .toList();
+        List<AdminAccessPermissionView> permissions = findPermissionsByAccount(account.accountNo());
         return new AdminAccessSessionView(account, roles, permissions);
     }
 
