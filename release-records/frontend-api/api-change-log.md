@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-07 | [管理端订单中心按业务角色限制订单业态](changes/2026-07-07-admin-order-role-business-scope.md) | 后端管理平台、hkp-admin | 接口行为修复/权限数据口径收敛 | `GET /api/admin-config/orders` | `MALL_OPERATOR/HOTEL_OPERATOR/TICKET_OPERATOR` 登录订单中心时只看到对应商城/酒店/票务订单；路径、参数和响应字段不变 | 本地 `admin-config -am -DskipTests compile` 通过；4 个角色过滤定向测试通过；待发布 `admin-config` 后按三个角色登录复验 |
 | 2026-07-06 | [深大商城库存同步告警明细](changes/2026-07-06-shenda-mall-inventory-alert-detail.md) | 调度任务、飞书告警 | 行为变更/响应字段调整 | `/api/xxl-job/shenda/mall-inventory/sync` | H5 销量同步字段下线；商城库存同步摘要新增 `mallInsertedItems/mallUpdatedItems`，飞书告警展示新入库和库存更新商品明细；前端无需改造 | `xxl-job` 生产已发布，双机健康检查 `UP`；MQ 测试事件 `HKP-XXL-TEST-20260706-006` 已发送飞书 |
 | 2026-07-05 | [管理端会员兑换券入口过滤](changes/2026-07-05-admin-member-exchange-entry-filter.md) | 后端管理平台、hkp-admin | 查询参数补充/展示调整/数据收敛 | `/api/admin-config/members/entries` | 会员兑换券页固定按 `itemType=EXCHANGE` 查询，页面文案从“会员中心资产”调整为“会员兑换券”；历史无效兑换入口由 `V89` 收敛为 6 条保留记录 | 待发布 `admin-config,hkp-admin` 后复验 `itemType=EXCHANGE` 返回 6 条兑换券 |
 | 2026-07-05 | [管理端小程序兑换码改为生产六码规则](changes/2026-07-05-admin-coupon-code-six-char-exchange-code.md) | 后端管理平台、hkp-admin、小程序 | 行为变更/展示调整 | `/api/admin-config/marketing/coupon-codes/generate`、`/api/bff/promotion/coupons/exchange` | 生成小程序兑换码不再填写“兑换码前缀”；系统固定生成 6 位兑换码，格式为 4 位大写字母 + 2 位数字，例如 `ABCD12`；小程序兑换入参不变 | `admin-config` 生产双机已发布并健康检查 `UP`；hkp-admin GitHub Actions run `28714737776` 发布成功，生产静态 release `38-39aa374ae6c7`；生产烟测通过 |

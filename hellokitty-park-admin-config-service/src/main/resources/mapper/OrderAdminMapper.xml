@@ -489,6 +489,24 @@
                     ELSE 'ticket'
                 END = #{businessType}
         </if>
+        <if test="businessTypes != null">
+            <choose>
+                <when test="businessTypes.size() == 0">
+                    AND 1 = 0
+                </when>
+                <otherwise>
+                    AND CASE o.scene_type
+                            WHEN 'MALL' THEN 'mall'
+                            WHEN 'HOTEL' THEN 'hotel'
+                            WHEN 'DINING' THEN 'dining'
+                            ELSE 'ticket'
+                        END IN
+                    <foreach collection="businessTypes" item="scope" open="(" separator="," close=")">
+                        #{scope}
+                    </foreach>
+                </otherwise>
+            </choose>
+        </if>
         <if test="orderStatus != null">
             AND CASE
                     WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'

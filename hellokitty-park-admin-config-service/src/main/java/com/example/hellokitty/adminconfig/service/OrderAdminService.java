@@ -1,5 +1,7 @@
 package com.example.hellokitty.adminconfig.service;
 
+import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
+import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
@@ -8,9 +10,14 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 管理后台订单中心业务入口。
@@ -18,10 +25,49 @@ import java.util.Map;
 @Service
 public class OrderAdminService {
 
+    private static final Map<String, String> ROLE_ORDER_BUSINESS_TYPES = Map.of(
+            "MALL_OPERATOR", "mall",
+            "HOTEL_OPERATOR", "hotel",
+            "TICKET_OPERATOR", "ticket"
+    );
+
+    private static final Set<String> ORDER_BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
+
     private final OrderAdminRepository orderAdminRepository;
 
-    public OrderAdminService(OrderAdminRepository orderAdminRepository) {
+    private final AdminAccessRepository adminAccessRepository;
+
+    public OrderAdminService(
+            OrderAdminRepository orderAdminRepository,
+            AdminAccessRepository adminAccessRepository
+    ) {
         this.orderAdminRepository = orderAdminRepository;
+        this.adminAccessRepository = adminAccessRepository;
+    }
+
+    @RateLimited(resource = "admin-config-order-list")
+    public PageResult<Map<String, Object>> orders(
+            AdminConsoleUser user,
+            String keyword,
+            String businessType,
+            String orderStatus,
+            String channel,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return orderAdminRepository.orders(
+                keyword,
+                businessType,
+                orderStatus,
+                channel,
+                startAt,
+                endAt,
+                page,
+                size,
+                roleLimitedBusinessTypes(user, businessType)
+        );
     }
 
     @RateLimited(resource = "admin-config-order-list")
@@ -277,5 +323,38 @@ public class OrderAdminService {
         Map<String, Object> payload = new LinkedHashMap<>(request == null ? Map.of() : request);
         payload.put("operator", AdminConsoleOperators.operatorName(user));
         return payload;
+    }
+
+    private List<String> roleLimitedBusinessTypes(AdminConsoleUser user, String requestedBusinessType) {
+        if (user == null || user.superAdmin()) {
+            return null;
+        }
+        LinkedHashSet<String> businessTypes = new LinkedHashSet<>();
+        for (AdminAccessSessionRoleView role : adminAccessRepository.findAccountSession(user.accountNo()).roles()) {
+            if (!"ENABLED".equals(role.status())) {
+                continue;
+            }
+            String roleCode = role.roleCode() == null ? "" : role.roleCode().trim().toUpperCase(Locale.ROOT);
+            String businessType = ROLE_ORDER_BUSINESS_TYPES.get(roleCode);
+            if (businessType != null) {
+                businessTypes.add(businessType);
+            }
+        }
+        if (businessTypes.isEmpty()) {
+            return null;
+        }
+        String normalizedRequested = supportedBusinessType(requestedBusinessType);
+        if (normalizedRequested == null) {
+            return List.copyOf(businessTypes);
+        }
+        return businessTypes.contains(normalizedRequested) ? List.of(normalizedRequested) : List.of();
+    }
+
+    private String supportedBusinessType(String businessType) {
+        if (!StringUtils.hasText(businessType) || "all".equalsIgnoreCase(businessType.trim())) {
+            return null;
+        }
+        String normalized = businessType.trim();
+        return ORDER_BUSINESS_TYPES.contains(normalized) ? normalized : null;
     }
 }
