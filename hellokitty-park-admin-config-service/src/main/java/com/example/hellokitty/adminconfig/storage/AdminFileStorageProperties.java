@@ -12,7 +12,7 @@ public class AdminFileStorageProperties {
 
     private Path rootDirectory = Path.of("/opt/hellokitty-park/static/ng");
 
-    private String publicBaseUrl = "https://hellokitty-uat.yoursite.xin/ng";
+    private String publicBaseUrl = "https://ty.hellokittypark.cn/ng";
 
     private long maxFileSize = 10L * 1024L * 1024L;
 
