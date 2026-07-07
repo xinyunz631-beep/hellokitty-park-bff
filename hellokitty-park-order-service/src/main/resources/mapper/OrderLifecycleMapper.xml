@@ -131,6 +131,15 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="OrderAggregateCountRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderAggregateCountRow">
+        <constructor>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="tab_key" javaType="java.lang.String"/>
+            <arg column="count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="AuxiliaryStatusRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AuxiliaryStatusRow">
         <constructor>
             <arg column="status" javaType="java.lang.String"/>
@@ -228,6 +237,58 @@
                 AND contact_phone = #{phone,jdbcType=VARCHAR}
             )
         )
+    </sql>
+
+    <sql id="PendingMallReviewPredicate">
+        (
+            scene_type = 'MALL'
+            AND order_status IN ('FULFILLED', 'USED', 'COMPLETED')
+            AND (
+                NOT EXISTS (
+                    SELECT 1
+                      FROM park_order_item pending_review_item
+                     WHERE pending_review_item.order_no = park_order.order_no
+                )
+                OR EXISTS (
+                    SELECT 1
+                      FROM park_order_item pending_review_item
+                     WHERE pending_review_item.order_no = park_order.order_no
+                       AND NOT EXISTS (
+                           SELECT 1
+                             FROM admin_order_review pending_review_record
+                            WHERE pending_review_record.deleted = FALSE
+                              AND pending_review_record.business_type = 'mall'
+                              AND pending_review_record.order_no = park_order.order_no
+                              AND pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)
+                              AND #{memberNo,jdbcType=VARCHAR} IS NOT NULL
+                              AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; ''
+                              AND pending_review_record.payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}
+                       )
+                )
+            )
+        )
+    </sql>
+
+    <sql id="OrderListStatusPredicate">
+        <if test="status != null and status != ''">
+            <choose>
+                <when test="status == 'pendingPay'">
+                    AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+                </when>
+                <when test="status == 'pendingReceive'">
+                    AND order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
+                </when>
+                <when test="status == 'pendingReview'">
+                    AND <include refid="PendingMallReviewPredicate"/>
+                </when>
+                <when test="status == 'aftersale'">
+                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')
+                </when>
+                <otherwise>
+                    AND order_status = #{status}
+                </otherwise>
+            </choose>
+        </if>
     </sql>
 
     <insert id="insertOrder">
@@ -394,6 +455,63 @@
            )
     </select>
 
+    <select id="countScopedUserOrdersByStatus" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
+           <include refid="OrderListStatusPredicate"/>
+    </select>
+
+    <select id="aggregateScopedOrderCounts" resultMap="OrderAggregateCountRowMap">
+        SELECT scene_type,
+               order_status,
+               tab_key,
+               COUNT(1) AS count
+          FROM (
+                SELECT scene_type,
+                       order_status,
+                       CASE
+                           WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPay'
+                           WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED') THEN 'aftersale'
+                           WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
+                           WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED') THEN 'pendingReceive'
+                           ELSE 'all'
+                       END AS tab_key
+                  FROM park_order
+                 WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+                   <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+                     AND scene_type = #{sceneType}
+                   </if>
+                   <if test="startAt != null">
+                     AND created_at &gt;= #{startAt}
+                   </if>
+                   <if test="endExclusive != null">
+                     AND created_at &lt; #{endExclusive}
+                   </if>
+                   AND deleted = FALSE
+                   AND NOT (
+                       order_status IN ('PENDING_PAYMENT', 'PAYING')
+                       AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+                   )
+               ) aggregate_rows
+         GROUP BY scene_type, order_status, tab_key
+         ORDER BY scene_type ASC, order_status ASC, tab_key ASC
+    </select>
+
     <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
         SELECT COALESCE(SUM(CASE WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 1 ELSE 0 END), 0) AS pending_pay_count,
                COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
@@ -497,6 +615,30 @@
                order_status IN ('PENDING_PAYMENT', 'PAYING')
                AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
            )
+         ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <select id="findScopedUserOrderNosByStatus" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           AND NOT (
+               order_status IN ('PENDING_PAYMENT', 'PAYING')
+               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+           )
+           <include refid="OrderListStatusPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
         OFFSET #{offset}

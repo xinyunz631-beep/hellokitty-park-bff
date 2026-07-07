@@ -3,6 +3,7 @@ package com.example.hellokitty.order.service;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
@@ -43,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -697,6 +699,67 @@ class UnifiedOrderServiceTest {
         assertThat(result.list()).extracting(OrderView::orderNo)
                 .containsExactly("MAL20260703182000HKP001", "KT157475");
         assertThat(result.list().get(1).userId()).isEqualTo("LP00435193");
+    }
+
+    @Test
+    void aggregateCountsForScopeShouldReturnCurrentBffCountsWithoutLoadingOrders() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        when(lifecycleMapper.aggregateScopedOrderCounts(
+                eq("external-user-1"),
+                eq("MBR-TEST-001"),
+                eq("13800000000"),
+                eq(true),
+                eq("ALL"),
+                any(),
+                any()
+        )).thenReturn(List.of(
+                new OrderLifecycleMapper.OrderAggregateCountRow("TICKET", "PENDING_PAYMENT", "pendingPay", 1),
+                new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "FULFILLING", "pendingReceive", 1),
+                new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "COMPLETED", "pendingReview", 1),
+                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "CANCELED", "aftersale", 1),
+                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "REFUNDED", "aftersale", 1)
+        ));
+
+        OrderAggregateCountsView result = service.aggregateCountsForScope(
+                "external-user-1",
+                "MBR-TEST-001",
+                "13800000000",
+                true,
+                "ALL",
+                "2026-01-01 00:00",
+                "2026-07-01 00:00"
+        );
+
+        assertThat(result.total()).isEqualTo(5);
+        assertThat(result.statusCounts())
+                .containsEntry("PENDING_PAYMENT", 1L)
+                .containsEntry("FULFILLING", 1L)
+                .containsEntry("COMPLETED", 1L)
+                .containsEntry("CANCELED", 1L)
+                .containsEntry("REFUNDED", 1L);
+        assertThat(result.tabCounts())
+                .containsEntry("all", 5L)
+                .containsEntry("pendingPay", 1L)
+                .containsEntry("pendingReceive", 1L)
+                .containsEntry("pendingReview", 1L)
+                .containsEntry("aftersale", 2L);
+        assertThat(result.sceneCounts())
+                .containsEntry("ALL", 5L)
+                .containsEntry("TICKET", 1L)
+                .containsEntry("MALL", 2L)
+                .containsEntry("HOTEL", 2L);
+        assertThat(result.tabs())
+                .extracting(tab -> tab.key(), tab -> tab.text(), tab -> tab.count())
+                .containsExactly(
+                        tuple("all", "全部", 5L),
+                        tuple("pendingPay", "待付款", 1L),
+                        tuple("pendingReceive", "待使用", 1L),
+                        tuple("pendingReview", "待评价", 1L),
+                        tuple("aftersale", "退款/售后", 2L)
+                );
+        verify(lifecycleMapper, never()).findScopedUserOrderNos(any(), any(), any(), any(Boolean.class), any(), any(), any(), anyInt(), anyInt());
+        verify(lifecycleMapper, never()).findOrderByOrderNo(any());
     }
 
     @Test

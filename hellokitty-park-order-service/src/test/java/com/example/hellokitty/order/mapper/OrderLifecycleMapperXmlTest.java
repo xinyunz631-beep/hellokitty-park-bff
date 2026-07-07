@@ -36,6 +36,11 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("AS pending_receive_count");
             assertThat(xml).contains("AS pending_review_count");
             assertThat(xml).contains("AS aftersale_count");
+            assertThat(xml).contains("<select id=\"aggregateScopedOrderCounts\" resultMap=\"OrderAggregateCountRowMap\">");
+            assertThat(xml).contains("<sql id=\"OrderListStatusPredicate\">");
+            assertThat(xml).contains("<sql id=\"PendingMallReviewPredicate\">");
+            assertThat(xml).contains("admin_order_review");
+            assertThat(xml).contains("payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}");
             assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
             assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");

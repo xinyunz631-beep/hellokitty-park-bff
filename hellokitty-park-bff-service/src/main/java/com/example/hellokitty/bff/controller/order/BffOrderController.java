@@ -15,6 +15,7 @@ import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
@@ -29,6 +30,7 @@ import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderSubmitItem;
+import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderSubmitRequest;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
@@ -471,28 +473,41 @@ public class BffOrderController {
                 sceneType, status, startAt, endAt, page, current, size, pageSize);
         try {
             MemberOrderScope orderScope = currentMemberOrderScope(user);
-            List<BffOrderView> allOrders = BffOrderViews.orders(loadOrders(user.externalUserId(), orderScope, sceneType, startAt, endAt));
-            Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, allOrders);
-            List<BffOrderView> filteredOrders = allOrders.stream()
-                    .filter(order -> matchesOrderStatus(order, status, reviewedMallItemKeys))
-                    .toList();
             int normalizedPage = normalizePage(current == null ? page : current);
             int normalizedPageSize = normalizePageSize(pageSize == null ? size : pageSize);
-            int fromIndex = Math.min((normalizedPage - 1) * normalizedPageSize, filteredOrders.size());
-            int toIndex = Math.min(fromIndex + normalizedPageSize, filteredOrders.size());
-            List<BffOrderView> pageOrders = filteredOrders.subList(fromIndex, toIndex);
+            OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
+            String normalizedSceneType = normalizeUpperDefault(sceneType, "ALL");
+            validateOrderScene(normalizedSceneType, sceneType);
+            OrderPageResult<OrderView> result = requireOk(resolveOrderPage(
+                    user.externalUserId(),
+                    orderScope,
+                    normalizedSceneType,
+                    normalizeText(status),
+                    formatOrderListTime(timeWindow.startAt()),
+                    formatOrderListTime(timeWindow.endAt()),
+                    normalizedPage,
+                    normalizedPageSize
+            ), "ORDER_PAGE_FAILED");
+            List<BffOrderView> pageOrders = BffOrderViews.orders(result == null || result.list() == null ? List.of() : result.list());
+            OrderAggregateCountsView counts = loadAggregateCounts(
+                    user.externalUserId(),
+                    orderScope,
+                    normalizedSceneType,
+                    formatOrderListTime(timeWindow.startAt()),
+                    formatOrderListTime(timeWindow.endAt())
+            );
             return ApiResponse.ok(new BffOrderPageResponse(
                     pageOrders,
                     pageOrders,
-                    filteredOrders.size(),
+                    result == null ? 0L : result.total(),
                     normalizedPage,
                     normalizedPage,
                     normalizedPageSize,
                     normalizedPageSize,
-                    statusCounts(allOrders),
-                    tabCounts(allOrders, reviewedMallItemKeys),
-                    sceneCounts(allOrders),
-                    tabs(allOrders, reviewedMallItemKeys)
+                    counts.statusCounts(),
+                    counts.tabCounts(),
+                    counts.sceneCounts(),
+                    bffTabs(counts)
             ));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_PAGE_FAILED", "订单分页查询失败");
@@ -511,21 +526,17 @@ public class BffOrderController {
         log.info("bff.order.status-counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
         try {
             MemberOrderScope orderScope = currentMemberOrderScope(user);
-            List<BffOrderView> orders = BffOrderViews.orders(loadOrders(
+            OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
+            String normalizedSceneType = normalizeUpperDefault(sceneType, "ALL");
+            validateOrderScene(normalizedSceneType, sceneType);
+            OrderAggregateCountsView counts = loadAggregateCounts(
                     user.externalUserId(),
                     orderScope,
-                    sceneType,
-                    startAt,
-                    endAt
-            ));
-            Set<String> reviewedMallItemKeys = reviewedMallItemKeys(user, orders);
-            return ApiResponse.ok(new BffOrderStatusCountsResponse(
-                    orders.size(),
-                    statusCounts(orders),
-                    tabCounts(orders, reviewedMallItemKeys),
-                    sceneCounts(orders),
-                    tabs(orders, reviewedMallItemKeys)
-            ));
+                    normalizedSceneType,
+                    formatOrderListTime(timeWindow.startAt()),
+                    formatOrderListTime(timeWindow.endAt())
+            );
+            return ApiResponse.ok(bffStatusCounts(counts));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_STATUS_COUNTS_FAILED", "订单状态计数查询失败");
         }
@@ -832,6 +843,50 @@ public class BffOrderController {
         );
     }
 
+    private ApiResponse<OrderPageResult<OrderView>> resolveOrderPage(
+            String userId,
+            MemberOrderScope orderScope,
+            String sceneType,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        MemberOrderScope resolvedScope = orderScope == null ? MemberOrderScope.nonMember() : orderScope;
+        return orderClient.listForScope(
+                userId,
+                resolvedScope.memberNo(),
+                resolvedScope.memberPhone(),
+                resolvedScope.includeNonMemberOrders(),
+                sceneType,
+                status,
+                startAt,
+                endAt,
+                page,
+                size
+        );
+    }
+
+    private OrderAggregateCountsView loadAggregateCounts(
+            String userId,
+            MemberOrderScope orderScope,
+            String sceneType,
+            String startAt,
+            String endAt
+    ) {
+        MemberOrderScope resolvedScope = orderScope == null ? MemberOrderScope.nonMember() : orderScope;
+        return requireOk(orderClient.aggregateCountsForScope(
+                userId,
+                resolvedScope.memberNo(),
+                resolvedScope.memberPhone(),
+                resolvedScope.includeNonMemberOrders(),
+                sceneType,
+                startAt,
+                endAt
+        ), "ORDER_STATUS_COUNTS_FAILED");
+    }
+
     private MemberOrderScope currentMemberOrderScope(AuthenticatedUser user) {
         if (user == null) {
             return MemberOrderScope.nonMember();
@@ -913,6 +968,12 @@ public class BffOrderController {
         throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
     }
 
+    private void validateOrderScene(String normalizedSceneType, String originalSceneType) {
+        if (!"ALL".equals(normalizedSceneType) && !ORDER_SCENES.contains(normalizedSceneType)) {
+            throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + originalSceneType);
+        }
+    }
+
     private boolean matchesOrderStatus(BffOrderView order, String status, Set<String> reviewedMallItemKeys) {
         if (!StringUtils.hasText(status) || "ALL".equalsIgnoreCase(status)) {
             return true;
@@ -966,10 +1027,55 @@ public class BffOrderController {
                 .toList();
     }
 
+    private List<BffOrderTabCount> bffTabs(OrderAggregateCountsView counts) {
+        if (counts == null || counts.tabs() == null) {
+            return ORDER_TAB_KEYS.stream()
+                    .map(key -> new BffOrderTabCount(key, ORDER_TAB_TEXTS.get(key), 0L))
+                    .toList();
+        }
+        Map<String, Long> countByKey = new LinkedHashMap<>();
+        for (OrderTabCountView tab : counts.tabs()) {
+            if (tab != null && StringUtils.hasText(tab.key())) {
+                countByKey.put(tab.key(), tab.count());
+            }
+        }
+        return ORDER_TAB_KEYS.stream()
+                .map(key -> new BffOrderTabCount(key, ORDER_TAB_TEXTS.get(key), countByKey.getOrDefault(key, 0L)))
+                .toList();
+    }
+
+    private BffOrderStatusCountsResponse bffStatusCounts(OrderAggregateCountsView counts) {
+        if (counts == null) {
+            return new BffOrderStatusCountsResponse(
+                    0L,
+                    Map.of(),
+                    defaultTabCounts(),
+                    defaultSceneCounts(),
+                    bffTabs(null)
+            );
+        }
+        return new BffOrderStatusCountsResponse(
+                counts.total(),
+                counts.statusCounts() == null ? Map.of() : counts.statusCounts(),
+                counts.tabCounts() == null ? defaultTabCounts() : counts.tabCounts(),
+                counts.sceneCounts() == null ? defaultSceneCounts() : counts.sceneCounts(),
+                bffTabs(counts)
+        );
+    }
+
     private Map<String, Long> defaultTabCounts() {
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String key : ORDER_TAB_KEYS) {
             counts.put(key, 0L);
+        }
+        return counts;
+    }
+
+    private Map<String, Long> defaultSceneCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("ALL", 0L);
+        for (String scene : ORDER_SCENES) {
+            counts.put(scene, 0L);
         }
         return counts;
     }
@@ -1111,6 +1217,10 @@ public class BffOrderController {
 
     private String normalizeUpperDefault(String value, String defaultValue) {
         return StringUtils.hasText(value) ? value.trim().toUpperCase() : defaultValue;
+    }
+
+    private String normalizeText(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     private String normalizeTextDefault(String value, String defaultValue) {

@@ -5,6 +5,7 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
@@ -20,6 +21,7 @@ import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusCountsView;
 import com.example.hellokitty.common.order.OrderSubmitItem;
+import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.order.client.OrderPayClient;
@@ -111,6 +113,18 @@ public class UnifiedOrderService {
     private static final DateTimeFormatter ORDER_LIST_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
+
+    private static final List<String> ORDER_TAB_KEYS = List.of("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+
+    private static final Map<String, String> ORDER_TAB_TEXTS = Map.of(
+            "all", "全部",
+            "pendingPay", "待付款",
+            "pendingReceive", "待使用",
+            "pendingReview", "待评价",
+            "aftersale", "退款/售后"
+    );
 
     private static final String BYPASS_PAYMENT_PAY_NO_PREFIX = "BYPASS";
 
@@ -426,8 +440,130 @@ public class UnifiedOrderService {
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
 
+    public OrderPageResult<OrderView> listForScope(
+            String userId,
+            String memberNo,
+            String phone,
+            boolean includeNonMemberOrders,
+            String sceneType,
+            String status,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedMemberNo = normalizeText(memberNo);
+        String normalizedPhone = normalizeText(phone);
+        String normalizedSceneType = normalizeListSceneType(sceneType);
+        String normalizedStatus = normalizeOrderListStatus(status);
+        OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
+        int resolvedPage = resolvePage(page);
+        int resolvedSize = resolvePageSize(size);
+        int offset = (resolvedPage - 1) * resolvedSize;
+        long total = lifecycleMapper.countScopedUserOrdersByStatus(
+                normalizedUserId,
+                normalizedMemberNo,
+                normalizedPhone,
+                includeNonMemberOrders,
+                normalizedSceneType,
+                normalizedStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        List<String> orderNos = lifecycleMapper.findScopedUserOrderNosByStatus(
+                        normalizedUserId,
+                        normalizedMemberNo,
+                        normalizedPhone,
+                        includeNonMemberOrders,
+                        normalizedSceneType,
+                        normalizedStatus,
+                        timeWindow.startAt(),
+                        timeWindow.endExclusive(),
+                        resolvedSize,
+                        offset
+                )
+                .stream()
+                .toList();
+        List<OrderView> orders = orderNos.stream()
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
+                .toList();
+        return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
+    }
+
+    public OrderAggregateCountsView aggregateCountsForScope(
+            String userId,
+            String memberNo,
+            String phone,
+            boolean includeNonMemberOrders,
+            String sceneType,
+            String startAt,
+            String endAt
+    ) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedMemberNo = normalizeText(memberNo);
+        String normalizedPhone = normalizeText(phone);
+        String normalizedSceneType = normalizeListSceneType(sceneType);
+        OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
+        List<OrderLifecycleMapper.OrderAggregateCountRow> rows = lifecycleMapper.aggregateScopedOrderCounts(
+                normalizedUserId,
+                normalizedMemberNo,
+                normalizedPhone,
+                includeNonMemberOrders,
+                normalizedSceneType,
+                timeWindow.startAt(),
+                timeWindow.endExclusive()
+        );
+        return aggregateCounts(rows);
+    }
+
     private String normalizeText(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private OrderAggregateCountsView aggregateCounts(List<OrderLifecycleMapper.OrderAggregateCountRow> rows) {
+        Map<String, Long> statusCounts = new LinkedHashMap<>();
+        Map<String, Long> tabCounts = defaultTabCounts();
+        Map<String, Long> sceneCounts = defaultSceneCounts();
+        long total = 0L;
+        for (OrderLifecycleMapper.OrderAggregateCountRow row : rows == null ? List.<OrderLifecycleMapper.OrderAggregateCountRow>of() : rows) {
+            if (row == null || row.count() <= 0) {
+                continue;
+            }
+            long count = row.count();
+            total += count;
+            String status = StringUtils.hasText(row.orderStatus()) ? row.orderStatus().trim().toUpperCase(Locale.ROOT) : "UNKNOWN";
+            String sceneType = StringUtils.hasText(row.sceneType()) ? row.sceneType().trim().toUpperCase(Locale.ROOT) : "UNKNOWN";
+            String tabKey = StringUtils.hasText(row.tabKey()) ? row.tabKey().trim() : "all";
+            statusCounts.merge(status, count, Long::sum);
+            sceneCounts.merge(sceneType, count, Long::sum);
+            if (!"all".equals(tabKey)) {
+                tabCounts.merge(tabKey, count, Long::sum);
+            }
+        }
+        tabCounts.put("all", total);
+        sceneCounts.put("ALL", total);
+        List<OrderTabCountView> tabs = ORDER_TAB_KEYS.stream()
+                .map(key -> new OrderTabCountView(key, ORDER_TAB_TEXTS.get(key), tabCounts.getOrDefault(key, 0L)))
+                .toList();
+        return new OrderAggregateCountsView(total, statusCounts, tabCounts, sceneCounts, tabs);
+    }
+
+    private Map<String, Long> defaultTabCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String key : ORDER_TAB_KEYS) {
+            counts.put(key, 0L);
+        }
+        return counts;
+    }
+
+    private Map<String, Long> defaultSceneCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("ALL", 0L);
+        for (String scene : ORDER_SCENES) {
+            counts.put(scene, 0L);
+        }
+        return counts;
     }
 
     public OrderStatusCountsView statusCounts(String userId) {
@@ -5741,6 +5877,20 @@ public class UnifiedOrderService {
         return switch (normalized) {
             case "ALL", "TICKET", "MALL", "HOTEL", "DINING" -> normalized;
             default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + normalized);
+        };
+    }
+
+    private String normalizeOrderListStatus(String status) {
+        if (!StringUtils.hasText(status) || "ALL".equalsIgnoreCase(status)) {
+            return null;
+        }
+        String trimmed = status.trim();
+        return switch (trimmed.toLowerCase(Locale.ROOT)) {
+            case "pendingpay", "pending_pay" -> "pendingPay";
+            case "pendingreceive", "pending_receive" -> "pendingReceive";
+            case "pendingreview", "pending_review" -> "pendingReview";
+            case "aftersale", "after_sale" -> "aftersale";
+            default -> trimmed.toUpperCase(Locale.ROOT);
         };
     }
 

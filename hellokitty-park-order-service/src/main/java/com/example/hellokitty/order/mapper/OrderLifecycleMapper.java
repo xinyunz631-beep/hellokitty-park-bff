@@ -117,6 +117,40 @@ public interface OrderLifecycleMapper {
             @Param("offset") int offset
     );
 
+    long countScopedUserOrdersByStatus(
+            @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
+            @Param("sceneType") String sceneType,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
+    List<String> findScopedUserOrderNosByStatus(
+            @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
+            @Param("sceneType") String sceneType,
+            @Param("status") String status,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("limit") int limit,
+            @Param("offset") int offset
+    );
+
+    List<OrderAggregateCountRow> aggregateScopedOrderCounts(
+            @Param("userId") String userId,
+            @Param("memberNo") String memberNo,
+            @Param("phone") String phone,
+            @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
+            @Param("sceneType") String sceneType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive
+    );
+
     List<String> findAutoRefundableTicketOrderNos(
             @Param("visitDate") LocalDate visitDate,
             @Param("limit") int limit
@@ -495,6 +529,14 @@ public interface OrderLifecycleMapper {
             long pendingReceiveCount,
             long pendingReviewCount,
             long aftersaleCount
+    ) {
+    }
+
+    record OrderAggregateCountRow(
+            String sceneType,
+            String orderStatus,
+            String tabKey,
+            long count
     ) {
     }
 
