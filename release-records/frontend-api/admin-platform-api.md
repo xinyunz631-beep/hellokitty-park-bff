@@ -41,7 +41,7 @@
 | 核销认证 | POST | `/api/admin-config/verifier/auth/login` | 公开 | `VerifierLoginRequest` | `AdminConsoleTokenResponse` | 商米核销 App 使用账号密码登录，不要求图形验证码，但账号必须拥有启用的 `VERIFIER_OPERATOR` 角色 |
 | 认证 | POST | `/api/admin-config/auth/refresh` | 公开 | `AdminConsoleRefreshRequest` | `AdminConsoleTokenResponse` | 使用 `refreshToken` 轮换新的 `accessToken` 和 `refreshToken` |
 | 认证 | POST | `/api/admin-config/auth/logout` | 登录 | `AdminConsoleLogoutRequest?` | `null` | 当前 `accessToken` 立即失效，可选同时失效 `refreshToken` |
-| 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessSessionView` | 查询当前登录账号、角色编码和权限编码；认证初始化专用轻量响应 |
+| 认证 | GET | `/api/admin-config/auth/me` | 登录 | 无 | `AdminAccessSessionView` | 查询当前登录账号、角色编码和权限资源；认证初始化和菜单过滤使用 |
 | 认证 | POST | `/api/admin-config/auth/password/change` | 登录 | `AdminConsolePasswordChangeRequest` | `null` | 当前账号校验原密码后修改本人密码 |
 | 认证 | PUT | `/api/admin-config/auth/me/profile` | 登录 | `AdminConsoleProfileUpdateRequest` | `AdminAccessAccountView` | 当前账号更新展示名称、手机号和邮箱 |
 
@@ -66,6 +66,7 @@
 - 商米核销 App 调用 `/api/admin-config/verifier/auth/login`，只提交 `username`、`password`，不得使用后台控制台登录接口绕过角色限制。
 - Header：`Authorization: Bearer <accessToken>`
 - 本地会话字段：`accessToken`、`expiresIn`、`refreshToken`、`refreshExpiresIn`、`user.account`、`user.roles`、`user.permissions`
+- `user.permissions` 返回完整权限资源，前端优先用 `permissionType=MENU` 的 `routePath/component/icon/sortOrder/visible` 生成或过滤后台菜单；只拥有业务角色的账号不能展示未绑定的菜单入口。
 - 控制台接口不需要 `X-Timestamp`、`X-Nonce`、`X-Body-Sha256`、`X-Signature`
 
 ### 内置菜单和权限资源
