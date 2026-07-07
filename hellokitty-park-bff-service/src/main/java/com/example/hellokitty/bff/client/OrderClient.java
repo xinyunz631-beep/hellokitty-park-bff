@@ -9,6 +9,7 @@ import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.order.OrderCancelRequest;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
@@ -126,6 +127,31 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam(value = "endAt", required = false) String endAt,
             @RequestParam("page") int page,
             @RequestParam("size") int size
+    );
+
+    @GetMapping("/orders")
+    ApiResponse<OrderPageResult<OrderView>> listForScope(
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
+            @RequestParam(value = "sceneType", required = false) String sceneType,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "startAt", required = false) String startAt,
+            @RequestParam(value = "endAt", required = false) String endAt,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
+    @GetMapping("/orders/aggregate-counts")
+    ApiResponse<OrderAggregateCountsView> aggregateCountsForScope(
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
+            @RequestParam(value = "sceneType", required = false) String sceneType,
+            @RequestParam(value = "startAt", required = false) String startAt,
+            @RequestParam(value = "endAt", required = false) String endAt
     );
 
     @GetMapping("/orders/status-counts")

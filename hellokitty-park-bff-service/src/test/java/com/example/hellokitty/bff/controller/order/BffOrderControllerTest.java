@@ -17,6 +17,8 @@ import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderItemView;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
+import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderPageResult;
@@ -41,6 +43,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -522,9 +525,12 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
         );
 
-        stubNonMemberOrderList(orderClient, "TICKET", 1, List.of(pendingPayOrder));
-        stubNonMemberOrderList(orderClient, "MALL", 2, List.of(pendingReceiveOrder, pendingReviewOrder));
-        stubNonMemberOrderList(orderClient, "HOTEL", 2, List.of(aftersaleOrder, canceledOrder));
+        stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
+                5,
+                Map.of("PENDING_PAYMENT", 1L, "FULFILLING", 1L, "COMPLETED", 1L, "REFUNDING", 1L, "CANCELED", 1L),
+                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 2L),
+                Map.of("ALL", 5L, "TICKET", 1L, "MALL", 2L, "HOTEL", 2L)
+        ));
 
         ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL", null, null);
 
@@ -535,6 +541,155 @@ class BffOrderControllerTest {
         assertThat(response.data().tabCounts()).containsEntry("pendingPay", 1L).containsEntry("pendingReceive", 1L).containsEntry("pendingReview", 1L).containsEntry("aftersale", 2L);
         assertThat(response.data().tabs()).extracting(BffOrderController.BffOrderTabCount::key)
                 .containsExactly("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+    }
+
+    @Test
+    void statusCountsShouldUseOrderAggregateEndpointWithoutLoadingOrderDetails() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-aggregate-counts",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-aggregate-counts",
+                Instant.parse("2026-07-07T09:30:00Z")
+        );
+        OrderAggregateCountsView aggregate = new OrderAggregateCountsView(
+                5,
+                Map.of("PENDING_PAYMENT", 1L, "FULFILLING", 1L, "COMPLETED", 1L, "REFUNDING", 1L, "CANCELED", 1L),
+                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 2L),
+                Map.of("ALL", 5L, "TICKET", 1L, "MALL", 2L, "HOTEL", 2L),
+                List.of(
+                        new OrderTabCountView("all", "全部", 5),
+                        new OrderTabCountView("pendingPay", "待付款", 1),
+                        new OrderTabCountView("pendingReceive", "待使用", 1),
+                        new OrderTabCountView("pendingReview", "待评价", 1),
+                        new OrderTabCountView("aftersale", "退款/售后", 2)
+                )
+        );
+        when(orderClient.aggregateCountsForScope(
+                "external-user-1",
+                "",
+                "",
+                true,
+                "ALL",
+                "2026-01-01 00:00",
+                "2026-07-01 00:00"
+        )).thenReturn(ApiResponse.ok(aggregate));
+
+        ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(
+                user,
+                "ALL",
+                "2026-01-01 00:00",
+                "2026-07-01 00:00"
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().total()).isEqualTo(5);
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 2L);
+        assertThat(response.data().sceneCounts()).containsEntry("MALL", 2L);
+        verify(orderClient, never()).listForScope(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void pageShouldUseCurrentPageAndAggregateCountsFromOrderService() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                payClient,
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-page-aggregate-counts",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-page-aggregate-counts",
+                Instant.parse("2026-07-07T09:35:00Z")
+        );
+        OrderView refundedOrder = buildOrder(
+                "TKT20260707173500HKP001",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-07-07T17:35:00+08:00"),
+                OffsetDateTime.parse("2026-07-07T17:36:00+08:00")
+        );
+        OrderAggregateCountsView aggregate = new OrderAggregateCountsView(
+                3,
+                Map.of("REFUNDED", 1L, "CANCELED", 1L, "FULFILLING", 1L),
+                Map.of("all", 3L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 2L),
+                Map.of("ALL", 3L, "TICKET", 1L, "MALL", 1L, "HOTEL", 1L),
+                List.of(
+                        new OrderTabCountView("all", "全部", 3),
+                        new OrderTabCountView("pendingPay", "待付款", 0),
+                        new OrderTabCountView("pendingReceive", "待使用", 1),
+                        new OrderTabCountView("pendingReview", "待评价", 0),
+                        new OrderTabCountView("aftersale", "退款/售后", 2)
+                )
+        );
+        when(orderClient.listForScope(
+                "external-user-1",
+                "",
+                "",
+                true,
+                "ALL",
+                "aftersale",
+                "2026-07-01 00:00",
+                "2026-07-07 18:00",
+                1,
+                10
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(2, List.of(refundedOrder), 1, 10)));
+        when(orderClient.aggregateCountsForScope(
+                "external-user-1",
+                "",
+                "",
+                true,
+                "ALL",
+                "2026-07-01 00:00",
+                "2026-07-07 18:00"
+        )).thenReturn(ApiResponse.ok(aggregate));
+
+        ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
+                user,
+                "ALL",
+                "aftersale",
+                "2026-07-01 00:00",
+                "2026-07-07 18:00",
+                1,
+                null,
+                null,
+                10
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().total()).isEqualTo(2);
+        assertThat(response.data().list()).extracting(BffOrderView::orderNo)
+                .containsExactly("TKT20260707173500HKP001");
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 2L);
+        verify(orderClient).aggregateCountsForScope(
+                "external-user-1",
+                "",
+                "",
+                true,
+                "ALL",
+                "2026-07-01 00:00",
+                "2026-07-07 18:00"
+        );
     }
 
     @Test
@@ -565,9 +720,13 @@ class BffOrderControllerTest {
         );
 
         when(memberClient.findProfile(any())).thenReturn(ApiResponse.ok(memberProfile("L1")));
-        stubMemberOrderList(orderClient, "TICKET", 0, List.of());
-        stubMemberOrderList(orderClient, "MALL", 1, List.of(reviewedOrder));
-        stubMemberOrderList(orderClient, "HOTEL", 0, List.of());
+        stubMemberOrderPage(orderClient, "ALL", "pendingReview", 0, List.of());
+        stubMemberAggregate(orderClient, "ALL", aggregateCounts(
+                1,
+                Map.of("COMPLETED", 1L),
+                Map.of("all", 1L, "pendingPay", 0L, "pendingReceive", 0L, "pendingReview", 0L, "aftersale", 0L),
+                Map.of("ALL", 1L, "TICKET", 0L, "MALL", 1L, "HOTEL", 0L)
+        ));
         when(orderClient.miniProgramOrderReviews(
                 eq("MBR-TEST-001"),
                 eq(null),
@@ -652,9 +811,13 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:07:00+08:00")
         );
 
-        stubNonMemberOrderList(orderClient, "TICKET", 0, List.of());
-        stubNonMemberOrderList(orderClient, "MALL", 1, List.of(pendingReceiveOrder));
-        stubNonMemberOrderList(orderClient, "HOTEL", 1, List.of(canceledOrder));
+        stubNonMemberOrderPage(orderClient, "ALL", "pendingReceive", 1, List.of(pendingReceiveOrder));
+        stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
+                2,
+                Map.of("FULFILLING", 1L, "CANCELED", 1L),
+                Map.of("all", 2L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 1L),
+                Map.of("ALL", 2L, "TICKET", 0L, "MALL", 1L, "HOTEL", 1L)
+        ));
 
         ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
                 user,
@@ -725,9 +888,13 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
         );
 
-        stubNonMemberOrderList(orderClient, "TICKET", 1, List.of(refundedOrder));
-        stubNonMemberOrderList(orderClient, "MALL", 2, List.of(closedOrder, pendingReceiveOrder));
-        stubNonMemberOrderList(orderClient, "HOTEL", 1, List.of(canceledOrder));
+        stubNonMemberOrderPage(orderClient, "ALL", "aftersale", 3, List.of(refundedOrder, canceledOrder, closedOrder));
+        stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
+                4,
+                Map.of("REFUNDED", 1L, "CANCELED", 1L, "CLOSED", 1L, "FULFILLING", 1L),
+                Map.of("all", 4L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 3L),
+                Map.of("ALL", 4L, "TICKET", 1L, "MALL", 2L, "HOTEL", 1L)
+        ));
 
         ApiResponse<BffOrderController.BffOrderPageResponse> response = controller.page(
                 user,
@@ -1106,6 +1273,81 @@ class BffOrderControllerTest {
                 any(),
                 eq(1),
                 eq(100)
+        );
+    }
+
+    private void stubNonMemberOrderPage(OrderClient orderClient, String sceneType, String status, long total, List<OrderView> orders) {
+        when(orderClient.listForScope(
+                eq("external-user-1"),
+                eq(""),
+                eq(""),
+                eq(true),
+                eq(sceneType),
+                eq(status),
+                any(),
+                any(),
+                eq(1),
+                eq(10)
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(total, orders, 1, 10)));
+    }
+
+    private void stubMemberOrderPage(OrderClient orderClient, String sceneType, String status, long total, List<OrderView> orders) {
+        when(orderClient.listForScope(
+                eq("external-user-1"),
+                eq("MBR-TEST-001"),
+                eq("13800000000"),
+                eq(true),
+                eq(sceneType),
+                eq(status),
+                any(),
+                any(),
+                eq(1),
+                eq(10)
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(total, orders, 1, 10)));
+    }
+
+    private void stubNonMemberAggregate(OrderClient orderClient, String sceneType, OrderAggregateCountsView aggregate) {
+        when(orderClient.aggregateCountsForScope(
+                eq("external-user-1"),
+                eq(""),
+                eq(""),
+                eq(true),
+                eq(sceneType),
+                any(),
+                any()
+        )).thenReturn(ApiResponse.ok(aggregate));
+    }
+
+    private void stubMemberAggregate(OrderClient orderClient, String sceneType, OrderAggregateCountsView aggregate) {
+        when(orderClient.aggregateCountsForScope(
+                eq("external-user-1"),
+                eq("MBR-TEST-001"),
+                eq("13800000000"),
+                eq(true),
+                eq(sceneType),
+                any(),
+                any()
+        )).thenReturn(ApiResponse.ok(aggregate));
+    }
+
+    private OrderAggregateCountsView aggregateCounts(
+            long total,
+            Map<String, Long> statusCounts,
+            Map<String, Long> tabCounts,
+            Map<String, Long> sceneCounts
+    ) {
+        return new OrderAggregateCountsView(
+                total,
+                statusCounts,
+                tabCounts,
+                sceneCounts,
+                List.of(
+                        new OrderTabCountView("all", "全部", tabCounts.getOrDefault("all", 0L)),
+                        new OrderTabCountView("pendingPay", "待付款", tabCounts.getOrDefault("pendingPay", 0L)),
+                        new OrderTabCountView("pendingReceive", "待使用", tabCounts.getOrDefault("pendingReceive", 0L)),
+                        new OrderTabCountView("pendingReview", "待评价", tabCounts.getOrDefault("pendingReview", 0L)),
+                        new OrderTabCountView("aftersale", "退款/售后", tabCounts.getOrDefault("aftersale", 0L))
+                )
         );
     }
 

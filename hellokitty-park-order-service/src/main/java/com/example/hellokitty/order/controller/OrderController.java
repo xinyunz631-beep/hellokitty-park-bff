@@ -6,6 +6,7 @@ import com.example.hellokitty.order.service.UnifiedOrderService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
+import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
@@ -213,6 +214,7 @@ public class OrderController {
             @RequestParam(required = false) String phone,
             @RequestParam(required = false) Boolean includeNonMemberOrders,
             @RequestParam(required = false) String sceneType,
+            @RequestParam(required = false) String status,
             @RequestParam(required = false) String startAt,
             @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
@@ -226,6 +228,7 @@ public class OrderController {
                     phone,
                     Boolean.TRUE.equals(includeNonMemberOrders),
                     sceneType,
+                    status,
                     startAt,
                     endAt,
                     page,
@@ -233,6 +236,29 @@ public class OrderController {
             ));
         }
         return ApiResponse.ok(unifiedOrderService.list(userId, sceneType, startAt, endAt, page, size));
+    }
+
+    @GetMapping("/orders/aggregate-counts")
+    @Operation(summary = "聚合订单中心计数", description = "按用户、会员范围、场景和时间窗聚合订单状态、Tab 和业态计数。")
+    public ApiResponse<OrderAggregateCountsView> aggregateCounts(
+            @RequestParam String userId,
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) Boolean includeNonMemberOrders,
+            @RequestParam(required = false) String sceneType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt
+    ) {
+        log.info("order.aggregate.counts sceneType={} startAt={} endAt={}", sceneType, startAt, endAt);
+        return ApiResponse.ok(unifiedOrderService.aggregateCountsForScope(
+                userId,
+                memberNo,
+                phone,
+                Boolean.TRUE.equals(includeNonMemberOrders),
+                sceneType,
+                startAt,
+                endAt
+        ));
     }
 
     @GetMapping("/orders/status-counts")
