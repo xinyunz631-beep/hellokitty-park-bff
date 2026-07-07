@@ -5,13 +5,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "hellokitty.bff.verifier-app")
 public class VerifierAppConfigProperties {
 
-    private String apiBaseUrl = "https://hellokitty-uat.yoursite.xin/";
+    private String apiBaseUrl = "https://ty.hellokittypark.cn/";
 
     private int latestVersionCode = 4;
 
-    private String latestVersionName = "0.3.1";
+    private String latestVersionName = "0.3.6";
 
-    private String apkUrl = "https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.1-release-signed.apk";
+    private String apkUrl = "https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.6-release-signed.apk";
 
     private boolean forceUpdate = false;
 
