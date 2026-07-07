@@ -399,7 +399,8 @@ public class CrmMemberRepository {
             throw new BizException("CRM_MEMBER_PROFILE_MERGE_FAILED", "会员档案绑定失败，请稍后重试");
         }
 
-        return findOrCreateProfile(identity);
+        return loadProfileByMemberNo(targetProfile.memberNo())
+                .orElseThrow(() -> new BizException("CRM_MEMBER_PROFILE_MERGE_FAILED", "会员档案绑定失败，请稍后重试"));
     }
 
     private boolean isLegacyImportProfile(CrmMemberProfileView profile) {

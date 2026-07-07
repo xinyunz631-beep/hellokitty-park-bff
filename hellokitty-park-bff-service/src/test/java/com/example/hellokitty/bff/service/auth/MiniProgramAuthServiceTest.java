@@ -125,6 +125,62 @@ class MiniProgramAuthServiceTest {
     }
 
     @Test
+    void authorizePhoneShouldSucceedWhenNewUserGiftTriggerFails() {
+        MiniProgramIdentityClient identityClient = mock(MiniProgramIdentityClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        AuthTokenStore tokenStore = mock(AuthTokenStore.class);
+        MiniProgramAuthService service = new MiniProgramAuthService(
+                identityClient,
+                mock(JwtTokenService.class),
+                tokenStore,
+                memberClient,
+                promotionClient,
+                new MiniProgramSecurityProperties()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "hkp-session-gift-fallback",
+                MiniProgramPlatform.WECHAT,
+                "hkp-openid-gift-fallback",
+                "wx-hkp-app",
+                "hkp-token-gift-fallback",
+                Instant.now().plusSeconds(1800)
+        );
+        CrmMemberProfileView beforeProfile = profile("MBR_HKP_PHONE_134", "13451896732");
+        CrmMemberProfileView switchedProfile = profile("MBR_HKP_PHONE_153", "15366055126");
+        when(memberClient.findProfile(any(CrmMemberIdentity.class))).thenReturn(ApiResponse.ok(beforeProfile));
+        when(identityClient.getPhoneNumber(
+                any(MiniProgramPlatform.class),
+                any(String.class),
+                any(MiniProgramPhoneCredential.class)
+        )).thenReturn(new MiniProgramPhoneNumber(
+                MiniProgramPlatform.WECHAT,
+                "wx-hkp-app",
+                "15366055126",
+                "15366055126",
+                "86"
+        ));
+        when(memberClient.updateProfile(any(CrmMemberProfileSaveRequest.class))).thenReturn(ApiResponse.ok(switchedProfile));
+        when(promotionClient.triggerNewUserGift(anyMap()))
+                .thenThrow(new RuntimeException("ADMIN_MARKETING_MEMBER_NOT_FOUND"));
+
+        MiniProgramPhoneAuthorizeResponse response = service.authorizePhone(
+                user,
+                new MiniProgramPhoneAuthorizeRequest("hkp-phone-code", null, null, null, null)
+        );
+
+        assertThat(response.isRegister()).isTrue();
+        assertThat(response.registeredNow()).isTrue();
+        assertThat(response.newUserGift()).isNull();
+        verify(promotionClient).triggerNewUserGift(anyMap());
+        verify(tokenStore).clearMemberLoggedOut(
+                MiniProgramPlatform.WECHAT.name(),
+                "wx-hkp-app",
+                "hkp-openid-gift-fallback"
+        );
+    }
+
+    @Test
     void authorizePhoneShouldNotTriggerNewUserGiftWhenLegacyProfileIsAutoBound() {
         MiniProgramIdentityClient identityClient = mock(MiniProgramIdentityClient.class);
         MemberClient memberClient = mock(MemberClient.class);
