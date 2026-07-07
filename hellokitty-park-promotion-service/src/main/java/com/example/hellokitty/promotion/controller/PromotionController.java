@@ -9,6 +9,7 @@ import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 import com.example.hellokitty.promotion.dto.AvailableCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionConfirmRequest;
+import com.example.hellokitty.promotion.dto.PromotionCouponAssetView;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponClaimResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponExchangeRequest;
@@ -32,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -91,6 +93,25 @@ public class PromotionController {
     ) {
         log.info("promotion.member.coupons sceneType={} status={} page={} size={}", sceneType, status, page, size);
         return ApiResponse.ok(promotionService.memberCoupons(sceneType, status, userId, page, size));
+    }
+
+    /**
+     * 查询当前用户单张券资产。
+     */
+    @GetMapping("/member/coupons/{couponNo}")
+    @Operation(summary = "查询会员单张券资产", description = "由 BFF 注入 userId 后按 couponNo 查询当前小程序用户的单张券资产。")
+    public ApiResponse<PromotionCouponAssetView> memberCoupon(
+            @NotBlank(message = "用户 ID 不能为空")
+            @RequestParam String userId,
+            @NotBlank(message = "优惠券号不能为空")
+            @PathVariable String couponNo
+    ) {
+        log.info("promotion.member.coupon couponNo={}", couponNo);
+        PromotionCouponAssetView coupon = promotionService.memberCoupon(userId, couponNo);
+        if (coupon == null) {
+            return ApiResponse.failure("BFF_MEMBER_COUPON_NOT_FOUND", "未找到这张优惠券");
+        }
+        return ApiResponse.ok(coupon);
     }
 
     /**

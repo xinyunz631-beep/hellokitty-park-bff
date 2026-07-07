@@ -587,6 +587,53 @@ class PromotionServiceTest {
     }
 
     @Test
+    void memberCouponShouldBackfillBeforeSingleCouponRead() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponAssetRecord record = couponRecord("CP-DETAIL-001", null, null, null, "LOCKED");
+        record.setUserId("USER-DETAIL");
+        repository.issuedCoupons.put("CP-DETAIL-001", record);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.memberCoupon("USER-DETAIL", "CP-DETAIL-001");
+
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-DETAIL");
+        assertThat(repository.lastBackfillSceneType).isNull();
+        assertThat(response.couponNo()).isEqualTo("CP-DETAIL-001");
+        assertThat(response.status()).isEqualTo(CouponStatus.LOCKED);
+        assertThat(response.lockedOrderNo()).isNull();
+    }
+
+    @Test
+    void memberCouponShouldReturnNullWhenCouponDoesNotBelongToUser() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponAssetRecord record = couponRecord("CP-OTHER-001", null, null, null, "AVAILABLE");
+        record.setUserId("USER-OWNER");
+        repository.issuedCoupons.put("CP-OTHER-001", record);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.memberCoupon("USER-DETAIL", "CP-OTHER-001");
+
+        assertThat(response).isNull();
+        assertThat(repository.backfillCount).isEqualTo(1);
+        assertThat(repository.lastBackfillUserId).isEqualTo("USER-DETAIL");
+    }
+
+    @Test
     void availableCouponsShouldBackfillMissingCrmCouponsBeforeRead() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionService service = new PromotionService(
