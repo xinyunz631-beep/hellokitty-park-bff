@@ -373,6 +373,11 @@ class CrmMemberRepositoryTest {
                 eq("86"),
                 eq("15618789180")
         )).thenReturn(legacyBefore);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?") && sql.contains("p.deleted = FALSE")),
+                any(RowMapper.class),
+                eq("MBR_LEGACY")
+        )).thenReturn(legacyAfter);
         when(jdbcTemplate.query(
                 org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
                 any(RowMapper.class)
@@ -434,6 +439,91 @@ class CrmMemberRepositoryTest {
                 any(RowMapper.class),
                 eq("86"),
                 eq("15618789180")
+        );
+    }
+
+    @Test
+    void updateProfileShouldReturnLegacyProfileWhenTemporaryIdentityCacheIsStale() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        JsonMapper objectMapper = JsonMapper.builder().findAndAddModules().build();
+
+        CrmMemberIdentity identity = new CrmMemberIdentity("WECHAT", "wx-hkp-app", "openid-legacy-login");
+        CrmMemberProfileView temporary = profile("MBR_HKP_TEMP", "wx-hkp-app", "openid-legacy-login", null);
+        CrmMemberProfileView legacyBefore = profile("MBR_HKP_LEGACY", "LEGACY_IMPORT", "LEGACY:LP15366055126", "15366055126");
+        CrmMemberProfileView legacyAfter = profile("MBR_HKP_LEGACY", "wx-hkp-app", "openid-legacy-login", "15366055126");
+        when(valueOperations.get(CrmRedisKeys.memberProfile("WECHAT", "wx-hkp-app", "openid-legacy-login")))
+                .thenReturn(writeJson(objectMapper, temporary));
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.phone_country_code = ?") && sql.contains("p.phone = ?")),
+                any(RowMapper.class),
+                eq("86"),
+                eq("15366055126")
+        )).thenReturn(legacyBefore);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?") && sql.contains("p.deleted = FALSE")),
+                any(RowMapper.class),
+                eq("MBR_HKP_LEGACY")
+        )).thenReturn(legacyAfter);
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(level("L1", "初级会员", 1, 0, "")));
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("app_id = 'MERGED'")),
+                eq("MBR_HKP_TEMP")
+        )).thenReturn(1);
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null
+                        && sql.contains("platform = ?")
+                        && sql.contains("phone_country_code = ?")
+                        && sql.contains("WHERE member_no = ?")),
+                eq("WECHAT"),
+                eq("wx-hkp-app"),
+                eq("openid-legacy-login"),
+                isNull(),
+                isNull(),
+                eq("86"),
+                eq("15366055126"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("MBR_HKP_LEGACY")
+        )).thenReturn(1);
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
+                eq("MBR_HKP_LEGACY"),
+                eq("15366055126"),
+                eq("LP15366055126")
+        )).thenReturn(1);
+        when(jdbcTemplate.update(
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_stat")),
+                eq("MBR_HKP_LEGACY")
+        )).thenReturn(1);
+
+        CrmMemberRepository repository = new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                objectMapper
+        );
+        CrmMemberProfileView result = repository.updateProfile(
+                identity,
+                new CrmMemberProfileUpdateRequest(null, null, "15366055126", null, null, null, null, null, null, null)
+        );
+
+        assertThat(result.memberNo()).isEqualTo("MBR_HKP_LEGACY");
+        assertThat(result.phone()).isEqualTo("15366055126");
+        verify(jdbcTemplate).queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?") && sql.contains("p.deleted = FALSE")),
+                any(RowMapper.class),
+                eq("MBR_HKP_LEGACY")
         );
     }
 
@@ -556,6 +646,11 @@ class CrmMemberRepositoryTest {
                 eq("wx-app"),
                 eq("openid-new")
         )).thenAnswer(invocation -> targetIdentityAssigned.get() ? targetAfter : current);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?") && sql.contains("p.deleted = FALSE")),
+                any(RowMapper.class),
+                eq("MBR_TARGET")
+        )).thenReturn(targetAfter);
         when(jdbcTemplate.query(
                 org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
                 any(RowMapper.class)

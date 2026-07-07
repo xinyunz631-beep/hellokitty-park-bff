@@ -27,6 +27,8 @@ import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -40,6 +42,8 @@ import java.util.Map;
  */
 @Service
 public class MiniProgramAuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(MiniProgramAuthService.class);
 
     private static final String TOKEN_TYPE = "Bearer";
 
@@ -199,9 +203,7 @@ public class MiniProgramAuthService {
         boolean memberSwitched = isMemberProfileSwitched(beforeProfile, profile);
         boolean registeredNow = phoneWasUnbound || memberSwitched;
         boolean legacyProfileAutoBound = phoneWasUnbound && memberSwitched;
-        Map<String, Object> newUserGift = registeredNow
-                ? (legacyProfileAutoBound ? currentNewUserGift(profile) : triggerNewUserGift(profile))
-                : currentNewUserGift(profile);
+        Map<String, Object> newUserGift = phoneAuthorizeNewUserGift(profile, registeredNow, legacyProfileAutoBound);
         return new MiniProgramPhoneAuthorizeResponse(
                 phoneNumber.platform(),
                 phoneNumber.phoneNumber(),
@@ -212,6 +214,28 @@ public class MiniProgramAuthService {
                 registeredNow,
                 newUserGift
         );
+    }
+
+    private Map<String, Object> phoneAuthorizeNewUserGift(
+            CrmMemberProfileView profile,
+            boolean registeredNow,
+            boolean legacyProfileAutoBound
+    ) {
+        try {
+            return registeredNow
+                    ? (legacyProfileAutoBound ? currentNewUserGift(profile) : triggerNewUserGift(profile))
+                    : currentNewUserGift(profile);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "bff.auth.phone.authorize.new-user-gift-skipped memberNo={} registeredNow={} legacyProfileAutoBound={} errorType={} message={}",
+                    profile == null ? null : profile.memberNo(),
+                    registeredNow,
+                    legacyProfileAutoBound,
+                    exception.getClass().getSimpleName(),
+                    exception.getMessage()
+            );
+            return null;
+        }
     }
 
     private CrmMemberProfileView ensureProfile(AuthenticatedUser user) {
