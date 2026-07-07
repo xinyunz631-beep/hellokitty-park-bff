@@ -64,6 +64,23 @@ public class BffMemberCouponController {
     }
 
     /**
+     * 查询当前用户单张券资产。
+     */
+    @GetMapping("/coupons/{couponNo}")
+    @RateLimited(resource = "bff-member-coupon-detail")
+    @Operation(summary = "查询会员单张券资产", description = "BFF 由 JWT 登录态推导当前用户，不接受前端传 memberNo/openId/phone/externalUserId。")
+    public ApiResponse<Map<String, Object>> coupon(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String couponNo
+    ) {
+        log.info("bff.member.coupon platform={} appId={} couponNo={}", user.platform(), user.appId(), couponNo);
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return ApiResponse.failure("BFF_MEMBER_LOGGED_OUT", "当前用户已退出会员，请重新授权手机号后继续");
+        }
+        return hideCurrentUser(promotionClient.memberCoupon(user.externalUserId(), couponNo));
+    }
+
+    /**
      * 查询当前用户可领取券包。
      */
     @GetMapping("/coupon-packages")

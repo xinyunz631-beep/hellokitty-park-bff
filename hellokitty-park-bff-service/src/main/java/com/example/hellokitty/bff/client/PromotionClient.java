@@ -55,6 +55,15 @@ public interface PromotionClient extends ModuleStatusClient {
     );
 
     /**
+     * 查询会员单张券资产。
+     */
+    @GetMapping("/member/coupons/{couponNo}")
+    ApiResponse<Map<String, Object>> memberCoupon(
+            @RequestParam("userId") String userId,
+            @PathVariable("couponNo") String couponNo
+    );
+
+    /**
      * 查询可领取券包。
      */
     @GetMapping("/member/coupon-packages")

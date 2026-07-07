@@ -285,6 +285,16 @@ public class PromotionService {
     }
 
     /**
+     * 查询当前用户单张券资产。
+     */
+    public PromotionCouponAssetView memberCoupon(String userId, String couponNo) {
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        syncMissingMemberCoupons(userId, null);
+        PromotionCouponAssetRecord record = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
+        return record == null ? null : toAssetView(record);
+    }
+
+    /**
      * 查询当前用户已拥有的真实券包实例，同时保留可领取模板包兼容旧领券中心。
      */
     public PromotionCouponPackagesResponse couponPackages(PromotionSceneType sceneType, String userId) {

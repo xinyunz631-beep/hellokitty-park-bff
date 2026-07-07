@@ -8,6 +8,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +39,43 @@ class BffMemberCouponControllerTest {
         assertThat(response.data().get("coupons")).asList().isEmpty();
         assertThat(response.data().get("list")).asList().isEmpty();
         verify(promotionClient, never()).memberCoupons(anyString(), any(), anyString(), anyInt(), anyInt());
+    }
+
+    @Test
+    void couponDetailShouldReturnLoggedOutFailureWithoutCallingPromotion() {
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        MiniProgramAuthService authService = mock(MiniProgramAuthService.class);
+        BffMemberCouponController controller = new BffMemberCouponController(promotionClient, authService);
+        AuthenticatedUser user = currentUser();
+        when(authService.isMemberLoggedOut(user)).thenReturn(true);
+
+        ApiResponse<Map<String, Object>> response = controller.coupon(user, "CP-DETAIL-001");
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("BFF_MEMBER_LOGGED_OUT");
+        verify(promotionClient, never()).memberCoupon(anyString(), anyString());
+    }
+
+    @Test
+    void couponDetailShouldUseCurrentTokenUserAndHideUserId() {
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        MiniProgramAuthService authService = mock(MiniProgramAuthService.class);
+        BffMemberCouponController controller = new BffMemberCouponController(promotionClient, authService);
+        AuthenticatedUser user = currentUser();
+        when(authService.isMemberLoggedOut(user)).thenReturn(false);
+        Map<String, Object> coupon = new LinkedHashMap<>();
+        coupon.put("couponNo", "CP-DETAIL-001");
+        coupon.put("userId", "OPENID-001");
+        coupon.put("status", "LOCKED");
+        when(promotionClient.memberCoupon("OPENID-001", "CP-DETAIL-001")).thenReturn(ApiResponse.ok(coupon));
+
+        ApiResponse<Map<String, Object>> response = controller.coupon(user, "CP-DETAIL-001");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).containsEntry("couponNo", "CP-DETAIL-001");
+        assertThat(response.data()).containsEntry("status", "LOCKED");
+        assertThat(response.data()).doesNotContainKey("userId");
+        verify(promotionClient).memberCoupon("OPENID-001", "CP-DETAIL-001");
     }
 
     @Test
