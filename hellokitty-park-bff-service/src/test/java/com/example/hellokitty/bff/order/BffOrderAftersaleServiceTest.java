@@ -1,12 +1,16 @@
 package com.example.hellokitty.bff.order;
 
 import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleListData;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleProgressData;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleSubmitRequest;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderRefundRequest;
@@ -37,7 +41,8 @@ class BffOrderAftersaleServiceTest {
     @Test
     void listShouldUseOrderCenterAftersaleStatusScopeAcrossScenes() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = service(orderClient);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
         AuthenticatedUser user = new AuthenticatedUser(
                 "subject-1",
                 MiniProgramPlatform.WECHAT,
@@ -77,12 +82,25 @@ class BffOrderAftersaleServiceTest {
                 OffsetDateTime.parse("2026-06-22T15:56:00+08:00")
         );
 
-        when(orderClient.list("external-user-1", "TICKET", null, null, 1, 100))
-                .thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(refundedTicket), 1, 100)));
-        when(orderClient.list("external-user-1", "MALL", null, null, 1, 100))
-                .thenReturn(ApiResponse.ok(new OrderPageResult<>(3, List.of(closedMall, refundingMall, pendingReceiveMall), 1, 100)));
-        when(orderClient.list("external-user-1", "HOTEL", null, null, 1, 100))
-                .thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(canceledHotel), 1, 100)));
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(
+                5,
+                List.of(refundedTicket, canceledHotel, closedMall, refundingMall, pendingReceiveMall),
+                1,
+                100
+        )));
 
         AftersaleListData data = service.list(user);
 
@@ -99,9 +117,19 @@ class BffOrderAftersaleServiceTest {
                 .containsExactly("all", "processing", "refund");
         assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::count)
                 .containsExactly(4, 1, 3);
-        verify(orderClient).list("external-user-1", "TICKET", null, null, 1, 100);
-        verify(orderClient).list("external-user-1", "MALL", null, null, 1, 100);
-        verify(orderClient).list("external-user-1", "HOTEL", null, null, 1, 100);
+        verify(memberClient).findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1"));
+        verify(orderClient).listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        );
     }
 
     @Test
@@ -124,6 +152,49 @@ class BffOrderAftersaleServiceTest {
         assertThat(data.progress()).extracting(BffOrderAftersaleRecords.AftersaleProgressStepData::title)
                 .contains("订单已终止");
         verify(orderClient).detail("HTL20260622155900ABCDEF01", "external-user-1");
+    }
+
+    @Test
+    void progressShouldUseMemberScopeForLegacyOpenIdOrder() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "current-openid",
+                "wx3db156506a4975a5",
+                "token-1",
+                Instant.parse("2026-07-08T05:00:00Z")
+        );
+        OrderView refundedTicket = buildOrder(
+                "TKT2026070122560114585222F",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-07-01T22:56:01+08:00")
+        );
+
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx3db156506a4975a5", "current-openid")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.detailForScope(
+                "TKT2026070122560114585222F",
+                "current-openid",
+                "1260701000000261",
+                "13451896732",
+                true
+        )).thenReturn(ApiResponse.ok(refundedTicket));
+
+        AftersaleProgressData data = service.progress(user, "TKT2026070122560114585222F", null, null);
+
+        assertThat(data.statusText()).isEqualTo("已退款");
+        verify(memberClient).findProfile(new CrmMemberIdentity("WECHAT", "wx3db156506a4975a5", "current-openid"));
+        verify(orderClient).detailForScope(
+                "TKT2026070122560114585222F",
+                "current-openid",
+                "1260701000000261",
+                "13451896732",
+                true
+        );
     }
 
     @Test
@@ -289,7 +360,53 @@ class BffOrderAftersaleServiceTest {
     }
 
     private BffOrderAftersaleService service(OrderClient orderClient) {
-        return new BffOrderAftersaleService(orderClient, JsonMapper.builder().findAndAddModules().build());
+        return service(orderClient, mock(MemberClient.class));
+    }
+
+    private BffOrderAftersaleService service(OrderClient orderClient, MemberClient memberClient) {
+        return new BffOrderAftersaleService(
+                orderClient,
+                memberClient,
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+    }
+
+    private CrmMemberProfileView profile(String memberNo, String phone) {
+        return new CrmMemberProfileView(
+                memberNo,
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "external-user-1",
+                "张三",
+                "",
+                phone,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "default",
+                "默认方案",
+                "LV1",
+                "普通会员",
+                1,
+                "#ffffff",
+                "",
+                0,
+                null,
+                null,
+                null,
+                0,
+                0,
+                0,
+                0,
+                "ENABLED",
+                OffsetDateTime.parse("2026-06-22T08:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-22T08:00:00+08:00")
+        );
     }
 
     private FeignException feignError(int status, String body) {

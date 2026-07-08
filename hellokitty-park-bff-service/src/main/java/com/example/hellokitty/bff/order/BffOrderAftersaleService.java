@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.order;
 
+import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleDraftData;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleFieldData;
@@ -15,8 +16,11 @@ import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.ImageAsset;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.OrderProduct;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.OrderSummary;
 import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
 import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
@@ -24,6 +28,8 @@ import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -43,12 +49,12 @@ import java.util.Set;
 @Service
 public class BffOrderAftersaleService {
 
+    private static final Logger log = LoggerFactory.getLogger(BffOrderAftersaleService.class);
+
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-
-    private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
 
     private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
 
@@ -68,10 +74,19 @@ public class BffOrderAftersaleService {
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
 
     private final OrderClient orderClient;
+    private final MemberClient memberClient;
+    private final MiniProgramAuthService miniProgramAuthService;
     private final ObjectMapper objectMapper;
 
-    public BffOrderAftersaleService(OrderClient orderClient, ObjectMapper objectMapper) {
+    public BffOrderAftersaleService(
+            OrderClient orderClient,
+            MemberClient memberClient,
+            MiniProgramAuthService miniProgramAuthService,
+            ObjectMapper objectMapper
+    ) {
         this.orderClient = orderClient;
+        this.memberClient = memberClient;
+        this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
 
@@ -149,7 +164,8 @@ public class BffOrderAftersaleService {
      * 读取当前会员的售后记录列表，与订单中心“退款/售后” Tab 使用同一状态口径。
      */
     public AftersaleListData list(AuthenticatedUser user) {
-        List<AftersaleRecordData> records = fetchAftersaleCandidateOrders(user.externalUserId()).stream()
+        MemberOrderScope orderScope = currentMemberOrderScope(user);
+        List<AftersaleRecordData> records = fetchAftersaleCandidateOrders(user.externalUserId(), orderScope).stream()
                 .filter(this::isAftersaleRecord)
                 .sorted((left, right) -> compareTime(right.updatedAt(), right.createdAt(), left.updatedAt(), left.createdAt()))
                 .map(this::toAftersaleRecord)
@@ -167,24 +183,34 @@ public class BffOrderAftersaleService {
         );
     }
 
-    private List<OrderView> fetchAftersaleCandidateOrders(String userId) {
+    private List<OrderView> fetchAftersaleCandidateOrders(String userId, MemberOrderScope orderScope) {
         List<OrderView> orders = new java.util.ArrayList<>();
-        for (String sceneType : ORDER_SCENES) {
-            int page = 1;
-            boolean hasMore;
-            do {
-                OrderPageResult<OrderView> result = requireOk(
-                        orderClient.list(userId, sceneType, null, null, page, 100),
-                        "订单服务暂不可用",
-                        "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
-                );
-                if (result != null && result.list() != null) {
-                    orders.addAll(result.list());
-                }
-                hasMore = result != null && result.hasMore();
-                page++;
-            } while (hasMore);
-        }
+        MemberOrderScope resolvedScope = orderScope == null ? MemberOrderScope.nonMember() : orderScope;
+        int page = 1;
+        boolean hasMore;
+        do {
+            OrderPageResult<OrderView> result = requireOk(
+                    orderClient.listForScope(
+                            userId,
+                            resolvedScope.memberNo(),
+                            resolvedScope.memberPhone(),
+                            resolvedScope.includeNonMemberOrders(),
+                            "ALL",
+                            "aftersale",
+                            null,
+                            null,
+                            page,
+                            100
+                    ),
+                    "订单服务暂不可用",
+                    "BFF_ORDER_AFTERSALE_LIST_UNAVAILABLE"
+            );
+            if (result != null && result.list() != null) {
+                orders.addAll(result.list());
+            }
+            hasMore = result != null && result.hasMore();
+            page++;
+        } while (hasMore);
         return List.copyOf(orders);
     }
 
@@ -317,10 +343,48 @@ public class BffOrderAftersaleService {
         if (!StringUtils.hasText(orderNo)) {
             throw new BizException("BFF_ORDER_AFTERSALE_ORDER_REQUIRED", "订单号不能为空");
         }
+        MemberOrderScope orderScope = currentMemberOrderScope(user);
+        ApiResponse<OrderView> response = orderScope.memberScoped()
+                ? orderClient.detailForScope(
+                        orderNo.trim(),
+                        user.externalUserId(),
+                        orderScope.memberNo(),
+                        orderScope.memberPhone(),
+                        orderScope.includeNonMemberOrders()
+                )
+                : orderClient.detail(orderNo.trim(), user.externalUserId());
         OrderView order = MallRuntimeSanitizer.sanitizeMallOrder(
-                requireOk(orderClient.detail(orderNo.trim(), user.externalUserId()), "订单服务暂不可用", "BFF_ORDER_AFTERSALE_ORDER_UNAVAILABLE")
+                requireOk(response, "订单服务暂不可用", "BFF_ORDER_AFTERSALE_ORDER_UNAVAILABLE")
         );
         return order;
+    }
+
+    private MemberOrderScope currentMemberOrderScope(AuthenticatedUser user) {
+        if (user == null) {
+            return MemberOrderScope.nonMember();
+        }
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return MemberOrderScope.nonMember();
+        }
+        try {
+            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+            if (response == null || !response.success() || response.data() == null) {
+                return MemberOrderScope.nonMember();
+            }
+            CrmMemberProfileView profile = response.data();
+            if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
+                return MemberOrderScope.nonMember();
+            }
+            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true, true);
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.aftersale.member-scope.resolve-failed externalUserId={} message={}",
+                    user.externalUserId(), exception.getMessage());
+            return MemberOrderScope.nonMember();
+        }
+    }
+
+    private CrmMemberIdentity identity(AuthenticatedUser user) {
+        return new CrmMemberIdentity(user.platform().name(), user.appId(), user.externalUserId());
     }
 
     private boolean isAftersaleRecord(OrderView order) {
@@ -711,5 +775,12 @@ public class BffOrderAftersaleService {
             }
         }
         return "";
+    }
+
+    private record MemberOrderScope(String memberNo, String memberPhone, boolean includeNonMemberOrders, boolean memberScoped) {
+
+        private static MemberOrderScope nonMember() {
+            return new MemberOrderScope("", "", true, false);
+        }
     }
 }
