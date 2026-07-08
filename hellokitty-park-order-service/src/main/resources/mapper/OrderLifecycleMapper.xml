@@ -192,40 +192,36 @@
         (
             (
                 user_id = #{userId}
+                AND #{includeNonMemberOrders} = TRUE
                 AND (
-                    (
-                        #{includeNonMemberOrders} = TRUE
-                        AND (
-                            context_payload -&gt;&gt; 'memberCheckout' = 'false'
-                            OR (
-                                NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
-                                AND COALESCE(member_level, '') = ''
-                            )
-                        )
-                    )
+                    context_payload -&gt;&gt; 'memberCheckout' = 'false'
                     OR (
-                        (
-                            (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '')
-                            OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '')
-                        )
-                        AND (
-                            context_payload -&gt;&gt; 'memberCheckout' = 'true'
-                            OR (
-                                NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
-                                AND COALESCE(member_level, '') &lt;&gt; ''
-                            )
-                        )
-                        AND (
-                            (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR})
-                            OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR})
-                            OR (
-                                NULLIF(context_payload -&gt;&gt; 'memberNo', '') IS NULL
-                                AND NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
-                                AND #{phone,jdbcType=VARCHAR} IS NOT NULL
-                                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
-                                AND contact_phone = #{phone,jdbcType=VARCHAR}
-                            )
-                        )
+                        NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                        AND COALESCE(member_level, '') = ''
+                    )
+                )
+            )
+            OR (
+                (
+                    (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '')
+                    OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '')
+                )
+                AND (
+                    context_payload -&gt;&gt; 'memberCheckout' = 'true'
+                    OR (
+                        NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                        AND COALESCE(member_level, '') &lt;&gt; ''
+                    )
+                )
+                AND (
+                    (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR})
+                    OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR})
+                    OR (
+                        NULLIF(context_payload -&gt;&gt; 'memberNo', '') IS NULL
+                        AND NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
+                        AND #{phone,jdbcType=VARCHAR} IS NOT NULL
+                        AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                        AND contact_phone = #{phone,jdbcType=VARCHAR}
                     )
                 )
             )
@@ -269,14 +265,19 @@
         )
     </sql>
 
-    <sql id="MiniProgramOrderCenterVisibilityPredicate">
+    <sql id="OrderCenterBaseVisibilityPredicate">
         AND NOT (
             order_status IN ('PENDING_PAYMENT', 'PAYING')
             AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
         )
-        AND NOT (
-            order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')
+    </sql>
+
+    <sql id="FreshPendingPaymentPredicate">
+        (
+            order_status IN ('PENDING_PAYMENT', 'PAYING')
             AND paid_at IS NULL
+            AND canceled_at IS NULL
+            AND COALESCE(fulfillment_status, '') NOT IN ('CANCELED', 'CANCELLED')
         )
     </sql>
 
@@ -284,7 +285,7 @@
         <if test="status != null and status != ''">
             <choose>
                 <when test="status == 'pendingPay'">
-                    AND order_status IN ('PENDING_PAYMENT', 'PAYING')
+                    AND <include refid="FreshPendingPaymentPredicate"/>
                 </when>
                 <when test="status == 'pendingReceive'">
                     AND order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
@@ -440,7 +441,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
     </select>
 
     <select id="countScopedUserOrders" resultType="long">
@@ -457,7 +458,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
     </select>
 
     <select id="countScopedUserOrdersByStatus" resultType="long">
@@ -474,7 +475,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
            <include refid="OrderListStatusPredicate"/>
     </select>
 
@@ -487,7 +488,7 @@
                 SELECT scene_type,
                        order_status,
                        CASE
-                           WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPay'
+                           WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 'pendingPay'
                            WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED') THEN 'aftersale'
                            WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
                            WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED') THEN 'pendingReceive'
@@ -505,14 +506,14 @@
                      AND created_at &lt; #{endExclusive}
                    </if>
                    AND deleted = FALSE
-                   <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+                   <include refid="OrderCenterBaseVisibilityPredicate"/>
                ) aggregate_rows
          GROUP BY scene_type, order_status, tab_key
          ORDER BY scene_type ASC, order_status ASC, tab_key ASC
     </select>
 
     <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
-        SELECT COALESCE(SUM(CASE WHEN order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 1 ELSE 0 END), 0) AS pending_pay_count,
+        SELECT COALESCE(SUM(CASE WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 1 ELSE 0 END), 0) AS pending_pay_count,
                COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
                COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
                COALESCE(SUM(CASE
@@ -524,7 +525,7 @@
           FROM park_order
          WHERE user_id = #{userId}
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
     </select>
 
     <select id="findLatestAftersaleStatus" resultMap="AuxiliaryStatusRowMap">
@@ -584,7 +585,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
         OFFSET #{offset}
@@ -604,7 +605,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
         OFFSET #{offset}
@@ -624,7 +625,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
            <include refid="OrderListStatusPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}

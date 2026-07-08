@@ -6,22 +6,28 @@
 
 生产只读核对发现，相关订单主状态已经是 `CANCELED`，`paid_at` 为空，且 `canceled_at` 有值。此类订单属于未支付取消单，不应继续出现在小程序订单中心列表和角标计数里。
 
+同时，APPID 切换后，同一会员历史订单可能保留旧 openId。订单中心会员范围查询必须继续按当前会员号/手机号合并查询历史会员订单，不能只依赖当前正式 APPID openId。
+
 ## 变更
 
-- order-service 订单中心列表查询新增公共可见性过滤：
+- order-service 订单中心会员范围查询调整：
+  - 非会员订单仍按当前登录 `userId/openId` 隔离。
+  - 会员订单按 `memberNo/memberPhone/contactPhone` 合并查询，兼容旧 APPID openId 的历史会员订单。
+- order-service 订单中心待支付判断调整：
   - 隐藏超 30 分钟仍停留在 `PENDING_PAYMENT/PAYING` 的待支付订单。
-  - 隐藏 `CANCELED/CANCELLED/CLOSED` 且 `paid_at IS NULL` 的未支付取消/关闭订单。
+  - `pendingPay` 仅统计/展示 `PENDING_PAYMENT/PAYING`、`paid_at IS NULL`、`canceled_at IS NULL` 且履约未取消的订单。
 - 过滤范围覆盖：
-  - 分页列表。
-  - 分页总数。
-  - 订单中心 `tabCounts/statusCounts/sceneCounts/tabs` 聚合。
-  - 旧版状态角标查询。
+  - `status=pendingPay` 分页列表和分页总数。
+  - 订单中心 `tabCounts/statusCounts/sceneCounts/tabs` 的待支付数字。
+  - 旧版状态角标查询的待支付数字。
 
 ## 前端影响
 
 - 路径、入参、响应字段不变。
 - 前端不需要新增参数或改字段消费逻辑。
-- 小程序订单中心不会再展示“已取消 + 未支付”的订单；这类订单也不再计入待支付/售后/全部 tab 数字。
+- 小程序 `status=pendingPay` 不再展示“已取消 + 未支付”的订单。
+- 小程序 `sceneType=ALL` 或售后/退款相关列表继续展示已取消、已退款、退款中的历史订单。
+- 同手机号/会员号下旧 APPID openId 产生的会员订单会继续合并到当前会员订单中心。
 - 已支付后关闭或进入退款售后的订单不受影响，仍按现有售后/订单状态展示。
 
 ## 发布验证
@@ -29,6 +35,8 @@
 - 待发布模块：`hellokitty-park-order-service`。
 - 发布后用小程序订单中心复验：
   - `GET /api/bff/orders/page?sceneType=ALL&status=pendingPay&page=1&pageSize=10`
-  - 返回列表不包含 `orderStatus=CANCELED/CANCELLED/CLOSED` 且 `paidAt=null` 的订单。
+  - 返回列表不包含已取消且未支付的订单。
+  - `GET /api/bff/orders/page?sceneType=ALL&page=1&pageSize=10`
+  - 仍可看到同手机号/会员号下的已取消、已退款、退款中订单。
 - 本地验证：
-  - `OrderLifecycleMapperXmlTest` 覆盖 mapper 可见性过滤片段。
+  - `OrderLifecycleMapperXmlTest` 覆盖 mapper 会员范围查询和待支付过滤片段。
