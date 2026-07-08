@@ -88,16 +88,18 @@ public class TicketRuntimeController {
     ) {
         log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} visitDate={} page={} size={}",
                 keyword, productType, categorySection, visitDate, page, size);
+        LocalDate targetDate = parseVisitDateOrToday(visitDate);
         PageResult<TicketProductView> result = ticketRuntimeService.products(
                 keyword,
                 MINI_PROGRAM_DISPLAY_STATUSES,
                 productType,
                 categorySection,
                 MINI_PROGRAM_CHANNEL,
+                targetDate,
                 page,
                 size
         );
-        PageResult<TicketProductView> filteredResult = filterProductsBySaleWindow(result, visitDate);
+        PageResult<TicketProductView> filteredResult = filterProductsBySaleWindow(result, targetDate);
         return ApiResponse.ok(new PageResult<>(
                 filteredResult.total(),
                 filteredResult.list(),
@@ -175,12 +177,11 @@ public class TicketRuntimeController {
 
     private PageResult<TicketProductView> filterProductsBySaleWindow(
             PageResult<TicketProductView> result,
-            String visitDate
+            LocalDate targetDate
     ) {
         if (result == null || result.list() == null || result.list().isEmpty()) {
             return result;
         }
-        LocalDate targetDate = parseVisitDateOrToday(visitDate);
         boolean currentDay = targetDate.isEqual(LocalDate.now(clock));
         List<TicketProductView> visibleProducts = result.list().stream()
                 .filter(this::currentlyInProductSalePeriod)
