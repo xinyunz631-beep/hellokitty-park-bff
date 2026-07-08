@@ -34,6 +34,16 @@ public interface OrderAdminMapper {
             @Param("businessTypes") List<String> businessTypes
     );
 
+    OrderListSummaryRow orderListSummary(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("orderStatus") String orderStatus,
+            @Param("channel") String channel,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("businessTypes") List<String> businessTypes
+    );
+
     OrderRow findOrderByIdentity(@Param("identity") String identity);
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
@@ -472,6 +482,15 @@ public interface OrderAdminMapper {
             OffsetDateTime updatedAt,
             OffsetDateTime paidAt,
             OffsetDateTime canceledAt
+    ) {
+    }
+
+    record OrderListSummaryRow(
+            long orderCount,
+            long paidAmountCent,
+            long refundingCount,
+            long riskCount,
+            long fulfilledCount
     ) {
     }
 

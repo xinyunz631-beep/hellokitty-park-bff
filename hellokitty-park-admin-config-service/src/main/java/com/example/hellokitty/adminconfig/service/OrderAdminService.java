@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
+import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
@@ -46,7 +47,7 @@ public class OrderAdminService {
     }
 
     @RateLimited(resource = "admin-config-order-list")
-    public PageResult<Map<String, Object>> orders(
+    public AdminOrderPageResult<Map<String, Object>> orders(
             AdminConsoleUser user,
             String keyword,
             String businessType,
@@ -71,7 +72,7 @@ public class OrderAdminService {
     }
 
     @RateLimited(resource = "admin-config-order-list")
-    public PageResult<Map<String, Object>> orders(
+    public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
             String orderStatus,

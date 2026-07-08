@@ -6,6 +6,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
@@ -135,6 +136,26 @@ class OrderAdminRepositoryTest {
         verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:31:00+08:00"));
+    }
+
+    @Test
+    void ordersShouldReturnSummaryForWholeFilteredResult() {
+        when(mapper.countOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
+        when(mapper.findOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+                .thenReturn(new OrderListSummaryRow(12L, 4800L, 2L, 5L, 3L));
+
+        var response = repository.orders("HKP", "ticket", "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
+
+        assertThat(response.total()).isEqualTo(12L);
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.pageSize()).isEqualTo(10);
+        assertThat(response.summary().orderCount()).isEqualTo(12L);
+        assertThat(response.summary().paidAmountCent()).isEqualTo(4800L);
+        assertThat(response.summary().refundingCount()).isEqualTo(2L);
+        assertThat(response.summary().riskCount()).isEqualTo(5L);
+        assertThat(response.summary().fulfilledCount()).isEqualTo(3L);
+        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test

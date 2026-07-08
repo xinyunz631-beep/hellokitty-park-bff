@@ -44,4 +44,17 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains(") member_profile ON TRUE");
         }
     }
+
+    @Test
+    void orderListShouldReturnWholeFilterSummaryOutsidePagination() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("<select id=\"orderListSummary\" resultMap=\"OrderListSummaryRowMap\">");
+            assertThat(xml).contains("summary_rows.payment_status IN ('paid', 'refunding', 'refunded')");
+            assertThat(xml).contains("summary_rows.frontend_order_status = 'refunding'");
+            assertThat(xml).contains("summary_rows.frontend_order_status = 'fulfilled'");
+        }
+    }
 }
