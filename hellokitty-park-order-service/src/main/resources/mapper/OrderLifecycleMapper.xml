@@ -269,6 +269,17 @@
         )
     </sql>
 
+    <sql id="MiniProgramOrderCenterVisibilityPredicate">
+        AND NOT (
+            order_status IN ('PENDING_PAYMENT', 'PAYING')
+            AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+        )
+        AND NOT (
+            order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')
+            AND paid_at IS NULL
+        )
+    </sql>
+
     <sql id="OrderListStatusPredicate">
         <if test="status != null and status != ''">
             <choose>
@@ -429,10 +440,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
     </select>
 
     <select id="countScopedUserOrders" resultType="long">
@@ -449,10 +457,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
     </select>
 
     <select id="countScopedUserOrdersByStatus" resultType="long">
@@ -469,10 +474,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
            <include refid="OrderListStatusPredicate"/>
     </select>
 
@@ -503,10 +505,7 @@
                      AND created_at &lt; #{endExclusive}
                    </if>
                    AND deleted = FALSE
-                   AND NOT (
-                       order_status IN ('PENDING_PAYMENT', 'PAYING')
-                       AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-                   )
+                   <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
                ) aggregate_rows
          GROUP BY scene_type, order_status, tab_key
          ORDER BY scene_type ASC, order_status ASC, tab_key ASC
@@ -525,10 +524,7 @@
           FROM park_order
          WHERE user_id = #{userId}
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
     </select>
 
     <select id="findLatestAftersaleStatus" resultMap="AuxiliaryStatusRowMap">
@@ -588,10 +584,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
         OFFSET #{offset}
@@ -611,10 +604,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
         OFFSET #{offset}
@@ -634,10 +624,7 @@
              AND created_at &lt; #{endExclusive}
            </if>
            AND deleted = FALSE
-           AND NOT (
-               order_status IN ('PENDING_PAYMENT', 'PAYING')
-               AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
-           )
+           <include refid="MiniProgramOrderCenterVisibilityPredicate"/>
            <include refid="OrderListStatusPredicate"/>
          ORDER BY created_at DESC, id DESC
         LIMIT #{limit}
