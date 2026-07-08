@@ -200,6 +200,11 @@
                         AND COALESCE(member_level, '') = ''
                     )
                 )
+                AND (
+                    #{phone,jdbcType=VARCHAR} IS NULL
+                    OR #{phone,jdbcType=VARCHAR} = ''
+                    OR contact_phone = #{phone,jdbcType=VARCHAR}
+                )
             )
             OR (
                 (
@@ -281,7 +286,12 @@
         )
         AND NOT (
             order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')
-            AND paid_at IS NULL
+            AND (
+                paid_at IS NULL
+                OR NULLIF(payment_channel, '') IS NULL
+                OR NULLIF(pay_no, '') IS NULL
+                OR pay_no LIKE 'BYPASS_%'
+            )
         )
     </sql>
 
@@ -307,7 +317,10 @@
                     AND <include refid="PendingMallReviewPredicate"/>
                 </when>
                 <when test="status == 'aftersale'">
-                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')
+                    AND (
+                        order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
+                        OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                    )
                 </when>
                 <otherwise>
                     AND order_status = #{status}
@@ -502,7 +515,10 @@
                        order_status,
                        CASE
                            WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 'pendingPay'
-                           WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED') THEN 'aftersale'
+                           WHEN (
+                               order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
+                               OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                           ) THEN 'aftersale'
                            WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
                            WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED') THEN 'pendingReceive'
                            ELSE 'all'

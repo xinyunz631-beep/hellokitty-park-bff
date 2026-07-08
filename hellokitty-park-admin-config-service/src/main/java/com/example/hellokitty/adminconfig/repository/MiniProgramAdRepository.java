@@ -355,9 +355,16 @@ public class MiniProgramAdRepository {
             String updatedBy
     ) {
         SlotRow slot = resolveSlot(slotId, pageCode, slotCode);
-        String resolvedAdNo = resolveAdNo(identity, requestAdNo, adCode, slot.pageCode(), slot.slotCode());
+        String requested = firstText(identity, requestAdNo, adCode);
+        AdRow existingAd = StringUtils.hasText(requested) ? miniProgramAdMapper.findAdRowByIdentity(requested.trim()) : null;
+        String resolvedAdNo = resolveAdNo(existingAd, requested, slot.pageCode(), slot.slotCode());
         String operator = normalizeOperator(updatedBy);
         OffsetDateTime now = OffsetDateTime.now();
+        String resolvedBackgroundImage = resolveAdImage(slot, existingAd, "backgroundImage", firstText(backgroundImage, imageUrl), existingAd == null ? null : existingAd.backgroundImage());
+        String resolvedMaterialImage = resolveAdImage(slot, existingAd, "materialImage", firstText(materialImage, mobileImageUrl), existingAd == null ? null : existingAd.materialImage());
+        String resolvedIconImage = resolveAdImage(slot, existingAd, "iconImage", firstText(iconImage, imageUrl), existingAd == null ? null : existingAd.iconImage());
+        String resolvedImageUrl = trimToNull(firstText(resolvedMaterialImage, resolvedIconImage, resolvedBackgroundImage, imageUrl));
+        String resolvedMobileImageUrl = trimToNull(firstText(mobileImageUrl, resolvedMaterialImage, resolvedImageUrl));
         miniProgramAdMapper.upsertAd(
                 resolvedAdNo,
                 slot.pageCode(),
@@ -366,8 +373,11 @@ public class MiniProgramAdRepository {
                 trimToNull(subtitle),
                 trimToNull(firstText(content, badgeText)),
                 MiniProgramRichTextAdapter.adapt(firstText(richText, richTextHtml)),
-                trimToNull(firstText(imageUrl, backgroundImage, iconImage)),
-                trimToNull(firstText(mobileImageUrl, materialImage)),
+                resolvedImageUrl,
+                resolvedMobileImageUrl,
+                resolvedBackgroundImage,
+                resolvedMaterialImage,
+                resolvedIconImage,
                 normalizeJumpType(jumpType),
                 trimToNull(resolveJumpTarget(jumpType, jumpTarget, jumpPath, jumpUrl, jumpCustomValue)),
                 trimToNull(firstText(jumpMiniProgramAppId, jumpAppId)),
@@ -508,9 +518,9 @@ public class MiniProgramAdRepository {
                 row.richText(),
                 row.imageUrl(),
                 row.mobileImageUrl(),
-                row.imageUrl(),
-                row.mobileImageUrl(),
-                row.imageUrl(),
+                row.backgroundImage(),
+                row.materialImage(),
+                row.iconImage(),
                 row.jumpType(),
                 row.jumpTarget(),
                 jumpPath,
@@ -542,6 +552,18 @@ public class MiniProgramAdRepository {
             log.warn("解析小程序广告字段配置失败 message={}", exception.getMessage());
             return DEFAULT_FIELD_CONFIG;
         }
+    }
+
+    private boolean isAdFieldEnabled(SlotRow slot, String field) {
+        List<String> enabledFields = parseFieldConfig(slot.fieldConfig()).enabledFields();
+        return enabledFields == null || enabledFields.isEmpty() || enabledFields.contains(field);
+    }
+
+    private String resolveAdImage(SlotRow slot, AdRow existingAd, String field, String submittedValue, String existingValue) {
+        if (isAdFieldEnabled(slot, field)) {
+            return trimToNull(submittedValue);
+        }
+        return existingAd == null ? null : trimToNull(existingValue);
     }
 
     private String serializeFieldConfig(MiniProgramAdFieldConfigView value) {
@@ -581,11 +603,9 @@ public class MiniProgramAdRepository {
         return ad;
     }
 
-    private String resolveAdNo(String identity, String requestAdNo, String adCode, String pageCode, String slotCode) {
-        String requested = firstText(identity, requestAdNo, adCode);
+    private String resolveAdNo(AdRow existingAd, String requested, String pageCode, String slotCode) {
         if (StringUtils.hasText(requested)) {
-            AdRow existing = miniProgramAdMapper.findAdRowByIdentity(requested.trim());
-            return existing == null ? requested.trim() : existing.adNo();
+            return existingAd == null ? requested.trim() : existingAd.adNo();
         }
         return generateAdNo(pageCode, slotCode);
     }

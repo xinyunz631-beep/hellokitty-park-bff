@@ -654,6 +654,7 @@ X-Body-Sha256
 - 广告必须满足当前时间在 `effectiveAt <= now <= expiredAt` 范围内；时间为空时视为不限制对应边界。
 - `jumpType` 支持 `currentMiniProgram`、`otherMiniProgram`、`h5`、`custom`。
 - 时间字段返回 `YYYY-MM-DD HH:mm:ss`。
+- 广告图片字段语义：`backgroundImage/materialImage/iconImage` 为独立运营图片字段；旧数据缺独立列时后端分别兼容回退 `imageUrl/mobileImageUrl/imageUrl`。详情页头图应优先读取 `backgroundImage`，列表和入口卡片可按资源位规则读取 `materialImage/iconImage`。
 
 小程序首页资源位读取补充：
 
