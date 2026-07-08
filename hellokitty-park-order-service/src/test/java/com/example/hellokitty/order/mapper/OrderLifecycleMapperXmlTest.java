@@ -36,9 +36,10 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("AS pending_receive_count");
             assertThat(xml).contains("AS pending_review_count");
             assertThat(xml).contains("AS aftersale_count");
-            assertThat(xml).contains("<sql id=\"MiniProgramOrderCenterVisibilityPredicate\">");
-            assertThat(xml).contains("order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')");
-            assertThat(xml).contains("AND paid_at IS NULL");
+            assertThat(xml).contains("<sql id=\"OrderCenterBaseVisibilityPredicate\">");
+            assertThat(xml).contains("<sql id=\"FreshPendingPaymentPredicate\">");
+            assertThat(xml).contains("AND canceled_at IS NULL");
+            assertThat(xml).contains("COALESCE(fulfillment_status, '') NOT IN ('CANCELED', 'CANCELLED')");
             assertThat(xml).contains("<select id=\"aggregateScopedOrderCounts\" resultMap=\"OrderAggregateCountRowMap\">");
             assertThat(xml).contains("<sql id=\"OrderListStatusPredicate\">");
             assertThat(xml).contains("<sql id=\"PendingMallReviewPredicate\">");
