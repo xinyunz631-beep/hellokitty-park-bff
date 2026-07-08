@@ -1,6 +1,8 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
+import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
+import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
@@ -10,6 +12,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardSumma
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.DashboardTrendRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
@@ -144,7 +147,7 @@ public class OrderAdminRepository {
         this.objectMapper = objectMapper;
     }
 
-    public PageResult<Map<String, Object>> orders(
+    public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
             String orderStatus,
@@ -157,7 +160,7 @@ public class OrderAdminRepository {
         return orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size, null);
     }
 
-    public PageResult<Map<String, Object>> orders(
+    public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
             String orderStatus,
@@ -197,7 +200,16 @@ public class OrderAdminRepository {
                 .stream()
                 .map(this::toOrder)
                 .toList();
-        return new PageResult<>(total, list);
+        OrderListSummaryRow summaryRow = orderAdminMapper.orderListSummary(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedOrderStatus,
+                normalizedChannel,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                normalizedBusinessTypes
+        );
+        return new AdminOrderPageResult<>(total, list, window.page(), window.page(), window.size(), toOrderListSummary(summaryRow, total));
     }
 
     public Map<String, Object> order(String identity) {
@@ -1699,6 +1711,19 @@ public class OrderAdminRepository {
         return view;
     }
 
+    private AdminOrderListSummary toOrderListSummary(OrderListSummaryRow row, long total) {
+        if (row == null) {
+            return new AdminOrderListSummary(total, 0, 0, 0, 0);
+        }
+        return new AdminOrderListSummary(
+                row.orderCount(),
+                row.paidAmountCent(),
+                row.refundingCount(),
+                row.riskCount(),
+                row.fulfilledCount()
+        );
+    }
+
     private Map<String, Object> toOrderItem(OrderRow order, OrderItemRow row) {
         Map<String, Object> attributes = payload(row.attributes());
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
@@ -2967,10 +2992,10 @@ public class OrderAdminRepository {
     private PageWindow pageWindow(int page, int size) {
         int normalizedPage = Math.max(page, 1);
         int normalizedSize = Math.max(1, Math.min(size, 200));
-        return new PageWindow(normalizedSize, (normalizedPage - 1) * normalizedSize);
+        return new PageWindow(normalizedPage, normalizedSize, normalizedSize, (normalizedPage - 1) * normalizedSize);
     }
 
-    private record PageWindow(int limit, int offset) {
+    private record PageWindow(int page, int size, int limit, int offset) {
     }
 
     private record TimeWindow(OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime endExclusive) {

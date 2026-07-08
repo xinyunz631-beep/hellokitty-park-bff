@@ -3,10 +3,11 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
+import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
+import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
-import com.example.hellokitty.common.api.PageResult;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -43,9 +44,9 @@ class OrderAdminServiceTest {
                 eq(1),
                 eq(20),
                 eq(List.of("mall"))
-        )).thenReturn(new PageResult<>(0, List.of(), 1, 20));
+        )).thenReturn(emptyOrderPageResult());
 
-        PageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
@@ -76,9 +77,9 @@ class OrderAdminServiceTest {
                 eq(1),
                 eq(20),
                 eq(List.of())
-        )).thenReturn(new PageResult<>(0, List.of(), 1, 20));
+        )).thenReturn(emptyOrderPageResult());
 
-        PageResult<Map<String, Object>> response = service.orders(user, null, "mall", null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, "mall", null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
@@ -107,9 +108,9 @@ class OrderAdminServiceTest {
                 eq(1),
                 eq(20),
                 isNull()
-        )).thenReturn(new PageResult<>(0, List.of(), 1, 20));
+        )).thenReturn(emptyOrderPageResult());
 
-        PageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
@@ -134,6 +135,10 @@ class OrderAdminServiceTest {
                 Instant.parse("2026-07-07T12:00:00Z"),
                 superAdmin
         );
+    }
+
+    private AdminOrderPageResult<Map<String, Object>> emptyOrderPageResult() {
+        return new AdminOrderPageResult<>(0, List.of(), 1, 1, 20, new AdminOrderListSummary(0, 0, 0, 0, 0));
     }
 
     private AdminAccessSessionView session(String accountNo, String roleCode) {
