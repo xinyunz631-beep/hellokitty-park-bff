@@ -76,7 +76,7 @@ class OrderLifecycleMapperXmlTest {
     }
 
     @Test
-    void scopedOrderVisibilityShouldFallbackToContactPhoneForPhoneBoundMembers() throws IOException {
+    void scopedOrderVisibilityShouldKeepSameOpenIdNonMemberOrdersWhenMemberLogsIn() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
             assertThat(stream).isNotNull();
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
@@ -84,7 +84,8 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("AND contact_phone = #{phone,jdbcType=VARCHAR}");
             assertThat(xml).contains("NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL");
             assertThat(xml).contains("OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}");
-            assertThat(xml).contains("AND (\n                    #{phone,jdbcType=VARCHAR} IS NULL\n                    OR #{phone,jdbcType=VARCHAR} = ''\n                    OR contact_phone = #{phone,jdbcType=VARCHAR}\n                )");
+            assertThat(xml).contains("user_id = #{userId}\n                AND #{includeNonMemberOrders} = TRUE");
+            assertThat(xml).doesNotContain("AND (\n                    #{phone,jdbcType=VARCHAR} IS NULL\n                    OR #{phone,jdbcType=VARCHAR} = ''\n                    OR contact_phone = #{phone,jdbcType=VARCHAR}\n                )");
             assertThat(xml).doesNotContain("OR NULLIF(contact_phone, '') IS NULL");
         }
     }

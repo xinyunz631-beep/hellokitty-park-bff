@@ -200,11 +200,6 @@
                         AND COALESCE(member_level, '') = ''
                     )
                 )
-                AND (
-                    #{phone,jdbcType=VARCHAR} IS NULL
-                    OR #{phone,jdbcType=VARCHAR} = ''
-                    OR contact_phone = #{phone,jdbcType=VARCHAR}
-                )
             )
             OR (
                 (
