@@ -255,6 +255,24 @@
         <if test="channel != null">
            AND jsonb_exists(p.channels, #{channel})
         </if>
+        <if test="visitDate != null">
+           AND (p.visit_start_at IS NULL OR #{visitDate} &gt;= p.visit_start_at)
+           AND (p.visit_end_at IS NULL OR #{visitDate} &lt;= p.visit_end_at)
+           AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), #{visitDate}::text)
+           AND EXISTS (
+               SELECT 1
+                 FROM admin_ticket_inventory_day i
+                WHERE i.deleted = FALSE
+                  AND i.product_code = p.product_code
+                  AND i.inventory_date = #{visitDate}
+                  AND i.publish_status = 'published'
+                  AND i.sale_status = 'onSale'
+                  AND COALESCE(i.total_stock, 0)
+                      - COALESCE(i.sold_stock, 0)
+                      - COALESCE(i.locked_stock, 0)
+                      - COALESCE(i.safety_stock, 0) &gt; 0
+           )
+        </if>
     </sql>
 
     <select id="countProducts" resultType="long">

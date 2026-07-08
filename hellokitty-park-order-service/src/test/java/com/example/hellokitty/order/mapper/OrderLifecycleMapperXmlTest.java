@@ -67,4 +67,16 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("<select id=\"findLatestReviewStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
         }
     }
+
+    @Test
+    void scopedOrderVisibilityShouldFallbackToContactPhoneForPhoneBoundMembers() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("AND contact_phone = #{phone,jdbcType=VARCHAR}");
+            assertThat(xml).contains("NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL");
+            assertThat(xml).contains("OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}");
+        }
+    }
 }

@@ -129,7 +129,7 @@ public class TicketRuntimeRepository {
             int page,
             int size
     ) {
-        return findProducts(keyword, publishStatus, productType, null, channel, page, size);
+        return findProducts(keyword, publishStatus, productType, null, channel, null, page, size);
     }
 
     public PageResult<TicketProductView> findProducts(
@@ -138,6 +138,19 @@ public class TicketRuntimeRepository {
             String productType,
             String categorySection,
             String channel,
+            int page,
+            int size
+    ) {
+        return findProducts(keyword, publishStatus, productType, categorySection, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProducts(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String categorySection,
+            String channel,
+            LocalDate visitDate,
             int page,
             int size
     ) {
@@ -152,7 +165,8 @@ public class TicketRuntimeRepository {
                 null,
                 normalizedProductType,
                 normalizedCategorySection,
-                normalizedChannel
+                normalizedChannel,
+                visitDate
         );
         List<TicketProductView> list = ticketAdminMapper.findProductRows(
                         trimToNull(keyword),
@@ -161,6 +175,7 @@ public class TicketRuntimeRepository {
                         normalizedProductType,
                         normalizedCategorySection,
                         normalizedChannel,
+                        visitDate,
                         window.limit(),
                         window.offset()
                 )
@@ -178,7 +193,7 @@ public class TicketRuntimeRepository {
             int page,
             int size
     ) {
-        return findProductsByPublishStatuses(keyword, publishStatuses, productType, null, channel, page, size);
+        return findProductsByPublishStatuses(keyword, publishStatuses, productType, null, channel, null, page, size);
     }
 
     public PageResult<TicketProductView> findProductsByPublishStatuses(
@@ -187,6 +202,19 @@ public class TicketRuntimeRepository {
             String productType,
             String categorySection,
             String channel,
+            int page,
+            int size
+    ) {
+        return findProductsByPublishStatuses(keyword, publishStatuses, productType, categorySection, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            LocalDate visitDate,
             int page,
             int size
     ) {
@@ -201,7 +229,8 @@ public class TicketRuntimeRepository {
                 normalizedPublishStatuses,
                 normalizedProductType,
                 normalizedCategorySection,
-                normalizedChannel
+                normalizedChannel,
+                visitDate
         );
         List<TicketProductView> list = ticketAdminMapper.findProductRows(
                         trimToNull(keyword),
@@ -210,6 +239,7 @@ public class TicketRuntimeRepository {
                         normalizedProductType,
                         normalizedCategorySection,
                         normalizedChannel,
+                        visitDate,
                         window.limit(),
                         window.offset()
                 )
@@ -370,6 +400,7 @@ public class TicketRuntimeRepository {
     public PageResult<TicketProductAuditView> audits(String keyword, String auditStatus, int page, int size) {
         List<TicketProductAuditView> filtered = ticketAdminMapper.findProductRows(
                         trimToNull(keyword),
+                        null,
                         null,
                         null,
                         null,
@@ -1763,7 +1794,7 @@ public class TicketRuntimeRepository {
         if (direct != null) {
             return direct;
         }
-        List<TicketProductRow> rows = ticketAdminMapper.findProductRows(null, null, null, null, null, null, 1000, 0);
+        List<TicketProductRow> rows = ticketAdminMapper.findProductRows(null, null, null, null, null, null, null, 1000, 0);
         for (TicketProductRow row : rows) {
             List<TicketProductView.AuditRecord> audits = readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of());
             if (audits.stream().anyMatch(audit -> normalizedAuditId.equals(audit.id()))) {

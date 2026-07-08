@@ -228,6 +228,15 @@
             OR (
                 #{phone,jdbcType=VARCHAR} IS NOT NULL
                 AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                AND contact_phone = #{phone,jdbcType=VARCHAR}
+                AND (
+                    NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
+                    OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}
+                )
+            )
+            OR (
+                #{phone,jdbcType=VARCHAR} IS NOT NULL
+                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
                 AND app_id = 'LEGACY_IMPORT'
                 AND context_payload -&gt;&gt; 'legacyImported' = 'true'
                 AND contact_phone = #{phone,jdbcType=VARCHAR}

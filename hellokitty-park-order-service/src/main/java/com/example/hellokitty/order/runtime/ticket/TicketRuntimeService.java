@@ -19,6 +19,7 @@ import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -87,6 +88,29 @@ public class TicketRuntimeService {
                 productType,
                 categorySection,
                 channel,
+                page,
+                size
+        );
+    }
+
+    @RateLimited(resource = "order-runtime-ticket-product-list-by-statuses")
+    public PageResult<TicketProductView> products(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            LocalDate visitDate,
+            int page,
+            int size
+    ) {
+        return ticketRuntimeRepository.findProductsByPublishStatuses(
+                keyword,
+                publishStatuses,
+                productType,
+                categorySection,
+                channel,
+                visitDate,
                 page,
                 size
         );

@@ -19,7 +19,8 @@ public interface TicketRuntimeMapper {
             @Param("publishStatuses") List<String> publishStatuses,
             @Param("productType") String productType,
             @Param("categorySection") String categorySection,
-            @Param("channel") String channel
+            @Param("channel") String channel,
+            @Param("visitDate") LocalDate visitDate
     );
 
     List<TicketProductRow> findProductRows(
@@ -29,6 +30,7 @@ public interface TicketRuntimeMapper {
             @Param("productType") String productType,
             @Param("categorySection") String categorySection,
             @Param("channel") String channel,
+            @Param("visitDate") LocalDate visitDate,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
