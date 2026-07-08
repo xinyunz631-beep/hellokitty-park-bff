@@ -141,6 +141,16 @@
                   AND i.sale_status = 'onSale'
                   AND jsonb_exists(p.channels, 'miniProgram')
                   AND i.inventory_date = #{visitDate}
+                  AND (
+                      (
+                          (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                          AND #{visitDate} = CURRENT_DATE
+                      )
+                      OR (
+                          NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                          AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'night'))
+                      )
+                  )
                   AND p.product_code = #{productCode}
                   AND (#{skuId} IS NULL OR #{skuId} = '' OR i.sku_id = #{skuId})
                 ORDER BY i.price ASC, i.sku_id ASC

@@ -29,4 +29,18 @@ class TicketRuntimeMapperXmlTest {
             assertThat(xml).contains("NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb),");
         }
     }
+
+    @Test
+    void miniProgramProductListShouldOnlyShowSameDayProductsForCurrentDate() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/TicketRuntimeMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("p.product_type = 'sameDay'");
+            assertThat(xml).contains("COALESCE(p.badge_text, '') = '当日票'");
+            assertThat(xml).contains("#{visitDate} = CURRENT_DATE");
+            assertThat(xml).contains("#{visitDate} &lt;&gt; CURRENT_DATE");
+            assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'night')");
+        }
+    }
 }

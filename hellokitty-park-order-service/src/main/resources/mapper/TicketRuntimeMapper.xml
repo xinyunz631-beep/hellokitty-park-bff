@@ -259,6 +259,16 @@
            AND (p.visit_start_at IS NULL OR #{visitDate} &gt;= p.visit_start_at)
            AND (p.visit_end_at IS NULL OR #{visitDate} &lt;= p.visit_end_at)
            AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), #{visitDate}::text)
+           AND (
+               (
+                   (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                   AND #{visitDate} = CURRENT_DATE
+               )
+               OR (
+                   NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                   AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'night'))
+               )
+           )
            AND EXISTS (
                SELECT 1
                  FROM admin_ticket_inventory_day i
