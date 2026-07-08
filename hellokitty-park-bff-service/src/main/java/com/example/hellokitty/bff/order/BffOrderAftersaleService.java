@@ -65,10 +65,7 @@ public class BffOrderAftersaleService {
             "REFUNDING",
             "PART_REFUNDED",
             "REFUNDED",
-            "AFTER_SALE",
-            "CANCELED",
-            "CANCELLED",
-            "CLOSED"
+            "AFTER_SALE"
     );
 
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");

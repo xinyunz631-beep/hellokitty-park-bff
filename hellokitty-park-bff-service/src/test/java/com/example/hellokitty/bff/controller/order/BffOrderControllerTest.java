@@ -528,7 +528,7 @@ class BffOrderControllerTest {
         stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
                 5,
                 Map.of("PENDING_PAYMENT", 1L, "FULFILLING", 1L, "COMPLETED", 1L, "REFUNDING", 1L, "CANCELED", 1L),
-                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 2L),
+                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 1L),
                 Map.of("ALL", 5L, "TICKET", 1L, "MALL", 2L, "HOTEL", 2L)
         ));
 
@@ -538,7 +538,7 @@ class BffOrderControllerTest {
         assertThat(response.data().total()).isEqualTo(5);
         assertThat(response.data().sceneCounts()).containsEntry("ALL", 5L).containsEntry("TICKET", 1L).containsEntry("MALL", 2L).containsEntry("HOTEL", 2L);
         assertThat(response.data().statusCounts()).containsEntry("PENDING_PAYMENT", 1L).containsEntry("FULFILLING", 1L).containsEntry("COMPLETED", 1L).containsEntry("REFUNDING", 1L).containsEntry("CANCELED", 1L);
-        assertThat(response.data().tabCounts()).containsEntry("pendingPay", 1L).containsEntry("pendingReceive", 1L).containsEntry("pendingReview", 1L).containsEntry("aftersale", 2L);
+        assertThat(response.data().tabCounts()).containsEntry("pendingPay", 1L).containsEntry("pendingReceive", 1L).containsEntry("pendingReview", 1L).containsEntry("aftersale", 1L);
         assertThat(response.data().tabs()).extracting(BffOrderController.BffOrderTabCount::key)
                 .containsExactly("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
     }
@@ -567,14 +567,14 @@ class BffOrderControllerTest {
         OrderAggregateCountsView aggregate = new OrderAggregateCountsView(
                 5,
                 Map.of("PENDING_PAYMENT", 1L, "FULFILLING", 1L, "COMPLETED", 1L, "REFUNDING", 1L, "CANCELED", 1L),
-                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 2L),
+                Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 1L),
                 Map.of("ALL", 5L, "TICKET", 1L, "MALL", 2L, "HOTEL", 2L),
                 List.of(
                         new OrderTabCountView("all", "全部", 5),
                         new OrderTabCountView("pendingPay", "待付款", 1),
                         new OrderTabCountView("pendingReceive", "待使用", 1),
                         new OrderTabCountView("pendingReview", "待评价", 1),
-                        new OrderTabCountView("aftersale", "退款/售后", 2)
+                        new OrderTabCountView("aftersale", "退款/售后", 1)
                 )
         );
         when(orderClient.aggregateCountsForScope(
@@ -596,7 +596,7 @@ class BffOrderControllerTest {
 
         assertThat(response.success()).isTrue();
         assertThat(response.data().total()).isEqualTo(5);
-        assertThat(response.data().tabCounts()).containsEntry("aftersale", 2L);
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L);
         assertThat(response.data().sceneCounts()).containsEntry("MALL", 2L);
         verify(orderClient, never()).listForScope(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt());
     }
@@ -632,14 +632,14 @@ class BffOrderControllerTest {
         OrderAggregateCountsView aggregate = new OrderAggregateCountsView(
                 3,
                 Map.of("REFUNDED", 1L, "CANCELED", 1L, "FULFILLING", 1L),
-                Map.of("all", 3L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 2L),
+                Map.of("all", 3L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 1L),
                 Map.of("ALL", 3L, "TICKET", 1L, "MALL", 1L, "HOTEL", 1L),
                 List.of(
                         new OrderTabCountView("all", "全部", 3),
                         new OrderTabCountView("pendingPay", "待付款", 0),
                         new OrderTabCountView("pendingReceive", "待使用", 1),
                         new OrderTabCountView("pendingReview", "待评价", 0),
-                        new OrderTabCountView("aftersale", "退款/售后", 2)
+                        new OrderTabCountView("aftersale", "退款/售后", 1)
                 )
         );
         when(orderClient.listForScope(
@@ -653,7 +653,7 @@ class BffOrderControllerTest {
                 "2026-07-07 18:00",
                 1,
                 10
-        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(2, List.of(refundedOrder), 1, 10)));
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(refundedOrder), 1, 10)));
         when(orderClient.aggregateCountsForScope(
                 "external-user-1",
                 "",
@@ -677,10 +677,10 @@ class BffOrderControllerTest {
         );
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data().total()).isEqualTo(2);
+        assertThat(response.data().total()).isEqualTo(1);
         assertThat(response.data().list()).extracting(BffOrderView::orderNo)
                 .containsExactly("TKT20260707173500HKP001");
-        assertThat(response.data().tabCounts()).containsEntry("aftersale", 2L);
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L);
         verify(orderClient).aggregateCountsForScope(
                 "external-user-1",
                 "",
@@ -815,7 +815,7 @@ class BffOrderControllerTest {
         stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
                 2,
                 Map.of("FULFILLING", 1L, "CANCELED", 1L),
-                Map.of("all", 2L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 1L),
+                Map.of("all", 2L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 0L),
                 Map.of("ALL", 2L, "TICKET", 0L, "MALL", 1L, "HOTEL", 1L)
         ));
 
@@ -835,11 +835,11 @@ class BffOrderControllerTest {
         assertThat(response.data().list()).extracting(BffOrderView::orderNo)
                 .containsExactly("MAL20260620150000ABCDEF01");
         assertThat(response.data().tabCounts()).containsEntry("pendingReceive", 1L);
-        assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L);
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 0L);
     }
 
     @Test
-    void pageShouldReturnCanceledAndRefundedOrdersForAftersaleTab() {
+    void pageShouldReturnOnlyRefundedOrdersForAftersaleTab() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
         PayClient payClient = mock(PayClient.class);
@@ -888,11 +888,11 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-06-20T15:09:00+08:00")
         );
 
-        stubNonMemberOrderPage(orderClient, "ALL", "aftersale", 3, List.of(refundedOrder, canceledOrder, closedOrder));
+        stubNonMemberOrderPage(orderClient, "ALL", "aftersale", 1, List.of(refundedOrder));
         stubNonMemberAggregate(orderClient, "ALL", aggregateCounts(
                 4,
                 Map.of("REFUNDED", 1L, "CANCELED", 1L, "CLOSED", 1L, "FULFILLING", 1L),
-                Map.of("all", 4L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 3L),
+                Map.of("all", 4L, "pendingPay", 0L, "pendingReceive", 1L, "pendingReview", 0L, "aftersale", 1L),
                 Map.of("ALL", 4L, "TICKET", 1L, "MALL", 2L, "HOTEL", 1L)
         ));
 
@@ -909,14 +909,10 @@ class BffOrderControllerTest {
         );
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data().total()).isEqualTo(3);
+        assertThat(response.data().total()).isEqualTo(1);
         assertThat(response.data().list()).extracting(BffOrderView::orderNo)
-                .containsExactly(
-                        "TKT20260620150000ABCDEF01",
-                        "HTL20260620150000ABCDEF01",
-                        "MAL20260620150000ABCDEF01"
-                );
-        assertThat(response.data().tabCounts()).containsEntry("aftersale", 3L).containsEntry("pendingReceive", 1L);
+                .containsExactly("TKT20260620150000ABCDEF01");
+        assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L).containsEntry("pendingReceive", 1L);
     }
 
     @Test
