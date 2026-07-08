@@ -270,6 +270,10 @@
             order_status IN ('PENDING_PAYMENT', 'PAYING')
             AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
         )
+        AND NOT (
+            order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')
+            AND paid_at IS NULL
+        )
     </sql>
 
     <sql id="FreshPendingPaymentPredicate">
