@@ -40,6 +40,9 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("<sql id=\"FreshPendingPaymentPredicate\">");
             assertThat(xml).contains("order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')");
             assertThat(xml).contains("AND paid_at IS NULL");
+            assertThat(xml).contains("NULLIF(payment_channel, '') IS NULL");
+            assertThat(xml).contains("NULLIF(pay_no, '') IS NULL");
+            assertThat(xml).contains("pay_no LIKE 'BYPASS_%'");
             assertThat(xml).contains("AND canceled_at IS NULL");
             assertThat(xml).contains("COALESCE(fulfillment_status, '') NOT IN ('CANCELED', 'CANCELLED')");
             assertThat(xml).contains("<select id=\"aggregateScopedOrderCounts\" resultMap=\"OrderAggregateCountRowMap\">");
@@ -51,6 +54,10 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
             assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
+            assertThat(xml).doesNotContain("status == 'aftersale'\">\n                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')");
+            assertThat(xml).contains("status == 'aftersale'\">\n                    AND (");
+            assertThat(xml).contains("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')");
+            assertThat(xml).contains("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')");
         }
     }
 
@@ -77,6 +84,8 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("AND contact_phone = #{phone,jdbcType=VARCHAR}");
             assertThat(xml).contains("NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL");
             assertThat(xml).contains("OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}");
+            assertThat(xml).contains("AND (\n                    #{phone,jdbcType=VARCHAR} IS NULL\n                    OR #{phone,jdbcType=VARCHAR} = ''\n                    OR contact_phone = #{phone,jdbcType=VARCHAR}\n                )");
+            assertThat(xml).doesNotContain("OR NULLIF(contact_phone, '') IS NULL");
         }
     }
 }

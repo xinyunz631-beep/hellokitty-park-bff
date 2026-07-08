@@ -56,6 +56,9 @@
             <arg column="rich_text" javaType="java.lang.String"/>
             <arg column="image_url" javaType="java.lang.String"/>
             <arg column="mobile_image_url" javaType="java.lang.String"/>
+            <arg column="background_image" javaType="java.lang.String"/>
+            <arg column="material_image" javaType="java.lang.String"/>
+            <arg column="icon_image" javaType="java.lang.String"/>
             <arg column="jump_type" javaType="java.lang.String"/>
             <arg column="jump_target" javaType="java.lang.String"/>
             <arg column="jump_mini_program_app_id" javaType="java.lang.String"/>
@@ -118,6 +121,9 @@
         rich_text,
         image_url,
         mobile_image_url,
+        COALESCE(background_image, image_url) AS background_image,
+        COALESCE(material_image, mobile_image_url) AS material_image,
+        COALESCE(icon_image, image_url) AS icon_image,
         jump_type,
         jump_target,
         jump_mini_program_app_id,
@@ -147,6 +153,9 @@
         NULL::text AS rich_text,
         image_url,
         mobile_image_url,
+        COALESCE(background_image, image_url) AS background_image,
+        COALESCE(material_image, mobile_image_url) AS material_image,
+        COALESCE(icon_image, image_url) AS icon_image,
         jump_type,
         jump_target,
         jump_mini_program_app_id,
@@ -537,6 +546,9 @@
                a.rich_text,
                a.image_url,
                a.mobile_image_url,
+               COALESCE(a.background_image, a.image_url) AS background_image,
+               COALESCE(a.material_image, a.mobile_image_url) AS material_image,
+               COALESCE(a.icon_image, a.image_url) AS icon_image,
                a.jump_type,
                a.jump_target,
                a.jump_mini_program_app_id,
@@ -579,6 +591,9 @@
                a.rich_text,
                a.image_url,
                a.mobile_image_url,
+               COALESCE(a.background_image, a.image_url) AS background_image,
+               COALESCE(a.material_image, a.mobile_image_url) AS material_image,
+               COALESCE(a.icon_image, a.image_url) AS icon_image,
                a.jump_type,
                a.jump_target,
                a.jump_mini_program_app_id,
@@ -689,6 +704,9 @@
                a.rich_text,
                a.image_url,
                a.mobile_image_url,
+               COALESCE(a.background_image, a.image_url) AS background_image,
+               COALESCE(a.material_image, a.mobile_image_url) AS material_image,
+               COALESCE(a.icon_image, a.image_url) AS icon_image,
                a.jump_type,
                a.jump_target,
                a.jump_mini_program_app_id,
@@ -726,6 +744,9 @@
             rich_text,
             image_url,
             mobile_image_url,
+            background_image,
+            material_image,
+            icon_image,
             jump_type,
             jump_target,
             jump_mini_program_app_id,
@@ -750,6 +771,9 @@
             #{richText},
             #{imageUrl},
             #{mobileImageUrl},
+            #{backgroundImage},
+            #{materialImage},
+            #{iconImage},
             #{jumpType},
             #{jumpTarget},
             #{jumpMiniProgramAppId},
@@ -774,6 +798,9 @@
             rich_text = EXCLUDED.rich_text,
             image_url = EXCLUDED.image_url,
             mobile_image_url = EXCLUDED.mobile_image_url,
+            background_image = EXCLUDED.background_image,
+            material_image = EXCLUDED.material_image,
+            icon_image = EXCLUDED.icon_image,
             jump_type = EXCLUDED.jump_type,
             jump_target = EXCLUDED.jump_target,
             jump_mini_program_app_id = EXCLUDED.jump_mini_program_app_id,

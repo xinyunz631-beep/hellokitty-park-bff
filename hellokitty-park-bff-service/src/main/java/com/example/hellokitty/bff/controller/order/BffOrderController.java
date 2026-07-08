@@ -103,10 +103,7 @@ public class BffOrderController {
             "REFUNDING",
             "PART_REFUNDED",
             "REFUNDED",
-            "AFTER_SALE",
-            "CANCELED",
-            "CANCELLED",
-            "CLOSED"
+            "AFTER_SALE"
     );
 
     private static final Set<String> PENDING_RECEIVE_STATUSES = Set.of(

@@ -81,6 +81,9 @@ class MiniProgramAdRepositoryTest {
                 richTextCaptor.capture(),
                 isNull(),
                 isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
                 eq("currentMiniProgram"),
                 isNull(),
                 isNull(),
@@ -101,6 +104,21 @@ class MiniProgramAdRepositoryTest {
                 .contains("table-layout: fixed")
                 .contains("width: 100%")
                 .contains("height: auto");
+    }
+
+    @Test
+    void adViewShouldExposeDedicatedImageFields() {
+        when(mapper.findAdRowByIdentity("AD001")).thenReturn(adRowWithImages(
+                "https://cdn.example.com/detail-head.jpg",
+                "https://cdn.example.com/card.jpg",
+                "https://cdn.example.com/icon.jpg"
+        ));
+
+        var ad = repository.findAd("AD001").orElseThrow();
+
+        assertThat(ad.backgroundImage()).isEqualTo("https://cdn.example.com/detail-head.jpg");
+        assertThat(ad.materialImage()).isEqualTo("https://cdn.example.com/card.jpg");
+        assertThat(ad.iconImage()).isEqualTo("https://cdn.example.com/icon.jpg");
     }
 
     private MiniProgramAdMapper.PageRow pageRow() {
@@ -158,6 +176,44 @@ class MiniProgramAdRepositoryTest {
                 richText,
                 null,
                 null,
+                null,
+                null,
+                null,
+                "currentMiniProgram",
+                null,
+                null,
+                1,
+                "ENABLED",
+                null,
+                null,
+                null,
+                "tester",
+                "tester",
+                now,
+                now
+        );
+    }
+
+    private MiniProgramAdMapper.AdRow adRowWithImages(String backgroundImage, String materialImage, String iconImage) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-29T10:00:00+08:00");
+        return new MiniProgramAdMapper.AdRow(
+                "AD_ROW_001",
+                "AD001",
+                "index",
+                "PAGE001",
+                "首页",
+                "index_play_life",
+                "SLOT001",
+                "吃喝玩乐",
+                "餐饮详情",
+                null,
+                null,
+                "<p>detail</p>",
+                "https://cdn.example.com/legacy-image.jpg",
+                "https://cdn.example.com/legacy-mobile.jpg",
+                backgroundImage,
+                materialImage,
+                iconImage,
                 "currentMiniProgram",
                 null,
                 null,

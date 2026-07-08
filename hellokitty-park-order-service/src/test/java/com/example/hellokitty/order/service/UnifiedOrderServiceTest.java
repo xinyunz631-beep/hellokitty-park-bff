@@ -717,7 +717,7 @@ class UnifiedOrderServiceTest {
                 new OrderLifecycleMapper.OrderAggregateCountRow("TICKET", "PENDING_PAYMENT", "pendingPay", 1),
                 new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "FULFILLING", "pendingReceive", 1),
                 new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "COMPLETED", "pendingReview", 1),
-                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "CANCELED", "aftersale", 1),
+                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "CANCELED", "all", 1),
                 new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "REFUNDED", "aftersale", 1)
         ));
 
@@ -743,7 +743,7 @@ class UnifiedOrderServiceTest {
                 .containsEntry("pendingPay", 1L)
                 .containsEntry("pendingReceive", 1L)
                 .containsEntry("pendingReview", 1L)
-                .containsEntry("aftersale", 2L);
+                .containsEntry("aftersale", 1L);
         assertThat(result.sceneCounts())
                 .containsEntry("ALL", 5L)
                 .containsEntry("TICKET", 1L)
@@ -756,7 +756,7 @@ class UnifiedOrderServiceTest {
                         tuple("pendingPay", "待付款", 1L),
                         tuple("pendingReceive", "待使用", 1L),
                         tuple("pendingReview", "待评价", 1L),
-                        tuple("aftersale", "退款/售后", 2L)
+                        tuple("aftersale", "退款/售后", 1L)
                 );
         verify(lifecycleMapper, never()).findScopedUserOrderNos(any(), any(), any(), any(Boolean.class), any(), any(), any(), anyInt(), anyInt());
         verify(lifecycleMapper, never()).findOrderByOrderNo(any());
