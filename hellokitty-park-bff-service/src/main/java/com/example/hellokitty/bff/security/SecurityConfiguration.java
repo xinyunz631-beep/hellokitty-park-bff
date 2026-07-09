@@ -42,10 +42,10 @@ public class SecurityConfiguration {
                                 responseWriter.write(response, HttpStatus.UNAUTHORIZED, "AUTH_TOKEN_MISSING", "缺少登录令牌"))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 responseWriter.write(response, HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "没有接口访问权限")))
-                .addFilterBefore(verifierJwtAuthenticationFilter, JwtAuthenticationFilter.class)
+                .addFilterBefore(internalApiBlockFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(verifierJwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(internalApiBlockFilter, VerifierJwtAuthenticationFilter.class)
-                .addFilterAfter(apiSignatureFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(apiSignatureFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
