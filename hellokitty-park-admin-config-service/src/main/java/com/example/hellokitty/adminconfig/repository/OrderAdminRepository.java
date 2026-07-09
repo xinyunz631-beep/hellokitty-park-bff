@@ -853,7 +853,7 @@ public class OrderAdminRepository {
         OrderRow order = resolveOrder(identity);
         List<Map<String, Object>> snapshots = orderAdminMapper.findOrderCouponSnapshots(order.orderNo())
                 .stream()
-                .map(this::toCouponSnapshot)
+                .map(row -> toCouponSnapshot(row, order.refundStatus()))
                 .toList();
         if (snapshots.isEmpty()) {
             snapshots = selectedCouponNos(order).stream()
@@ -1409,10 +1409,14 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> toTimelineEvent(TimelineEventRow row) {
+        String eventName = row.eventName();
+        if ("fulfillment".equalsIgnoreCase(row.eventType()) && StringUtils.hasText(eventName)) {
+            eventName = AdminDisplayLabels.fulfillmentType(eventName);
+        }
         return timelineEvent(
                 row.eventId(),
                 row.eventType(),
-                row.eventName(),
+                eventName,
                 row.eventStatus(),
                 row.occurredAt(),
                 row.operatorType(),
@@ -1450,11 +1454,11 @@ public class OrderAdminRepository {
         return view;
     }
 
-    private Map<String, Object> toCouponSnapshot(CouponSnapshotRow row) {
+    private Map<String, Object> toCouponSnapshot(CouponSnapshotRow row, String orderRefundStatus) {
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
         String couponStatusCode = row.couponStatus();
         String couponStatusDisplay = AdminDisplayLabels.couponStatus(couponStatusCode);
-        String refundReturnStatusCode = firstText(row.refundReturnStatus(), "none");
+        String refundReturnStatusCode = resolveCouponRefundReturnStatusCode(row, orderRefundStatus);
         String refundReturnStatusDisplay = AdminDisplayLabels.refundReturnStatus(refundReturnStatusCode);
         view.put("couponNo", row.couponNo());
         view.put("templateNo", row.templateNo());
@@ -1480,6 +1484,27 @@ public class OrderAdminRepository {
             view.put("sourceDisplay", row.sourceName());
         }
         return view;
+    }
+
+    private String resolveCouponRefundReturnStatusCode(CouponSnapshotRow row, String orderRefundStatus) {
+        String code = firstText(row.refundReturnStatus(), "none");
+        if (isOrderRefundProcessing(orderRefundStatus)) {
+            return code;
+        }
+        String couponStatus = firstText(row.couponStatus(), "").trim().toUpperCase(Locale.ROOT);
+        if (("LOCKED".equals(couponStatus) || "USED".equals(couponStatus))
+                && !"none".equalsIgnoreCase(code)) {
+            return "none";
+        }
+        return code;
+    }
+
+    private boolean isOrderRefundProcessing(String orderRefundStatus) {
+        String normalized = firstText(orderRefundStatus, "NONE").trim().toUpperCase(Locale.ROOT);
+        return "REFUNDED".equals(normalized)
+                || "REFUNDING".equals(normalized)
+                || "PARTIAL_REFUNDED".equals(normalized)
+                || "PARTIALREFUNDED".equals(normalized);
     }
 
     private Map<String, Object> toPaymentEvent(PaymentEventRow row) {

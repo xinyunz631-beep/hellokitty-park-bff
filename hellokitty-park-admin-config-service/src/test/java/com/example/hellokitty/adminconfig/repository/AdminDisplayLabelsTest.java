@@ -18,8 +18,10 @@ class AdminDisplayLabelsTest {
 
         assertThat(AdminDisplayLabels.refundReturnStatus("none")).isEqualTo("未返还");
         assertThat(AdminDisplayLabels.refundReturnStatus("pending")).isEqualTo("待返还");
+        assertThat(AdminDisplayLabels.refundReturnStatus("pendingReview")).isEqualTo("待人工审核");
         assertThat(AdminDisplayLabels.refundReturnStatus("returned")).isEqualTo("已返还");
         assertThat(AdminDisplayLabels.refundReturnStatus("voided")).isEqualTo("已作废");
+        assertThat(AdminDisplayLabels.fulfillmentType("MALL_DELIVERY")).isEqualTo("商城配送");
     }
 
     @Test

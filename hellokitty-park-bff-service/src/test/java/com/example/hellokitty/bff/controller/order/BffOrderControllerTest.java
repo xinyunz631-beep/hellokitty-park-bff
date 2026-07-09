@@ -703,7 +703,7 @@ class BffOrderControllerTest {
     }
 
     @Test
-    void pendingReviewShouldExcludeMallOrderWhenEveryItemAlreadyReviewed() {
+    void pendingReviewShouldExcludeMallOrderWhenAnyItemAlreadyReviewed() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
         PayClient payClient = mock(PayClient.class);
@@ -746,10 +746,9 @@ class BffOrderControllerTest {
                 eq(1),
                 eq(500)
         )).thenReturn(ApiResponse.ok(new PageResult<>(
-                2,
+                1,
                 List.of(
-                        reviewLookup("MAL2026070122593867685222H", "H5MALL_PRODUCT_9080050355"),
-                        reviewLookup("MAL2026070122593867685222H", "H5MALL_PRODUCT_9080050350")
+                        reviewLookup("MAL2026070122593867685222H", "H5MALL_PRODUCT_9080050355")
                 ),
                 1,
                 500

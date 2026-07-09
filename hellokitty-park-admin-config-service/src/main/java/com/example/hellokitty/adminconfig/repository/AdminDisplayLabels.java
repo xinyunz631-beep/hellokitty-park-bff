@@ -39,6 +39,7 @@ final class AdminDisplayLabels {
             case "changeType" -> changeType(value);
             case "orderStatus", "frontendOrderStatus" -> orderStatus(value);
             case "fulfillmentStatus" -> fulfillmentStatus(value);
+            case "fulfillmentType" -> fulfillmentType(value);
             case "refundStatus" -> refundStatus(value);
             case "riskStatus" -> riskStatus(value);
             case "reconciliationStatus" -> reconciliationStatus(value);
@@ -106,6 +107,7 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "none", "notreturned", "unreturned" -> "未返还";
             case "pending", "returning" -> "待返还";
+            case "pendingreview" -> "待人工审核";
             case "returned", "refundreturned" -> "已返还";
             case "voided", "void" -> "已作废";
             default -> fallback(value);
@@ -512,7 +514,24 @@ final class AdminDisplayLabels {
             case "unlock" -> "解锁";
             case "payment", "paid" -> "支付";
             case "refund" -> "退款";
+            case "fulfillment" -> "履约";
+            case "malldelivery" -> "商城配送";
+            case "ticketvoucher" -> "票务凭证";
+            case "annualcardasset" -> "年卡资产";
+            case "localfastpassvoucher" -> "快速通凭证";
             case "manualadjust", "manualadjustment" -> "人工调整";
+            default -> fallback(value);
+        };
+    }
+
+    static String fulfillmentType(String value) {
+        return switch (key(value)) {
+            case "malldelivery" -> "商城配送";
+            case "ticketvoucher" -> "票务凭证";
+            case "annualcardasset" -> "年卡资产";
+            case "localfastpassvoucher" -> "快速通凭证";
+            case "mallpickup" -> "商城自提";
+            case "hotelexchange" -> "酒店兑换";
             default -> fallback(value);
         };
     }
