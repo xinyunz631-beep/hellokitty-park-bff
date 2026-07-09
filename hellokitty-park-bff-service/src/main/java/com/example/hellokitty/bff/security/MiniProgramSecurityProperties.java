@@ -194,19 +194,9 @@ public class MiniProgramSecurityProperties {
      */
     public static class MiniProgram {
 
-        private boolean mockEnabled = false;
-
         private Wechat wechat = new Wechat();
 
         private Alipay alipay = new Alipay();
-
-        public boolean isMockEnabled() {
-            return mockEnabled;
-        }
-
-        public void setMockEnabled(boolean mockEnabled) {
-            this.mockEnabled = mockEnabled;
-        }
 
         public Wechat getWechat() {
             return wechat;

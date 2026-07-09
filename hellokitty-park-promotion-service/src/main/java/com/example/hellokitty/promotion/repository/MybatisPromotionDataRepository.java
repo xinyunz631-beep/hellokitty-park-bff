@@ -16,7 +16,6 @@ import com.example.hellokitty.promotion.repository.model.PromotionCouponRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionHolidayRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
@@ -31,7 +30,6 @@ import java.util.Optional;
  * 基于 MyBatis XML SQL 的促销数据仓库。
  */
 @Repository
-@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "false", matchIfMissing = true)
 public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
     private static final String VALIDITY_TYPE_AFTER_CLAIM = "AFTER_CLAIM";
