@@ -1,0 +1,13 @@
+package rules
+
+import com.example.hellokitty.promotion.service.PromotionEvaluationContext
+import com.example.hellokitty.promotion.service.PromotionRuleEvaluator
+
+global PromotionRuleEvaluator evaluator
+
+rule "Evaluate Promotion Activities"
+when
+    $context : PromotionEvaluationContext()
+then
+    evaluator.evaluateAll($context);
+end

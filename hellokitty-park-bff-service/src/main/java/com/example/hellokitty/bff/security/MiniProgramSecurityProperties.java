@@ -20,10 +20,7 @@ public class MiniProgramSecurityProperties {
     private List<String> publicPaths = new ArrayList<>(List.of(
             "/api/bff/auth/mini-program/login",
             "/api/bff/auth/refresh",
-            "/api/bff/verifier/coupon-verifications",
-            "/api/bff/verifier/coupon-verifications/**",
-            "/api/bff/verifier/ticket-verifications",
-            "/api/bff/verifier/ticket-verifications/**",
+            "/api/bff/verifier/auth/login",
             "/api/bff/verifier/app/config",
             "/api/bff/content/mini-program/park-guide",
             "/api/bff/content/mini-program/ads",
@@ -146,7 +143,9 @@ public class MiniProgramSecurityProperties {
         private List<String> excludedPaths = new ArrayList<>(List.of(
                 "/api/bff/files/images",
                 "/api/bff/orders/*/confirm-receive",
-                "/api/bff/tickets/products/calendar-batch"
+                "/api/bff/tickets/products/calendar-batch",
+                "/api/bff/verifier/coupon-verifications/**",
+                "/api/bff/verifier/ticket-verifications/**"
         ));
 
         public boolean isEnabled() {

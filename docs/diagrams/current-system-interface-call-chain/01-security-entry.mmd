@@ -5,7 +5,7 @@ sequenceDiagram
     participant JWT as JwtAuthenticationFilter
     participant SIG as ApiSignatureFilter
     participant Redis as Redis
-    participant Biz as 下游业务服务
+    participant Biz as 下游业务服务<br/>127.0.0.1
 
     MP->>BFF: 请求 /api/bff/**
     alt publicPaths
@@ -22,7 +22,7 @@ sequenceDiagram
             Redis-->>SIG: 签名密钥/nonce 结果
             SIG->>SIG: 校验 X-Timestamp/X-Nonce/X-Body-Sha256/X-Signature
         end
-        SIG->>Biz: 进入 BFF controller
+        SIG->>Biz: Feign 调用 127.0.0.1 内部服务
         Biz-->>BFF: 业务响应
         BFF-->>MP: ApiResponse
     end

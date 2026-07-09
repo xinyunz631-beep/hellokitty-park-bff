@@ -1,0 +1,2 @@
+com.example.hellokitty.common.security.ProductionSecretValidatorAutoConfiguration
+com.example.hellokitty.common.feign.HellokittyFeignAutoConfiguration

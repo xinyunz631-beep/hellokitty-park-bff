@@ -16,6 +16,8 @@ public class OrderRabbitConfiguration {
 
     public static final String PAYMENT_PAID_QUEUE = "hellokitty.order.payment-paid.queue";
 
+    public static final String ZHIYOUBAO_STATUS_CALLBACK_QUEUE = "hellokitty.order.zhiyoubao-status.queue";
+
     @Bean
     public TopicExchange orderPaymentExchange(
             @Value("${hellokitty.order.mq.exchange:hellokitty.order.exchange}") String exchange
@@ -35,5 +37,19 @@ public class OrderRabbitConfiguration {
             @Value("${hellokitty.order.mq.payment-paid-routing-key:order.payment.paid}") String routingKey
     ) {
         return BindingBuilder.bind(orderPaymentPaidQueue).to(orderPaymentExchange).with(routingKey);
+    }
+
+    @Bean
+    public Queue zhiyoubaoStatusCallbackQueue() {
+        return new Queue(ZHIYOUBAO_STATUS_CALLBACK_QUEUE, true);
+    }
+
+    @Bean
+    public Binding zhiyoubaoStatusCallbackBinding(
+            Queue zhiyoubaoStatusCallbackQueue,
+            TopicExchange orderPaymentExchange,
+            @Value("${hellokitty.order.mq.zhiyoubao-status-callback-routing-key:order.zhiyoubao.status.callback}") String routingKey
+    ) {
+        return BindingBuilder.bind(zhiyoubaoStatusCallbackQueue).to(orderPaymentExchange).with(routingKey);
     }
 }

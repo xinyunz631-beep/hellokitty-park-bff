@@ -53,6 +53,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
+        if (VerifierSecurityPaths.PROTECTED_PATHS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
+            return true;
+        }
         return properties.getPublicPaths().stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
     }
 

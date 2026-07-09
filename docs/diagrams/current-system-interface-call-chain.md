@@ -91,7 +91,6 @@ sequenceDiagram
 
 覆盖接口：
 - `GET /api/bff/modules`
-- `GET /api/bff/admin-config/defaults`
 - `GET /api/bff/purchase/menus`、`GET /api/bff/purchase/menus/{menuNo}`、`GET /api/bff/purchase/resources`
 - `GET /api/bff/cms/resources`、`GET /api/bff/cms/resources/{slotCode}`
 - `GET /api/bff/crm/entries/mall|coupons|exchanges|hotels|services`、`GET /api/bff/crm/entries/items/{itemNo}`
@@ -300,6 +299,9 @@ sequenceDiagram
     participant Channel as 微信/支付宝
     participant MQ as RabbitMQ
     participant Order as order-service
+    participant Promo as promotion-service
+    participant Third as thirdparty-service
+    participant ZYB as 智游宝网关
 
     MP->>BFF: POST /api/bff/pay/prepay
     BFF->>Pay: POST /api/pay/prepay
@@ -334,7 +336,15 @@ sequenceDiagram
     Pay->>DB: update record PAID
     Pay->>DB: insert operation_log CALLBACK SUCCESS/FAILED/IGNORED
     Pay->>MQ: afterCommit publish order.payment.paid
-    MQ--xOrder: 当前仓库未发现 order-service 支付成功消费者
+    MQ->>Order: OrderPaymentListener 消费 order.payment.paid
+    Order->>Promo: POST http://127.0.0.1:8082/api/promotion/confirm
+    opt 票务订单
+        Order->>Third: POST http://127.0.0.1:8089/api/thirdparty/order/zhiyoubao/orders/send-code
+        Third->>ZYB: XML 发码
+        ZYB-->>Third: 出票结果
+        Third-->>Order: 票码/履约结果
+    end
+    Order->>Order: 更新订单履约状态
 ```
 
 ## 8. 订单三方对接链路
@@ -343,6 +353,7 @@ sequenceDiagram
 - `GET /api/order/thirdparty/status`
 - 深大：`POST /api/order/thirdparty/shenda/orders/try-calc|confirm`、`POST /api/order/thirdparty/shenda/returns/try-calc|confirm`
 - 智游宝：`POST /api/order/thirdparty/zhiyoubao/orders/send-code`、`GET /api/order/thirdparty/zhiyoubao/orders/{orderCode}/check-status|code-image|{orderCode}`、`POST /api/order/thirdparty/zhiyoubao/orders/{orderCode}/cancel`、`POST /api/order/thirdparty/zhiyoubao/tickets/return|batch-return`、`GET /api/order/thirdparty/zhiyoubao/tickets/retreat-status/{retreatBatchNo}`、`GET /api/order/thirdparty/zhiyoubao/sub-orders/{subOrderCode}/check-records`、`POST /api/order/thirdparty/zhiyoubao/spot-orders/{orderCode}/cancel`
+- 智游宝回调：`GET|POST /api/thirdparty/zhiyoubao/callback/order-status` → MQ `order.zhiyoubao.status.callback` → `hellokitty.order.zhiyoubao-status.queue`
 
 ```mermaid
 sequenceDiagram
@@ -350,24 +361,32 @@ sequenceDiagram
     participant Caller as 内部调用方/控制台
     participant Order as order-service OrderThirdPartyController
     participant Third as thirdparty-service
+    participant MQ as RabbitMQ
     participant Log as thirdparty_api_call_log
     participant Shenda as 深大移动平台
     participant ZYB as 智游宝网关
 
     Caller->>Order: /api/order/thirdparty/**
-    Order->>Third: /api/thirdparty/order/**
+    Order->>Third: http://127.0.0.1:8089/api/thirdparty/order/**
     alt 深大订单/退货
         Third->>Shenda: login/token 缓存必要时刷新
         Third->>Shenda: tryCalc/confirm/return form POST
         Shenda-->>Third: JSON
         Third->>Log: 保存脱敏请求/响应/耗时
-    else 智游宝票务
+    else 智游宝主动调用
         Third->>ZYB: XML + sign POST
         ZYB-->>Third: XML
         Third->>Log: 保存脱敏请求/响应/耗时
     end
     Third-->>Order: 三方结果
     Order-->>Caller: ApiResponse
+
+    Note over ZYB,Order: 智游宝订单状态回调改走 MQ，不再 Feign 回环
+    ZYB->>Third: GET/POST /api/thirdparty/zhiyoubao/callback/order-status
+    Third->>Third: 验签并标准化回调字段
+    Third->>MQ: publish hellokitty.order.exchange / order.zhiyoubao.status.callback
+    MQ->>Order: ZhiyoubaoOrderStatusCallbackListener
+    Order->>Order: handleZhiyoubaoOrderStatusCallback()
 ```
 
 ## 9. 后台配置与发布链路

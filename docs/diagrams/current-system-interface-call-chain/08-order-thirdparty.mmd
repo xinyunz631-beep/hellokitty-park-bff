@@ -3,21 +3,29 @@ sequenceDiagram
     participant Caller as 内部调用方/控制台
     participant Order as order-service OrderThirdPartyController
     participant Third as thirdparty-service
+    participant MQ as RabbitMQ
     participant Log as thirdparty_api_call_log
     participant Shenda as 深大移动平台
     participant ZYB as 智游宝网关
 
     Caller->>Order: /api/order/thirdparty/**
-    Order->>Third: /api/thirdparty/order/**
+    Order->>Third: http://127.0.0.1:8089/api/thirdparty/order/**
     alt 深大订单/退货
         Third->>Shenda: login/token 缓存必要时刷新
         Third->>Shenda: tryCalc/confirm/return form POST
         Shenda-->>Third: JSON
         Third->>Log: 保存脱敏请求/响应/耗时
-    else 智游宝票务
+    else 智游宝主动调用
         Third->>ZYB: XML + sign POST
         ZYB-->>Third: XML
         Third->>Log: 保存脱敏请求/响应/耗时
     end
     Third-->>Order: 三方结果
     Order-->>Caller: ApiResponse
+
+    Note over ZYB,Order: 智游宝订单状态回调改走 MQ，不再 Feign 回环
+    ZYB->>Third: GET/POST /api/thirdparty/zhiyoubao/callback/order-status
+    Third->>Third: 验签并标准化回调字段
+    Third->>MQ: publish hellokitty.order.exchange / order.zhiyoubao.status.callback
+    MQ->>Order: ZhiyoubaoOrderStatusCallbackListener
+    Order->>Order: handleZhiyoubaoOrderStatusCallback()

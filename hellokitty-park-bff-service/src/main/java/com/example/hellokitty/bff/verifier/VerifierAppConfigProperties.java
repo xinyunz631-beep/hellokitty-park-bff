@@ -7,15 +7,15 @@ public class VerifierAppConfigProperties {
 
     private String apiBaseUrl = "https://ty.hellokittypark.cn/";
 
-    private int latestVersionCode = 4;
+    private int latestVersionCode = 10;
 
-    private String latestVersionName = "0.3.6";
+    private String latestVersionName = "0.3.7";
 
-    private String apkUrl = "https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.6-release-signed.apk";
+    private String apkUrl = "https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.7-release-signed.apk";
 
     private boolean forceUpdate = false;
 
-    private String releaseNotes = "进入核销页默认打开扫码器，保留手工输入能力。";
+    private String releaseNotes = "核销员账号登录后核销，操作员记录为账号@设备号。";
 
     public String getApiBaseUrl() {
         return apiBaseUrl;

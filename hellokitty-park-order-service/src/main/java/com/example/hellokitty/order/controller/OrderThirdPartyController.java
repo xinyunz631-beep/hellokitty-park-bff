@@ -99,7 +99,10 @@ public class OrderThirdPartyController {
 
     /**
      * 接收外交部标准化后的智游宝订单状态回调，更新本地票务履约和订单状态。
+     *
+     * @deprecated 智游宝回调已改为 thirdparty-service 验签后通过 MQ 投递，保留 HTTP 端点仅供兼容旧链路。
      */
+    @Deprecated
     @PostMapping("/zhiyoubao/callback/order-status")
     @Operation(summary = "智游宝订单状态回调", description = "接收三方服务标准化后的智游宝订单状态回调，幂等更新本地票务履约状态。")
     public ApiResponse<OrderOperationResponse> handleZhiyoubaoOrderStatusCallback(

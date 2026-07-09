@@ -2,13 +2,13 @@ sequenceDiagram
     autonumber
     participant MP as 小程序/前端
     participant BFF as bff-service
-    participant Order as order-service
-    participant Promo as promotion-service
-    participant Member as member-service
-    participant Pay as pay-service
-    participant Menu as menu-service
-    participant Admin as admin-config-service
-    participant Job as xxl-job-service
+    participant Order as order-service<br/>127.0.0.1:8081
+    participant Promo as promotion-service<br/>127.0.0.1:8082
+    participant Member as member-service<br/>127.0.0.1:8083
+    participant Pay as pay-service<br/>127.0.0.1:8084
+    participant Menu as menu-service<br/>127.0.0.1:8085
+    participant Admin as admin-config-service<br/>127.0.0.1:8086
+    participant Job as xxl-job-service<br/>127.0.0.1:8087
     participant Redis as Redis
     participant DB as PostgreSQL
 
@@ -24,7 +24,7 @@ sequenceDiagram
     end
     BFF-->>MP: services[]
 
-    MP->>BFF: GET purchase/cms/crm-entry/admin defaults
+    MP->>BFF: GET purchase/cms/crm-entry
     alt 购票菜单
         BFF->>Menu: GET /api/menu/purchase/list 或 /{menuNo}
         Menu->>Redis: 读菜单缓存
@@ -32,7 +32,7 @@ sequenceDiagram
             Menu->>DB: 查 purchase menu
             Menu->>Redis: 写缓存
         end
-    else CMS/CRM 入口/默认配置
+    else CMS/CRM 入口
         BFF->>Admin: GET /api/admin-config/**
         Admin->>Redis: 读配置缓存
         alt 未命中

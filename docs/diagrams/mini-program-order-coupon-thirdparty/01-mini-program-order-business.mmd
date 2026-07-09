@@ -2,21 +2,22 @@ sequenceDiagram
     autonumber
     participant MP as "小程序"
     participant BFF as "bff-service"
-    participant Promo as "promotion-service"
-    participant Order as "order-service"
+    participant Promo as "promotion-service<br/>127.0.0.1:8082"
+    participant Order as "order-service<br/>127.0.0.1:8081"
     participant OrderDB as "PostgreSQL park_order"
     participant OrderRedis as "Redis 订单缓存"
-    participant Pay as "pay-service"
+    participant Pay as "pay-service<br/>127.0.0.1:8084"
     participant PayDB as "PostgreSQL pay_payment"
     participant Channel as "微信/支付宝支付"
     participant MQ as "RabbitMQ"
-    participant Missing as "当前缺口"
+    participant Third as "thirdparty-service<br/>127.0.0.1:8089"
+    participant ZYB as "智游宝 XML 网关"
 
     Note over MP,BFF: 除登录/刷新外，小程序 BFF 业务接口需要 Bearer Token；POST 还需要签名 Header。
     MP->>BFF: POST /api/bff/orders/submit
     BFF->>BFF: 解析 JWT 用户，生成 orderNo，归一化 scene/channel/paymentChannel
     BFF->>Promo: POST /api/promotion/quote
-    Promo->>Promo: 校验节假日，查询活动和可用券，规则计算和最优组合
+    Promo->>Promo: 校验节假日，查询活动和可用券，Drools 规则计算和最优组合
     Promo-->>BFF: quoteSnapshotNo，金额，优惠明细
     BFF->>Promo: POST /api/promotion/lock(quoteSnapshotNo, orderNo)
     Promo->>Promo: QUOTED -> LOCKED，生成 promotionSnapshotNo
@@ -49,8 +50,15 @@ sequenceDiagram
         Pay->>Pay: 解析回调，验签，校验渠道和金额
         Pay->>PayDB: 幂等更新 payment_record=PAID，写 callback log
         Pay->>MQ: afterCommit publish order.payment.paid
-        MQ-->>Missing: 当前仓库未发现 order-service RabbitListener 消费
-        Note over MQ,Missing: 当前未看到自动更新订单已支付、调用 promotion.confirm、发起三方履约发码的实现。
+        MQ->>Order: OrderPaymentListener 消费支付成功消息
+        Order->>Promo: POST /api/promotion/confirm
+        opt 票务订单
+            Order->>Third: POST /api/thirdparty/order/zhiyoubao/orders/send-code
+            Third->>ZYB: XML 发码/出票
+            ZYB-->>Third: 票码/出票结果
+            Third-->>Order: 保存本地票务履约
+        end
+        Order->>OrderDB: 更新订单已支付/履约状态
     end
 
     opt 小程序主动查询支付状态
@@ -63,6 +71,7 @@ sequenceDiagram
             opt 渠道返回 PAID
                 Pay->>PayDB: 幂等更新 PAID
                 Pay->>MQ: afterCommit publish order.payment.paid
+                MQ->>Order: OrderPaymentListener -> 促销确认 + 票务自动发码
             end
         end
         Pay-->>BFF: PaymentStatusResponse

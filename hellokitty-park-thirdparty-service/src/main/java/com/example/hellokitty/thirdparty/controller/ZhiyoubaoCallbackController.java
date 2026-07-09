@@ -1,11 +1,9 @@
 package com.example.hellokitty.thirdparty.controller;
 
-import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
-import com.example.hellokitty.common.order.OrderOperationResponse;
-import com.example.hellokitty.thirdparty.client.order.OrderZhiyoubaoCallbackClient;
+import com.example.hellokitty.common.order.ZhiyoubaoOrderStatusCallbackMessage;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
-import com.example.hellokitty.thirdparty.dto.order.ZhiyoubaoOrderStatusCallbackRequest;
+import com.example.hellokitty.thirdparty.mq.ZhiyoubaoOrderStatusCallbackPublisher;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,18 +51,18 @@ public class ZhiyoubaoCallbackController {
 
     private final ZhiyoubaoGatewayClient zhiyoubaoGatewayClient;
 
-    private final OrderZhiyoubaoCallbackClient orderCallbackClient;
+    private final ZhiyoubaoOrderStatusCallbackPublisher callbackPublisher;
 
     private final ThirdPartyApiCallLogRepository callLogRepository;
 
     private final ObjectMapper objectMapper;
 
     public ZhiyoubaoCallbackController(ZhiyoubaoGatewayClient zhiyoubaoGatewayClient,
-                                       OrderZhiyoubaoCallbackClient orderCallbackClient,
+                                       ZhiyoubaoOrderStatusCallbackPublisher callbackPublisher,
                                        ThirdPartyApiCallLogRepository callLogRepository,
                                        ObjectMapper objectMapper) {
         this.zhiyoubaoGatewayClient = zhiyoubaoGatewayClient;
-        this.orderCallbackClient = orderCallbackClient;
+        this.callbackPublisher = callbackPublisher;
         this.callLogRepository = callLogRepository;
         this.objectMapper = objectMapper;
     }
@@ -134,7 +132,7 @@ public class ZhiyoubaoCallbackController {
             if (!verified) {
                 throw new BizException("ZHIYOUBAO_CALLBACK_SIGN_INVALID", "智游宝订单状态回调验签失败");
             }
-            ZhiyoubaoOrderStatusCallbackRequest callbackRequest = new ZhiyoubaoOrderStatusCallbackRequest(
+            callbackPublisher.publish(new ZhiyoubaoOrderStatusCallbackMessage(
                     orderCode,
                     subOrderCode,
                     ticketCode,
@@ -145,14 +143,7 @@ public class ZhiyoubaoCallbackController {
                     usedNum,
                     totalNum,
                     callbackFields
-            );
-            ApiResponse<OrderOperationResponse> response = orderCallbackClient.orderStatus(callbackRequest);
-            if (response == null || !response.success()) {
-                throw new BizException(
-                        "ZHIYOUBAO_CALLBACK_FORWARD_FAILED",
-                        response == null ? "智游宝订单状态回调转发订单服务失败" : response.message()
-                );
-            }
+            ));
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
             saveCallbackLogSafely(new ThirdPartyApiCallLogRecord(
                     "ZHIYOUBAO",
@@ -161,7 +152,7 @@ public class ZhiyoubaoCallbackController {
                     request.getMethod(),
                     businessOrderNo,
                     requestPayload,
-                    Map.of("forwarded", true, "status", requiredStatus),
+                    Map.of("published", true, "status", requiredStatus),
                     null,
                     "SUCCESS",
                     requiredStatus,

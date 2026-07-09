@@ -7,9 +7,12 @@ sequenceDiagram
     participant Channel as 微信/支付宝
     participant MQ as RabbitMQ
     participant Order as order-service
+    participant Promo as promotion-service
+    participant Third as thirdparty-service
+    participant ZYB as 智游宝网关
 
     MP->>BFF: POST /api/bff/pay/prepay
-    BFF->>Pay: POST /api/pay/prepay
+    BFF->>Pay: POST http://127.0.0.1:8084/api/pay/prepay
     Pay->>DB: insert pay_payment_record
     Pay->>Channel: prepay(record)
     Channel-->>Pay: paymentParams
@@ -19,7 +22,7 @@ sequenceDiagram
     BFF-->>MP: 拉起支付参数
 
     MP->>BFF: GET /api/bff/pay/payments/{payNo}
-    BFF->>Pay: GET /api/pay/payments/{payNo}
+    BFF->>Pay: GET http://127.0.0.1:8084/api/pay/payments/{payNo}
     Pay->>DB: 查支付流水
     alt 本地已 PAID
         Pay->>DB: insert operation_log QUERY IGNORED
@@ -41,4 +44,12 @@ sequenceDiagram
     Pay->>DB: update record PAID
     Pay->>DB: insert operation_log CALLBACK SUCCESS/FAILED/IGNORED
     Pay->>MQ: afterCommit publish order.payment.paid
-    MQ--xOrder: 当前仓库未发现 order-service 支付成功消费者
+    MQ->>Order: OrderPaymentListener 消费 order.payment.paid
+    Order->>Promo: POST http://127.0.0.1:8082/api/promotion/confirm
+    opt 票务订单
+        Order->>Third: POST http://127.0.0.1:8089/api/thirdparty/order/zhiyoubao/orders/send-code
+        Third->>ZYB: XML 发码
+        ZYB-->>Third: 出票结果
+        Third-->>Order: 票码/履约结果
+    end
+    Order->>Order: 更新订单履约状态
