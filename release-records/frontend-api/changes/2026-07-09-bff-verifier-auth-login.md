@@ -63,3 +63,15 @@ APK 仍提交 `deviceNo`，无需传 `operatorName`。
 - `VerifierJwtAuthenticationFilterTest`：Token 校验与路径豁免
 - `JwtAuthenticationFilterTest`：公开路径与 verifier 路径分工
 - APK `testDebugUnitTest`：AuthInterceptor 与 SessionStorage
+
+## 发布记录（2026-07-09 PROD）
+
+| 项 | 结果 |
+| --- | --- |
+| 后端模块 | `bff`、`order`、`pay`、`promotion`、`thirdparty` 双机 RUNNING |
+| APK | `hkp-verifier-v0.3.7-release-signed.apk` 已上传 NG |
+| `GET /api/bff/verifier/app/config` | 200，`latestVersionCode=10`，`v0.3.7` |
+| 无 Token `POST .../ticket-verifications/verify` | 401 |
+| APK 下载 | `https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.7-release-signed.apk` 200 |
+
+登录后真实核销联调待业务侧下单验收。
