@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_BIND_ADDRESS:127.0.0.1}
   port: 8080
 
 logging:
@@ -57,10 +58,7 @@ hellokitty:
     public-paths:
       - /api/bff/auth/mini-program/login
       - /api/bff/auth/refresh
-      - /api/bff/verifier/coupon-verifications
-      - /api/bff/verifier/coupon-verifications/**
-      - /api/bff/verifier/ticket-verifications
-      - /api/bff/verifier/ticket-verifications/**
+      - /api/bff/verifier/auth/login
       - /api/bff/verifier/app/config
       - /api/bff/content/mini-program/park-guide
       - /api/bff/content/mini-program/ads
@@ -91,6 +89,8 @@ hellokitty:
         - /api/bff/files/images
         - /api/bff/orders/*/confirm-receive
         - /api/bff/tickets/products/calendar-batch
+        - /api/bff/verifier/coupon-verifications/**
+        - /api/bff/verifier/ticket-verifications/**
     mini-program:
       mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:false}
       wechat:
@@ -115,13 +115,17 @@ hellokitty:
         sign-type: ${ALIPAY_SIGN_TYPE:RSA2}
         gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
   bff:
+    verifier-auth:
+      jwt:
+        issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
+        secret: ${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}
     verifier-app:
       api-base-url: ${BFF_VERIFIER_APP_API_BASE_URL:https://ty.hellokittypark.cn/}
-      latest-version-code: ${BFF_VERIFIER_APP_LATEST_VERSION_CODE:4}
-      latest-version-name: ${BFF_VERIFIER_APP_LATEST_VERSION_NAME:0.3.6}
-      apk-url: ${BFF_VERIFIER_APP_APK_URL:https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.6-release-signed.apk}
+      latest-version-code: ${BFF_VERIFIER_APP_LATEST_VERSION_CODE:10}
+      latest-version-name: ${BFF_VERIFIER_APP_LATEST_VERSION_NAME:0.3.7}
+      apk-url: ${BFF_VERIFIER_APP_APK_URL:https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.7-release-signed.apk}
       force-update: ${BFF_VERIFIER_APP_FORCE_UPDATE:false}
-      release-notes: ${BFF_VERIFIER_APP_RELEASE_NOTES:进入核销页默认打开扫码器，保留手工输入能力。}
+      release-notes: ${BFF_VERIFIER_APP_RELEASE_NOTES:核销员账号登录后核销，操作员记录为账号@设备号。}
     file-storage:
       root-directory: ${BFF_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
       public-base-url: ${BFF_FILE_PUBLIC_BASE_URL:https://ty.hellokittypark.cn/ng}

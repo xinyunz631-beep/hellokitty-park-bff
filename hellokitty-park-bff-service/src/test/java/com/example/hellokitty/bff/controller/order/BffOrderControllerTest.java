@@ -127,6 +127,11 @@ class BffOrderControllerTest {
                 Map.of("promotionSnapshotNo", "PROMO-LOCK-1")
         )));
         when(payClient.prepay(any())).thenReturn(ApiResponse.ok(Map.of("payNo", "PAY-1")));
+        when(orderClient.paymentStarted(
+                eq("TKT20260625170100ABCDEF01"),
+                eq("external-user-1"),
+                any(OrderPaymentStartedRequest.class)
+        )).thenReturn(ApiResponse.ok(order));
 
         ApiResponse<BffOrderController.BffOrderSubmitResponse> response = controller.submit(
                 user,
@@ -155,6 +160,11 @@ class BffOrderControllerTest {
                 "TKT20260625170100ABCDEF01".equals(payload.get("orderNo"))
                         && "WECHAT".equals(payload.get("channel"))
         ));
+        verify(orderClient).paymentStarted(
+                eq("TKT20260625170100ABCDEF01"),
+                eq("external-user-1"),
+                argThat(request -> "PAY-1".equals(request.payNo()) && "WECHAT".equals(request.paymentChannel()))
+        );
     }
 
     @Test

@@ -48,31 +48,30 @@
 | 2 | `hellokitty-park-bff-service` | POST | `/api/bff/auth/refresh` | 刷新登录令牌 | 无需认证 |
 | 3 | `hellokitty-park-bff-service` | POST | `/api/bff/auth/logout` | 登出 | 登录态接口 |
 | 4 | `hellokitty-park-bff-service` | GET | `/api/bff/modules` | 查询模块状态 | BFF 对外接口，通常需登录态 |
-| 5 | `hellokitty-park-bff-service` | GET | `/api/bff/admin-config/defaults` | 查询后台默认配置 | BFF 对外接口，通常需登录态 |
-| 6 | `hellokitty-park-bff-service` | POST | `/api/bff/pay/prepay` | 创建预支付单 | JWT；写接口需 HMAC 签名 |
-| 7 | `hellokitty-park-bff-service` | GET | `/api/bff/pay/payments/{payNo}` | 查询支付状态 | BFF 对外接口，通常需登录态 |
-| 8 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/quote` | 促销试算 | JWT；写接口需 HMAC 签名 |
-| 9 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/lock` | 锁定优惠 | BFF 对外接口，通常需登录态 |
-| 10 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/confirm` | 核销优惠 | BFF 对外接口，通常需登录态 |
-| 11 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/release` | 释放优惠 | BFF 对外接口，通常需登录态 |
-| 12 | `hellokitty-park-bff-service` | GET | `/api/bff/promotion/coupons/available` | 查询可用优惠券 | BFF 对外接口，通常需登录态 |
-| 13 | `hellokitty-park-bff-service` | POST | `/api/bff/xxl-job/holiday/sync` | 手动同步节假日 | JWT；写接口需 HMAC 签名 |
-| 14 | `hellokitty-park-promotion-service` | GET | `/api/promotion/status` | 查询促销服务状态 | 内部服务接口 |
-| 15 | `hellokitty-park-promotion-service` | POST | `/api/promotion/quote` | 促销试算 | 内部服务接口 |
-| 16 | `hellokitty-park-promotion-service` | POST | `/api/promotion/lock` | 锁定优惠 | 内部服务接口 |
-| 17 | `hellokitty-park-promotion-service` | POST | `/api/promotion/confirm` | 核销优惠 | 内部服务接口 |
-| 18 | `hellokitty-park-promotion-service` | POST | `/api/promotion/release` | 释放优惠 | 内部服务接口 |
-| 19 | `hellokitty-park-promotion-service` | GET | `/api/promotion/coupons/available` | 查询可用优惠券 | 内部服务接口 |
-| 20 | `hellokitty-park-pay-service` | GET | `/api/pay/status` | 查询支付服务状态 | 内部服务接口 |
-| 21 | `hellokitty-park-pay-service` | POST | `/api/pay/prepay` | 创建微信或支付宝预支付单 | 内部服务接口 |
-| 22 | `hellokitty-park-pay-service` | GET | `/api/pay/payments/{payNo}` | 主动查询支付状态 | 内部服务接口 |
-| 23 | `hellokitty-park-pay-service` | POST | `/api/pay/callback/wechat` | 微信支付成功回调 | 支付渠道回调 |
-| 24 | `hellokitty-park-pay-service` | POST | `/api/pay/callback/alipay` | 支付宝支付成功回调 | 支付渠道回调 |
-| 25 | `hellokitty-park-admin-config-service` | GET | `/api/admin-config/status` | 查询后台配置服务状态 | 内部服务接口 |
-| 26 | `hellokitty-park-admin-config-service` | GET | `/api/admin-config/defaults` | 查询后台默认配置 | 内部服务接口 |
-| 27 | `hellokitty-park-admin-config-service` | POST | `/api/admin-config/promotion/publish/incremental` | 增量发布促销配置 | 内部服务接口 |
-| 28 | `hellokitty-park-xxl-job-service` | GET | `/api/xxl-job/status` | 查询调度服务状态 | 内部服务接口 |
-| 29 | `hellokitty-park-xxl-job-service` | POST | `/api/xxl-job/holiday/sync` | 手动同步节假日 | 内部服务接口 |
+| 5 | `hellokitty-park-bff-service` | POST | `/api/bff/pay/prepay` | 创建预支付单 | JWT；写接口需 HMAC 签名 |
+| 6 | `hellokitty-park-bff-service` | GET | `/api/bff/pay/payments/{payNo}` | 查询支付状态 | BFF 对外接口，通常需登录态 |
+| 7 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/quote` | 促销试算 | JWT；写接口需 HMAC 签名 |
+| 8 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/lock` | 锁定优惠 | BFF 对外接口，通常需登录态 |
+| 9 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/confirm` | 核销优惠 | BFF 对外接口，通常需登录态 |
+| 10 | `hellokitty-park-bff-service` | POST | `/api/bff/promotion/release` | 释放优惠 | BFF 对外接口，通常需登录态 |
+| 11 | `hellokitty-park-bff-service` | GET | `/api/bff/promotion/coupons/available` | 查询可用优惠券 | BFF 对外接口，通常需登录态 |
+| 12 | `hellokitty-park-bff-service` | POST | `/api/bff/xxl-job/holiday/sync` | 手动同步节假日 | JWT；写接口需 HMAC 签名 |
+| 13 | `hellokitty-park-promotion-service` | GET | `/api/promotion/status` | 查询促销服务状态 | 内部服务接口 |
+| 14 | `hellokitty-park-promotion-service` | POST | `/api/promotion/quote` | 促销试算 | 内部服务接口 |
+| 15 | `hellokitty-park-promotion-service` | POST | `/api/promotion/lock` | 锁定优惠 | 内部服务接口 |
+| 16 | `hellokitty-park-promotion-service` | POST | `/api/promotion/confirm` | 核销优惠 | 内部服务接口 |
+| 17 | `hellokitty-park-promotion-service` | POST | `/api/promotion/release` | 释放优惠 | 内部服务接口 |
+| 18 | `hellokitty-park-promotion-service` | GET | `/api/promotion/coupons/available` | 查询可用优惠券 | 内部服务接口 |
+| 19 | `hellokitty-park-pay-service` | GET | `/api/pay/status` | 查询支付服务状态 | 内部服务接口 |
+| 20 | `hellokitty-park-pay-service` | POST | `/api/pay/prepay` | 创建微信或支付宝预支付单 | 内部服务接口 |
+| 21 | `hellokitty-park-pay-service` | GET | `/api/pay/payments/{payNo}` | 主动查询支付状态 | 内部服务接口 |
+| 22 | `hellokitty-park-pay-service` | POST | `/api/pay/callback/wechat` | 微信支付成功回调 | 支付渠道回调 |
+| 23 | `hellokitty-park-pay-service` | POST | `/api/pay/callback/alipay` | 支付宝支付成功回调 | 支付渠道回调 |
+| 24 | `hellokitty-park-admin-config-service` | GET | `/api/admin-config/status` | 查询后台配置服务状态 | 内部服务接口 |
+| 25 | `hellokitty-park-admin-config-service` | GET | `/api/admin-config/defaults` | 查询后台默认配置 | 内部服务接口 |
+| 26 | `hellokitty-park-admin-config-service` | POST | `/api/admin-config/promotion/publish/incremental` | 增量发布促销配置 | 内部服务接口 |
+| 27 | `hellokitty-park-xxl-job-service` | GET | `/api/xxl-job/status` | 查询调度服务状态 | 内部服务接口 |
+| 28 | `hellokitty-park-xxl-job-service` | POST | `/api/xxl-job/holiday/sync` | 手动同步节假日 | 内部服务接口 |
 
 ## 5. 接口明细
 
@@ -199,30 +198,6 @@
 | HTTP 状态码 | 说明 |
 | --- | --- |
 | 200 | 返回 BFF 聚合后的模块状态 |
-
-#### GET /api/bff/admin-config/defaults
-
-| 项目 | 内容 |
-| --- | --- |
-| 接口名称 | 查询后台默认配置 |
-| 请求方法 | `GET` |
-| 请求地址 | `https://hellokitty-uat.yoursite.xin/api/bff/admin-config/defaults` |
-| 标签 | BFF 聚合接口 |
-| 认证说明 | BFF 对外接口，通常需登录态 |
-
-请求参数：
-
-无路径或查询参数。
-
-请求体：
-
-无请求体。
-
-响应说明：
-
-| HTTP 状态码 | 说明 |
-| --- | --- |
-| 200 | 返回后台配置服务默认配置 |
 
 #### POST /api/bff/pay/prepay
 

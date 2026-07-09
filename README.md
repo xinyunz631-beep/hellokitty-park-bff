@@ -251,15 +251,14 @@ BODY_SHA256
 
 ```bash
 curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/modules
-curl http://47.99.149.184:8081/api/order/status
-curl http://47.99.149.184:8082/api/promotion/status
-curl http://47.99.149.184:8083/api/member/status
-curl http://47.99.149.184:8084/api/pay/status
-curl http://47.99.149.184:8085/api/menu/status
-curl -H "Authorization: Bearer ${ACCESS_TOKEN}" https://hellokitty-uat.yoursite.xin/api/bff/admin-config/defaults
-curl http://47.99.149.184:8086/api/admin-config/defaults
-curl http://47.99.149.184:8087/api/xxl-job/status
-curl http://47.99.149.184:8089/api/thirdparty/order/status
+curl http://127.0.0.1:8081/api/order/status
+curl http://127.0.0.1:8082/api/promotion/status
+curl http://127.0.0.1:8083/api/member/status
+curl http://127.0.0.1:8084/api/pay/status
+curl http://127.0.0.1:8085/api/menu/status
+curl http://127.0.0.1:8086/api/admin-config/defaults
+curl http://127.0.0.1:8087/api/xxl-job/status
+curl http://127.0.0.1:8089/api/thirdparty/order/status
 ```
 
 ## Pay 支付集成

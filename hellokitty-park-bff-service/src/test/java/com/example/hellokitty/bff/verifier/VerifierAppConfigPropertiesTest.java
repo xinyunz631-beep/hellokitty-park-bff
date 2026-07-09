@@ -10,12 +10,12 @@ class VerifierAppConfigPropertiesTest {
     void shouldExposeDefaultOnlineUpdateConfig() {
         VerifierAppConfigProperties properties = new VerifierAppConfigProperties();
 
-        assertThat(properties.getApiBaseUrl()).isEqualTo("https://hellokitty-uat.yoursite.xin/");
-        assertThat(properties.getLatestVersionCode()).isEqualTo(4);
-        assertThat(properties.getLatestVersionName()).isEqualTo("0.3.1");
+        assertThat(properties.getApiBaseUrl()).isEqualTo("https://ty.hellokittypark.cn/");
+        assertThat(properties.getLatestVersionCode()).isEqualTo(10);
+        assertThat(properties.getLatestVersionName()).isEqualTo("0.3.7");
         assertThat(properties.getApkUrl())
-                .isEqualTo("https://hellokitty-uat.yoursite.xin/ng/hkp-verifier/apk/hkp-verifier-v0.3.1-release-signed.apk");
+                .isEqualTo("https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.7-release-signed.apk");
         assertThat(properties.isForceUpdate()).isFalse();
-        assertThat(properties.getReleaseNotes()).contains("默认打开扫码器");
+        assertThat(properties.getReleaseNotes()).contains("账号登录");
     }
 }

@@ -51,7 +51,7 @@ public class CouponRuntimeVerificationService {
         String couponCode = request.couponCode().trim();
         String deviceNo = request.deviceNo().trim();
         String operatorAccountNo = operatorAccountNoByDevice(deviceNo);
-        String operatorName = operatorNameByDevice(deviceNo);
+        String operatorName = resolveOperatorName(request, deviceNo);
         CouponRuntimeVerificationMapper.CrmCouponCodeRow coupon = requireCrmCoupon(couponCode);
         ensureCouponUsable(coupon);
         String verificationNo = claim(couponCode, deviceNo, operatorAccountNo, operatorName);
@@ -271,6 +271,13 @@ public class CouponRuntimeVerificationService {
 
     private String operatorNameByDevice(String deviceNo) {
         return "设备-" + limited(deviceNo, 122);
+    }
+
+    private String resolveOperatorName(VerifyCouponRequest request, String deviceNo) {
+        if (StringUtils.hasText(request.operatorName())) {
+            return limited(request.operatorName().trim(), 128);
+        }
+        return operatorNameByDevice(deviceNo);
     }
 
     private String nextVerificationNo() {

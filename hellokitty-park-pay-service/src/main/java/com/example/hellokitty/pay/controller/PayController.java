@@ -70,7 +70,7 @@ public class PayController {
     }
 
     @PostMapping("/refunds")
-    @Operation(summary = "创建支付退款", description = "记录支付退款流水，UAT mock 模式直接返回退款成功。")
+    @Operation(summary = "创建支付退款", description = "记录支付退款流水，并调用微信或支付宝渠道发起退款。")
     public ApiResponse<RefundResponse> refund(@Valid @RequestBody RefundRequest request) {
         log.info("pay.refund orderNo={} payNo={} refundNo={} amountCent={}",
                 request.orderNo(), request.payNo(), request.refundNo(), request.amountCent());

@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_BIND_ADDRESS:127.0.0.1}
   port: 8089
 
 logging:
@@ -32,6 +33,17 @@ spring:
     table: flyway_schema_history_thirdparty
     baseline-on-migrate: true
     baseline-version: 0
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:hellokitty}
+    password: ${RABBITMQ_PASSWORD:hellokitty}
+
+hellokitty:
+  thirdparty:
+    mq:
+      exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
+      zhiyoubao-status-callback-routing-key: ${ORDER_ZHIYOUBAO_STATUS_CALLBACK_ROUTING_KEY:order.zhiyoubao.status.callback}
 
 management:
   endpoints:

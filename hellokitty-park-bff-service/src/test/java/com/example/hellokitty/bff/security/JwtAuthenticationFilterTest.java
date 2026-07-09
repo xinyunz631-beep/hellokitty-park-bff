@@ -25,15 +25,28 @@ class JwtAuthenticationFilterTest {
     void shouldKeepConfiguredEntrypointsPublic() throws Exception {
         assertPublic("POST", "/api/bff/auth/mini-program/login");
         assertPublic("POST", "/api/bff/auth/refresh");
+        assertPublic("POST", "/api/bff/verifier/auth/login");
         assertPublic("GET", "/api/bff/verifier/app/config");
         assertPublic("GET", "/api/bff/content/mini-program/ads");
         assertPublic("GET", "/api/bff/content/mini-program/ads/1001");
         assertPublic("GET", "/api/bff/content/mini-program/slots/index_hot_project/ads");
 
+        assertVerifierProtected("POST", "/api/bff/verifier/ticket-verifications/verify");
+        assertVerifierProtected("GET", "/api/bff/verifier/ticket-verifications");
+        assertVerifierProtected("POST", "/api/bff/verifier/coupon-verifications/verify");
+        assertVerifierProtected("GET", "/api/bff/verifier/coupon-verifications");
+
         assertProtected("GET", "/api/bff/purchase/menus");
         assertProtected("GET", "/api/bff/purchase/resources");
         assertProtected("GET", "/api/bff/content/mini-program/ads/1001/like");
         assertProtected("POST", "/api/bff/content/mini-program/ads/1001/like");
+    }
+
+    private void assertVerifierProtected(String method, String path) throws Exception {
+        MockHttpServletResponse response = invoke(method, path);
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(response.getContentAsString()).isEmpty();
     }
 
     private void assertPublic(String method, String path) throws Exception {

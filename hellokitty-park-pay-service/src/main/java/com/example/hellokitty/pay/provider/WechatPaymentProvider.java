@@ -30,8 +30,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
@@ -62,10 +60,6 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     @Override
     public ChannelPrepayResult prepay(PaymentRecord record) {
-        if (useMock()) {
-            return mockPrepay(record);
-        }
-
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         String appId = wechat.getAppId();
         assertConfigured(wechat, record.getSceneType(), appId);
@@ -110,10 +104,6 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     @Override
     public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
-        if (useMock()) {
-            return mockRefund(request);
-        }
-
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
         log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={}",
@@ -150,10 +140,6 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     @Override
     public ChannelRefundResult queryRefund(PaymentRecord record, String refundNo) {
-        if (useMock()) {
-            return mockRefund(new RefundRequest(refundNo, record.getOrderNo(), record.getPayNo(), record.getAmountCent(), "QUERY"));
-        }
-
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
         log.info("wechat.refund.query sceneType={} mchId={} payNo={} refundNo={}",
@@ -181,10 +167,6 @@ public class WechatPaymentProvider implements PaymentProvider {
             String rawBody,
             Map<String, String> formParams
     ) {
-        if (useMock()) {
-            return mockCallback(rawBody);
-        }
-
         RuntimeException lastException = null;
         for (PayProperties.Wechat wechat : properties.wechatCandidates()) {
             if (!isConfigured(wechat, wechat.getAppId())) {
@@ -204,17 +186,6 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     @Override
     public PaymentQueryResult queryStatus(PaymentRecord record) {
-        if (useMock()) {
-            return new PaymentQueryResult(
-                    PaymentChannel.WECHAT,
-                    record.getPayNo(),
-                    "dev_wechat_" + record.getPayNo(),
-                    record.getAmountCent(),
-                    record.getStatus(),
-                    record.getPaidAt(),
-                    toJson(Map.of("mock", true, "payNo", record.getPayNo(), "status", record.getStatus().name()))
-            );
-        }
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
 
@@ -301,48 +272,6 @@ public class WechatPaymentProvider implements PaymentProvider {
         return builder.build();
     }
 
-    private ChannelPrepayResult mockPrepay(PaymentRecord record) {
-        PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("appId", firstText(wechat.getAppId(), "wx-dev-app"));
-        params.put("timeStamp", String.valueOf(System.currentTimeMillis() / 1000));
-        params.put("nonceStr", "dev-nonce-" + record.getPayNo());
-        params.put("package", "prepay_id=dev_" + record.getPayNo());
-        params.put("signType", "RSA");
-        params.put("paySign", "dev-pay-sign");
-        return new ChannelPrepayResult("", "dev_" + record.getPayNo(), params, toJson(params));
-    }
-
-    private PaymentCallbackResult mockCallback(String rawBody) {
-        try {
-            JsonNode root = objectMapper.readTree(rawBody);
-            String payNo = root.path("out_trade_no").asText(root.path("payNo").asText());
-            String tradeNo = root.path("transaction_id").asText("dev_wechat_" + payNo);
-            long amountCent = root.path("amount_cent").asLong(root.path("amount").path("total").asLong(0));
-            return new PaymentCallbackResult(
-                    PaymentChannel.WECHAT,
-                    payNo,
-                    tradeNo,
-                    amountCent,
-                    true,
-                    OffsetDateTime.now(),
-                    rawBody
-            );
-        } catch (JacksonException exception) {
-            throw new BizException("WECHAT_PAY_CALLBACK_INVALID", "微信支付回调报文格式不正确");
-        }
-    }
-
-    private ChannelRefundResult mockRefund(RefundRequest request) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        String refundId = "dev_wechat_refund_" + request.refundNo();
-        payload.put("refundId", refundId);
-        payload.put("outRefundNo", request.refundNo());
-        payload.put("status", "SUCCESS");
-        payload.put("mock", true);
-        return new ChannelRefundResult(refundId, request.refundNo(), "SUCCESS", OffsetDateTime.now(), payload, true);
-    }
-
     private String refundStatus(Status status) {
         if (status == null) {
             return "PROCESSING";
@@ -368,10 +297,6 @@ public class WechatPaymentProvider implements PaymentProvider {
         return payload;
     }
 
-    private boolean useMock() {
-        return properties.isMockEnabled();
-    }
-
     private void assertConfigured(PayProperties.Wechat wechat, String sceneType, String resolvedAppId) {
         if (!isConfigured(wechat, resolvedAppId)) {
             throw new BizException("WECHAT_PAY_CONFIG_MISSING",
@@ -386,10 +311,6 @@ public class WechatPaymentProvider implements PaymentProvider {
                 && StringUtils.hasText(wechat.getMerchantSerialNumber())
                 && StringUtils.hasText(wechat.getApiV3Key())
                 && (StringUtils.hasText(wechat.getPrivateKey()) || StringUtils.hasText(wechat.getPrivateKeyPath()));
-    }
-
-    private String firstText(String candidate, String fallback) {
-        return StringUtils.hasText(candidate) ? candidate : fallback;
     }
 
     private String extractPrepayId(String packageValue) {
@@ -410,7 +331,7 @@ public class WechatPaymentProvider implements PaymentProvider {
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JacksonException exception) {
+        } catch (Exception exception) {
             throw new BizException("WECHAT_PAY_JSON_FAILED", "微信支付响应序列化失败");
         }
     }

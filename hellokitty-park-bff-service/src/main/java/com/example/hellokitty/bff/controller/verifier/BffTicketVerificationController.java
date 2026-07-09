@@ -1,6 +1,7 @@
 package com.example.hellokitty.bff.controller.verifier;
 
 import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.security.AuthenticatedVerifier;
 import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
@@ -11,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,12 +53,13 @@ public class BffTicketVerificationController {
     @Operation(summary = "商米设备核销票码", description = "APK 传入快速通票码和设备号，由后端核销本地票码并同步本地订单履约状态。")
     @RateLimited(resource = "bff-verifier-ticket-verify")
     public ApiResponse<BffCouponVerificationResponse> verify(
+            @AuthenticationPrincipal AuthenticatedVerifier verifier,
             @Valid @RequestBody BffVerifyCouponRequest request
     ) {
-        log.info("bff.verifier.ticket.verify ticketNo={} deviceNo={}",
-                maskTicketCode(request.couponCode()), request.deviceNo());
+        log.info("bff.verifier.ticket.verify ticketNo={} deviceNo={} operator={}",
+                maskTicketCode(request.couponCode()), request.deviceNo(), verifier.username());
         try {
-            return orderClient.verifyTicket(request);
+            return orderClient.verifyTicket(enrichRequest(verifier, request));
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_TICKET_VERIFY_FAILED", "票码核销服务暂不可用");
         }
@@ -65,16 +68,26 @@ public class BffTicketVerificationController {
     @GetMapping
     @Operation(summary = "查询设备票码核销记录", description = "按商米设备号查询后端保存的快速通票码核销记录。")
     public ApiResponse<List<BffCouponVerificationResponse>> records(
+            @AuthenticationPrincipal AuthenticatedVerifier verifier,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "100") int pageSize,
             @RequestParam String deviceNo
     ) {
-        log.info("bff.verifier.ticket.records deviceNo={} page={} pageSize={}", deviceNo, page, pageSize);
+        log.info("bff.verifier.ticket.records deviceNo={} page={} pageSize={} operator={}",
+                deviceNo, page, pageSize, verifier.username());
         try {
             return orderClient.ticketVerificationRecords(page, pageSize, deviceNo);
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_TICKET_RECORDS_FAILED", "票码核销记录服务暂不可用");
         }
+    }
+
+    private BffVerifyCouponRequest enrichRequest(AuthenticatedVerifier verifier, BffVerifyCouponRequest request) {
+        return new BffVerifyCouponRequest(
+                request.couponCode(),
+                request.deviceNo(),
+                verifier.username() + "@" + request.deviceNo()
+        );
     }
 
     private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {

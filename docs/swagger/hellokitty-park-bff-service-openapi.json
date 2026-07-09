@@ -102,19 +102,6 @@
         }
       }
     },
-    "/api/bff/admin-config/defaults": {
-      "get": {
-        "tags": [
-          "BFF 聚合接口"
-        ],
-        "summary": "查询后台默认配置",
-        "responses": {
-          "200": {
-            "description": "返回后台配置服务默认配置"
-          }
-        }
-      }
-    },
     "/api/bff/pay/prepay": {
       "post": {
         "tags": [

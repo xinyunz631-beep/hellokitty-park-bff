@@ -868,7 +868,7 @@ public class TicketRuntimeRepository {
     public CouponVerificationResponse deviceVerify(VerifyCouponRequest request) {
         String ticketNo = requireText(text(request.couponCode()), "couponCode");
         String deviceNo = requireText(text(request.deviceNo()), "deviceNo");
-        String operator = deviceOperatorName(deviceNo);
+        String operator = resolveOperatorName(request, deviceNo);
         TicketInstanceRow updatedRow = verifyTicketInstance(
                 ticketNo,
                 deviceNo,
@@ -2248,6 +2248,13 @@ public class TicketRuntimeRepository {
 
     private String deviceOperatorName(String deviceNo) {
         return "设备-" + requireText(deviceNo, "deviceNo");
+    }
+
+    private String resolveOperatorName(VerifyCouponRequest request, String deviceNo) {
+        if (StringUtils.hasText(request.operatorName())) {
+            return request.operatorName().trim();
+        }
+        return deviceOperatorName(deviceNo);
     }
 
     private String requireText(String value, String field) {

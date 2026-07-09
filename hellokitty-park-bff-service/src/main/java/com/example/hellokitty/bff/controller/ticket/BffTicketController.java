@@ -6,6 +6,11 @@ import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderConfirmResponse;
+import com.example.hellokitty.common.order.OrderSceneType;
+import com.example.hellokitty.common.order.OrderSelectionItem;
+import com.example.hellokitty.common.order.OrderSubmitItem;
+import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,20 +27,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 小程序票务商品、日历和报价接口。
@@ -55,26 +54,11 @@ public class BffTicketController {
 
     private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
 
-    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
-
-    private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
-
-    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
-
-    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
-
     private final OrderClient orderClient;
-
-    private final Clock clock;
 
     @Autowired
     public BffTicketController(OrderClient orderClient) {
-        this(orderClient, Clock.system(DEFAULT_ZONE_OFFSET));
-    }
-
-    BffTicketController(OrderClient orderClient, Clock clock) {
         this.orderClient = orderClient;
-        this.clock = clock;
     }
 
     @GetMapping("/products")
@@ -160,7 +144,7 @@ public class BffTicketController {
     }
 
     @PostMapping("/quote")
-    @Operation(summary = "票务下单前报价", description = "基于后台票务商品和指定日期库存计算票务小计，不 mock 优惠。")
+    @Operation(summary = "票务下单前报价", description = "委托 order-service 统一确认接口试算票务价格、库存和优惠。")
     @RateLimited(resource = "bff-ticket-quote")
     public ApiResponse<BffTicketRecords.QuoteResponse> quote(
             @AuthenticationPrincipal AuthenticatedUser user,
@@ -170,124 +154,99 @@ public class BffTicketController {
             throw new BizException("BFF_TICKET_QUOTE_ITEM_REQUIRED", "票务报价至少需要一个商品");
         }
         log.info("bff.tickets.quote user={} itemCount={}", user == null ? null : user.externalUserId(), request.safeItems().size());
-        List<BffTicketRecords.QuoteLine> lines = new ArrayList<>();
-        long totalAmount = 0L;
+        String userId = user == null ? "" : user.externalUserId();
+        OrderConfirmResponse confirmation = requireOk(
+                orderClient.confirm(userId, toUnifiedQuoteRequest(request)),
+                "BFF_TICKET_QUOTE_FAILED"
+        );
+        return ApiResponse.ok(toQuoteResponse(confirmation, request));
+    }
+
+    private OrderUnifiedRequest toUnifiedQuoteRequest(BffTicketRecords.QuoteRequest request) {
+        List<OrderSelectionItem> items = new ArrayList<>();
+        int index = 0;
         for (BffTicketRecords.QuoteItem item : request.safeItems()) {
-            BffTicketRecords.QuoteLine line = quoteLine(request, item);
-            lines.add(line);
-            totalAmount += line.subtotalAmountCent();
-        }
-        return ApiResponse.ok(new BffTicketRecords.QuoteResponse(
-                "TICKET_QUOTE_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
-                "TICKET",
-                defaultText(request.channel(), DEFAULT_CHANNEL),
-                totalAmount,
-                0L,
-                totalAmount,
-                lines,
-                List.of(),
-                request.context() == null ? Map.of() : request.context()
-        ));
-    }
-
-    private BffTicketRecords.QuoteLine quoteLine(
-            BffTicketRecords.QuoteRequest request,
-            BffTicketRecords.QuoteItem item
-    ) {
-        String productCode = requireText(item.productCode(), "productCode");
-        BffTicketRecords.ProductView product = requireOk(
-                orderClient.miniProgramTicketProduct(productCode),
-                "BFF_TICKET_PRODUCT_UNAVAILABLE"
-        );
-        if (!PUBLISHED.equals(product.publishStatus())) {
-            throw new BizException("BFF_TICKET_PRODUCT_NOT_ON_SALE", "票务商品未发布，暂不可购买");
-        }
-        BffTicketRecords.SkuRule skuRule = resolveSku(product, item);
-        String visitDate = requireText(firstText(item.visitDate(), request.visitDate()), "visitDate");
-        ensureDailySaleWindow(product, parseDate(visitDate, "visitDate"));
-        int quantity = Math.max(item.quantity() == null ? 1 : item.quantity(), 1);
-        BffTicketRecords.InventoryDayView inventoryDay = resolveInventory(product.productCode(), skuRule.id(), visitDate, quantity);
-        long unitPrice = firstPositive(inventoryDay.price(), skuRule.basePrice(), product.minPrice());
-        long subtotal = unitPrice * quantity;
-        return new BffTicketRecords.QuoteLine(
-                product.productCode(),
-                product.title(),
-                skuRule.id(),
-                skuRule.variantCode(),
-                skuRule.name(),
-                visitDate,
-                quantity,
-                unitPrice,
-                subtotal,
-                inventoryDay.availableStock()
-        );
-    }
-
-    private BffTicketRecords.SkuRule resolveSku(
-            BffTicketRecords.ProductView product,
-            BffTicketRecords.QuoteItem item
-    ) {
-        List<BffTicketRecords.SkuRule> skuRules = product.skuRules() == null ? List.of() : product.skuRules();
-        if (skuRules.isEmpty()) {
-            throw new BizException("BFF_TICKET_SKU_UNAVAILABLE", "票务商品暂无可售票种");
-        }
-        String skuId = firstText(item.skuId(), item.variantCode());
-        if (!StringUtils.hasText(skuId)) {
-            if (skuRules.size() == 1) {
-                return skuRules.get(0);
+            index++;
+            Map<String, String> attributes = new LinkedHashMap<>();
+            if (item.attributes() != null) {
+                item.attributes().forEach((key, value) -> attributes.put(key, value == null ? "" : String.valueOf(value)));
             }
-            throw new BizException("BFF_TICKET_SKU_REQUIRED", "请选择票种");
+            String visitDate = firstText(item.visitDate(), request.visitDate());
+            if (StringUtils.hasText(visitDate)) {
+                attributes.put("visitDate", visitDate);
+            }
+            String skuId = firstText(item.skuId(), item.variantCode());
+            if (StringUtils.hasText(skuId)) {
+                attributes.put("skuId", skuId);
+            }
+            items.add(new OrderSelectionItem(
+                    "LINE-" + index,
+                    requireText(item.productCode(), "productCode"),
+                    skuId,
+                    "TICKET",
+                    Math.max(item.quantity() == null ? 1 : item.quantity(), 1),
+                    attributes
+            ));
         }
-        return skuRules.stream()
-                .filter(sku -> skuId.equals(sku.id()) || skuId.equals(sku.variantCode()))
-                .findFirst()
-                .orElseThrow(() -> new BizException("BFF_TICKET_SKU_UNAVAILABLE", "票种不存在或不可售"));
-    }
-
-    private BffTicketRecords.InventoryDayView resolveInventory(
-            String productCode,
-            String skuId,
-            String visitDate,
-            int quantity
-    ) {
-        PageResult<BffTicketRecords.InventoryDayView> page = requireOk(
-                orderClient.miniProgramTicketCalendar(productCode, skuId, visitDate, visitDate, 1, 50),
-                "BFF_TICKET_CALENDAR_UNAVAILABLE"
+        Map<String, String> context = new LinkedHashMap<>();
+        if (request.context() != null) {
+            request.context().forEach((key, value) -> context.put(key, value == null ? "" : String.valueOf(value)));
+        }
+        return new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                null,
+                defaultText(request.channel(), DEFAULT_CHANNEL),
+                "WECHAT",
+                items,
+                0L,
+                List.of(),
+                context,
+                null,
+                null,
+                null
         );
-        return (page.list() == null ? List.<BffTicketRecords.InventoryDayView>of() : page.list())
-                .stream()
-                .filter(day -> skuId.equals(day.skuId()) && visitDate.equals(day.date()))
-                .filter(day -> "onSale".equals(day.saleStatus()) && day.availableStock() >= quantity)
-                .findFirst()
-                .orElseThrow(() -> new BizException("BFF_TICKET_STOCK_UNAVAILABLE", "所选日期库存不足或不可售"));
     }
 
-    private void ensureDailySaleWindow(BffTicketRecords.ProductView product, LocalDate visitDate) {
-        if (!visitDate.isEqual(LocalDate.now(clock))) {
-            return;
+    private BffTicketRecords.QuoteResponse toQuoteResponse(
+            OrderConfirmResponse confirmation,
+            BffTicketRecords.QuoteRequest request
+    ) {
+        List<BffTicketRecords.QuoteLine> lines = new ArrayList<>();
+        if (confirmation.items() != null) {
+            for (OrderSubmitItem item : confirmation.items()) {
+                Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
+                lines.add(new BffTicketRecords.QuoteLine(
+                        item.itemId(),
+                        item.itemName(),
+                        attributes.get("skuId"),
+                        attributes.get("variantCode"),
+                        item.itemName(),
+                        firstText(attributes.get("visitDate"), request.visitDate()),
+                        item.quantity(),
+                        item.unitPriceCent(),
+                        item.amountCent(),
+                        0
+                ));
+            }
         }
-        String startText = defaultText(product.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
-        String endText = defaultText(product.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
-        LocalTime startTime = parseDailySaleTime(startText, DEFAULT_DAILY_SALE_START_TIME);
-        LocalTime endTime = parseDailySaleTime(endText, DEFAULT_DAILY_SALE_END_TIME);
-        if (!startTime.isBefore(endTime)) {
-            throw new BizException("BFF_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
+        Map<String, Object> context = new LinkedHashMap<>();
+        if (confirmation.context() != null) {
+            confirmation.context().forEach(context::put);
         }
-        LocalTime now = OffsetDateTime.now(clock).toLocalTime().truncatedTo(ChronoUnit.MINUTES);
-        if (now.isBefore(startTime) || !now.isBefore(endTime)) {
-            throw new BizException(
-                    "BFF_TICKET_DAILY_SALE_TIME_CLOSED",
-                    "当前不在每日售卖时间段内：" + startText + "-" + endText
-            );
+        if (request.context() != null) {
+            context.putAll(request.context());
         }
-    }
-
-    private LocalTime parseDailySaleTime(String value, String defaultValue) {
-        try {
-            return LocalTime.parse(defaultText(value, defaultValue), DAILY_SALE_TIME_FORMATTER);
-        } catch (DateTimeParseException exception) {
-            throw new BizException("BFF_TICKET_DAILY_SALE_TIME_INVALID", "票务每日售卖时间配置无效");
-        }
+        return new BffTicketRecords.QuoteResponse(
+                firstText(confirmation.quoteSnapshotNo(), "TICKET_QUOTE"),
+                confirmation.sceneType(),
+                defaultText(confirmation.channel(), defaultText(request.channel(), DEFAULT_CHANNEL)),
+                confirmation.originalAmountCent(),
+                confirmation.discountAmountCent(),
+                confirmation.payableAmountCent(),
+                lines,
+                confirmation.warnings() == null ? List.of() : confirmation.warnings(),
+                context
+        );
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {
@@ -371,14 +330,5 @@ public class BffTicketController {
 
     private String trim(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
-    }
-
-    private long firstPositive(long... values) {
-        for (long value : values) {
-            if (value > 0) {
-                return value;
-            }
-        }
-        return 0L;
     }
 }

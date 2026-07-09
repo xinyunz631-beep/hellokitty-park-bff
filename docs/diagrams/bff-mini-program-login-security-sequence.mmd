@@ -7,7 +7,7 @@ sequenceDiagram
     participant ALI as 支付宝官方接口<br/>oauth token
     participant REDIS as Redis
     participant SEC as BFF 安全过滤链<br/>JWT + HMAC
-    participant SVC as 内部业务服务<br/>order/member/pay/...
+    participant SVC as 内部业务服务<br/>127.0.0.1
 
     U->>MP: 打开小程序并授权登录
 
@@ -34,7 +34,7 @@ sequenceDiagram
     SEC->>REDIS: 检查 accessToken.jti 是否已登出
     REDIS-->>SEC: 未登出
     SEC-->>BFF: 写入当前登录用户
-    BFF->>SVC: Feign 调用内部服务
+    BFF->>SVC: Feign 调用 127.0.0.1 内部服务
     SVC-->>BFF: 返回业务数据
     BFF-->>MP: 返回聚合结果
 
@@ -53,7 +53,7 @@ sequenceDiagram
         SEC->>SEC: 重算 HMAC-SHA256 并比对 X-Signature
         SEC->>REDIS: 写入 nonce 防重放
         REDIS-->>SEC: nonce 写入成功
-        BFF->>SVC: Feign 调用内部业务服务
+        BFF->>SVC: Feign 调用 127.0.0.1 内部业务服务
         SVC-->>BFF: 返回处理结果
         BFF-->>MP: 返回业务响应
     end

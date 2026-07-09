@@ -1,0 +1,36 @@
+# Copy this block into each Feign-enabled service Nacos config, or merge into shared defaults.
+# Java defaults are also provided by hellokitty-park-common via HellokittyFeignAutoConfiguration.
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 3000
+            readTimeout: 15000
+          hellokitty-park-thirdparty-service:
+            readTimeout: 30000
+      circuitbreaker:
+        enabled: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 15s
+      hellokitty-park-thirdparty-service:
+        timeoutDuration: 30s
+
+hellokitty:
+  security:
+    # 生产环境保持 true；本地开发可设置 HELLKITTY_ENFORCE_SECRETS=false
+    enforce-secrets: ${HELLKITTY_ENFORCE_SECRETS:true}

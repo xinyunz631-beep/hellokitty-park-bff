@@ -14,11 +14,6 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "hellokitty.pay")
 public class PayProperties {
 
-    /**
-     * 开发环境是否启用支付渠道模拟响应。
-     */
-    private boolean mockEnabled = true;
-
     private Wechat wechat = new Wechat();
 
     private Map<String, Wechat> scenes = new LinkedHashMap<>();
@@ -26,14 +21,6 @@ public class PayProperties {
     private Alipay alipay = new Alipay();
 
     private OrderMq orderMq = new OrderMq();
-
-    public boolean isMockEnabled() {
-        return mockEnabled;
-    }
-
-    public void setMockEnabled(boolean mockEnabled) {
-        this.mockEnabled = mockEnabled;
-    }
 
     public Wechat getWechat() {
         return wechat;

@@ -13,13 +13,11 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
-import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderCancelRequest;
 import com.example.hellokitty.common.order.OrderAggregateCountsView;
 import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
-import com.example.hellokitty.common.order.OrderCreateRequest;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
@@ -157,85 +155,18 @@ public class BffOrderController {
         OrderSubmitRequest effectiveRequest = withResolvedMemberLevel(user, request);
         log.info("bff.order.submit sceneType={} paymentChannel={} itemCount={} createPayment={}",
                 effectiveRequest.sceneType(), effectiveRequest.paymentChannel(), effectiveRequest.items().size(), effectiveRequest.createPayment());
-        String userId = user.externalUserId();
-        String sceneType = normalizeUpperDefault(effectiveRequest.sceneType(), "TICKET");
         String channel = normalizeUpperDefault(effectiveRequest.channel(), user.platform().name());
         String paymentChannel = normalizeUpperDefault(effectiveRequest.paymentChannel(), "WECHAT");
-        if ("TICKET".equals(sceneType)) {
-            return submitTicketUnified(user, effectiveRequest, channel, paymentChannel);
-        }
-        String orderNo = BusinessNoGenerator.nextOrderNo(sceneType);
-
-        Map<String, Object> quote = callPromotionQuote(userId, sceneType, channel, effectiveRequest);
-        String quoteSnapshotNo = text(quote, "quoteSnapshotNo");
-
-        Map<String, Object> lock = callPromotionLock(userId, quoteSnapshotNo, orderNo);
-        String promotionSnapshotNo = text(lock, "promotionSnapshotNo");
-
-        OrderCreateRequest createRequest = new OrderCreateRequest(
-                orderNo,
-                userId,
-                user.platform().name(),
-                user.appId(),
-                user.externalUserId(),
-                sceneType,
-                effectiveRequest.memberLevel(),
-                channel,
-                paymentChannel,
-                effectiveRequest.items(),
-                number(quote, "originalAmountCent"),
-                number(quote, "freightAmountCent"),
-                number(quote, "discountAmountCent"),
-                number(quote, "freightDiscountCent"),
-                number(quote, "payableAmountCent"),
-                quoteSnapshotNo,
-                promotionSnapshotNo,
-                effectiveRequest.selectedCouponNos(),
-                effectiveRequest.context(),
-                effectiveRequest.contactName(),
-                effectiveRequest.contactPhone(),
-                effectiveRequest.remark()
-        );
-
-        OrderView order;
-        try {
-            order = requireOk(orderClient.create(createRequest), "ORDER_CREATE_FAILED");
-        } catch (RuntimeException ex) {
-            promotionClient.release(Map.of(
-                    "userId", userId,
-                    "promotionSnapshotNo", promotionSnapshotNo,
-                    "orderNo", orderNo,
-                    "reason", "ORDER_CREATE_FAILED"
-            ));
-            throw ex;
-        }
-
-        Map<String, Object> prepay = null;
-        if (!Boolean.FALSE.equals(effectiveRequest.createPayment()) && order.payableAmountCent() > 0) {
-            prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
-        }
-        return ApiResponse.ok(new BffOrderSubmitResponse(BffOrderViews.order(order), quote, lock, prepay));
+        return submitUnified(user, effectiveRequest, channel, paymentChannel);
     }
 
-    private ApiResponse<BffOrderSubmitResponse> submitTicketUnified(
+    private ApiResponse<BffOrderSubmitResponse> submitUnified(
             AuthenticatedUser user,
             OrderSubmitRequest request,
             String channel,
             String paymentChannel
     ) {
-        OrderUnifiedRequest unifiedRequest = new OrderUnifiedRequest(
-                OrderSceneType.TICKET,
-                request.memberLevel(),
-                channel,
-                paymentChannel,
-                request.items().stream().map(this::legacyTicketSelection).toList(),
-                request.freightAmountCent(),
-                request.selectedCouponNos(),
-                request.context(),
-                request.contactName(),
-                request.contactPhone(),
-                request.remark()
-        );
+        OrderUnifiedRequest unifiedRequest = toUnifiedRequest(request, channel, paymentChannel);
         try {
             OrderCreateResult result = requireOk(orderClient.createUnified(
                     user.externalUserId(),
@@ -244,12 +175,19 @@ public class BffOrderController {
                     user.externalUserId(),
                     unifiedRequest
             ), "ORDER_CREATE_FAILED");
+            OrderView order = result.order();
             Map<String, Object> prepay = null;
-            if (!Boolean.FALSE.equals(request.createPayment()) && result.order().payableAmountCent() > 0) {
-                prepay = requireOk(payClient.prepay(prepayRequest(result.order(), user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
+            if (!Boolean.FALSE.equals(request.createPayment()) && order.payableAmountCent() > 0) {
+                prepay = requireOk(payClient.prepay(prepayRequest(order, user, paymentChannel, user.appId())), "PAY_PREPAY_FAILED");
+                String payNo = text(prepay, "payNo");
+                order = requireOk(orderClient.paymentStarted(
+                        order.orderNo(),
+                        user.externalUserId(),
+                        new OrderPaymentStartedRequest(payNo, paymentChannel, order.payableAmountCent())
+                ), "ORDER_PAYMENT_STARTED_FAILED");
             }
             return ApiResponse.ok(new BffOrderSubmitResponse(
-                    BffOrderViews.order(result.order()),
+                    BffOrderViews.order(order),
                     result.confirmation().promotionQuote(),
                     result.promotionLock(),
                     prepay
@@ -259,7 +197,24 @@ public class BffOrderController {
         }
     }
 
-    private OrderSelectionItem legacyTicketSelection(OrderSubmitItem item) {
+    private OrderUnifiedRequest toUnifiedRequest(OrderSubmitRequest request, String channel, String paymentChannel) {
+        OrderSceneType sceneType = OrderSceneType.valueOf(normalizeUpperDefault(request.sceneType(), "TICKET"));
+        return new OrderUnifiedRequest(
+                sceneType,
+                request.memberLevel(),
+                channel,
+                paymentChannel,
+                request.items().stream().map(this::toSelectionItem).toList(),
+                request.freightAmountCent(),
+                request.selectedCouponNos(),
+                request.context(),
+                request.contactName(),
+                request.contactPhone(),
+                request.remark()
+        );
+    }
+
+    private OrderSelectionItem toSelectionItem(OrderSubmitItem item) {
         Map<String, String> attributes = new LinkedHashMap<>(item.attributes() == null ? Map.of() : item.attributes());
         String skuId = firstText(attributes.get("skuId"), attributes.get("variantCode"));
         return new OrderSelectionItem(
@@ -539,59 +494,27 @@ public class BffOrderController {
         }
     }
 
-    private Map<String, Object> callPromotionQuote(
-            String userId,
-            String sceneType,
-            String channel,
-            OrderSubmitRequest request
-    ) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("sceneType", sceneType);
-        payload.put("userId", userId);
-        payload.put("memberLevel", request.memberLevel());
-        payload.put("channel", channel);
-        payload.put("items", request.items().stream().map(this::promotionItem).toList());
-        payload.put("freightAmountCent", request.freightAmountCent());
-        payload.put("selectedCouponNos", request.selectedCouponNos());
-        payload.put("context", request.context());
-        return requireOk(promotionClient.quote(payload), "PROMOTION_QUOTE_FAILED");
-    }
-
-    private Map<String, Object> callPromotionLock(String userId, String quoteSnapshotNo, String orderNo) {
-        return requireOk(promotionClient.lock(Map.of(
-                "userId", userId,
-                "quoteSnapshotNo", quoteSnapshotNo,
-                "orderNo", orderNo
-        )), "PROMOTION_LOCK_FAILED");
-    }
-
-    private Map<String, Object> promotionItem(OrderSubmitItem item) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("lineNo", item.lineNo());
-        payload.put("itemId", item.itemId());
-        payload.put("itemType", normalizeUpperDefault(item.itemType(), "TICKET"));
-        payload.put("itemName", item.itemName());
-        payload.put("categoryId", item.categoryId());
-        payload.put("brandId", item.brandId());
-        payload.put("unitPriceCent", item.unitPriceCent());
-        payload.put("quantity", item.quantity());
-        payload.put("attributes", item.attributes() == null ? Map.of() : item.attributes());
-        return payload;
-    }
-
-    private Map<String, Object> prepayRequest(OrderView order, AuthenticatedUser user, String paymentChannel, String appId) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("orderNo", order.orderNo());
-        payload.put("sceneType", order.sceneType());
-        payload.put("channel", paymentChannel);
-        payload.put("amountCent", order.payableAmountCent());
-        payload.put("subject", order.sceneType() + "订单 " + order.orderNo());
-        payload.put("description", "Hello Kitty Park 小程序订单");
-        payload.put("appId", appId);
-        payload.put("userUuid", user.externalUserId());
-        payload.put("channelOpenId", user.externalUserId());
-        payload.put("payerId", user.externalUserId());
-        return payload;
+    private MemberOrderScope currentMemberOrderScope(AuthenticatedUser user) {
+        if (user == null) {
+            return MemberOrderScope.nonMember();
+        }
+        if (miniProgramAuthService.isMemberLoggedOut(user)) {
+            return MemberOrderScope.nonMember();
+        }
+        try {
+            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
+            if (response == null || !response.success() || response.data() == null) {
+                return MemberOrderScope.nonMember();
+            }
+            CrmMemberProfileView profile = response.data();
+            if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
+                return MemberOrderScope.nonMember();
+            }
+            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true);
+        } catch (RuntimeException exception) {
+            log.warn("bff.order.member-scope.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
+            return MemberOrderScope.nonMember();
+        }
     }
 
     private OrderSubmitRequest withResolvedMemberLevel(AuthenticatedUser user, OrderSubmitRequest request) {
@@ -884,27 +807,19 @@ public class BffOrderController {
         ), "ORDER_STATUS_COUNTS_FAILED");
     }
 
-    private MemberOrderScope currentMemberOrderScope(AuthenticatedUser user) {
-        if (user == null) {
-            return MemberOrderScope.nonMember();
-        }
-        if (miniProgramAuthService.isMemberLoggedOut(user)) {
-            return MemberOrderScope.nonMember();
-        }
-        try {
-            ApiResponse<CrmMemberProfileView> response = memberClient.findProfile(identity(user));
-            if (response == null || !response.success() || response.data() == null) {
-                return MemberOrderScope.nonMember();
-            }
-            CrmMemberProfileView profile = response.data();
-            if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
-                return MemberOrderScope.nonMember();
-            }
-            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true);
-        } catch (RuntimeException exception) {
-            log.warn("bff.order.member-scope.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
-            return MemberOrderScope.nonMember();
-        }
+    private Map<String, Object> prepayRequest(OrderView order, AuthenticatedUser user, String paymentChannel, String appId) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderNo", order.orderNo());
+        payload.put("sceneType", order.sceneType());
+        payload.put("channel", paymentChannel);
+        payload.put("amountCent", order.payableAmountCent());
+        payload.put("subject", order.sceneType() + "订单 " + order.orderNo());
+        payload.put("description", "Hello Kitty Park 小程序订单");
+        payload.put("appId", appId);
+        payload.put("userUuid", user.externalUserId());
+        payload.put("channelOpenId", user.externalUserId());
+        payload.put("payerId", user.externalUserId());
+        return payload;
     }
 
     private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {

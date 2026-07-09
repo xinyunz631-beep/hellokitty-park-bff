@@ -1,4 +1,5 @@
 server:
+  address: ${SERVER_BIND_ADDRESS:127.0.0.1}
   port: 8081
 
 logging:
@@ -67,3 +68,4 @@ hellokitty:
       exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}
       refund-succeeded-routing-key: ${ORDER_REFUND_SUCCEEDED_ROUTING_KEY:order.refund.succeeded}
+      zhiyoubao-status-callback-routing-key: ${ORDER_ZHIYOUBAO_STATUS_CALLBACK_ROUTING_KEY:order.zhiyoubao.status.callback}

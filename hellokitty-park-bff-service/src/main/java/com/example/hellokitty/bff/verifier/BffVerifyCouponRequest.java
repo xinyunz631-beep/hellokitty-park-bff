@@ -16,6 +16,9 @@ public record BffVerifyCouponRequest(
         @NotBlank(message = "设备编号不能为空")
         @Size(max = 128, message = "设备编号长度不能超过 128")
         @JsonAlias({"deviceCode", "terminalNo"})
-        String deviceNo
+        String deviceNo,
+
+        @Size(max = 128, message = "操作员名称长度不能超过 128")
+        String operatorName
 ) {
 }
