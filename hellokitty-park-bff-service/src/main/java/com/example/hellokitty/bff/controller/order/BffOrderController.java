@@ -1093,7 +1093,7 @@ public class BffOrderController {
             return true;
         }
         Set<String> reviewedKeys = reviewedMallItemKeys == null ? Set.of() : reviewedMallItemKeys;
-        return itemIds.stream().anyMatch(itemId -> !reviewedKeys.contains(mallReviewItemKey(order.orderNo(), itemId)));
+        return itemIds.stream().noneMatch(itemId -> reviewedKeys.contains(mallReviewItemKey(order.orderNo(), itemId)));
     }
 
     private String mallReviewItemKey(String orderNo, String itemId) {

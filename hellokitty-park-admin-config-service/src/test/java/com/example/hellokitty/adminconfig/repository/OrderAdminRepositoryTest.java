@@ -789,6 +789,45 @@ class OrderAdminRepositoryTest {
         });
     }
 
+    @Test
+    void orderCouponsShouldHideStaleRefundReturnStatusForActiveUsedCoupon() {
+        when(mapper.findOrderByIdentity("ORD-2")).thenReturn(orderRow(
+                "COMPLETED",
+                "completed",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderCouponSnapshots("ORD-2")).thenReturn(List.of(new CouponSnapshotRow(
+                "CP-2",
+                "TPL-2",
+                "新人注册礼",
+                "USED",
+                "MALL",
+                15000L,
+                500L,
+                "new_user_gift",
+                "新人注册礼",
+                "returned",
+                OffsetDateTime.parse("2026-06-27T19:26:00+08:00"),
+                OffsetDateTime.parse("2026-07-09T15:57:52+08:00"),
+                OffsetDateTime.parse("2026-07-09T15:57:58+08:00"),
+                OffsetDateTime.parse("2029-10-31T23:59:00+08:00")
+        )));
+
+        Map<String, Object> response = repository.orderCoupons("ORD-2");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> snapshots = (List<Map<String, Object>>) response.get("couponSnapshots");
+        assertThat(snapshots).singleElement().satisfies(item -> {
+            assertThat(item.get("couponStatus")).isEqualTo("已核销");
+            assertThat(item.get("refundReturnStatus")).isEqualTo("未返还");
+            assertThat(item.get("refundReturnStatusCode")).isEqualTo("none");
+        });
+    }
+
     private OrderRow orderRow(
             String orderStatus,
             String frontendOrderStatus,

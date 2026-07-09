@@ -739,6 +739,7 @@
             lock_snapshot_no = #{promotionSnapshotNo},
             lock_order_no = #{orderNo},
             locked_at = CURRENT_TIMESTAMP,
+            refund_return_status = 'none',
             updated_at = CURRENT_TIMESTAMP,
             version = version + 1
         WHERE coupon_no = #{couponNo}
