@@ -1,0 +1,483 @@
+package com.example.hellokitty.bff.order;
+
+import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.client.MemberClient;
+import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
+import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleListData;
+import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleProgressData;
+import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleSubmitRequest;
+import com.example.hellokitty.bff.security.AuthenticatedUser;
+import com.example.hellokitty.bff.service.auth.MiniProgramAuthService;
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberIdentity;
+import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderItemView;
+import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderView;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class BffOrderAftersaleServiceTest {
+
+    @Test
+    void listShouldUseOrderCenterAftersaleStatusScopeAcrossScenes() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-22T08:00:00Z")
+        );
+        OrderView refundedTicket = buildOrder(
+                "TKT20260622160000ABCDEF01",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-06-22T16:00:00+08:00")
+        );
+        OrderView canceledHotel = buildOrder(
+                "HTL20260622155900ABCDEF01",
+                "HOTEL",
+                "CANCELED",
+                OffsetDateTime.parse("2026-06-22T15:59:00+08:00")
+        );
+        OrderView closedMall = buildOrder(
+                "MAL20260622155800ABCDEF01",
+                "MALL",
+                "CLOSED",
+                OffsetDateTime.parse("2026-06-22T15:58:00+08:00")
+        );
+        OrderView refundingMall = buildOrder(
+                "MAL20260622155700ABCDEF01",
+                "MALL",
+                "REFUNDING",
+                OffsetDateTime.parse("2026-06-22T15:57:00+08:00")
+        );
+        OrderView pendingReceiveMall = buildOrder(
+                "MAL20260622155600ABCDEF01",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-22T15:56:00+08:00")
+        );
+
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(
+                5,
+                List.of(refundedTicket, canceledHotel, closedMall, refundingMall, pendingReceiveMall),
+                1,
+                100
+        )));
+
+        AftersaleListData data = service.list(user);
+
+        assertThat(data.records()).extracting(BffOrderAftersaleRecords.AftersaleRecordData::id)
+                .containsExactly(
+                        "TKT20260622160000ABCDEF01",
+                        "HTL20260622155900ABCDEF01",
+                        "MAL20260622155800ABCDEF01",
+                        "MAL20260622155700ABCDEF01"
+                );
+        assertThat(data.records()).extracting(BffOrderAftersaleRecords.AftersaleRecordData::tabKey)
+                .containsExactly("refund", "refund", "refund", "processing");
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::key)
+                .containsExactly("all", "processing", "refund");
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::count)
+                .containsExactly(4, 1, 3);
+        verify(memberClient).findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1"));
+        verify(orderClient).listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        );
+    }
+
+    @Test
+    void progressShouldDisplayTerminalNonMallAftersaleOrder() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView canceledHotel = buildOrder(
+                "HTL20260622155900ABCDEF01",
+                "HOTEL",
+                "CANCELED",
+                OffsetDateTime.parse("2026-06-22T15:59:00+08:00")
+        );
+        when(orderClient.detail("HTL20260622155900ABCDEF01", "external-user-1"))
+                .thenReturn(ApiResponse.ok(canceledHotel));
+
+        AftersaleProgressData data = service.progress(user, "HTL20260622155900ABCDEF01", null, null);
+
+        assertThat(data.statusText()).isEqualTo("已取消");
+        assertThat(data.progress()).extracting(BffOrderAftersaleRecords.AftersaleProgressStepData::title)
+                .contains("订单已终止");
+        verify(orderClient).detail("HTL20260622155900ABCDEF01", "external-user-1");
+    }
+
+    @Test
+    void progressShouldUseMemberScopeForLegacyOpenIdOrder() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "current-openid",
+                "wx3db156506a4975a5",
+                "token-1",
+                Instant.parse("2026-07-08T05:00:00Z")
+        );
+        OrderView refundedTicket = buildOrder(
+                "TKT2026070122560114585222F",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-07-01T22:56:01+08:00")
+        );
+
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx3db156506a4975a5", "current-openid")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.detailForScope(
+                "TKT2026070122560114585222F",
+                "current-openid",
+                "1260701000000261",
+                "13451896732",
+                true
+        )).thenReturn(ApiResponse.ok(refundedTicket));
+
+        AftersaleProgressData data = service.progress(user, "TKT2026070122560114585222F", null, null);
+
+        assertThat(data.statusText()).isEqualTo("已退款");
+        verify(memberClient).findProfile(new CrmMemberIdentity("WECHAT", "wx3db156506a4975a5", "current-openid"));
+        verify(orderClient).detailForScope(
+                "TKT2026070122560114585222F",
+                "current-openid",
+                "1260701000000261",
+                "13451896732",
+                true
+        );
+    }
+
+    @Test
+    void progressShouldPreferThirdPartyFailureReasonOverSubmitReason() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView failedTicketRefund = new OrderView(
+                "TKT20260624162713B9581520",
+                "external-user-1",
+                "TICKET",
+                "REFUNDED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "refunded",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "refundNo", "RF20260624162726750C5AFF",
+                        "aftersaleFailureReason", "下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票"
+                ),
+                List.of(new OrderItemView(
+                        "1",
+                        "11150",
+                        "TICKET",
+                        "六月当日成人票（2026）",
+                        "category-1",
+                        "brand-1",
+                        1L,
+                        1,
+                        1L,
+                        Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
+                )),
+                List.of(),
+                List.of(),
+                OffsetDateTime.parse("2026-06-24T16:27:13+08:00"),
+                OffsetDateTime.parse("2026-06-24T16:57:13+08:00"),
+                OffsetDateTime.parse("2026-06-24T16:27:13+08:00"),
+                OffsetDateTime.parse("2026-06-24T16:27:27+08:00")
+        );
+        when(orderClient.detail("TKT20260624162713B9581520", "external-user-1"))
+                .thenReturn(ApiResponse.ok(failedTicketRefund));
+
+        AftersaleProgressData data = service.progress(
+                user,
+                "TKT20260624162713B9581520",
+                null,
+                "用户在小程序提交退款申请"
+        );
+
+        assertThat(data.reasonText()).isEqualTo("下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
+        assertThat(data.progress().getFirst().detailText())
+                .isEqualTo("失败原因：下单失败：票型:六月当日成人票（2026）,游玩日2026-06-24不在可售期内,可提前预定[1]天后的票");
+        verify(orderClient).detail("TKT20260624162713B9581520", "external-user-1");
+    }
+
+    @Test
+    void progressShouldFallbackToTicketVoucherRawFailureReasonWhenContextMissing() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView failedTicketRefund = new OrderView(
+                "TKT2026062419294733697586",
+                "external-user-1",
+                "TICKET",
+                "REFUNDED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "refunded",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "refundNo", "RF20260624192959B8ABFC75"
+                ),
+                List.of(new OrderItemView(
+                        "1",
+                        "11150",
+                        "TICKET",
+                        "六月当日成人票（2026）",
+                        "category-1",
+                        "brand-1",
+                        1L,
+                        1,
+                        1L,
+                        Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
+                )),
+                List.of(Map.of(
+                        "source", "ZHIYOUBAO",
+                        "ticketStatus", "FAILED",
+                        "rawFields", Map.of(
+                                "description", "下单失败：下单失败：非法的身份证号:430281200103037882",
+                                "transactionName", "SEND_CODE_RES"
+                        )
+                )),
+                List.of(),
+                OffsetDateTime.parse("2026-06-24T19:29:58+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:59:47+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:29:47+08:00"),
+                OffsetDateTime.parse("2026-06-24T19:29:59+08:00")
+        );
+        when(orderClient.detail("TKT2026062419294733697586", "external-user-1"))
+                .thenReturn(ApiResponse.ok(failedTicketRefund));
+
+        AftersaleProgressData data = service.progress(
+                user,
+                "TKT2026062419294733697586",
+                null,
+                "用户在小程序提交退款申请"
+        );
+
+        assertThat(data.reasonText()).isEqualTo("下单失败：非法的身份证号:430281200103037882");
+        assertThat(data.progress().getFirst().detailText())
+                .isEqualTo("失败原因：下单失败：非法的身份证号:430281200103037882");
+        verify(orderClient).detail("TKT2026062419294733697586", "external-user-1");
+    }
+
+    @Test
+    void submitShouldWrapOrderRefundFeignFailureAsBusinessError() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL2026062601003176B4B176",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-26T01:10:00+08:00")
+        );
+        when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+        when(orderClient.refund(eq("MAL2026062601003176B4B176"), eq("external-user-1"), any(OrderRefundRequest.class)))
+                .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
+
+        assertThatThrownBy(() -> service.submit(
+                user,
+                "MAL2026062601003176B4B176",
+                new AftersaleSubmitRequest("仅退款", "不想要了", "测试", List.of())
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("BFF_ORDER_AFTERSALE_SUBMIT_FAILED");
+    }
+
+    private BffOrderAftersaleService service(OrderClient orderClient) {
+        return service(orderClient, mock(MemberClient.class));
+    }
+
+    private BffOrderAftersaleService service(OrderClient orderClient, MemberClient memberClient) {
+        return new BffOrderAftersaleService(
+                orderClient,
+                memberClient,
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+    }
+
+    private CrmMemberProfileView profile(String memberNo, String phone) {
+        return new CrmMemberProfileView(
+                memberNo,
+                "WECHAT",
+                "wx72b9e08ce45d3e79",
+                "external-user-1",
+                "张三",
+                "",
+                phone,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "default",
+                "默认方案",
+                "LV1",
+                "普通会员",
+                1,
+                "#ffffff",
+                "",
+                0,
+                null,
+                null,
+                null,
+                0,
+                0,
+                0,
+                0,
+                "ENABLED",
+                OffsetDateTime.parse("2026-06-22T08:00:00+08:00"),
+                OffsetDateTime.parse("2026-06-22T08:00:00+08:00")
+        );
+    }
+
+    private FeignException feignError(int status, String body) {
+        Request request = Request.create(
+                Request.HttpMethod.POST,
+                "/api/order/orders/MAL2026062601003176B4B176/refunds",
+                Map.of(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response response = Response.builder()
+                .status(status)
+                .reason("error")
+                .request(request)
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        return FeignException.errorStatus("OrderClient#refund", response);
+    }
+
+    private AuthenticatedUser authenticatedUser() {
+        return new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-06-22T08:00:00Z")
+        );
+    }
+
+    private OrderView buildOrder(String orderNo, String sceneType, String orderStatus, OffsetDateTime time) {
+        return new OrderView(
+                orderNo,
+                "external-user-1",
+                sceneType,
+                orderStatus,
+                "WECHAT",
+                "WECHAT",
+                100L,
+                0L,
+                0L,
+                0L,
+                100L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "paid",
+                List.of(),
+                "张三",
+                "13800000000",
+                null,
+                Map.of("merchantName", "Hello Kitty Park"),
+                List.of(new OrderItemView(
+                        "1",
+                        orderNo + "-ITEM",
+                        sceneType,
+                        sceneType + " 商品",
+                        "category-1",
+                        "brand-1",
+                        100L,
+                        1,
+                        100L,
+                        Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
+                )),
+                List.of(),
+                List.of(),
+                time.minusMinutes(5),
+                time.plusMinutes(25),
+                time.minusMinutes(10),
+                time
+        );
+    }
+}

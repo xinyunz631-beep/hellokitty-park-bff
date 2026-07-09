@@ -1,0 +1,1127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper">
+
+    <resultMap id="HotelProfileRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelProfileRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="hotel_id" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="label" javaType="java.lang.String"/>
+            <arg column="hero_title" javaType="java.lang.String"/>
+            <arg column="hero_subtitle" javaType="java.lang.String"/>
+            <arg column="address" javaType="java.lang.String"/>
+            <arg column="area_text" javaType="java.lang.String"/>
+            <arg column="latitude" javaType="java.lang.Double"/>
+            <arg column="longitude" javaType="java.lang.Double"/>
+            <arg column="location_name" javaType="java.lang.String"/>
+            <arg column="location_address" javaType="java.lang.String"/>
+            <arg column="intro_text" javaType="java.lang.String"/>
+            <arg column="intro_rich_text" javaType="java.lang.String"/>
+            <arg column="phone_number" javaType="java.lang.String"/>
+            <arg column="gallery_images" javaType="java.lang.String"/>
+            <arg column="check_in_time_text" javaType="java.lang.String"/>
+            <arg column="check_out_time_text" javaType="java.lang.String"/>
+            <arg column="booking_window_days" javaType="_int"/>
+            <arg column="max_nights" javaType="_int"/>
+            <arg column="max_rooms" javaType="_int"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="HotelRoomRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelRoomRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="room_type_id" javaType="java.lang.String"/>
+            <arg column="hotel_id" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="kind" javaType="java.lang.String"/>
+            <arg column="inventory_type" javaType="java.lang.String"/>
+            <arg column="title_template" javaType="java.lang.String"/>
+            <arg column="subtitle_template" javaType="java.lang.String"/>
+            <arg column="image_url" javaType="java.lang.String"/>
+            <arg column="gallery_images" javaType="java.lang.String"/>
+            <arg column="floor_text" javaType="java.lang.String"/>
+            <arg column="area_text" javaType="java.lang.String"/>
+            <arg column="bed_text" javaType="java.lang.String"/>
+            <arg column="breakfast_text" javaType="java.lang.String"/>
+            <arg column="base_adult_count" javaType="java.lang.Integer"/>
+            <arg column="base_child_count" javaType="java.lang.Integer"/>
+            <arg column="max_adult_count" javaType="java.lang.Integer"/>
+            <arg column="max_child_count" javaType="java.lang.Integer"/>
+            <arg column="capacity_text" javaType="java.lang.String"/>
+            <arg column="include_text" javaType="java.lang.String"/>
+            <arg column="facility_tags" javaType="java.lang.String"/>
+            <arg column="filter_keys" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="rate_plans" javaType="java.lang.String"/>
+            <arg column="audit_records" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="HotelInventoryRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelInventoryRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="inventory_no" javaType="java.lang.String"/>
+            <arg column="hotel_id" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="room_type_id" javaType="java.lang.String"/>
+            <arg column="room_type_title" javaType="java.lang.String"/>
+            <arg column="rate_plan_id" javaType="java.lang.String"/>
+            <arg column="rate_plan_title" javaType="java.lang.String"/>
+            <arg column="inventory_date" javaType="java.time.LocalDate"/>
+            <arg column="price" javaType="_long"/>
+            <arg column="market_price" javaType="java.lang.Long"/>
+            <arg column="total_stock" javaType="_int"/>
+            <arg column="sold_stock" javaType="_int"/>
+            <arg column="locked_stock" javaType="_int"/>
+            <arg column="safety_stock" javaType="_int"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="stop_sell" javaType="_boolean"/>
+            <arg column="closed_to_arrival" javaType="_boolean"/>
+            <arg column="closed_to_departure" javaType="_boolean"/>
+            <arg column="min_los" javaType="java.lang.Integer"/>
+            <arg column="max_los" javaType="java.lang.Integer"/>
+            <arg column="restriction_reason" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="HotelInventoryAuditLogRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelInventoryAuditLogRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="audit_no" javaType="java.lang.String"/>
+            <arg column="batch_no" javaType="java.lang.String"/>
+            <arg column="inventory_no" javaType="java.lang.String"/>
+            <arg column="hotel_id" javaType="java.lang.String"/>
+            <arg column="hotel_name" javaType="java.lang.String"/>
+            <arg column="room_type_id" javaType="java.lang.String"/>
+            <arg column="room_type_title" javaType="java.lang.String"/>
+            <arg column="rate_plan_id" javaType="java.lang.String"/>
+            <arg column="rate_plan_title" javaType="java.lang.String"/>
+            <arg column="inventory_date" javaType="java.time.LocalDate"/>
+            <arg column="action" javaType="java.lang.String"/>
+            <arg column="before_text" javaType="java.lang.String"/>
+            <arg column="after_text" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="HotelBookingRuleRowMap" type="com.example.hellokitty.adminconfig.mapper.HotelAdminMapper$HotelBookingRuleRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="rule_id" javaType="java.lang.String"/>
+            <arg column="max_rooms" javaType="_int"/>
+            <arg column="max_nights" javaType="_int"/>
+            <arg column="max_adults_per_room" javaType="_int"/>
+            <arg column="max_children_per_room" javaType="_int"/>
+            <arg column="child_age_range" javaType="java.lang.String"/>
+            <arg column="child_age_min" javaType="java.lang.Integer"/>
+            <arg column="child_age_max" javaType="java.lang.Integer"/>
+            <arg column="guest_name_required" javaType="_boolean"/>
+            <arg column="guest_certificate_required" javaType="_boolean"/>
+            <arg column="contact_mobile_required" javaType="_boolean"/>
+            <arg column="invoice_text" javaType="java.lang.String"/>
+            <arg column="cancel_policy_type" javaType="java.lang.String"/>
+            <arg column="cancel_deadline_hours" javaType="java.lang.Integer"/>
+            <arg column="cancel_rule" javaType="java.lang.String"/>
+            <arg column="front_desk_sale_enabled" javaType="_boolean"/>
+            <arg column="pos_terminal_scope" javaType="java.lang.String"/>
+            <arg column="verification_methods" javaType="java.lang.String"/>
+            <arg column="member_code_verification_enabled" javaType="_boolean"/>
+            <arg column="id_card_verification_enabled" javaType="_boolean"/>
+            <arg column="manual_fallback_enabled" javaType="_boolean"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="HotelProfileColumns">
+        p.id::text AS id,
+        p.hotel_id,
+        p.hotel_name,
+        p.label,
+        p.hero_title,
+        p.hero_subtitle,
+        p.address,
+        p.area_text,
+        p.latitude,
+        p.longitude,
+        p.location_name,
+        p.location_address,
+        p.intro_text,
+        p.intro_rich_text,
+        p.phone_number,
+        p.gallery_images::text AS gallery_images,
+        p.check_in_time_text,
+        p.check_out_time_text,
+        p.booking_window_days,
+        p.max_nights,
+        p.max_rooms,
+        p.publish_status,
+        p.channels::text AS channels,
+        p.effective_at,
+        p.expired_at,
+        p.operator_name AS operator,
+        p.updated_at
+    </sql>
+
+    <sql id="HotelProfileFilters">
+        WHERE p.deleted = FALSE
+        <if test="keyword != null">
+           AND (p.hotel_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.hotel_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.label ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.address ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND p.publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countProfiles" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_hotel_profile p
+        <include refid="HotelProfileFilters"/>
+    </select>
+
+    <select id="findProfileRows" resultMap="HotelProfileRowMap">
+        SELECT <include refid="HotelProfileColumns"/>
+          FROM admin_hotel_profile p
+        <include refid="HotelProfileFilters"/>
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProfileRowByIdentity" resultMap="HotelProfileRowMap">
+        SELECT <include refid="HotelProfileColumns"/>
+          FROM admin_hotel_profile p
+         WHERE (p.hotel_id = #{identity} OR p.id::text = #{identity})
+           AND p.deleted = FALSE
+    </select>
+
+    <select id="findFirstHotelId" resultType="java.lang.String">
+        SELECT p.hotel_id
+          FROM admin_hotel_profile p
+         WHERE p.deleted = FALSE
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="upsertProfile">
+        INSERT INTO admin_hotel_profile (
+            hotel_id,
+            hotel_name,
+            label,
+            hero_title,
+            hero_subtitle,
+            address,
+            area_text,
+            latitude,
+            longitude,
+            location_name,
+            location_address,
+            intro_text,
+            intro_rich_text,
+            phone_number,
+            gallery_images,
+            check_in_time_text,
+            check_out_time_text,
+            booking_window_days,
+            max_nights,
+            max_rooms,
+            publish_status,
+            channels,
+            effective_at,
+            expired_at,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{hotelId},
+            #{hotelName},
+            #{label},
+            #{heroTitle},
+            #{heroSubtitle},
+            #{address},
+            #{areaText},
+            #{latitude},
+            #{longitude},
+            #{locationName},
+            #{locationAddress},
+            #{introText},
+            #{introRichText},
+            #{phoneNumber},
+            CAST(#{galleryImages} AS jsonb),
+            #{checkInTimeText},
+            #{checkOutTimeText},
+            #{bookingWindowDays},
+            #{maxNights},
+            #{maxRooms},
+            #{publishStatus},
+            CAST(#{channels} AS jsonb),
+            #{effectiveAt},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (hotel_id) DO UPDATE SET
+            hotel_name = EXCLUDED.hotel_name,
+            label = EXCLUDED.label,
+            hero_title = EXCLUDED.hero_title,
+            hero_subtitle = EXCLUDED.hero_subtitle,
+            address = EXCLUDED.address,
+            area_text = EXCLUDED.area_text,
+            latitude = EXCLUDED.latitude,
+            longitude = EXCLUDED.longitude,
+            location_name = EXCLUDED.location_name,
+            location_address = EXCLUDED.location_address,
+            intro_text = EXCLUDED.intro_text,
+            intro_rich_text = EXCLUDED.intro_rich_text,
+            phone_number = EXCLUDED.phone_number,
+            gallery_images = EXCLUDED.gallery_images,
+            check_in_time_text = EXCLUDED.check_in_time_text,
+            check_out_time_text = EXCLUDED.check_out_time_text,
+            booking_window_days = EXCLUDED.booking_window_days,
+            max_nights = EXCLUDED.max_nights,
+            max_rooms = EXCLUDED.max_rooms,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_hotel_profile.version + 1
+    </insert>
+
+    <update id="updateProfileStatus">
+        UPDATE admin_hotel_profile
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE hotel_id = #{hotelId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="HotelRoomColumns">
+        r.id::text AS id,
+        r.room_type_id,
+        r.hotel_id,
+        p.hotel_name,
+        r.kind,
+        r.inventory_type,
+        r.title_template,
+        r.subtitle_template,
+        r.image_url,
+        r.gallery_images::text AS gallery_images,
+        r.floor_text,
+        r.area_text,
+        r.bed_text,
+        r.breakfast_text,
+        r.base_adult_count,
+        r.base_child_count,
+        r.max_adult_count,
+        r.max_child_count,
+        r.capacity_text,
+        r.include_text,
+        r.facility_tags::text AS facility_tags,
+        r.filter_keys::text AS filter_keys,
+        r.sort_order,
+        COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'ratePlanId', rp.rate_plan_id,
+                'roomTypeId', rp.room_type_id,
+                'title', rp.title,
+                'ratePlanType', rp.rate_plan_type,
+                'pricingMode', rp.pricing_mode,
+                'breakfastText', rp.breakfast_text,
+                'bedText', rp.bed_text,
+                'cancelRule', rp.cancel_rule,
+                'cancelPolicyType', rp.cancel_policy_type,
+                'policyText', rp.policy_text,
+                'policyHtml', rp.policy_html,
+                'basePrice', rp.base_price,
+                'marketPrice', rp.market_price,
+                'baseStock', rp.base_stock,
+                'includedTicketIds', rp.included_ticket_ids,
+                'includedTicketRule', rp.included_ticket_rule,
+                'includedMealRule', rp.included_meal_rule,
+                'benefitItems', rp.benefit_items,
+                'applicableDateRange', rp.applicable_date_range,
+                'bookingLeadTimeHours', rp.booking_lead_time_hours,
+                'minLos', rp.min_los,
+                'maxLos', rp.max_los,
+                'filterKeys', rp.filter_keys,
+                'channels', rp.channels,
+                'status', rp.status
+            ) ORDER BY rp.sort_order ASC, rp.id ASC)
+              FROM admin_hotel_rate_plan rp
+             WHERE rp.room_type_id = r.room_type_id
+               AND rp.deleted = FALSE
+        ), '[]'::jsonb)::text AS rate_plans,
+        r.audit_records::text AS audit_records,
+        r.publish_status,
+        r.channels::text AS channels,
+        r.effective_at,
+        r.expired_at,
+        r.operator_name AS operator,
+        r.updated_at
+    </sql>
+
+    <sql id="HotelRoomFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+           AND (r.room_type_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.title_template ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.subtitle_template ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.hotel_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND EXISTS (
+               SELECT 1
+                 FROM admin_hotel_rate_plan rp
+                WHERE rp.room_type_id = r.room_type_id
+                  AND rp.status = #{saleStatus}
+                  AND rp.deleted = FALSE
+           )
+        </if>
+    </sql>
+
+    <select id="countRooms" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_hotel_room_type r
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = r.hotel_id AND p.deleted = FALSE
+        <include refid="HotelRoomFilters"/>
+    </select>
+
+    <select id="findRoomRows" resultMap="HotelRoomRowMap">
+        SELECT <include refid="HotelRoomColumns"/>
+          FROM admin_hotel_room_type r
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = r.hotel_id AND p.deleted = FALSE
+        <include refid="HotelRoomFilters"/>
+         ORDER BY r.sort_order ASC, r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findRoomsForInventory" resultMap="HotelRoomRowMap">
+        SELECT <include refid="HotelRoomColumns"/>
+          FROM admin_hotel_room_type r
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = r.hotel_id AND p.deleted = FALSE
+         WHERE r.deleted = FALSE
+        <if test="roomTypeId != null">
+           AND r.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND EXISTS (
+               SELECT 1
+                 FROM admin_hotel_rate_plan rp
+                WHERE rp.room_type_id = r.room_type_id
+                  AND rp.rate_plan_id = #{ratePlanId}
+                  AND rp.deleted = FALSE
+           )
+        </if>
+         ORDER BY r.sort_order ASC, r.updated_at DESC, r.id DESC
+    </select>
+
+    <select id="findRoomRowByIdentity" resultMap="HotelRoomRowMap">
+        SELECT <include refid="HotelRoomColumns"/>
+          FROM admin_hotel_room_type r
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = r.hotel_id AND p.deleted = FALSE
+         WHERE (r.room_type_id = #{identity} OR r.id::text = #{identity})
+           AND r.deleted = FALSE
+    </select>
+
+    <insert id="upsertRoom">
+        INSERT INTO admin_hotel_room_type (
+            room_type_id,
+            hotel_id,
+            kind,
+            inventory_type,
+            title_template,
+            subtitle_template,
+            image_url,
+            gallery_images,
+            floor_text,
+            area_text,
+            bed_text,
+            breakfast_text,
+            base_adult_count,
+            base_child_count,
+            max_adult_count,
+            max_child_count,
+            capacity_text,
+            include_text,
+            facility_tags,
+            filter_keys,
+            sort_order,
+            audit_records,
+            publish_status,
+            channels,
+            effective_at,
+            expired_at,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{roomTypeId},
+            #{hotelId},
+            #{kind},
+            #{inventoryType},
+            #{titleTemplate},
+            #{subtitleTemplate},
+            #{imageUrl},
+            CAST(#{galleryImages} AS jsonb),
+            #{floorText},
+            #{areaText},
+            #{bedText},
+            #{breakfastText},
+            #{baseAdultCount},
+            #{baseChildCount},
+            #{maxAdultCount},
+            #{maxChildCount},
+            #{capacityText},
+            #{includeText},
+            CAST(#{facilityTags} AS jsonb),
+            CAST(#{filterKeys} AS jsonb),
+            #{sortOrder},
+            CAST(#{auditRecords} AS jsonb),
+            #{publishStatus},
+            CAST(#{channels} AS jsonb),
+            #{effectiveAt},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (room_type_id) DO UPDATE SET
+            hotel_id = EXCLUDED.hotel_id,
+            kind = EXCLUDED.kind,
+            inventory_type = EXCLUDED.inventory_type,
+            title_template = EXCLUDED.title_template,
+            subtitle_template = EXCLUDED.subtitle_template,
+            image_url = EXCLUDED.image_url,
+            gallery_images = EXCLUDED.gallery_images,
+            floor_text = EXCLUDED.floor_text,
+            area_text = EXCLUDED.area_text,
+            bed_text = EXCLUDED.bed_text,
+            breakfast_text = EXCLUDED.breakfast_text,
+            base_adult_count = EXCLUDED.base_adult_count,
+            base_child_count = EXCLUDED.base_child_count,
+            max_adult_count = EXCLUDED.max_adult_count,
+            max_child_count = EXCLUDED.max_child_count,
+            capacity_text = EXCLUDED.capacity_text,
+            include_text = EXCLUDED.include_text,
+            facility_tags = EXCLUDED.facility_tags,
+            filter_keys = EXCLUDED.filter_keys,
+            sort_order = EXCLUDED.sort_order,
+            audit_records = EXCLUDED.audit_records,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_hotel_room_type.version + 1
+    </insert>
+
+    <update id="softDeleteRatePlansByRoomType">
+        UPDATE admin_hotel_rate_plan
+           SET deleted = TRUE,
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE room_type_id = #{roomTypeId}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="upsertRatePlan">
+        INSERT INTO admin_hotel_rate_plan (
+            rate_plan_id,
+            room_type_id,
+            title,
+            rate_plan_type,
+            pricing_mode,
+            breakfast_text,
+            bed_text,
+            cancel_rule,
+            cancel_policy_type,
+            policy_text,
+            policy_html,
+            base_price,
+            market_price,
+            base_stock,
+            included_ticket_ids,
+            included_ticket_rule,
+            included_meal_rule,
+            benefit_items,
+            applicable_date_range,
+            booking_lead_time_hours,
+            min_los,
+            max_los,
+            filter_keys,
+            channels,
+            status,
+            sort_order,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{ratePlanId},
+            #{roomTypeId},
+            #{title},
+            #{ratePlanType},
+            #{pricingMode},
+            #{breakfastText},
+            #{bedText},
+            #{cancelRule},
+            #{cancelPolicyType},
+            #{policyText},
+            #{policyHtml},
+            #{basePrice},
+            #{marketPrice},
+            #{baseStock},
+            CAST(#{includedTicketIds} AS jsonb),
+            #{includedTicketRule},
+            #{includedMealRule},
+            CAST(#{benefitItems} AS jsonb),
+            #{applicableDateRange},
+            #{bookingLeadTimeHours},
+            #{minLos},
+            #{maxLos},
+            CAST(#{filterKeys} AS jsonb),
+            CAST(#{channels} AS jsonb),
+            #{status},
+            #{sortOrder},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (room_type_id, rate_plan_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            rate_plan_type = EXCLUDED.rate_plan_type,
+            pricing_mode = EXCLUDED.pricing_mode,
+            breakfast_text = EXCLUDED.breakfast_text,
+            bed_text = EXCLUDED.bed_text,
+            cancel_rule = EXCLUDED.cancel_rule,
+            cancel_policy_type = EXCLUDED.cancel_policy_type,
+            policy_text = EXCLUDED.policy_text,
+            policy_html = EXCLUDED.policy_html,
+            base_price = EXCLUDED.base_price,
+            market_price = EXCLUDED.market_price,
+            base_stock = EXCLUDED.base_stock,
+            included_ticket_ids = EXCLUDED.included_ticket_ids,
+            included_ticket_rule = EXCLUDED.included_ticket_rule,
+            included_meal_rule = EXCLUDED.included_meal_rule,
+            benefit_items = EXCLUDED.benefit_items,
+            applicable_date_range = EXCLUDED.applicable_date_range,
+            booking_lead_time_hours = EXCLUDED.booking_lead_time_hours,
+            min_los = EXCLUDED.min_los,
+            max_los = EXCLUDED.max_los,
+            filter_keys = EXCLUDED.filter_keys,
+            channels = EXCLUDED.channels,
+            status = EXCLUDED.status,
+            sort_order = EXCLUDED.sort_order,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_hotel_rate_plan.version + 1
+    </insert>
+
+    <update id="updateRoomStatus">
+        UPDATE admin_hotel_room_type
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE room_type_id = #{roomTypeId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="HotelInventoryColumns">
+        i.id::text AS id,
+        i.inventory_no,
+        i.hotel_id,
+        p.hotel_name,
+        i.room_type_id,
+        r.title_template AS room_type_title,
+        i.rate_plan_id,
+        COALESCE(rp.title, i.rate_plan_id) AS rate_plan_title,
+        i.inventory_date,
+        i.price,
+        i.market_price,
+        i.total_stock,
+        i.sold_stock,
+        i.locked_stock,
+        i.safety_stock,
+        i.sale_status,
+        i.stop_sell,
+        i.closed_to_arrival,
+        i.closed_to_departure,
+        i.min_los,
+        i.max_los,
+        i.restriction_reason,
+        i.operator_name AS operator,
+        i.updated_at
+    </sql>
+
+    <select id="findInventoryRows" resultMap="HotelInventoryRowMap">
+        SELECT <include refid="HotelInventoryColumns"/>
+          FROM admin_hotel_inventory_day i
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = i.hotel_id AND p.deleted = FALSE
+          LEFT JOIN admin_hotel_room_type r ON r.room_type_id = i.room_type_id AND r.deleted = FALSE
+          LEFT JOIN admin_hotel_rate_plan rp ON rp.room_type_id = i.room_type_id AND rp.rate_plan_id = i.rate_plan_id AND rp.deleted = FALSE
+         WHERE i.deleted = FALSE
+        <if test="hotelId != null">
+           AND i.hotel_id = #{hotelId}
+        </if>
+        <if test="roomTypeId != null">
+           AND i.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND i.rate_plan_id = #{ratePlanId}
+        </if>
+        <if test="startDate != null">
+           AND i.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND i.inventory_date &lt;= #{endDate}
+        </if>
+        <if test="saleStatus != null">
+           AND i.sale_status = #{saleStatus}
+        </if>
+         ORDER BY i.inventory_date ASC, i.hotel_id ASC, i.room_type_id ASC, i.rate_plan_id ASC
+    </select>
+
+    <select id="findInventoryRowByNo" resultMap="HotelInventoryRowMap">
+        SELECT <include refid="HotelInventoryColumns"/>
+          FROM admin_hotel_inventory_day i
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = i.hotel_id AND p.deleted = FALSE
+          LEFT JOIN admin_hotel_room_type r ON r.room_type_id = i.room_type_id AND r.deleted = FALSE
+          LEFT JOIN admin_hotel_rate_plan rp ON rp.room_type_id = i.room_type_id AND rp.rate_plan_id = i.rate_plan_id AND rp.deleted = FALSE
+         WHERE i.inventory_no = #{inventoryNo}
+           AND i.deleted = FALSE
+    </select>
+
+    <insert id="upsertInventoryDay">
+        INSERT INTO admin_hotel_inventory_day (
+            inventory_no,
+            hotel_id,
+            room_type_id,
+            rate_plan_id,
+            inventory_date,
+            price,
+            market_price,
+            total_stock,
+            sold_stock,
+            locked_stock,
+            safety_stock,
+            sale_status,
+            stop_sell,
+            closed_to_arrival,
+            closed_to_departure,
+            min_los,
+            max_los,
+            restriction_reason,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{inventoryNo},
+            #{hotelId},
+            #{roomTypeId},
+            #{ratePlanId},
+            #{inventoryDate},
+            #{price},
+            #{marketPrice},
+            #{totalStock},
+            #{soldStock},
+            #{lockedStock},
+            #{safetyStock},
+            #{saleStatus},
+            #{stopSell},
+            #{closedToArrival},
+            #{closedToDeparture},
+            #{minLos},
+            #{maxLos},
+            #{restrictionReason},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (inventory_no) DO UPDATE SET
+            hotel_id = EXCLUDED.hotel_id,
+            room_type_id = EXCLUDED.room_type_id,
+            rate_plan_id = EXCLUDED.rate_plan_id,
+            inventory_date = EXCLUDED.inventory_date,
+            price = EXCLUDED.price,
+            market_price = EXCLUDED.market_price,
+            total_stock = EXCLUDED.total_stock,
+            sold_stock = EXCLUDED.sold_stock,
+            locked_stock = EXCLUDED.locked_stock,
+            safety_stock = EXCLUDED.safety_stock,
+            sale_status = EXCLUDED.sale_status,
+            stop_sell = EXCLUDED.stop_sell,
+            closed_to_arrival = EXCLUDED.closed_to_arrival,
+            closed_to_departure = EXCLUDED.closed_to_departure,
+            min_los = EXCLUDED.min_los,
+            max_los = EXCLUDED.max_los,
+            restriction_reason = EXCLUDED.restriction_reason,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_hotel_inventory_day.version + 1
+    </insert>
+
+    <sql id="HotelInventoryAuditColumns">
+        a.id::text AS id,
+        a.audit_no,
+        a.batch_no,
+        a.inventory_no,
+        a.hotel_id,
+        p.hotel_name,
+        a.room_type_id,
+        r.title_template AS room_type_title,
+        a.rate_plan_id,
+        COALESCE(rp.title, a.rate_plan_id) AS rate_plan_title,
+        a.inventory_date,
+        a.action,
+        a.before_text,
+        a.after_text,
+        a.operator_name AS operator,
+        a.operated_at,
+        a.remark
+    </sql>
+
+    <select id="countInventoryAuditLogs" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_hotel_inventory_audit_log a
+         WHERE a.deleted = FALSE
+        <if test="hotelId != null">
+           AND a.hotel_id = #{hotelId}
+        </if>
+        <if test="roomTypeId != null">
+           AND a.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND a.rate_plan_id = #{ratePlanId}
+        </if>
+        <if test="startDate != null">
+           AND a.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND a.inventory_date &lt;= #{endDate}
+        </if>
+    </select>
+
+    <select id="findInventoryAuditLogRows" resultMap="HotelInventoryAuditLogRowMap">
+        SELECT <include refid="HotelInventoryAuditColumns"/>
+          FROM admin_hotel_inventory_audit_log a
+          LEFT JOIN admin_hotel_profile p ON p.hotel_id = a.hotel_id AND p.deleted = FALSE
+          LEFT JOIN admin_hotel_room_type r ON r.room_type_id = a.room_type_id AND r.deleted = FALSE
+          LEFT JOIN admin_hotel_rate_plan rp ON rp.room_type_id = a.room_type_id AND rp.rate_plan_id = a.rate_plan_id AND rp.deleted = FALSE
+         WHERE a.deleted = FALSE
+        <if test="hotelId != null">
+           AND a.hotel_id = #{hotelId}
+        </if>
+        <if test="roomTypeId != null">
+           AND a.room_type_id = #{roomTypeId}
+        </if>
+        <if test="ratePlanId != null">
+           AND a.rate_plan_id = #{ratePlanId}
+        </if>
+        <if test="startDate != null">
+           AND a.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND a.inventory_date &lt;= #{endDate}
+        </if>
+         ORDER BY a.operated_at DESC, a.id DESC
+         LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <insert id="insertInventoryAuditLog">
+        INSERT INTO admin_hotel_inventory_audit_log (
+            audit_no,
+            batch_no,
+            inventory_no,
+            hotel_id,
+            room_type_id,
+            rate_plan_id,
+            inventory_date,
+            action,
+            before_text,
+            after_text,
+            remark,
+            operator_name,
+            created_by,
+            updated_by,
+            operated_at,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{auditNo},
+            #{batchNo},
+            #{inventoryNo},
+            #{hotelId},
+            #{roomTypeId},
+            #{ratePlanId},
+            #{inventoryDate},
+            #{action},
+            #{beforeText},
+            #{afterText},
+            #{remark},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+    </insert>
+
+    <sql id="HotelRuleColumns">
+        b.id::text AS id,
+        b.rule_id,
+        b.max_rooms,
+        b.max_nights,
+        b.max_adults_per_room,
+        b.max_children_per_room,
+        b.child_age_range,
+        b.child_age_min,
+        b.child_age_max,
+        b.guest_name_required,
+        b.guest_certificate_required,
+        b.contact_mobile_required,
+        b.invoice_text,
+        b.cancel_policy_type,
+        b.cancel_deadline_hours,
+        b.cancel_rule,
+        b.front_desk_sale_enabled,
+        b.pos_terminal_scope::text AS pos_terminal_scope,
+        b.verification_methods::text AS verification_methods,
+        b.member_code_verification_enabled,
+        b.id_card_verification_enabled,
+        b.manual_fallback_enabled,
+        b.publish_status,
+        b.channels::text AS channels,
+        b.effective_at,
+        b.expired_at,
+        b.operator_name AS operator,
+        b.updated_at
+    </sql>
+
+    <sql id="HotelRuleFilters">
+        WHERE b.deleted = FALSE
+        <if test="keyword != null">
+           AND (b.rule_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR b.child_age_range ILIKE CONCAT('%', #{keyword}, '%')
+                OR b.cancel_rule ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND b.publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countRules" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_hotel_booking_rule b
+        <include refid="HotelRuleFilters"/>
+    </select>
+
+    <select id="findRuleRows" resultMap="HotelBookingRuleRowMap">
+        SELECT <include refid="HotelRuleColumns"/>
+          FROM admin_hotel_booking_rule b
+        <include refid="HotelRuleFilters"/>
+         ORDER BY b.updated_at DESC, b.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findRuleRowByIdentity" resultMap="HotelBookingRuleRowMap">
+        SELECT <include refid="HotelRuleColumns"/>
+          FROM admin_hotel_booking_rule b
+         WHERE (b.rule_id = #{identity} OR b.id::text = #{identity})
+           AND b.deleted = FALSE
+    </select>
+
+    <insert id="upsertRule">
+        INSERT INTO admin_hotel_booking_rule (
+            rule_id,
+            max_rooms,
+            max_nights,
+            max_adults_per_room,
+            max_children_per_room,
+            child_age_range,
+            child_age_min,
+            child_age_max,
+            guest_name_required,
+            guest_certificate_required,
+            contact_mobile_required,
+            invoice_text,
+            cancel_policy_type,
+            cancel_deadline_hours,
+            cancel_rule,
+            front_desk_sale_enabled,
+            pos_terminal_scope,
+            verification_methods,
+            member_code_verification_enabled,
+            id_card_verification_enabled,
+            manual_fallback_enabled,
+            publish_status,
+            channels,
+            effective_at,
+            expired_at,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{ruleId},
+            #{maxRooms},
+            #{maxNights},
+            #{maxAdultsPerRoom},
+            #{maxChildrenPerRoom},
+            #{childAgeRange},
+            #{childAgeMin},
+            #{childAgeMax},
+            #{guestNameRequired},
+            #{guestCertificateRequired},
+            #{contactMobileRequired},
+            #{invoiceText},
+            #{cancelPolicyType},
+            #{cancelDeadlineHours},
+            #{cancelRule},
+            #{frontDeskSaleEnabled},
+            CAST(#{posTerminalScope} AS jsonb),
+            CAST(#{verificationMethods} AS jsonb),
+            #{memberCodeVerificationEnabled},
+            #{idCardVerificationEnabled},
+            #{manualFallbackEnabled},
+            #{publishStatus},
+            CAST(#{channels} AS jsonb),
+            #{effectiveAt},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (rule_id) DO UPDATE SET
+            max_rooms = EXCLUDED.max_rooms,
+            max_nights = EXCLUDED.max_nights,
+            max_adults_per_room = EXCLUDED.max_adults_per_room,
+            max_children_per_room = EXCLUDED.max_children_per_room,
+            child_age_range = EXCLUDED.child_age_range,
+            child_age_min = EXCLUDED.child_age_min,
+            child_age_max = EXCLUDED.child_age_max,
+            guest_name_required = EXCLUDED.guest_name_required,
+            guest_certificate_required = EXCLUDED.guest_certificate_required,
+            contact_mobile_required = EXCLUDED.contact_mobile_required,
+            invoice_text = EXCLUDED.invoice_text,
+            cancel_policy_type = EXCLUDED.cancel_policy_type,
+            cancel_deadline_hours = EXCLUDED.cancel_deadline_hours,
+            cancel_rule = EXCLUDED.cancel_rule,
+            front_desk_sale_enabled = EXCLUDED.front_desk_sale_enabled,
+            pos_terminal_scope = EXCLUDED.pos_terminal_scope,
+            verification_methods = EXCLUDED.verification_methods,
+            member_code_verification_enabled = EXCLUDED.member_code_verification_enabled,
+            id_card_verification_enabled = EXCLUDED.id_card_verification_enabled,
+            manual_fallback_enabled = EXCLUDED.manual_fallback_enabled,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_hotel_booking_rule.version + 1
+    </insert>
+
+    <update id="updateRuleStatus">
+        UPDATE admin_hotel_booking_rule
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE rule_id = #{ruleId}
+           AND deleted = FALSE
+    </update>
+</mapper>

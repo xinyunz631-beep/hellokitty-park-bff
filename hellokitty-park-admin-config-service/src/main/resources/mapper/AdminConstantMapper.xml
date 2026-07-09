@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminConstantMapper">
+
+    <resultMap id="GroupRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminConstantMapper$GroupRow">
+        <constructor>
+            <arg column="group_id" javaType="java.lang.String"/>
+            <arg column="group_code" javaType="java.lang.String"/>
+            <arg column="group_name" javaType="java.lang.String"/>
+            <arg column="biz_domain" javaType="java.lang.String"/>
+            <arg column="scene_code" javaType="java.lang.String"/>
+            <arg column="config_type" javaType="java.lang.String"/>
+            <arg column="control_type" javaType="java.lang.String"/>
+            <arg column="allow_custom_item" javaType="_boolean"/>
+            <arg column="allow_delete" javaType="_boolean"/>
+            <arg column="linkable" javaType="_boolean"/>
+            <arg column="default_linked" javaType="_boolean"/>
+            <arg column="system_built_in" javaType="_boolean"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="item_count" javaType="_int"/>
+            <arg column="reference_count" javaType="_int"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ItemRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminConstantMapper$ItemRow">
+        <constructor>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="group_id" javaType="java.lang.String"/>
+            <arg column="group_code" javaType="java.lang.String"/>
+            <arg column="item_code" javaType="java.lang.String"/>
+            <arg column="label" javaType="java.lang.String"/>
+            <arg column="value" javaType="java.lang.String"/>
+            <arg column="extra" javaType="java.lang.String"/>
+            <arg column="default_flag" javaType="_boolean"/>
+            <arg column="system_built_in" javaType="_boolean"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="reference_count" javaType="_int"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ReferenceRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminConstantMapper$ReferenceRow">
+        <constructor>
+            <arg column="reference_id" javaType="java.lang.String"/>
+            <arg column="source_type" javaType="java.lang.String"/>
+            <arg column="source_id" javaType="java.lang.String"/>
+            <arg column="source_name" javaType="java.lang.String"/>
+            <arg column="group_code" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="item_code" javaType="java.lang.String"/>
+            <arg column="label_snapshot" javaType="java.lang.String"/>
+            <arg column="value_snapshot" javaType="java.lang.String"/>
+            <arg column="linked" javaType="_boolean"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="GroupColumns">
+        g.group_id,
+        g.group_code,
+        g.group_name,
+        g.biz_domain,
+        g.scene_code,
+        g.config_type,
+        g.control_type,
+        g.allow_custom_item,
+        g.allow_delete,
+        g.linkable,
+        g.default_linked,
+        g.system_built_in,
+        g.status,
+        g.sort_order,
+        g.remark,
+        COALESCE(ic.item_count, 0)::int AS item_count,
+        COALESCE(rc.reference_count, 0)::int AS reference_count,
+        g.operator_name,
+        g.created_at,
+        g.updated_at
+    </sql>
+
+    <sql id="GroupFrom">
+        FROM admin_constant_group g
+        LEFT JOIN (
+            SELECT group_id, COUNT(*) AS item_count
+              FROM admin_constant_item
+             WHERE deleted = FALSE
+             GROUP BY group_id
+        ) ic ON ic.group_id = g.group_id
+        LEFT JOIN (
+            SELECT group_code, COUNT(*) AS reference_count
+              FROM admin_constant_reference
+             WHERE deleted = FALSE
+             GROUP BY group_code
+        ) rc ON rc.group_code = g.group_code
+    </sql>
+
+    <sql id="GroupFilters">
+        WHERE g.deleted = FALSE
+        <if test="keyword != null">
+          AND (g.group_code ILIKE CONCAT('%', #{keyword}, '%')
+               OR g.group_name ILIKE CONCAT('%', #{keyword}, '%')
+               OR g.remark ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="bizDomain != null">
+          AND g.biz_domain = #{bizDomain}
+        </if>
+        <if test="sceneCode != null">
+          AND g.scene_code = #{sceneCode}
+        </if>
+        <if test="configType != null">
+          AND g.config_type = #{configType}
+        </if>
+        <if test="status != null">
+          AND g.status = #{status}
+        </if>
+    </sql>
+
+    <sql id="ItemColumns">
+        i.item_id,
+        i.group_id,
+        i.group_code,
+        i.item_code,
+        i.label,
+        i.value,
+        i.extra::text AS extra,
+        i.default_flag,
+        i.system_built_in,
+        i.status,
+        i.sort_order,
+        i.remark,
+        COALESCE(rc.reference_count, 0)::int AS reference_count,
+        i.operator_name,
+        i.created_at,
+        i.updated_at
+    </sql>
+
+    <sql id="ItemFrom">
+        FROM admin_constant_item i
+        LEFT JOIN (
+            SELECT item_id, COUNT(*) AS reference_count
+              FROM admin_constant_reference
+             WHERE deleted = FALSE
+             GROUP BY item_id
+        ) rc ON rc.item_id = i.item_id
+    </sql>
+
+    <sql id="ItemFilters">
+        WHERE i.deleted = FALSE
+        <if test="groupId != null">
+          AND i.group_id = #{groupId}
+        </if>
+        <if test="groupCode != null">
+          AND i.group_code = #{groupCode}
+        </if>
+        <if test="keyword != null">
+          AND (i.item_code ILIKE CONCAT('%', #{keyword}, '%')
+               OR i.label ILIKE CONCAT('%', #{keyword}, '%')
+               OR i.value ILIKE CONCAT('%', #{keyword}, '%')
+               OR i.remark ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+          AND i.status = #{status}
+        </if>
+        <if test="!includeDisabled and status == null">
+          AND i.status = 'ENABLED'
+        </if>
+    </sql>
+
+    <select id="countGroups" resultType="long">
+        SELECT COUNT(*)
+        <include refid="GroupFrom"/>
+        <include refid="GroupFilters"/>
+    </select>
+
+    <select id="findGroups" resultMap="GroupRowMap">
+        SELECT <include refid="GroupColumns"/>
+        <include refid="GroupFrom"/>
+        <include refid="GroupFilters"/>
+        ORDER BY g.sort_order DESC, g.updated_at DESC, g.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findGroupById" resultMap="GroupRowMap">
+        SELECT <include refid="GroupColumns"/>
+        <include refid="GroupFrom"/>
+        WHERE g.group_id = #{groupId}
+          AND g.deleted = FALSE
+    </select>
+
+    <select id="findGroupByCode" resultMap="GroupRowMap">
+        SELECT <include refid="GroupColumns"/>
+        <include refid="GroupFrom"/>
+        WHERE g.group_code = #{groupCode}
+          AND g.deleted = FALSE
+    </select>
+
+    <select id="countGroupCodeConflicts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_constant_group
+         WHERE group_code = #{groupCode}
+           AND deleted = FALSE
+        <if test="excludeGroupId != null">
+           AND group_id != #{excludeGroupId}
+        </if>
+    </select>
+
+    <insert id="insertGroup">
+        INSERT INTO admin_constant_group (
+            group_id, group_code, group_name, biz_domain, scene_code, config_type, control_type,
+            allow_custom_item, allow_delete, linkable, default_linked, system_built_in,
+            status, sort_order, remark, operator_name, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{groupId}, #{groupCode}, #{groupName}, #{bizDomain}, #{sceneCode}, #{configType}, #{controlType},
+            #{allowCustomItem}, #{allowDelete}, #{linkable}, #{defaultLinked}, #{systemBuiltIn},
+            #{status}, #{sortOrder}, #{remark}, #{operator}, #{operator}, #{operator}, #{now}, #{now},
+            FALSE, 0
+        )
+    </insert>
+
+    <update id="updateGroup">
+        UPDATE admin_constant_group
+           SET group_name = #{groupName},
+               biz_domain = #{bizDomain},
+               scene_code = #{sceneCode},
+               config_type = #{configType},
+               control_type = #{controlType},
+               allow_custom_item = #{allowCustomItem},
+               allow_delete = #{allowDelete},
+               linkable = #{linkable},
+               default_linked = #{defaultLinked},
+               status = #{status},
+               sort_order = #{sortOrder},
+               remark = #{remark},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE group_id = #{groupId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="softDeleteGroup">
+        UPDATE admin_constant_group
+           SET deleted = TRUE,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE group_id = #{groupId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countGroupItems" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_constant_item
+         WHERE group_id = #{groupId}
+           AND deleted = FALSE
+    </select>
+
+    <select id="countGroupReferences" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_constant_reference
+         WHERE group_code = #{groupCode}
+           AND deleted = FALSE
+    </select>
+
+    <select id="countItems" resultType="long">
+        SELECT COUNT(*)
+        <include refid="ItemFrom"/>
+        <include refid="ItemFilters"/>
+    </select>
+
+    <select id="findItems" resultMap="ItemRowMap">
+        SELECT <include refid="ItemColumns"/>
+        <include refid="ItemFrom"/>
+        <include refid="ItemFilters"/>
+        ORDER BY i.sort_order DESC, i.updated_at DESC, i.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findItemsByGroupCode" resultMap="ItemRowMap">
+        SELECT <include refid="ItemColumns"/>
+        <include refid="ItemFrom"/>
+        WHERE i.group_code = #{groupCode}
+          AND i.deleted = FALSE
+        <if test="!includeDisabled">
+          AND i.status = 'ENABLED'
+        </if>
+        ORDER BY i.sort_order DESC, i.updated_at DESC, i.id DESC
+    </select>
+
+    <select id="findItemById" resultMap="ItemRowMap">
+        SELECT <include refid="ItemColumns"/>
+        <include refid="ItemFrom"/>
+        WHERE i.item_id = #{itemId}
+          AND i.deleted = FALSE
+    </select>
+
+    <select id="findItemByGroupCodeAndItemCode" resultMap="ItemRowMap">
+        SELECT <include refid="ItemColumns"/>
+        <include refid="ItemFrom"/>
+        WHERE i.group_code = #{groupCode}
+          AND i.item_code = #{itemCode}
+          AND i.deleted = FALSE
+    </select>
+
+    <select id="countItemCodeConflicts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_constant_item
+         WHERE group_id = #{groupId}
+           AND item_code = #{itemCode}
+           AND deleted = FALSE
+        <if test="excludeItemId != null">
+           AND item_id != #{excludeItemId}
+        </if>
+    </select>
+
+    <insert id="insertItem">
+        INSERT INTO admin_constant_item (
+            item_id, group_id, group_code, item_code, label, value, extra,
+            default_flag, system_built_in, status, sort_order, remark,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{itemId}, #{groupId}, #{groupCode}, #{itemCode}, #{label}, #{value}, CAST(#{extra} AS jsonb),
+            #{defaultFlag}, #{systemBuiltIn}, #{status}, #{sortOrder}, #{remark},
+            #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="updateItem">
+        UPDATE admin_constant_item
+           SET item_code = #{itemCode},
+               label = #{label},
+               value = #{value},
+               extra = CAST(#{extra} AS jsonb),
+               default_flag = #{defaultFlag},
+               status = #{status},
+               sort_order = #{sortOrder},
+               remark = #{remark},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE item_id = #{itemId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="clearOtherDefaultItems">
+        UPDATE admin_constant_item
+           SET default_flag = FALSE,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE group_id = #{groupId}
+           AND item_id != #{itemId}
+           AND default_flag = TRUE
+           AND deleted = FALSE
+    </update>
+
+    <update id="softDeleteItem">
+        UPDATE admin_constant_item
+           SET deleted = TRUE,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE item_id = #{itemId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countItemReferences" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_constant_reference
+         WHERE item_id = #{itemId}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findReferencesByItemId" resultMap="ReferenceRowMap">
+        SELECT reference_id,
+               source_type,
+               source_id,
+               source_name,
+               group_code,
+               item_id,
+               item_code,
+               label_snapshot,
+               value_snapshot,
+               linked,
+               created_at,
+               updated_at
+          FROM admin_constant_reference
+         WHERE item_id = #{itemId}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+    </select>
+</mapper>

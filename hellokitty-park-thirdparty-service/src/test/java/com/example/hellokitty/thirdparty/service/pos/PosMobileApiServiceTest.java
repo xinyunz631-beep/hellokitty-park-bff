@@ -1,0 +1,367 @@
+package com.example.hellokitty.thirdparty.service.pos;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
+import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
+import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
+import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
+import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
+import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
+import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+
+import java.time.OffsetDateTime;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class PosMobileApiServiceTest {
+
+    @Test
+    void loginShouldReturnLegacyExternalLoginKeyAndPersistTokenHash() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                mock(PosMemberClient.class), mock(PosPromotionClient.class));
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("USERNAME", "system");
+        form.add("PASSWORD", "choicelean");
+
+        Map<String, Object> response = service.login(form);
+
+        assertThat(response.get("_LOGIN_PASSED_")).isEqualTo("TRUE");
+        assertThat(String.valueOf(response.get("externalLoginKey"))).startsWith("EL");
+        ArgumentCaptor<String> tokenHashCaptor = ArgumentCaptor.forClass(String.class);
+        verify(sessionRepository).save(tokenHashCaptor.capture(), eq("system"), any(OffsetDateTime.class));
+        assertThat(tokenHashCaptor.getValue()).isNotEqualTo(response.get("externalLoginKey"));
+    }
+
+    @Test
+    void tryCalcOrderShouldReturnLegacyAmountFieldsAndPaymentMethods() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "availablePoints", 999L,
+                        "availableCardCoinCent", 10000L,
+                        "availableActivityCoinCent", 500L
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(quote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+
+        Map<String, Object> response = service.tryCalcOrder(orderForm("675M9FKD"));
+
+        assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("100.00");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("60.00");
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("40.00");
+        assertThat((BigDecimal) response.get("availCardCoin")).isEqualByComparingTo("100.00");
+        assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("5.00");
+        assertThat((BigDecimal) response.get("canUseKCoin")).isEqualByComparingTo("40.00");
+        assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("0.00");
+        assertThat(response.get("paymentMethodList")).asList().hasSize(3);
+        assertThat(response.get("productPromoCode")).asList().hasSize(1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item -> {
+            assertThat(item.get("shendaRowNo")).isEqualTo("1");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00");
+        });
+    }
+
+    @Test
+    void tryCalcOrderShouldApplySelectedCardCoinAmount() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 10000L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(quote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("cardCoin", "15.00");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("25.00");
+        assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("15.00");
+        assertThat((BigDecimal) response.get("KCoinOffsetAmount")).isEqualByComparingTo("15.00");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
+        assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("CARDCOIN_PAY");
+    }
+
+    @Test
+    void tryCalcOrderShouldApplySelectedActivityCoinAmount() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "availableCardCoinCent", 0L,
+                        "availableActivityCoinCent", 2000L
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(quote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("actCoin", "15.00");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("25.00");
+        assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("20.00");
+        assertThat((BigDecimal) response.get("yetActCoin")).isEqualByComparingTo("15.00");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
+        assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("ACTCOIN_PAY");
+    }
+
+    @Test
+    void confirmReturnGoodsShouldBeIdempotentAndReturnCoupons() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        when(orderRepository.findOrder("CYPOS-1")).thenReturn(Optional.of(orderRecord()));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("675M9FKD"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                mock(PosMemberClient.class), promotionClient);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("orderId", "CYPOS-1");
+        form.add("productInfo", "20300015905,1,1");
+
+        Map<String, Object> response = service.confirmReturnGoods(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("退货成功！");
+        assertThat(response.get("isFull")).isEqualTo("Y");
+        assertThat(response.get("coupon")).isEqualTo(1);
+        assertThat(response.get("couponReturnStatus")).isEqualTo("returned");
+        assertThat(response.get("returnedCouponNos")).isEqualTo(List.of("675M9FKD"));
+        verify(promotionClient).refundReturnCoupons(any());
+        verify(orderRepository).saveReturn(anyString(), eq("CYPOS-1"), anyString(), eq("20300015905,1,1"), any());
+    }
+
+    @Test
+    void confirmOrderShouldUploadSelectedDiningCouponApplicableProductToShenda() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("CYPOS-DINING-1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(diningCouponQuote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-DINING-1")));
+        when(promotionClient.confirm(any()))
+                .thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.add("billNum", "CYPOS-DINING-1");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
+        ShendaBillUploadRequest request = requestCaptor.getValue();
+        assertThat(request.billNo()).isEqualTo("CYPOS-DINING-1");
+        assertThat(request.locationCode()).isEqualTo("001");
+        assertThat(request.storageCode()).isEqualTo("001041");
+        assertThat(request.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("20100066527");
+            assertThat(goods.get("GoodsCount")).isEqualTo(1);
+            assertThat(goods.get("sellprice")).isEqualTo("50.00");
+            assertThat(goods.get("PaySum")).isEqualTo("50.00");
+        });
+        assertThat(request.payInfo()).singleElement().satisfies(pay -> {
+            assertThat(pay.get("PayTypeCode")).isEqualTo("25");
+            assertThat(pay.get("PaySum")).isEqualTo("50.00");
+        });
+    }
+
+    private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
+                                        PosMobileOrderRepository orderRepository,
+                                        PosMemberClient memberClient,
+                                        PosPromotionClient promotionClient) {
+        return service(sessionRepository, orderRepository, memberClient, promotionClient, mock(ShendaMobileApiClient.class));
+    }
+
+    private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
+                                        PosMobileOrderRepository orderRepository,
+                                        PosMemberClient memberClient,
+                                        PosPromotionClient promotionClient,
+                                        ShendaMobileApiClient shendaMobileApiClient) {
+        PosMobileApiProperties properties = new PosMobileApiProperties();
+        properties.setEnabled(true);
+        properties.setUsername("system");
+        properties.setPasswordSha256(PosMobileHash.sha256("choicelean"));
+        properties.setShendaStorageCode("001041");
+        return new PosMobileApiService(
+                properties,
+                sessionRepository,
+                orderRepository,
+                memberClient,
+                promotionClient,
+                shendaMobileApiClient,
+                new PosMobileRequestMapper()
+        );
+    }
+
+    private MultiValueMap<String, String> orderForm(String couponNo) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("partyId", "MEMBER_CODE_TOKEN:abc");
+        form.add("productInfo", "20100066527,2,50.00,1@@");
+        form.add("productStoreId", "001");
+        form.add("storeType", "dinRoom");
+        form.add("productPromoCodeId", couponNo);
+        return form;
+    }
+
+    private CrmMemberCodeResolveView member() {
+        return new CrmMemberCodeResolveView(
+                "MBR_1",
+                "WECHAT",
+                "wx-app",
+                "openid-1",
+                "黄强",
+                "17712342750",
+                "411000199001012639",
+                "L2",
+                "高级会员"
+        );
+    }
+
+    private Map<String, Object> quote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-1",
+                "originalAmountCent", 10000L,
+                "discountAmountCent", 6000L,
+                "payableAmountCent", 4000L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemName", "冰激凌2支组合套餐",
+                        "originalAmountCent", 10000L,
+                        "discountAmountCent", 6000L,
+                        "payableAmountCent", 4000L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "675M9FKD",
+                        "templateNo", "10580",
+                        "couponName", "冰激凌促销",
+                        "discountAmountCent", 5000L,
+                        "available", true,
+                        "selected", true
+                )),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "10580",
+                        "discountName", "冰激凌促销",
+                        "discountAmountCent", 5000L
+                ))
+        );
+    }
+
+    private Map<String, Object> diningCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-DINING-1",
+                "originalAmountCent", 10000L,
+                "discountAmountCent", 5000L,
+                "payableAmountCent", 5000L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemName", "餐饮兑换商品",
+                        "originalAmountCent", 10000L,
+                        "discountAmountCent", 5000L,
+                        "payableAmountCent", 5000L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "675M9FKD",
+                        "templateNo", "10580",
+                        "couponName", "餐饮兑换券",
+                        "sceneType", "DINING",
+                        "couponType", "gift",
+                        "targetScope", "ITEM",
+                        "targetIds", List.of("20100066527"),
+                        "discountAmountCent", 5000L,
+                        "available", true,
+                        "selected", true
+                )),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "10580",
+                        "discountName", "餐饮兑换券",
+                        "discountAmountCent", 5000L,
+                        "couponNo", "675M9FKD"
+                ))
+        );
+    }
+
+    private PosMobileOrderRecord orderRecord() {
+        return new PosMobileOrderRecord(
+                "CYPOS-1",
+                "MBR_1",
+                "openid-1",
+                "MEMBER_CODE_TOKEN:abc",
+                "001",
+                "dinRoom",
+                "QUOTE-1",
+                "PROMO-1",
+                "20300015905,1,18.00,1@@",
+                Map.of(
+                        "productList", List.of(Map.of(
+                                "shendaRowNo", "1",
+                                "productId", "20300015905",
+                                "quantity", 1,
+                                "itemAmount", "14.40"
+                        ))
+                ),
+                Map.of("_EVENT_MESSAGE_", "下单成功", "orderId", "CYPOS-1")
+        );
+    }
+}

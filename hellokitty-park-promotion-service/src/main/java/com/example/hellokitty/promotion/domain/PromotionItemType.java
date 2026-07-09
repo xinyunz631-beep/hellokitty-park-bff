@@ -18,5 +18,10 @@ public enum PromotionItemType {
     /**
      * 餐饮菜品。
      */
-    DISH
+    DISH,
+
+    /**
+     * 酒店房型或房价计划。
+     */
+    HOTEL_ROOM
 }

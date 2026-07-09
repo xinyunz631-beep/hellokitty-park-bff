@@ -1,0 +1,69 @@
+sequenceDiagram
+    autonumber
+    participant App as "商米核销 App"
+    participant BFF as "bff-service"
+    participant Admin as "admin-config-service<br/>127.0.0.1:8086"
+    participant Verify as "CouponVerificationService"
+    participant VerifyDB as "admin_coupon_verification"
+    participant TClient as "ZhiyoubaoVerificationClient"
+    participant Third as "thirdparty-service<br/>127.0.0.1:8089"
+    participant ZYBClient as "ZhiyoubaoGatewayClient"
+    participant ZYB as "智游宝 XML 网关"
+    participant LogDB as "thirdparty_api_call_log"
+
+    App->>BFF: POST /api/bff/verifier/auth/login(username,password)
+    BFF->>Admin: POST /api/admin-config/verifier/auth/login
+    Admin->>Admin: 校验账号密码和 VERIFIER_OPERATOR 角色
+    Admin-->>BFF: AdminConsoleTokenResponse
+    BFF-->>App: accessToken/refreshToken/user.permissions
+
+    App->>BFF: POST /api/bff/verifier/coupon-verifications/verify<br/>Authorization: Bearer accessToken
+    BFF->>BFF: VerifierJwtAuthenticationFilter 校验 JWT
+    BFF->>Admin: POST /api/admin-config/coupon-verifications/verify
+    Admin->>Verify: verify(request,currentUser)
+    Verify->>VerifyDB: insertProcessing(verificationNo,couponCode,operator,deviceNo)
+    alt 已有 SUCCESS 记录
+        VerifyDB-->>Verify: 唯一约束冲突，findByCouponCode=SUCCESS
+        Verify-->>Admin: ADMIN_COUPON_ALREADY_VERIFIED
+        Admin-->>BFF: 400 该券已核销
+        BFF-->>App: 该券已核销
+    else 已有 PROCESSING 记录
+        VerifyDB-->>Verify: 唯一约束冲突，findByCouponCode=PROCESSING
+        Verify-->>Admin: ADMIN_COUPON_VERIFICATION_BUSY
+        Admin-->>BFF: 400 券码正在处理中
+        BFF-->>App: 券码正在处理中
+    else FAILED 记录重试或首次抢占成功
+        Verify->>TClient: verify(couponCode,deviceNo)
+        TClient->>Third: POST /api/thirdparty/order/zhiyoubao/coupons/verify
+        Third->>ZYBClient: verifyCoupon()
+        ZYBClient->>ZYBClient: 按配置交易名和 XML 模板替换 couponCode/deviceNo
+        ZYBClient->>ZYB: form POST xmlMsg + sign
+        ZYB-->>ZYBClient: XML(code,description,业务字段)
+        ZYBClient->>LogDB: 保存脱敏请求、响应、耗时
+        ZYBClient-->>Third: ZhiyoubaoGatewayResponse
+        Third-->>TClient: ApiResponse
+        TClient-->>Verify: ZhiyoubaoVerificationResult
+
+        alt 智游宝返回成功
+            Verify->>VerifyDB: markSuccess(couponName,vendorCode,vendorReference,verifiedAt)
+            VerifyDB-->>Verify: SUCCESS 记录
+            Verify-->>Admin: CouponVerificationResponse(status=SUCCESS)
+            Admin-->>BFF: 核销成功
+            BFF-->>App: 核销成功
+        else 智游宝拒绝或三方不可用
+            Verify->>VerifyDB: markFailed(vendorCode,vendorMessage,message)
+            Verify-->>Admin: ADMIN_COUPON_VERIFICATION_REJECTED 或 ADMIN_COUPON_THIRDPARTY_UNAVAILABLE
+            Admin-->>BFF: 核销失败
+            BFF-->>App: 核销失败，可按失败记录重试
+        end
+    end
+
+    App->>BFF: GET /api/bff/verifier/coupon-verifications?page=1&pageSize=100<br/>Authorization: Bearer accessToken
+    BFF->>BFF: VerifierJwtAuthenticationFilter 校验 JWT
+    BFF->>Admin: GET /api/admin-config/coupon-verifications
+    Admin->>Verify: records(currentUser,page,pageSize)
+    Verify->>VerifyDB: findByOperator(operatorAccountNo)
+    VerifyDB-->>Verify: 当前核销员记录
+    Verify-->>Admin: List<CouponVerificationResponse>
+    Admin-->>BFF: 本人核销记录
+    BFF-->>App: 本人核销记录

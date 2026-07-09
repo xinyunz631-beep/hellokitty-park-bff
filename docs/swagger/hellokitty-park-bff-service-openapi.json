@@ -7,8 +7,8 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8080",
-      "description": "本地 BFF"
+      "url": "https://hellokitty-uat.yoursite.xin",
+      "description": "UAT BFF"
     }
   ],
   "components": {
@@ -98,19 +98,6 @@
         "responses": {
           "200": {
             "description": "返回 BFF 聚合后的模块状态"
-          }
-        }
-      }
-    },
-    "/api/bff/admin-config/defaults": {
-      "get": {
-        "tags": [
-          "BFF 聚合接口"
-        ],
-        "summary": "查询后台默认配置",
-        "responses": {
-          "200": {
-            "description": "返回后台配置服务默认配置"
           }
         }
       }

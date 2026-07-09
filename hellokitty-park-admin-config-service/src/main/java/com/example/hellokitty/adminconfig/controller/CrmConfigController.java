@@ -1,9 +1,11 @@
 package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.CrmBenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.CrmEntryConfigItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.CrmLevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.service.CrmConfigService;
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -122,6 +124,51 @@ public class CrmConfigController {
     public ApiResponse<Void> deleteBenefit(@PathVariable String benefitNo) {
         log.info("删除 CRM 会员权益 benefitNo={}", benefitNo);
         crmConfigService.deleteBenefit(benefitNo);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping({"/entries/items", "/p1/items"})
+    @Operation(summary = "查询会员功能入口配置", description = "后台配置使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-entry-item-list")
+    public ApiResponse<List<CrmEntryConfigItemView>> entryItems(
+            @RequestParam(defaultValue = "SERVICE") String itemType
+    ) {
+        log.info("查询 CRM 会员功能入口全量配置 itemType={}", itemType);
+        return ApiResponse.ok(crmConfigService.listEntryConfigItems(itemType, false));
+    }
+
+    @GetMapping({"/entries/items/active", "/p1/items/active"})
+    @Operation(summary = "查询启用会员功能入口配置", description = "小程序展示使用，包含商城、领券、兑换、酒店、服务入口，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-entry-item-active-list")
+    public ApiResponse<List<CrmEntryConfigItemView>> activeEntryItems(
+            @RequestParam(defaultValue = "SERVICE") String itemType
+    ) {
+        log.info("查询 CRM 会员功能入口启用配置 itemType={}", itemType);
+        return ApiResponse.ok(crmConfigService.listEntryConfigItems(itemType, true));
+    }
+
+    @GetMapping({"/entries/items/{itemNo}", "/p1/items/{itemNo}"})
+    @Operation(summary = "查询会员功能入口配置详情", description = "后台编辑使用，Redis 先查，未命中再查 PostgreSQL。")
+    @RateLimited(resource = "admin-config-http-crm-entry-item-detail")
+    public ApiResponse<CrmEntryConfigItemView> entryItem(@PathVariable String itemNo) {
+        log.info("查询 CRM 会员功能入口配置详情 itemNo={}", itemNo);
+        return ApiResponse.ok(crmConfigService.entryConfigItem(itemNo));
+    }
+
+    @PostMapping({"/entries/items", "/p1/items"})
+    @Operation(summary = "保存会员功能入口配置", description = "新增或更新商城、领券、兑换、酒店、服务入口配置，保存后刷新 Redis 缓存。")
+    @RateLimited(resource = "admin-config-http-crm-entry-item-upsert")
+    public ApiResponse<CrmEntryConfigItemView> upsertEntryItem(@Valid @RequestBody CrmEntryConfigItemUpsertRequest request) {
+        log.info("保存 CRM 会员功能入口配置 itemNo={} itemType={}", request.itemNo(), request.itemType());
+        return ApiResponse.ok(crmConfigService.upsertEntryConfigItem(request));
+    }
+
+    @DeleteMapping({"/entries/items/{itemNo}", "/p1/items/{itemNo}"})
+    @Operation(summary = "删除会员功能入口配置", description = "软删除会员功能入口配置并刷新 Redis 缓存。")
+    @RateLimited(resource = "admin-config-http-crm-entry-item-delete")
+    public ApiResponse<Void> deleteEntryItem(@PathVariable String itemNo) {
+        log.info("删除 CRM 会员功能入口配置 itemNo={}", itemNo);
+        crmConfigService.deleteEntryConfigItem(itemNo);
         return ApiResponse.ok(null);
     }
 }

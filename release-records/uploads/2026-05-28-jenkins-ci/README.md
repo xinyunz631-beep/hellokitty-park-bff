@@ -16,7 +16,7 @@
 
 ## 2026-05-28 参数补充
 
-- `hellokitty-park-deploy` 已补充 `GIT_BRANCH` 下拉参数：`main`、`dev`、`uat`、`prod`
+- `hellokitty-park-deploy` 已补充 `GIT_BRANCH` 下拉参数：`uat`、`prod`、`main`
 - 模块参数已从文本输入框改为勾选列表：`DEPLOY_MENU`、`DEPLOY_MEMBER`、`DEPLOY_ADMIN_CONFIG`、`DEPLOY_BFF`
 - 勾选一个模块就是单模块部署，勾选多个模块就是多模块部署
 - 已接入模块会按选择执行 Maven 构建、替换对应 jar 并重启对应 supervisor 服务

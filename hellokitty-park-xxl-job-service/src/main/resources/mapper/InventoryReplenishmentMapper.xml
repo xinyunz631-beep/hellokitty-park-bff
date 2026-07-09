@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.xxljob.mapper.InventoryReplenishmentMapper">
+
+    <select id="replenishTicketInventoryDays" resultType="_int">
+        WITH changed AS (
+            UPDATE admin_ticket_inventory_day i
+               SET total_stock = GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock),
+                   operator_name = #{operator},
+                   updated_by = #{operator},
+                   updated_at = CURRENT_TIMESTAMP,
+                   version = i.version + 1
+              FROM admin_ticket_product p
+             WHERE p.deleted = FALSE
+               AND p.product_code = i.product_code
+               AND p.publish_status = 'published'
+               AND i.deleted = FALSE
+               AND i.publish_status = 'published'
+               AND i.sale_status = 'onSale'
+               AND i.inventory_date BETWEEN #{startDate} AND #{endDate}
+               AND i.total_stock &lt;&gt; GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock)
+         RETURNING i.id
+        )
+        SELECT COUNT(1)::int
+          FROM changed
+    </select>
+
+    <select id="insertMissingTicketInventoryDays" resultType="_int">
+        WITH inserted AS (
+            INSERT INTO admin_ticket_inventory_day (
+                inventory_no,
+                product_code,
+                sku_id,
+                inventory_date,
+                time_slot,
+                price,
+                total_stock,
+                sold_stock,
+                locked_stock,
+                safety_stock,
+                publish_status,
+                sale_status,
+                restriction_reason,
+                operator_name,
+                created_by,
+                updated_by,
+                created_at,
+                updated_at,
+                deleted,
+                version
+            )
+            SELECT p.product_code || '~' || sku.sku_id || '~' || d.inventory_date::date::text || '~default',
+                   p.product_code,
+                   sku.sku_id,
+                   d.inventory_date::date,
+                   NULL,
+                   sku.price,
+                   #{targetStock},
+                   0,
+                   0,
+                   0,
+                   'published',
+                   'onSale',
+                   NULL,
+                   #{operator},
+                   #{operator},
+                   #{operator},
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   FALSE,
+                   0
+              FROM admin_ticket_product p
+              CROSS JOIN generate_series(CAST(#{startDate} AS date), CAST(#{endDate} AS date), INTERVAL '1 day') AS d(inventory_date)
+              CROSS JOIN LATERAL (
+                  SELECT NULLIF(rule ->> 'id', '') AS sku_id,
+                         COALESCE(
+                             NULLIF(rule ->> 'basePrice', '')::bigint,
+                             NULLIF(rule ->> 'price', '')::bigint,
+                             p.min_price,
+                             0
+                         ) AS price
+                    FROM jsonb_array_elements(
+                             CASE
+                                 WHEN jsonb_typeof(COALESCE(p.sku_rules, '[]'::jsonb)) = 'array'
+                                     THEN COALESCE(p.sku_rules, '[]'::jsonb)
+                                 ELSE '[]'::jsonb
+                             END
+                         ) AS item(rule)
+              ) sku
+             WHERE p.deleted = FALSE
+               AND p.publish_status = 'published'
+               AND sku.sku_id IS NOT NULL
+               AND (p.visit_start_at IS NULL OR d.inventory_date::date &gt;= p.visit_start_at)
+               AND (p.visit_end_at IS NULL OR d.inventory_date::date &lt;= p.visit_end_at)
+               AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), d.inventory_date::date::text)
+               AND NOT EXISTS (
+                   SELECT 1
+                     FROM admin_ticket_inventory_day i
+                    WHERE i.deleted = FALSE
+                      AND i.inventory_no = p.product_code || '~' || sku.sku_id || '~' || d.inventory_date::date::text || '~default'
+               )
+            ON CONFLICT (inventory_no) DO NOTHING
+         RETURNING id
+        )
+        SELECT COUNT(1)::int
+          FROM inserted
+    </select>
+
+    <select id="replenishHotelRatePlans" resultType="_int">
+        WITH changed AS (
+            UPDATE admin_hotel_rate_plan rp
+               SET base_stock = #{targetStock},
+                   operator_name = #{operator},
+                   updated_by = #{operator},
+                   updated_at = CURRENT_TIMESTAMP,
+                   version = rp.version + 1
+              FROM admin_hotel_room_type r
+              JOIN admin_hotel_profile h ON h.hotel_id = r.hotel_id AND h.deleted = FALSE
+             WHERE rp.deleted = FALSE
+               AND rp.room_type_id = r.room_type_id
+               AND r.deleted = FALSE
+               AND h.publish_status = 'published'
+               AND r.publish_status = 'published'
+               AND rp.status = 'onSale'
+               AND rp.base_stock &lt;&gt; #{targetStock}
+         RETURNING rp.id
+        )
+        SELECT COUNT(1)::int
+          FROM changed
+    </select>
+
+    <select id="replenishHotelInventoryDays" resultType="_int">
+        WITH candidates AS (
+            SELECT i.id,
+                   i.inventory_no,
+                   i.hotel_id,
+                   i.room_type_id,
+                   i.rate_plan_id,
+                   i.inventory_date,
+                   i.price,
+                   i.market_price,
+                   i.total_stock AS before_total_stock,
+                   i.sold_stock,
+                   i.locked_stock,
+                   i.safety_stock,
+                   i.sale_status AS before_sale_status,
+                   GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock) AS after_total_stock
+              FROM admin_hotel_inventory_day i
+              JOIN admin_hotel_rate_plan rp
+                ON rp.room_type_id = i.room_type_id
+               AND rp.rate_plan_id = i.rate_plan_id
+               AND rp.deleted = FALSE
+              JOIN admin_hotel_room_type r
+                ON r.room_type_id = i.room_type_id
+               AND r.deleted = FALSE
+              JOIN admin_hotel_profile h
+                ON h.hotel_id = i.hotel_id
+               AND h.deleted = FALSE
+             WHERE i.deleted = FALSE
+               AND h.publish_status = 'published'
+               AND r.publish_status = 'published'
+               AND rp.status = 'onSale'
+               AND i.sale_status = 'onSale'
+               AND i.stop_sell = FALSE
+               AND i.inventory_date BETWEEN #{startDate} AND #{endDate}
+               AND i.total_stock &lt;&gt; GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock)
+        ),
+        changed AS (
+            UPDATE admin_hotel_inventory_day i
+               SET total_stock = c.after_total_stock,
+                   operator_name = #{operator},
+                   updated_by = #{operator},
+                   updated_at = CURRENT_TIMESTAMP,
+                   version = i.version + 1
+              FROM candidates c
+             WHERE i.id = c.id
+         RETURNING c.inventory_no,
+                   c.hotel_id,
+                   c.room_type_id,
+                   c.rate_plan_id,
+                   c.inventory_date,
+                   c.price,
+                   c.market_price,
+                   c.before_total_stock,
+                   c.sold_stock,
+                   c.locked_stock,
+                   c.safety_stock,
+                   c.before_sale_status,
+                   i.total_stock AS after_total_stock,
+                   i.sale_status AS after_sale_status
+        ),
+        audit AS (
+            INSERT INTO admin_hotel_inventory_audit_log (
+                audit_no,
+                batch_no,
+                inventory_no,
+                hotel_id,
+                room_type_id,
+                rate_plan_id,
+                inventory_date,
+                action,
+                before_text,
+                after_text,
+                remark,
+                operator_name,
+                created_by,
+                updated_by,
+                operated_at,
+                created_at,
+                updated_at,
+                deleted,
+                version
+            )
+            SELECT 'HINV-AUTO-' || to_char(CURRENT_TIMESTAMP, 'YYYYMMDDHH24MISS') || '-' ||
+                   substring(md5(changed.inventory_no || '-' || #{batchNo}), 1, 12),
+                   #{batchNo},
+                   changed.inventory_no,
+                   changed.hotel_id,
+                   changed.room_type_id,
+                   changed.rate_plan_id,
+                   changed.inventory_date,
+                   'autoReplenish',
+                   jsonb_build_object(
+                       'price', changed.price,
+                       'marketPrice', changed.market_price,
+                       'totalStock', changed.before_total_stock,
+                       'soldStock', changed.sold_stock,
+                       'lockedStock', changed.locked_stock,
+                       'safetyStock', changed.safety_stock,
+                       'saleStatus', changed.before_sale_status
+                   )::text,
+                   jsonb_build_object(
+                       'price', changed.price,
+                       'marketPrice', changed.market_price,
+                       'totalStock', changed.after_total_stock,
+                       'soldStock', changed.sold_stock,
+                       'lockedStock', changed.locked_stock,
+                       'safetyStock', changed.safety_stock,
+                       'saleStatus', changed.after_sale_status
+                   )::text,
+                   'XXL-JOB 每日库存补足到 ' || #{targetStock},
+                   #{operator},
+                   #{operator},
+                   #{operator},
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   FALSE,
+                   0
+              FROM changed
+         RETURNING id
+        )
+        SELECT COUNT(1)::int
+          FROM audit
+    </select>
+
+    <select id="insertMissingHotelInventoryDays" resultType="_int">
+        WITH inserted AS (
+            INSERT INTO admin_hotel_inventory_day (
+                inventory_no,
+                hotel_id,
+                room_type_id,
+                rate_plan_id,
+                inventory_date,
+                price,
+                market_price,
+                total_stock,
+                sold_stock,
+                locked_stock,
+                safety_stock,
+                sale_status,
+                stop_sell,
+                closed_to_arrival,
+                closed_to_departure,
+                min_los,
+                max_los,
+                restriction_reason,
+                operator_name,
+                created_by,
+                updated_by,
+                created_at,
+                updated_at,
+                deleted,
+                version
+            )
+            SELECT h.hotel_id || '~' || r.room_type_id || '~' || rp.rate_plan_id || '~' || d.inventory_date::date::text,
+                   h.hotel_id,
+                   r.room_type_id,
+                   rp.rate_plan_id,
+                   d.inventory_date::date,
+                   rp.base_price,
+                   rp.market_price,
+                   #{targetStock},
+                   0,
+                   0,
+                   0,
+                   'onSale',
+                   FALSE,
+                   FALSE,
+                   FALSE,
+                   rp.min_los,
+                   rp.max_los,
+                   NULL,
+                   #{operator},
+                   #{operator},
+                   #{operator},
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   FALSE,
+                   0
+              FROM admin_hotel_profile h
+              JOIN admin_hotel_room_type r ON r.hotel_id = h.hotel_id AND r.deleted = FALSE
+              JOIN admin_hotel_rate_plan rp ON rp.room_type_id = r.room_type_id AND rp.deleted = FALSE
+              CROSS JOIN generate_series(CAST(#{startDate} AS date), CAST(#{endDate} AS date), INTERVAL '1 day') AS d(inventory_date)
+             WHERE h.deleted = FALSE
+               AND h.publish_status = 'published'
+               AND r.publish_status = 'published'
+               AND rp.status = 'onSale'
+               AND NOT EXISTS (
+                   SELECT 1
+                     FROM admin_hotel_inventory_day i
+                    WHERE i.deleted = FALSE
+                      AND i.inventory_no = h.hotel_id || '~' || r.room_type_id || '~' || rp.rate_plan_id || '~' || d.inventory_date::date::text
+               )
+            ON CONFLICT (inventory_no) DO NOTHING
+         RETURNING inventory_no,
+                   hotel_id,
+                   room_type_id,
+                   rate_plan_id,
+                   inventory_date,
+                   price,
+                   market_price,
+                   total_stock,
+                   sold_stock,
+                   locked_stock,
+                   safety_stock,
+                   sale_status
+        ),
+        audit AS (
+            INSERT INTO admin_hotel_inventory_audit_log (
+                audit_no,
+                batch_no,
+                inventory_no,
+                hotel_id,
+                room_type_id,
+                rate_plan_id,
+                inventory_date,
+                action,
+                before_text,
+                after_text,
+                remark,
+                operator_name,
+                created_by,
+                updated_by,
+                operated_at,
+                created_at,
+                updated_at,
+                deleted,
+                version
+            )
+            SELECT 'HINV-AUTO-' || to_char(CURRENT_TIMESTAMP, 'YYYYMMDDHH24MISS') || '-' ||
+                   substring(md5(inserted.inventory_no || '-' || #{batchNo}), 1, 12),
+                   #{batchNo},
+                   inserted.inventory_no,
+                   inserted.hotel_id,
+                   inserted.room_type_id,
+                   inserted.rate_plan_id,
+                   inserted.inventory_date,
+                   'autoReplenishCreate',
+                   NULL,
+                   jsonb_build_object(
+                       'price', inserted.price,
+                       'marketPrice', inserted.market_price,
+                       'totalStock', inserted.total_stock,
+                       'soldStock', inserted.sold_stock,
+                       'lockedStock', inserted.locked_stock,
+                       'safetyStock', inserted.safety_stock,
+                       'saleStatus', inserted.sale_status
+                   )::text,
+                   'XXL-JOB 每日补齐缺失房态并补足到 ' || #{targetStock},
+                   #{operator},
+                   #{operator},
+                   #{operator},
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   CURRENT_TIMESTAMP,
+                   FALSE,
+                   0
+              FROM inserted
+         RETURNING id
+        )
+        SELECT COUNT(1)::int
+          FROM audit
+    </select>
+</mapper>

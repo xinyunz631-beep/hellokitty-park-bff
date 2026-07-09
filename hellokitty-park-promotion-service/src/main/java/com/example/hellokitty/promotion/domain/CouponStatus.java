@@ -23,5 +23,25 @@ public enum CouponStatus {
     /**
      * 已过期。
      */
-    EXPIRED
+    EXPIRED,
+
+    /**
+     * 已作废。
+     */
+    VOIDED,
+
+    /**
+     * 已退款返还。
+     */
+    RETURNED,
+
+    /**
+     * 已停用。
+     */
+    DISABLED,
+
+    /**
+     * 已冻结。
+     */
+    FROZEN
 }

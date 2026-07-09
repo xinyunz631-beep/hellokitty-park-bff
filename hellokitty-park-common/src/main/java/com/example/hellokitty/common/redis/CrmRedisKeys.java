@@ -1,5 +1,10 @@
 package com.example.hellokitty.common.redis;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
 /**
  * CRM 会员中心在 Redis 中使用的统一 key 规范。
  */
@@ -16,6 +21,22 @@ public final class CrmRedisKeys {
 
     public static String memberAddresses(String memberNo) {
         return PREFIX + ":member:addresses:" + memberNo;
+    }
+
+    public static String memberFavorites(String memberNo) {
+        return PREFIX + ":member:favorites:" + memberNo;
+    }
+
+    public static String memberCode(String memberNo) {
+        return PREFIX + ":member:code:" + memberNo;
+    }
+
+    public static String memberCodeReverse(String qrContent) {
+        return PREFIX + ":member:code:reverse:" + sha256(qrContent);
+    }
+
+    public static String legacyBind(String memberNo) {
+        return PREFIX + ":member:legacy-bind:" + memberNo;
     }
 
     public static String levelActiveList() {
@@ -40,5 +61,27 @@ public final class CrmRedisKeys {
 
     public static String benefitItem(String benefitNo) {
         return PREFIX + ":benefit:item:" + benefitNo;
+    }
+
+    public static String entryConfigActiveList(String itemType) {
+        return PREFIX + ":entry:config:list:ACTIVE:" + itemType;
+    }
+
+    public static String entryConfigAllList(String itemType) {
+        return PREFIX + ":entry:config:list:ALL:" + itemType;
+    }
+
+    public static String entryConfigItem(String itemNo) {
+        return PREFIX + ":entry:config:item:" + itemNo;
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 unavailable", exception);
+        }
     }
 }

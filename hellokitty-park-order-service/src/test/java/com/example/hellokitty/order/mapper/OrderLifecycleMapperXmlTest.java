@@ -1,0 +1,94 @@
+package com.example.hellokitty.order.mapper;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class OrderLifecycleMapperXmlTest {
+
+    @Test
+    void orderListQueriesShouldIncludeCountAndOffsetMappings() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(xml).contains("<select id=\"countUserOrders\"");
+            assertThat(xml).contains("<sql id=\"ScopedOrderVisibilityPredicate\">");
+            assertThat(xml).contains("<select id=\"countScopedUserOrders\"");
+            assertThat(xml).contains("<select id=\"findScopedUserOrderNos\"");
+            assertThat(xml).contains("<select id=\"findScopedOrder\" resultMap=\"OrderRowMap\">");
+            assertThat(xml).contains("app_id = 'LEGACY_IMPORT'");
+            assertThat(xml).contains("context_payload -&gt;&gt; 'legacyImported' = 'true'");
+            assertThat(xml).contains("context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}");
+            assertThat(xml).contains("#{memberNo,jdbcType=VARCHAR} IS NOT NULL");
+            assertThat(xml).contains("OFFSET #{offset}");
+            assertThat(xml).contains("AND created_at &gt;= #{startAt}");
+            assertThat(xml).contains("AND created_at &lt; #{endExclusive}");
+            assertThat(xml).contains("selected_coupon_nos::text AS selected_coupon_nos");
+            assertThat(xml).contains("<arg column=\"selected_coupon_nos\" javaType=\"java.lang.String\"/>");
+            assertThat(xml).contains("paid_at,");
+            assertThat(xml).contains("<arg column=\"paid_at\" javaType=\"java.time.OffsetDateTime\"/>");
+            assertThat(xml).contains("<select id=\"countUserOrderStatusSummary\" resultMap=\"OrderStatusCountsRowMap\">");
+            assertThat(xml).contains("AS pending_pay_count");
+            assertThat(xml).contains("AS pending_receive_count");
+            assertThat(xml).contains("AS pending_review_count");
+            assertThat(xml).contains("AS aftersale_count");
+            assertThat(xml).contains("<sql id=\"OrderCenterBaseVisibilityPredicate\">");
+            assertThat(xml).contains("<sql id=\"FreshPendingPaymentPredicate\">");
+            assertThat(xml).contains("order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')");
+            assertThat(xml).contains("AND paid_at IS NULL");
+            assertThat(xml).contains("NULLIF(payment_channel, '') IS NULL");
+            assertThat(xml).contains("NULLIF(pay_no, '') IS NULL");
+            assertThat(xml).contains("pay_no LIKE 'BYPASS_%'");
+            assertThat(xml).contains("AND canceled_at IS NULL");
+            assertThat(xml).contains("COALESCE(fulfillment_status, '') NOT IN ('CANCELED', 'CANCELLED')");
+            assertThat(xml).contains("<select id=\"aggregateScopedOrderCounts\" resultMap=\"OrderAggregateCountRowMap\">");
+            assertThat(xml).contains("<sql id=\"OrderListStatusPredicate\">");
+            assertThat(xml).contains("<sql id=\"PendingMallReviewPredicate\">");
+            assertThat(xml).contains("admin_order_review");
+            assertThat(xml).contains("payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}");
+            assertThat(xml).contains("AND NOT EXISTS (");
+            assertThat(xml).doesNotContain("pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)\n                              AND #{memberNo,jdbcType=VARCHAR} IS NOT NULL");
+            assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
+            assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
+            assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
+            assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
+            assertThat(xml).doesNotContain("status == 'aftersale'\">\n                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')");
+            assertThat(xml).contains("status == 'aftersale'\">\n                    AND (");
+            assertThat(xml).contains("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')");
+            assertThat(xml).contains("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')");
+        }
+    }
+
+    @Test
+    void statusSnapshotAuxiliaryQueriesShouldBeMapped() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("<resultMap id=\"AuxiliaryStatusRowMap\"");
+            assertThat(xml).contains("<arg column=\"status\" javaType=\"java.lang.String\"/>");
+            assertThat(xml).contains("<select id=\"findLatestAftersaleStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+            assertThat(xml).contains("<select id=\"findLatestLogisticsStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+            assertThat(xml).contains("<select id=\"findLatestReviewStatus\" resultMap=\"AuxiliaryStatusRowMap\">");
+        }
+    }
+
+    @Test
+    void scopedOrderVisibilityShouldKeepSameOpenIdNonMemberOrdersWhenMemberLogsIn() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("AND contact_phone = #{phone,jdbcType=VARCHAR}");
+            assertThat(xml).contains("NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL");
+            assertThat(xml).contains("OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}");
+            assertThat(xml).contains("user_id = #{userId}\n                AND #{includeNonMemberOrders} = TRUE");
+            assertThat(xml).doesNotContain("AND (\n                    #{phone,jdbcType=VARCHAR} IS NULL\n                    OR #{phone,jdbcType=VARCHAR} = ''\n                    OR contact_phone = #{phone,jdbcType=VARCHAR}\n                )");
+            assertThat(xml).doesNotContain("OR NULLIF(contact_phone, '') IS NULL");
+        }
+    }
+}

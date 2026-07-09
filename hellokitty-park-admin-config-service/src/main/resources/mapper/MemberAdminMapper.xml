@@ -1,0 +1,2545 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper">
+
+    <resultMap id="MemberProfileRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+            <arg column="member_type" javaType="java.lang.String"/>
+            <arg column="nick_name" javaType="java.lang.String"/>
+            <arg column="avatar_url" javaType="java.lang.String"/>
+            <arg column="phone_country_code" javaType="java.lang.String"/>
+            <arg column="phone" javaType="java.lang.String"/>
+            <arg column="email" javaType="java.lang.String"/>
+            <arg column="address" javaType="java.lang.String"/>
+            <arg column="id_card_type" javaType="java.lang.String"/>
+            <arg column="id_card_no" javaType="java.lang.String"/>
+            <arg column="birthday" javaType="java.time.LocalDate"/>
+            <arg column="birthday_updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="gender" javaType="java.lang.String"/>
+            <arg column="region_code" javaType="java.lang.String"/>
+            <arg column="region_name" javaType="java.lang.String"/>
+            <arg column="source_channel" javaType="java.lang.String"/>
+            <arg column="member_scheme_id" javaType="java.lang.String"/>
+            <arg column="member_scheme_name" javaType="java.lang.String"/>
+            <arg column="join_store_id" javaType="java.lang.String"/>
+            <arg column="join_store_name" javaType="java.lang.String"/>
+            <arg column="primary_card_no" javaType="java.lang.String"/>
+            <arg column="first_card_brand_name" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="car_plate_no" javaType="java.lang.String"/>
+            <arg column="online_store_url" javaType="java.lang.String"/>
+            <arg column="level_code" javaType="java.lang.String"/>
+            <arg column="level_name" javaType="java.lang.String"/>
+            <arg column="level_no" javaType="_int"/>
+            <arg column="badge_color" javaType="java.lang.String"/>
+            <arg column="icon_url" javaType="java.lang.String"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="next_level_code" javaType="java.lang.String"/>
+            <arg column="next_level_name" javaType="java.lang.String"/>
+            <arg column="next_level_growth" javaType="java.lang.Long"/>
+            <arg column="points_balance" javaType="_long"/>
+            <arg column="pending_points" javaType="java.lang.Long"/>
+            <arg column="expiring_points" javaType="java.lang.Long"/>
+            <arg column="points_expire_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="coupon_count" javaType="_int"/>
+            <arg column="favorite_count" javaType="_int"/>
+            <arg column="order_count" javaType="java.lang.Integer"/>
+            <arg column="paid_amount_cent" javaType="java.lang.Long"/>
+            <arg column="card_balance_cent" javaType="java.lang.Long"/>
+            <arg column="principal_balance_cent" javaType="java.lang.Long"/>
+            <arg column="gift_balance_cent" javaType="java.lang.Long"/>
+            <arg column="frozen_balance_cent" javaType="java.lang.Long"/>
+            <arg column="distribution_amount_cent" javaType="_long"/>
+            <arg column="member_tags" javaType="java.lang.String"/>
+            <arg column="segment_tags" javaType="java.lang.String"/>
+            <arg column="risk_flags" javaType="java.lang.String"/>
+            <arg column="blacklist_flag" javaType="_boolean"/>
+            <arg column="legacy_bound" javaType="_boolean"/>
+            <arg column="legacy_member_no" javaType="java.lang.String"/>
+            <arg column="member_status" javaType="java.lang.String"/>
+            <arg column="last_visit_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_order_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="registered_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="ticket_purchase_count" javaType="_int"/>
+            <arg column="fast_pass_purchase_count" javaType="_int"/>
+            <arg column="annual_card_purchase_count" javaType="_int"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StoreOptionRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$StoreOptionRow">
+        <constructor>
+            <arg column="store_id" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="store_type" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberProfileCouponHoldingRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileCouponHoldingRow">
+        <constructor>
+            <arg column="coupon_instance_id" javaType="java.lang.String"/>
+            <arg column="coupon_code_record_id" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_password" javaType="java.lang.String"/>
+            <arg column="coupon_template_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+            <arg column="amount_text" javaType="java.lang.String"/>
+            <arg column="threshold_text" javaType="java.lang.String"/>
+            <arg column="validity_text" javaType="java.lang.String"/>
+            <arg column="claimed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="used_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="batch_title" javaType="java.lang.String"/>
+            <arg column="issue_source" javaType="java.lang.String"/>
+            <arg column="issue_scene_name" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="business_no" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberProfileCouponPackageRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberProfileCouponPackageRow">
+        <constructor>
+            <arg column="package_no" javaType="java.lang.String"/>
+            <arg column="package_instance_id" javaType="java.lang.String"/>
+            <arg column="package_id" javaType="java.lang.String"/>
+            <arg column="package_name" javaType="java.lang.String"/>
+            <arg column="brand_name" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="source_id" javaType="java.lang.String"/>
+            <arg column="source_name" javaType="java.lang.String"/>
+            <arg column="business_no" javaType="java.lang.String"/>
+            <arg column="coupon_nos" javaType="java.lang.String"/>
+            <arg column="coupon_instance_count" javaType="_int"/>
+            <arg column="redeemed_coupon_count" javaType="_long"/>
+            <arg column="claim_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="package_status" javaType="java.lang.String"/>
+            <arg column="source_activity_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberTransactionRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberTransactionRow">
+        <constructor>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="transaction_status" javaType="java.lang.String"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberLevelRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberLevelRow">
+        <constructor>
+            <arg column="level_code" javaType="java.lang.String"/>
+            <arg column="level_name" javaType="java.lang.String"/>
+            <arg column="level_no" javaType="_int"/>
+            <arg column="growth_threshold" javaType="_long"/>
+            <arg column="points_multiplier" javaType="java.lang.Double"/>
+            <arg column="qualify_period_days" javaType="java.lang.Integer"/>
+            <arg column="retain_period_days" javaType="java.lang.Integer"/>
+            <arg column="grace_period_days" javaType="java.lang.Integer"/>
+            <arg column="downgrade_policy" javaType="java.lang.String"/>
+            <arg column="linked_benefit_nos" javaType="java.lang.String"/>
+            <arg column="badge_color" javaType="java.lang.String"/>
+            <arg column="icon_url" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberExportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="task_name" javaType="java.lang.String"/>
+            <arg column="export_type" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="processed_count" javaType="_long"/>
+            <arg column="time_range_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="time_range_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="file_size_bytes" javaType="java.lang.Long"/>
+            <arg column="failure_reason" javaType="java.lang.String"/>
+            <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expires_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberImportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberImportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="file_name" javaType="java.lang.String"/>
+            <arg column="file_url" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_int"/>
+            <arg column="success_count" javaType="_int"/>
+            <arg column="fail_count" javaType="_int"/>
+            <arg column="error_file_url" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="error_rows_snapshot" javaType="java.lang.String"/>
+            <arg column="submit_payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberChangeRecordRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberChangeRecordRow">
+        <constructor>
+            <arg column="change_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="operation_type" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="changed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberBlacklistRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberBlacklistRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="phone" javaType="java.lang.String"/>
+            <arg column="risk_flags" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="joined_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="blacklist_status" javaType="java.lang.String"/>
+            <arg column="removed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remove_reason" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberBenefitRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberBenefitRow">
+        <constructor>
+            <arg column="benefit_no" javaType="java.lang.String"/>
+            <arg column="level_code" javaType="java.lang.String"/>
+            <arg column="target_level_codes" javaType="java.lang.String"/>
+            <arg column="benefit_type" javaType="java.lang.String"/>
+            <arg column="benefit_title" javaType="java.lang.String"/>
+            <arg column="benefit_summary" javaType="java.lang.String"/>
+            <arg column="icon_url" javaType="java.lang.String"/>
+            <arg column="highlight_text" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="linked_coupon_template_ids" javaType="java.lang.String"/>
+            <arg column="linked_object_ids" javaType="java.lang.String"/>
+            <arg column="claim_mode" javaType="java.lang.String"/>
+            <arg column="quota_per_member" javaType="java.lang.Integer"/>
+            <arg column="reset_period" javaType="java.lang.String"/>
+            <arg column="usage_window_days" javaType="java.lang.Integer"/>
+            <arg column="granted_member_count" javaType="java.lang.Integer"/>
+            <arg column="used_member_count" javaType="java.lang.Integer"/>
+            <arg column="last_granted_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="claim_records" javaType="java.lang.String"/>
+            <arg column="grant_batches" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberGrowthRecordRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberGrowthRecordRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="biz_type" javaType="java.lang.String"/>
+            <arg column="biz_no" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_value" javaType="java.lang.Long"/>
+            <arg column="change_type" javaType="java.lang.String"/>
+            <arg column="points_status" javaType="java.lang.String"/>
+            <arg column="balance_after" javaType="java.lang.Long"/>
+            <arg column="expire_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="pos_terminal_id" javaType="java.lang.String"/>
+            <arg column="occurred_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="remark" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberGrowthSchemeRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberGrowthSchemeRow">
+        <constructor>
+            <arg column="scheme_id" javaType="java.lang.String"/>
+            <arg column="scheme_name" javaType="java.lang.String"/>
+            <arg column="member_scheme_id" javaType="java.lang.String"/>
+            <arg column="member_scheme_name" javaType="java.lang.String"/>
+            <arg column="scheme_status" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="level_codes" javaType="java.lang.String"/>
+            <arg column="transaction_types" javaType="java.lang.String"/>
+            <arg column="settlement_base" javaType="java.lang.String"/>
+            <arg column="base_amount_cent" javaType="java.lang.Long"/>
+            <arg column="growth_value" javaType="_long"/>
+            <arg column="points_linked" javaType="_boolean"/>
+            <arg column="points_multiplier" javaType="java.lang.Double"/>
+            <arg column="expire_mode" javaType="java.lang.String"/>
+            <arg column="expire_after_days" javaType="java.lang.Integer"/>
+            <arg column="expire_at" javaType="java.time.LocalDate"/>
+            <arg column="max_daily_times" javaType="java.lang.Integer"/>
+            <arg column="member_daily_cap" javaType="java.lang.Integer"/>
+            <arg column="total_daily_cap" javaType="java.lang.Integer"/>
+            <arg column="downgrade_policy" javaType="java.lang.String"/>
+            <arg column="rules" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberSchemeRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberSchemeRow">
+        <constructor>
+            <arg column="scheme_id" javaType="java.lang.String"/>
+            <arg column="scheme_name" javaType="java.lang.String"/>
+            <arg column="scheme_status" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="growth_policy" javaType="java.lang.String"/>
+            <arg column="points_policy" javaType="java.lang.String"/>
+            <arg column="downgrade_policy" javaType="java.lang.String"/>
+            <arg column="benefit_grant_policy" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberCodeRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberCodeRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="nick_name" javaType="java.lang.String"/>
+            <arg column="legacy_bound" javaType="_boolean"/>
+            <arg column="legacy_member_no" javaType="java.lang.String"/>
+            <arg column="last_refresh_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="write_off_count" javaType="_int"/>
+            <arg column="last_write_off_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberCodeWriteOffRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberCodeWriteOffRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="write_off_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="store_name" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="pos_terminal_id" javaType="java.lang.String"/>
+            <arg column="device_id" javaType="java.lang.String"/>
+            <arg column="verification_method" javaType="java.lang.String"/>
+            <arg column="id_card_masked" javaType="java.lang.String"/>
+            <arg column="result" javaType="java.lang.String"/>
+            <arg column="business_type" javaType="java.lang.String"/>
+            <arg column="business_no" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberAddressRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberAddressRow">
+        <constructor>
+            <arg column="address_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="nick_name" javaType="java.lang.String"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="phone" javaType="java.lang.String"/>
+            <arg column="province_code" javaType="java.lang.String"/>
+            <arg column="province_name" javaType="java.lang.String"/>
+            <arg column="city_code" javaType="java.lang.String"/>
+            <arg column="city_name" javaType="java.lang.String"/>
+            <arg column="district_code" javaType="java.lang.String"/>
+            <arg column="district_name" javaType="java.lang.String"/>
+            <arg column="location_name" javaType="java.lang.String"/>
+            <arg column="detail_address" javaType="java.lang.String"/>
+            <arg column="address_tag" javaType="java.lang.String"/>
+            <arg column="default_address" javaType="_boolean"/>
+            <arg column="address_limit" javaType="java.lang.Integer"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberEntryRowMap" type="com.example.hellokitty.adminconfig.mapper.MemberAdminMapper$MemberEntryRow">
+        <constructor>
+            <arg column="item_no" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="subtitle" javaType="java.lang.String"/>
+            <arg column="image_url" javaType="java.lang.String"/>
+            <arg column="share_image_url" javaType="java.lang.String"/>
+            <arg column="link_type" javaType="java.lang.String"/>
+            <arg column="link_target" javaType="java.lang.String"/>
+            <arg column="price_cent" javaType="java.lang.Long"/>
+            <arg column="original_price_cent" javaType="java.lang.Long"/>
+            <arg column="points_cost" javaType="java.lang.Integer"/>
+            <arg column="original_points_cost" javaType="java.lang.Integer"/>
+            <arg column="stock_total" javaType="java.lang.Integer"/>
+            <arg column="stock_available" javaType="java.lang.Integer"/>
+            <arg column="exchanged_count" javaType="java.lang.Integer"/>
+            <arg column="limit_per_member" javaType="java.lang.Integer"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="target_member_level_codes" javaType="java.lang.String"/>
+            <arg column="badge_text" javaType="java.lang.String"/>
+            <arg column="tag_text" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="rule_items" javaType="java.lang.String"/>
+            <arg column="extra_payload" javaType="java.lang.String"/>
+            <arg column="detail_html" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="ProfileColumns">
+        p.member_no,
+        p.platform,
+        p.app_id,
+        p.external_user_id,
+        COALESCE(p.member_type, 'member') AS member_type,
+        p.nick_name,
+        p.avatar_url,
+        COALESCE(p.phone_country_code, '86') AS phone_country_code,
+        p.phone,
+        p.email,
+        p.address,
+        p.id_card_type,
+        p.id_card_no,
+        p.birthday,
+        p.birthday_updated_at,
+        p.gender,
+        p.region_code,
+        p.region_name,
+        p.source_channel,
+        p.member_scheme_id,
+        p.member_scheme_name,
+        p.join_store_id,
+        p.join_store_name,
+        p.primary_card_no,
+        p.first_card_brand_name,
+        p.remark,
+        p.car_plate_no,
+        p.online_store_url,
+        p.level_code,
+        COALESCE(l.level_name, p.level_code) AS level_name,
+        COALESCE(l.level_no, 1) AS level_no,
+        l.badge_color,
+        l.icon_url,
+        p.growth_value,
+        nl.level_code AS next_level_code,
+        nl.level_name AS next_level_name,
+        nl.growth_threshold AS next_level_growth,
+        COALESCE(p.points_balance, 0) AS points_balance,
+        p.pending_points,
+        p.expiring_points,
+        p.points_expire_at,
+        COALESCE(pc.available_coupon_count, 0) AS coupon_count,
+        COALESCE(s.favorite_count, 0) AS favorite_count,
+        p.order_count,
+        p.paid_amount_cent,
+        p.card_balance_cent,
+        p.principal_balance_cent,
+        p.gift_balance_cent,
+        p.frozen_balance_cent,
+        COALESCE(s.distribution_amount_cent, 0) AS distribution_amount_cent,
+        p.member_tags::text AS member_tags,
+        p.segment_tags::text AS segment_tags,
+        p.risk_flags::text AS risk_flags,
+        p.blacklist_flag,
+        CASE WHEN b.member_no IS NULL THEN FALSE ELSE TRUE END AS legacy_bound,
+        b.legacy_member_no,
+        CASE
+            WHEN p.status = 'DISABLED' THEN 'disabled'
+            WHEN p.last_visit_at IS NOT NULL AND p.last_visit_at &lt; CURRENT_TIMESTAMP - INTERVAL '90 days' THEN 'silent'
+            ELSE 'active'
+        END AS member_status,
+        p.last_visit_at,
+        p.last_order_at,
+        p.registered_at,
+        ps.last_paid_at,
+        COALESCE(ps.ticket_purchase_count, 0) AS ticket_purchase_count,
+        COALESCE(ps.fast_pass_purchase_count, 0) AS fast_pass_purchase_count,
+        COALESCE(acs.annual_card_purchase_count, 0) AS annual_card_purchase_count,
+        p.created_at,
+        p.updated_at
+    </sql>
+
+    <sql id="FastPassPurchaseExpression">
+        EXISTS (
+            SELECT 1
+              FROM park_order_fulfillment f
+             WHERE f.order_no = o.order_no
+               AND (f.line_no = oi.line_no OR f.line_no IS NULL)
+               AND f.fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER'
+        )
+        OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+        OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+        OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+    </sql>
+
+    <sql id="AnnualCardPurchaseExpression">
+        EXISTS (
+            SELECT 1
+              FROM park_order_fulfillment f
+             WHERE f.order_no = o.order_no
+               AND (f.line_no = oi.line_no OR f.line_no IS NULL)
+               AND f.fulfillment_type = 'ANNUAL_CARD_ASSET'
+        )
+        OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'ANNUAL_CARD_ASSET'
+        OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
+    </sql>
+
+    <sql id="ProfilePurchaseMemberPredicate">
+        (
+            o.user_id = p.member_no
+            OR o.external_user_id = p.member_no
+            OR (p.external_user_id IS NOT NULL AND o.user_id = p.external_user_id)
+            OR (p.external_user_id IS NOT NULL AND o.external_user_id = p.external_user_id)
+        )
+    </sql>
+
+    <sql id="ProfilePaidPurchaseOrderBasePredicate">
+        o.deleted = FALSE
+        AND o.paid_at IS NOT NULL
+        AND COALESCE((
+            SELECT SUM(r.refund_amount_cent)
+              FROM park_order_refund r
+             WHERE r.order_no = o.order_no
+               AND r.refund_status = 'SUCCESS'
+        ), 0) &lt; o.payable_amount_cent
+        <if test="purchaseStartAt != null">
+          AND o.paid_at &gt;= #{purchaseStartAt}
+        </if>
+        <if test="purchaseEndAt != null">
+          AND o.paid_at &lt; #{purchaseEndAt}
+        </if>
+    </sql>
+
+    <sql id="ProfilePaidPurchaseOrderPredicate">
+        <include refid="ProfilePaidPurchaseOrderBasePredicate"/>
+        AND <include refid="ProfilePurchaseMemberPredicate"/>
+    </sql>
+
+    <sql id="ProfileTicketPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND o.scene_type = 'TICKET'
+               AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+               AND NOT (<include refid="FastPassPurchaseExpression"/>)
+               AND NOT (<include refid="AnnualCardPurchaseExpression"/>)
+        )
+    </sql>
+
+    <sql id="ProfileRefundSumCte">
+        refund_sum AS MATERIALIZED (
+            SELECT order_no, SUM(refund_amount_cent) AS refunded_amount_cent
+              FROM park_order_refund
+             WHERE refund_status = 'SUCCESS'
+             GROUP BY order_no
+        )
+    </sql>
+
+    <sql id="ProfilePurchaseFulfillmentCte">
+        purchase_fulfillment AS MATERIALIZED (
+            SELECT order_no,
+                   line_no,
+                   BOOL_OR(fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER') AS has_fast_pass,
+                   BOOL_OR(fulfillment_type = 'ANNUAL_CARD_ASSET') AS has_annual_card
+              FROM park_order_fulfillment
+             WHERE fulfillment_type IN ('LOCAL_FAST_PASS_VOUCHER', 'ANNUAL_CARD_ASSET')
+             GROUP BY order_no, line_no
+        )
+    </sql>
+
+    <sql id="ProfileJoinedPurchaseOrderBasePredicate">
+        o.deleted = FALSE
+        AND o.paid_at IS NOT NULL
+        AND COALESCE(rf.refunded_amount_cent, 0) &lt; o.payable_amount_cent
+        <if test="purchaseStartAt != null">
+          AND o.paid_at &gt;= #{purchaseStartAt}
+        </if>
+        <if test="purchaseEndAt != null">
+          AND o.paid_at &lt; #{purchaseEndAt}
+        </if>
+    </sql>
+
+    <sql id="ProfileFastPassPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND (<include refid="FastPassPurchaseExpression"/>)
+        )
+    </sql>
+
+    <sql id="ProfileAnnualCardPurchaseExistsPredicate">
+        EXISTS (
+            SELECT 1
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+             WHERE <include refid="ProfilePaidPurchaseOrderPredicate"/>
+               AND (<include refid="AnnualCardPurchaseExpression"/>)
+        )
+    </sql>
+
+    <sql id="ProfileTicketPurchaseUserCtes">
+        <include refid="ProfileRefundSumCte"/>,
+        <include refid="ProfilePurchaseFulfillmentCte"/>,
+        ticket_purchase_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN purchase_fulfillment pf
+                     ON pf.order_no = o.order_no
+                    AND (pf.line_no = oi.line_no OR pf.line_no IS NULL)
+              LEFT JOIN refund_sum rf ON rf.order_no = o.order_no
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(o.user_id, '')), (NULLIF(o.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND <include refid="ProfileJoinedPurchaseOrderBasePredicate"/>
+               AND o.scene_type = 'TICKET'
+               AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+               AND NOT (
+                   COALESCE(pf.has_fast_pass, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+                   OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+               )
+               AND NOT (
+                   COALESCE(pf.has_annual_card, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'ANNUAL_CARD_ASSET'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'annualPass'
+               )
+        )
+    </sql>
+
+    <sql id="ProfileTicketPurchaseProfileIdSelect">
+        WITH
+        <include refid="ProfileTicketPurchaseUserCtes"/>
+        SELECT p_match.id
+          FROM crm_member_profile p_match
+         WHERE p_match.deleted = FALSE
+           AND (
+                p_match.member_no IN (SELECT user_key FROM ticket_purchase_user)
+                OR p_match.external_user_id IN (SELECT user_key FROM ticket_purchase_user)
+           )
+    </sql>
+
+    <sql id="ProfileTicketPurchasedMatchedProfileCte">
+        matched_profile AS MATERIALIZED (
+            SELECT p.id, p.updated_at
+            <include refid="ProfileCountFrom"/>
+            <include refid="ProfileBaseFilters"/>
+              AND (
+                   p.member_no IN (SELECT user_key FROM ticket_purchase_user)
+                   OR p.external_user_id IN (SELECT user_key FROM ticket_purchase_user)
+              )
+        )
+    </sql>
+
+    <sql id="ProfileFastPassPurchaseProfileIdSelect">
+        WITH
+        <include refid="ProfileRefundSumCte"/>,
+        <include refid="ProfilePurchaseFulfillmentCte"/>,
+        fast_pass_purchase_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN purchase_fulfillment pf
+                     ON pf.order_no = o.order_no
+                    AND (pf.line_no = oi.line_no OR pf.line_no IS NULL)
+              LEFT JOIN refund_sum rf ON rf.order_no = o.order_no
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(o.user_id, '')), (NULLIF(o.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND <include refid="ProfileJoinedPurchaseOrderBasePredicate"/>
+               AND (
+                   COALESCE(pf.has_fast_pass, FALSE)
+                   OR COALESCE(oi.attributes ->> 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+                   OR COALESCE(oi.attributes ->> 'productType', '') = 'fastPass'
+                   OR COALESCE(oi.attributes ->> 'categorySection', '') = 'fastPass'
+               )
+        )
+        SELECT matched_profile.id
+          FROM (
+               SELECT p_by_member.id
+                 FROM fast_pass_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_member
+                         ON p_by_member.member_no = purchase_user.user_key
+                WHERE p_by_member.deleted = FALSE
+               UNION
+               SELECT p_by_external.id
+                 FROM fast_pass_purchase_user purchase_user
+                 INNER JOIN crm_member_profile p_by_external
+                         ON p_by_external.external_user_id = purchase_user.user_key
+                WHERE p_by_external.deleted = FALSE
+                  AND p_by_external.external_user_id &lt;&gt; ''
+          ) matched_profile
+    </sql>
+
+    <sql id="ProfileAnnualCardPurchaseProfileIdSelect">
+        WITH annual_card_user AS MATERIALIZED (
+            SELECT DISTINCT buyer.user_key
+              FROM member_annual_card ac
+              LEFT JOIN park_order o ON o.order_no = ac.order_no AND o.deleted = FALSE
+              CROSS JOIN LATERAL (
+                  VALUES (NULLIF(ac.member_no, '')), (NULLIF(ac.user_id, '')), (NULLIF(ac.external_user_id, ''))
+              ) buyer(user_key)
+             WHERE buyer.user_key IS NOT NULL
+               AND ac.deleted = FALSE
+               <if test="purchaseStartAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &lt; #{purchaseEndAt}
+               </if>
+        )
+        SELECT matched_profile.id
+          FROM (
+               SELECT p_by_member.id
+                 FROM annual_card_user annual_user
+                 INNER JOIN crm_member_profile p_by_member
+                         ON p_by_member.member_no = annual_user.user_key
+                WHERE p_by_member.deleted = FALSE
+               UNION
+               SELECT p_by_external.id
+                 FROM annual_card_user annual_user
+                 INNER JOIN crm_member_profile p_by_external
+                         ON p_by_external.external_user_id = annual_user.user_key
+                WHERE p_by_external.deleted = FALSE
+                  AND p_by_external.external_user_id &lt;&gt; ''
+          ) matched_profile
+    </sql>
+
+    <sql id="ProfilePurchaseStatsJoin">
+        LEFT JOIN LATERAL (
+            SELECT MAX(o.paid_at) AS last_paid_at,
+                   COALESCE(SUM(CASE
+                       WHEN o.scene_type = 'TICKET'
+                            AND COALESCE(oi.item_type, 'TICKET') = 'TICKET'
+                            AND NOT (<include refid="FastPassPurchaseExpression"/>)
+                            AND NOT (<include refid="AnnualCardPurchaseExpression"/>)
+                       THEN COALESCE(oi.quantity, 1)
+                       ELSE 0
+                   END), 0)::int AS ticket_purchase_count,
+                   COALESCE(SUM(CASE
+                       WHEN <include refid="FastPassPurchaseExpression"/>
+                       THEN COALESCE(oi.quantity, 1)
+                       ELSE 0
+                   END), 0)::int AS fast_pass_purchase_count
+              FROM park_order o
+              LEFT JOIN park_order_item oi ON oi.order_no = o.order_no
+              LEFT JOIN (
+                  SELECT order_no, SUM(refund_amount_cent) AS refunded_amount_cent
+                    FROM park_order_refund
+                   WHERE refund_status = 'SUCCESS'
+                   GROUP BY order_no
+              ) rf ON rf.order_no = o.order_no
+             WHERE o.deleted = FALSE
+               AND o.paid_at IS NOT NULL
+               AND COALESCE(rf.refunded_amount_cent, 0) &lt; o.payable_amount_cent
+               AND (
+                    o.user_id = p.member_no
+                    OR o.external_user_id = p.member_no
+                    OR (p.external_user_id IS NOT NULL AND o.user_id = p.external_user_id)
+                    OR (p.external_user_id IS NOT NULL AND o.external_user_id = p.external_user_id)
+               )
+               <if test="purchaseStartAt != null">
+                 AND o.paid_at &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND o.paid_at &lt; #{purchaseEndAt}
+               </if>
+        ) ps ON TRUE
+    </sql>
+
+    <sql id="ProfileAnnualCardStatsJoin">
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS annual_card_purchase_count
+              FROM member_annual_card ac
+              LEFT JOIN park_order o ON o.order_no = ac.order_no AND o.deleted = FALSE
+             WHERE ac.deleted = FALSE
+               AND (
+                    ac.member_no = p.member_no
+                    OR ac.user_id = p.member_no
+                    OR ac.external_user_id = p.member_no
+                    OR (p.external_user_id IS NOT NULL AND ac.user_id = p.external_user_id)
+                    OR (p.external_user_id IS NOT NULL AND ac.external_user_id = p.external_user_id)
+               )
+               <if test="purchaseStartAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &gt;= #{purchaseStartAt}
+               </if>
+               <if test="purchaseEndAt != null">
+                 AND COALESCE(o.paid_at, ac.created_at) &lt; #{purchaseEndAt}
+               </if>
+        ) acs ON TRUE
+    </sql>
+
+    <sql id="ProfileFrom">
+        FROM crm_member_profile p
+        <include refid="ProfileDetailJoins"/>
+    </sql>
+
+    <sql id="ProfileDetailJoins">
+        LEFT JOIN crm_member_level_rule l ON l.level_code = p.level_code AND l.deleted = FALSE
+        LEFT JOIN crm_member_level_rule nl ON nl.deleted = FALSE
+            AND nl.level_no = (
+                SELECT MIN(next_level.level_no)
+                  FROM crm_member_level_rule next_level
+                 WHERE next_level.deleted = FALSE
+                   AND next_level.level_no &gt; COALESCE(l.level_no, 1)
+            )
+        LEFT JOIN crm_member_stat s ON s.member_no = p.member_no
+        <include refid="ProfileCouponCountJoin"/>
+        LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        <include refid="ProfilePurchaseStatsJoin"/>
+        <include refid="ProfileAnnualCardStatsJoin"/>
+    </sql>
+
+    <sql id="ProfileCouponCountJoin">
+        LEFT JOIN LATERAL (
+            SELECT CASE
+                       WHEN COALESCE(ci.available_coupon_count, 0) > 0
+                           THEN COALESCE(ci.available_coupon_count, 0)
+                           ELSE COALESCE(pm.available_coupon_count, 0)
+                   END AS available_coupon_count
+              FROM (
+                  SELECT COUNT(*)::int AS available_coupon_count
+                    FROM crm_member_coupon_instance c
+                   WHERE c.member_no = p.member_no
+                     AND c.coupon_status = 'AVAILABLE'
+                     AND c.deleted = FALSE
+                     AND (COALESCE(c.expired_at, c.valid_end_at) IS NULL
+                          OR COALESCE(c.expired_at, c.valid_end_at) &gt;= CURRENT_TIMESTAMP)
+                 ) ci,
+                 (
+                  SELECT COUNT(*)::int AS available_coupon_count
+                    FROM promotion_member_coupon mc
+                    INNER JOIN promotion_coupon_template ct
+                            ON ct.template_no = mc.template_no
+                           AND ct.deleted = FALSE
+                   WHERE mc.user_id = p.external_user_id
+                     AND mc.coupon_status = 'AVAILABLE'
+                     AND (
+                         CASE
+                             WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                             THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                             ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                         END
+                     ) &gt;= CURRENT_TIMESTAMP
+                     ) pm
+        ) pc ON TRUE
+    </sql>
+
+    <sql id="ProfileCountFrom">
+        FROM crm_member_profile p
+        <if test="legacyBound != null">
+            LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+        </if>
+        <if test="lastPaidStartAt != null or lastPaidEndAt != null">
+            <include refid="ProfilePurchaseStatsJoin"/>
+        </if>
+    </sql>
+
+    <sql id="ProfileBaseFilters">
+        WHERE p.deleted = FALSE
+        <if test="keyword != null or memberNoKeyword != null or phoneKeyword != null">
+           AND (
+                <trim prefixOverrides="OR">
+                    <if test="memberNoKeyword != null">
+                       OR p.member_no = #{memberNoKeyword}
+                    </if>
+                    <if test="phoneKeyword != null">
+                       OR p.phone = #{phoneKeyword}
+                    </if>
+                    <if test="keyword != null">
+                       OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                    </if>
+                </trim>
+           )
+        </if>
+        <if test="levelCode != null">
+           AND p.level_code = #{levelCode}
+        </if>
+        <if test="memberType != null">
+           AND p.member_type = #{memberType}
+        </if>
+        <if test="memberSchemeId != null">
+           AND p.member_scheme_id = #{memberSchemeId}
+        </if>
+        <if test="sourceChannel != null">
+           AND p.source_channel = #{sourceChannel}
+        </if>
+        <if test="registeredStartAt != null">
+           AND p.registered_at &gt;= #{registeredStartAt}
+        </if>
+        <if test="registeredEndAt != null">
+           AND p.registered_at &lt; #{registeredEndAt}
+        </if>
+        <if test="joinStoreId != null">
+           AND p.join_store_id = #{joinStoreId}
+        </if>
+        <if test="hasPhone != null and hasPhone">
+           AND NULLIF(BTRIM(COALESCE(p.phone, '')), '') IS NOT NULL
+        </if>
+        <if test="hasPhone != null and !hasPhone">
+           AND NULLIF(BTRIM(COALESCE(p.phone, '')), '') IS NULL
+        </if>
+        <if test="legacyBound != null and legacyBound">
+           AND b.member_no IS NOT NULL
+        </if>
+        <if test="legacyBound != null and !legacyBound">
+           AND b.member_no IS NULL
+        </if>
+        <if test="riskFlag != null and riskFlag == 'blacklist'">
+           AND p.blacklist_flag = TRUE
+        </if>
+        <if test="riskFlag != null and riskFlag != 'blacklist'">
+           AND p.risk_flags @> to_jsonb(ARRAY[#{riskFlag}]::text[])
+        </if>
+        <if test="status != null and status == 'disabled'">
+           AND p.status = 'DISABLED'
+        </if>
+        <if test="status != null and status == 'active'">
+           AND p.status = 'ENABLED'
+           AND (p.last_visit_at IS NULL OR p.last_visit_at &gt;= CURRENT_TIMESTAMP - INTERVAL '90 days')
+        </if>
+        <if test="status != null and status == 'silent'">
+           AND p.status = 'ENABLED'
+           AND p.last_visit_at IS NOT NULL
+           AND p.last_visit_at &lt; CURRENT_TIMESTAMP - INTERVAL '90 days'
+        </if>
+        <if test="lastPaidStartAt != null">
+           AND ps.last_paid_at &gt;= #{lastPaidStartAt}
+        </if>
+        <if test="lastPaidEndAt != null">
+           AND ps.last_paid_at &lt; #{lastPaidEndAt}
+        </if>
+    </sql>
+
+    <sql id="ProfilePurchaseBehaviorFilters">
+        <if test="hasPurchasedTicket != null and hasPurchasedTicket">
+           AND p.id IN (
+               <include refid="ProfileTicketPurchaseProfileIdSelect"/>
+           )
+        </if>
+        <if test="hasPurchasedTicket != null and !hasPurchasedTicket">
+           AND p.id NOT IN (
+               <include refid="ProfileTicketPurchaseProfileIdSelect"/>
+           )
+        </if>
+        <if test="hasPurchasedFastPass != null and hasPurchasedFastPass">
+           AND p.id IN (
+               <include refid="ProfileFastPassPurchaseProfileIdSelect"/>
+           )
+        </if>
+        <if test="hasPurchasedFastPass != null and !hasPurchasedFastPass">
+           AND p.id NOT IN (
+               <include refid="ProfileFastPassPurchaseProfileIdSelect"/>
+           )
+        </if>
+        <if test="hasPurchasedAnnualCard != null and hasPurchasedAnnualCard">
+           AND p.id IN (
+               <include refid="ProfileAnnualCardPurchaseProfileIdSelect"/>
+           )
+        </if>
+        <if test="hasPurchasedAnnualCard != null and !hasPurchasedAnnualCard">
+           AND p.id NOT IN (
+               <include refid="ProfileAnnualCardPurchaseProfileIdSelect"/>
+           )
+        </if>
+    </sql>
+
+    <sql id="ProfileFilters">
+        <include refid="ProfileBaseFilters"/>
+        <include refid="ProfilePurchaseBehaviorFilters"/>
+    </sql>
+
+    <select id="countProfiles" resultType="long">
+        <choose>
+            <when test="hasPurchasedTicket != null and hasPurchasedTicket and hasPurchasedFastPass == null and hasPurchasedAnnualCard == null">
+                WITH
+                <include refid="ProfileTicketPurchaseUserCtes"/>,
+                <include refid="ProfileTicketPurchasedMatchedProfileCte"/>
+                SELECT COUNT(*)
+                  FROM matched_profile
+            </when>
+            <otherwise>
+                SELECT COUNT(*)
+                <include refid="ProfileCountFrom"/>
+                <include refid="ProfileFilters"/>
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="findProfileRows" resultMap="MemberProfileRowMap">
+        <choose>
+            <when test="hasPurchasedTicket != null and hasPurchasedTicket and hasPurchasedFastPass == null and hasPurchasedAnnualCard == null">
+                WITH
+                <include refid="ProfileTicketPurchaseUserCtes"/>,
+                <include refid="ProfileTicketPurchasedMatchedProfileCte"/>,
+                page_profile AS (
+                    SELECT id
+                      FROM matched_profile
+                     ORDER BY updated_at DESC, id DESC
+                     LIMIT #{limit} OFFSET #{offset}
+                )
+                SELECT <include refid="ProfileColumns"/>
+                  FROM crm_member_profile p
+                  INNER JOIN page_profile page ON page.id = p.id
+                <include refid="ProfileDetailJoins"/>
+                 ORDER BY p.updated_at DESC, p.id DESC
+            </when>
+            <otherwise>
+                WITH page_profile AS (
+                    SELECT p.id
+                    <include refid="ProfileCountFrom"/>
+                    <include refid="ProfileFilters"/>
+                     ORDER BY p.updated_at DESC, p.id DESC
+                     LIMIT #{limit} OFFSET #{offset}
+                )
+                SELECT <include refid="ProfileColumns"/>
+                  FROM crm_member_profile p
+                  INNER JOIN page_profile page ON page.id = p.id
+                <include refid="ProfileDetailJoins"/>
+                 ORDER BY p.updated_at DESC, p.id DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="findProfileRowByMemberNo" resultMap="MemberProfileRowMap">
+        SELECT <include refid="ProfileColumns"/>
+        <include refid="ProfileFrom"/>
+         WHERE p.member_no = #{memberNo}
+           AND p.deleted = FALSE
+    </select>
+
+    <select id="findProfileRowForLookup" resultMap="MemberProfileRowMap">
+        SELECT <include refid="ProfileColumns"/>
+        <include refid="ProfileFrom"/>
+         WHERE p.deleted = FALSE
+           AND
+           <choose>
+               <when test="memberNo != null or phone != null or cardNo != null or keyword != null">
+                   <trim prefix="(" suffix=")" prefixOverrides="OR">
+                       <if test="memberNo != null">
+                          OR p.member_no = #{memberNo}
+                       </if>
+                       <if test="phone != null and phoneCountryCode != null">
+                          OR (p.phone = #{phone} AND p.phone_country_code = #{phoneCountryCode})
+                       </if>
+                       <if test="phone != null and phoneCountryCode == null">
+                          OR p.phone = #{phone}
+                       </if>
+                       <if test="cardNo != null">
+                          OR p.primary_card_no = #{cardNo}
+                       </if>
+                       <if test="keyword != null">
+                          OR (
+                              p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                              OR p.primary_card_no ILIKE CONCAT('%', #{keyword}, '%')
+                          )
+                       </if>
+                   </trim>
+               </when>
+               <otherwise>FALSE</otherwise>
+           </choose>
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertProfile">
+        INSERT INTO crm_member_profile (
+            member_no, platform, app_id, external_user_id, nick_name, phone_country_code, phone,
+            member_type, member_scheme_id, member_scheme_name, primary_card_no, level_code,
+            source_channel, join_store_id, join_store_name, first_card_brand_name, remark,
+            registered_at, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{memberNo}, #{platform}, #{appId}, #{externalUserId}, #{nickName}, #{phoneCountryCode}, #{phone},
+            #{memberType}, #{memberSchemeId}, #{memberSchemeName}, #{primaryCardNo}, #{levelCode},
+            #{sourceChannel}, #{joinStoreId}, #{joinStoreName}, #{firstCardBrandName}, #{remark},
+            #{now}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <insert id="insertMemberStatIfAbsent">
+        INSERT INTO crm_member_stat (
+            member_no, favorite_count, coupon_count, distribution_amount_cent, created_at, updated_at, version
+        ) VALUES (
+            #{memberNo}, 0, 0, 0, #{now}, #{now}, 0
+        )
+        ON CONFLICT (member_no) DO NOTHING
+    </insert>
+
+    <select id="findStoreOptions" resultMap="StoreOptionRowMap">
+        SELECT store_id, store_name, store_type, source
+          FROM (
+                SELECT DISTINCT
+                       NULLIF(p.join_store_id, '') AS store_id,
+                       NULLIF(p.join_store_name, '') AS store_name,
+                       'memberJoin' AS store_type,
+                       'crm_member_profile' AS source,
+                       MAX(p.updated_at) AS sort_at
+                  FROM crm_member_profile p
+                 WHERE p.deleted = FALSE
+                   AND p.join_store_name IS NOT NULL
+                   AND p.join_store_name &lt;&gt; ''
+                 GROUP BY p.join_store_id, p.join_store_name
+                UNION ALL
+                SELECT DISTINCT
+                       NULLIF(i.pickup_store_id, '') AS store_id,
+                       NULLIF(i.pickup_store_id, '') AS store_name,
+                       'mallPickup' AS store_type,
+                       'admin_mall_inventory_record' AS source,
+                       MAX(i.updated_at) AS sort_at
+                  FROM admin_mall_inventory_record i
+                 WHERE i.deleted = FALSE
+                   AND i.pickup_store_id IS NOT NULL
+                   AND i.pickup_store_id &lt;&gt; ''
+                 GROUP BY i.pickup_store_id
+                UNION ALL
+                SELECT DISTINCT
+                       NULLIF(s.warehouse_id, '') AS store_id,
+                       CASE s.warehouse_id
+                           WHEN 'centralWarehouse' THEN '中央仓'
+                           WHEN 'parkStore' THEN '园区门店'
+                           WHEN 'hotelConcierge' THEN '酒店礼宾'
+                           WHEN 'pickupPoint' THEN '自提点'
+                           ELSE NULLIF(s.warehouse_id, '')
+                       END AS store_name,
+                       'mallWarehouse' AS store_type,
+                       'admin_mall_sku' AS source,
+                       MAX(s.updated_at) AS sort_at
+                  FROM admin_mall_sku s
+                 WHERE s.deleted = FALSE
+                   AND s.warehouse_id IS NOT NULL
+                   AND s.warehouse_id &lt;&gt; ''
+                 GROUP BY NULLIF(s.warehouse_id, ''), s.warehouse_id
+               ) stores
+         WHERE store_name IS NOT NULL
+        <if test="storeType != null">
+           AND store_type = #{storeType}
+        </if>
+        <if test="keyword != null">
+           AND (store_id ILIKE CONCAT('%', #{keyword}, '%') OR store_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+         ORDER BY sort_at DESC NULLS LAST, store_name ASC
+         LIMIT #{limit}
+    </select>
+
+    <select id="countProfileCouponHoldingRows" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+    </select>
+
+    <select id="findProfileCouponHoldingRows" resultMap="MemberProfileCouponHoldingRowMap">
+        SELECT c.coupon_instance_no AS coupon_instance_id,
+               COALESCE(NULLIF(c.extra_payload ->> 'codeRecordId', ''), c.coupon_instance_no) AS coupon_code_record_id,
+               NULLIF(c.coupon_code, '') AS coupon_no,
+               NULLIF(c.extra_payload ->> 'couponPassword', '') AS coupon_password,
+               c.template_no AS coupon_template_id,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'couponTemplateName', ''),
+                   NULLIF(c.extra_payload ->> 'couponName', ''),
+                   NULLIF(tpl.title, ''),
+                   c.template_no
+               ) AS title,
+               CASE c.coupon_status
+                   WHEN 'AVAILABLE' THEN 'available'
+                   WHEN 'LOCKED' THEN 'frozen'
+                   WHEN 'FROZEN' THEN 'frozen'
+                   WHEN 'USED' THEN 'used'
+                   WHEN 'EXPIRED' THEN 'expired'
+                   WHEN 'VOIDED' THEN 'voided'
+                   ELSE LOWER(c.coupon_status)
+               END AS coupon_status,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'amountText', ''),
+                   NULLIF(c.extra_payload ->> 'discountText', ''),
+                   NULLIF(tpl.payload ->> 'amountText', ''),
+                   NULLIF(tpl.payload ->> 'discountText', ''),
+                   CASE
+                       WHEN COALESCE(NULLIF(tpl.payload ->> 'discountAmountCent', ''), NULLIF(tpl.payload ->> 'amountCent', ''), NULLIF(tpl.payload ->> 'faceValueCent', '')) ~ '^[0-9]+$'
+                           THEN CONCAT('￥', regexp_replace(to_char((COALESCE(NULLIF(tpl.payload ->> 'discountAmountCent', ''), NULLIF(tpl.payload ->> 'amountCent', ''), NULLIF(tpl.payload ->> 'faceValueCent', ''))::numeric / 100), 'FM999999999990.00'), '\.00$', ''))
+                       WHEN NULLIF(tpl.payload ->> 'amount', '') IS NOT NULL
+                           THEN CONCAT('￥', NULLIF(tpl.payload ->> 'amount', ''))
+                       WHEN NULLIF(tpl.payload ->> 'discountAmount', '') IS NOT NULL
+                           THEN CONCAT('￥', NULLIF(tpl.payload ->> 'discountAmount', ''))
+                       ELSE NULL
+                   END,
+                   '-'
+               ) AS amount_text,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'thresholdText', ''),
+                   NULLIF(c.extra_payload ->> 'useThresholdText', ''),
+                   NULLIF(tpl.payload ->> 'thresholdText', ''),
+                   NULLIF(tpl.payload ->> 'useThresholdText', ''),
+                   CASE
+                       WHEN COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', '')) ~ '^[0-9]+$'
+                           THEN CASE
+                               WHEN COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', ''))::numeric > 0
+                                   THEN CONCAT('满 ￥', regexp_replace(to_char((COALESCE(NULLIF(tpl.payload ->> 'thresholdAmountCent', ''), NULLIF(tpl.payload ->> 'minSpendCent', ''))::numeric / 100), 'FM999999999990.00'), '\.00$', ''), ' 可用')
+                               ELSE '无门槛'
+                           END
+                       WHEN NULLIF(tpl.payload ->> 'thresholdAmount', '') IS NOT NULL
+                           THEN CONCAT('满 ￥', NULLIF(tpl.payload ->> 'thresholdAmount', ''), ' 可用')
+                       ELSE NULL
+                   END,
+                   '-'
+               ) AS threshold_text,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'validityText', ''),
+                   CASE
+                       WHEN c.valid_start_at IS NOT NULL OR c.valid_end_at IS NOT NULL THEN
+                           CONCAT(
+                               COALESCE(to_char(c.valid_start_at, 'YYYY-MM-DD HH24:MI'), '不限'),
+                               ' - ',
+                               COALESCE(to_char(c.valid_end_at, 'YYYY-MM-DD HH24:MI'), '不限')
+                           )
+                       ELSE '长期有效'
+                   END
+               ) AS validity_text,
+               c.issued_at AS claimed_at,
+               c.used_at,
+               COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+               NULLIF(c.extra_payload ->> 'batchId', '') AS batch_id,
+               COALESCE(NULLIF(c.extra_payload ->> 'batchTitle', ''), NULLIF(t.task_name, '')) AS batch_title,
+               COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS issue_source,
+               COALESCE(NULLIF(c.extra_payload ->> 'issueSceneName', ''), NULLIF(t.task_name, ''), c.issue_channel) AS issue_scene_name,
+               NULLIF(c.extra_payload ->> 'storeName', '') AS store_name,
+               COALESCE(NULLIF(c.extra_payload ->> 'operatorName', ''), NULLIF(t.updated_by, ''), NULLIF(t.created_by, '')) AS operator_name,
+               COALESCE(NULLIF(c.scene_type, ''), NULLIF(c.extra_payload ->> 'businessType', '')) AS business_type,
+               COALESCE(
+                   NULLIF(c.extra_payload ->> 'businessNo', ''),
+                   NULLIF(c.extra_payload ->> 'bizNo', ''),
+                   NULLIF(c.extra_payload ->> 'orderNo', ''),
+                   NULLIF(c.used_order_no, ''),
+                   NULLIF(c.lock_order_no, ''),
+                   NULLIF(c.source_task_no, '')
+               ) AS business_no
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_coupon_issue_task t
+            ON t.task_no = c.source_task_no
+           AND t.deleted = FALSE
+          LEFT JOIN admin_marketing_coupon_template tpl
+            ON tpl.record_id = c.template_no
+           AND tpl.deleted = FALSE
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+         ORDER BY c.issued_at DESC NULLS LAST, c.created_at DESC, c.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countProfileCouponPackageRows" resultType="long">
+        SELECT COUNT(DISTINCT NULLIF(c.extra_payload ->> 'packageNo', ''))
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = #{memberNo}
+           AND c.deleted = FALSE
+           AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
+    </select>
+
+    <select id="findProfileCouponPackageRows" resultMap="MemberProfileCouponPackageRowMap">
+        SELECT package_no,
+               package_no AS package_instance_id,
+               MAX(package_id) AS package_id,
+               package_name,
+               brand_name,
+               member_no,
+               MAX(source) AS source,
+               MAX(source_id) AS source_id,
+               MAX(source_name) AS source_name,
+               MAX(business_no) AS business_no,
+               jsonb_agg(coupon_no ORDER BY claim_at DESC NULLS LAST, changed_at DESC, coupon_no DESC)::text AS coupon_nos,
+               COUNT(*)::int AS coupon_instance_count,
+               COUNT(*) FILTER (WHERE coupon_status = 'USED') AS redeemed_coupon_count,
+               MIN(claim_at) AS claim_at,
+               MAX(expired_at) AS expired_at,
+               MAX(changed_at) AS changed_at,
+               CASE
+                   WHEN BOOL_AND(coupon_status = 'VOIDED') THEN 'voided'
+                   WHEN BOOL_AND(coupon_status = 'EXPIRED') THEN 'expired'
+                   WHEN BOOL_AND(coupon_status = 'USED') THEN 'used'
+                   WHEN BOOL_OR(coupon_status IN ('USED', 'LOCKED')) THEN 'partiallyUsed'
+                   ELSE 'available'
+               END AS package_status,
+               MAX(source_activity_name) AS source_activity_name
+          FROM (
+                SELECT NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'packageId', ''),
+                           NULLIF(c.extra_payload ->> 'packageCode', '')
+                       ) AS package_id,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'packageName', ''),
+                           NULLIF(c.extra_payload ->> 'couponPackageName', ''),
+                           '券包'
+                       ) AS package_name,
+                       COALESCE(NULLIF(c.extra_payload ->> 'brandName', ''), 'Hello Kitty Park') AS brand_name,
+                       c.member_no,
+                       COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS source,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceId', ''),
+                           NULLIF(c.extra_payload ->> 'issueTaskId', ''),
+                           NULLIF(c.extra_payload ->> 'taskId', ''),
+                           NULLIF(c.source_task_no, '')
+                       ) AS source_id,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceName', ''),
+                           NULLIF(c.extra_payload ->> 'issueSceneName', ''),
+                           NULLIF(t.task_name, '')
+                       ) AS source_name,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'businessNo', ''),
+                           NULLIF(c.used_order_no, ''),
+                           NULLIF(c.lock_order_no, ''),
+                           NULLIF(c.source_task_no, '')
+                       ) AS business_no,
+                       c.coupon_instance_no AS coupon_no,
+                       c.issued_at AS claim_at,
+                       COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+                       COALESCE(c.updated_at, c.issued_at, c.created_at) AS changed_at,
+                       c.coupon_status,
+                       COALESCE(
+                           NULLIF(c.extra_payload ->> 'sourceActivityName', ''),
+                           NULLIF(c.extra_payload ->> 'issueSceneName', ''),
+                           NULLIF(t.task_name, '')
+                       ) AS source_activity_name
+                  FROM crm_member_coupon_instance c
+                  LEFT JOIN crm_coupon_issue_task t
+                    ON t.task_no = c.source_task_no
+                   AND t.deleted = FALSE
+                 WHERE c.member_no = #{memberNo}
+                   AND c.deleted = FALSE
+                   AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
+               ) packages
+         GROUP BY package_no, package_name, brand_name, member_no
+         ORDER BY MAX(changed_at) DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countMemberTransactionRows" resultType="long">
+        SELECT COUNT(*)
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND (
+                o.user_id = #{memberNo}
+                OR o.external_user_id = #{memberNo}
+                <if test="externalUserId != null">
+                OR o.user_id = #{externalUserId}
+                OR o.external_user_id = #{externalUserId}
+                </if>
+           )
+    </select>
+
+    <select id="findMemberTransactionRows" resultMap="MemberTransactionRowMap">
+        SELECT o.order_no,
+               o.scene_type,
+               o.payment_channel,
+               o.channel,
+               COALESCE(
+                   NULLIF(o.context_payload ->> 'storeName', ''),
+                   NULLIF(o.context_payload ->> 'pickupStoreName', ''),
+                   NULLIF(o.context_payload ->> 'shopName', ''),
+                   NULLIF(o.context_payload ->> 'merchantName', '')
+               ) AS store_name,
+               o.payable_amount_cent,
+               GREATEST(COALESCE(o.discount_amount_cent, COALESCE(o.original_amount_cent, o.payable_amount_cent) - o.payable_amount_cent, 0), 0) AS discount_amount_cent,
+               CASE
+                   WHEN o.paid_at IS NOT NULL THEN 'success'
+                   WHEN o.order_status IN ('CANCELED', 'CANCELLED', 'CLOSED', 'PAY_FAILED', 'FAILED') THEN 'failed'
+                   ELSE 'processing'
+               END AS transaction_status,
+               COALESCE(o.paid_at, o.created_at) AS occurred_at
+          FROM park_order o
+         WHERE o.deleted = FALSE
+           AND (
+                o.user_id = #{memberNo}
+                OR o.external_user_id = #{memberNo}
+                <if test="externalUserId != null">
+                OR o.user_id = #{externalUserId}
+                OR o.external_user_id = #{externalUserId}
+                </if>
+           )
+         ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="ProfileExportTaskColumns">
+        task_id,
+        task_name,
+        export_type,
+        export_format,
+        status,
+        total_count,
+        processed_count,
+        time_range_start_at,
+        time_range_end_at,
+        operator_name,
+        download_url,
+        file_path,
+        file_size_bytes,
+        failure_reason,
+        filters_snapshot::text AS filters_snapshot,
+        columns_snapshot::text AS columns_snapshot,
+        started_at,
+        finished_at,
+        expires_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="ProfileExportTaskFilters">
+        WHERE deleted = FALSE
+        <if test="exportType != null and exportType == 'profile'">
+           AND export_type IN ('profile', 'profiles')
+        </if>
+        <if test="exportType != null and exportType != 'profile'">
+           AND export_type = #{exportType}
+        </if>
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR task_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+        <if test="startAt != null">
+           AND created_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+           AND created_at &lt; #{endAt}
+        </if>
+    </sql>
+
+    <insert id="insertProfileExportTask">
+        INSERT INTO admin_member_export_task (
+            task_id, task_name, export_type, export_format, status,
+            total_count, processed_count, time_range_start_at, time_range_end_at, operator_name, download_url, file_path,
+            filters_snapshot, columns_snapshot, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{taskId}, #{taskName}, #{exportType}, #{exportFormat}, #{status},
+            #{totalCount}, 0, #{timeRangeStartAt}, #{timeRangeEndAt}, #{operatorName}, #{downloadUrl}, #{filePath},
+            CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb),
+            #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="completeProfileExportTask">
+        UPDATE admin_member_export_task
+           SET status = #{status},
+               total_count = COALESCE(#{totalCount}, total_count),
+               processed_count = CASE
+                   WHEN #{status} = 'finished' THEN COALESCE(#{totalCount}, total_count)
+                   ELSE processed_count
+               END,
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               file_size_bytes = #{fileSizeBytes},
+               failure_reason = #{failureReason},
+               started_at = COALESCE(started_at, #{now}),
+               finished_at = #{now},
+               expires_at = #{expiresAt},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="startProfileExportTask">
+        UPDATE admin_member_export_task
+           SET status = 'processing',
+               processed_count = 0,
+               failure_reason = NULL,
+               started_at = COALESCE(started_at, #{now}),
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProfileExportTaskProgress">
+        UPDATE admin_member_export_task
+           SET processed_count = GREATEST(COALESCE(processed_count, 0), #{processedCount}),
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND status = 'processing'
+           AND deleted = FALSE
+    </update>
+
+    <select id="countProfileExportTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_export_task
+        <include refid="ProfileExportTaskFilters"/>
+    </select>
+
+    <select id="findProfileExportTasks" resultMap="MemberExportTaskRowMap">
+        SELECT <include refid="ProfileExportTaskColumns"/>
+          FROM admin_member_export_task
+        <include refid="ProfileExportTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProfileExportTaskByIdentity" resultMap="MemberExportTaskRowMap">
+        SELECT <include refid="ProfileExportTaskColumns"/>
+          FROM admin_member_export_task
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </select>
+
+    <sql id="ImportTaskColumns">
+        task_id,
+        file_name,
+        file_url,
+        status,
+        total_count,
+        success_count,
+        fail_count,
+        error_file_url,
+        columns_snapshot::text AS columns_snapshot,
+        error_rows_snapshot::text AS error_rows_snapshot,
+        submit_payload::text AS submit_payload,
+        operator_name,
+        submitted_at,
+        finished_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="ImportTaskFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
+
+    <sql id="AssetAdjustmentTaskFilters">
+        WHERE deleted = FALSE
+          AND (task_id LIKE 'MATA-%' OR COALESCE(submit_payload ->> 'importType', '') = 'assetAdjustment')
+        <if test="keyword != null">
+           AND (task_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR operator_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status != null">
+           AND status = #{status}
+        </if>
+    </sql>
+
+    <insert id="insertImportTask">
+        INSERT INTO admin_member_import_task (
+            task_id, file_name, file_url, status, columns_snapshot, submit_payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{taskId}, #{fileName}, #{fileUrl}, #{status}, CAST(#{columnsSnapshot} AS jsonb), CAST(#{submitPayload} AS jsonb),
+            #{operatorName}, #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="submitImportTask">
+        UPDATE admin_member_import_task
+           SET status = #{status},
+               submit_payload = CAST(#{submitPayload} AS jsonb),
+               operator_name = #{operatorName},
+               submitted_at = #{now},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="finishImportTask">
+        UPDATE admin_member_import_task
+           SET status = #{status},
+               total_count = #{totalCount},
+               success_count = #{successCount},
+               fail_count = #{failCount},
+               error_file_url = #{errorFileUrl},
+               error_rows_snapshot = CAST(#{errorRowsSnapshot} AS jsonb),
+               submit_payload = CAST(#{submitPayload} AS jsonb),
+               operator_name = #{operatorName},
+               submitted_at = COALESCE(submitted_at, #{now}),
+               finished_at = #{now},
+               updated_by = #{operatorName},
+               updated_at = #{now},
+               version = version + 1
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countImportTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_import_task
+        <include refid="ImportTaskFilters"/>
+    </select>
+
+    <select id="findImportTasks" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+        <include refid="ImportTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findImportTaskByIdentity" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </select>
+
+    <select id="countAssetAdjustmentTasks" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_import_task
+        <include refid="AssetAdjustmentTaskFilters"/>
+    </select>
+
+    <select id="findAssetAdjustmentTasks" resultMap="MemberImportTaskRowMap">
+        SELECT <include refid="ImportTaskColumns"/>
+          FROM admin_member_import_task
+        <include refid="AssetAdjustmentTaskFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="updateProfileOperation">
+        UPDATE crm_member_profile
+           SET level_code = COALESCE(#{levelCode}, level_code),
+               phone = COALESCE(#{phone}, phone),
+               status = COALESCE(#{status}, status),
+               growth_value = GREATEST(growth_value + COALESCE(#{growthChange}, 0), 0),
+               points_balance = GREATEST(COALESCE(points_balance, 0) + COALESCE(#{pointsChange}, 0), 0),
+               principal_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0),
+               gift_balance_cent = GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               card_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0)
+                   + GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               blacklist_flag = COALESCE(#{blacklistFlag}, blacklist_flag),
+               risk_flags = COALESCE(CAST(#{riskFlags} AS jsonb), risk_flags),
+               updated_at = #{now},
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProfileCardOperation">
+        UPDATE crm_member_profile
+           SET status = COALESCE(#{status}, status),
+               growth_value = GREATEST(growth_value + COALESCE(#{growthChange}, 0), 0),
+               points_balance = GREATEST(COALESCE(points_balance, 0) + COALESCE(#{pointsChange}, 0), 0),
+               principal_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0),
+               gift_balance_cent = GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               frozen_balance_cent = GREATEST(COALESCE(frozen_balance_cent, 0) + COALESCE(#{frozenChangeCent}, 0), 0),
+               card_balance_cent = GREATEST(COALESCE(principal_balance_cent, 0) + COALESCE(#{principalChangeCent}, 0), 0)
+                   + GREATEST(COALESCE(gift_balance_cent, 0) + COALESCE(#{giftChangeCent}, 0), 0),
+               risk_flags = COALESCE(CAST(#{riskFlags} AS jsonb), risk_flags),
+               join_store_id = COALESCE(#{joinStoreId}, join_store_id),
+               join_store_name = COALESCE(#{joinStoreName}, join_store_name),
+               primary_card_no = COALESCE(#{primaryCardNo}, primary_card_no),
+               updated_at = #{now},
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertProfileOperationLog">
+        INSERT INTO admin_member_profile_operation_log (
+            operation_no, member_no, operation_type, payload, reason, remark,
+            operator_name, created_at
+        ) VALUES (
+            #{operationNo}, #{memberNo}, #{operationType}, CAST(#{payload} AS jsonb), #{reason}, #{remark},
+            #{operator}, #{now}
+        )
+    </insert>
+
+    <update id="updateMemberTags">
+        UPDATE crm_member_profile
+           SET member_tags = CAST(#{memberTags} AS jsonb),
+               updated_at = #{now},
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="upsertLegacyMemberBind">
+        INSERT INTO crm_legacy_member_bind (
+            member_no, phone, legacy_member_no, bind_status, created_at, updated_at, version
+        ) VALUES (
+            #{memberNo}, #{phone}, #{legacyMemberNo}, 'BOUND', #{now}, #{now}, 0
+        )
+        ON CONFLICT (member_no) DO UPDATE
+           SET phone = EXCLUDED.phone,
+               legacy_member_no = EXCLUDED.legacy_member_no,
+               bind_status = 'BOUND',
+               updated_at = EXCLUDED.updated_at,
+               version = crm_legacy_member_bind.version + 1
+    </insert>
+
+    <sql id="ChangeRecordFilters">
+        WHERE TRUE
+        <if test="memberNo != null">
+           AND l.member_no = #{memberNo}
+        </if>
+        <if test="keyword != null">
+           AND (l.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.operation_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="changeType != null and changeType == 'phone'">
+           AND l.operation_type = 'changePhone'
+        </if>
+        <if test="changeType != null and changeType == 'level'">
+           AND l.operation_type = 'adjustLevel'
+        </if>
+        <if test="changeType != null and changeType == 'points'">
+           AND l.operation_type = 'adjustAsset'
+           AND jsonb_exists(l.payload, 'pointsChange')
+        </if>
+        <if test="changeType != null and changeType == 'asset'">
+           AND l.operation_type = 'adjustAsset'
+        </if>
+        <if test="changeType != null and changeType == 'freeze'">
+           AND l.operation_type = 'freezeAsset'
+        </if>
+        <if test="changeType != null and changeType == 'blacklist'">
+           AND l.operation_type IN ('blacklist', 'removeBlacklist')
+        </if>
+        <if test="changeType != null and changeType == 'status'">
+           AND l.operation_type = 'disableMember'
+        </if>
+        <if test="startAt != null">
+           AND l.created_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+           AND l.created_at &lt; #{endAt}
+        </if>
+    </sql>
+
+    <select id="countChangeRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="ChangeRecordFilters"/>
+    </select>
+
+    <select id="findChangeRecordRows" resultMap="MemberChangeRecordRowMap">
+        SELECT l.operation_no AS change_no,
+               l.member_no,
+               p.nick_name AS member_name,
+               l.operation_type,
+               l.payload::text AS payload,
+               l.reason,
+               l.operator_name,
+               l.created_at AS changed_at,
+               l.remark
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="ChangeRecordFilters"/>
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="BlacklistFrom">
+        FROM crm_member_profile p
+        LEFT JOIN LATERAL (
+            SELECT l.reason, l.operator_name, l.created_at
+              FROM admin_member_profile_operation_log l
+             WHERE l.member_no = p.member_no
+               AND l.operation_type = 'blacklist'
+             ORDER BY l.created_at DESC, l.id DESC
+             LIMIT 1
+        ) bl ON TRUE
+    </sql>
+
+    <sql id="BlacklistFilters">
+        WHERE p.deleted = FALSE
+          AND p.blacklist_flag = TRUE
+        <if test="keyword != null">
+           AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countBlacklist" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_profile p
+        <include refid="BlacklistFilters"/>
+    </select>
+
+    <select id="findBlacklistRows" resultMap="MemberBlacklistRowMap">
+        SELECT p.member_no,
+               p.nick_name AS member_name,
+               p.phone,
+               p.risk_flags::text AS risk_flags,
+               bl.reason,
+               bl.operator_name,
+               COALESCE(bl.created_at, p.updated_at) AS joined_at,
+               'active' AS blacklist_status,
+               NULL::timestamptz AS removed_at,
+               NULL::varchar AS remove_reason
+        <include refid="BlacklistFrom"/>
+        <include refid="BlacklistFilters"/>
+         ORDER BY joined_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="RemovedBlacklistFilters">
+        WHERE l.operation_type = 'removeBlacklist'
+        <if test="keyword != null">
+           AND (l.member_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.operation_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countRemovedBlacklist" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+        <include refid="RemovedBlacklistFilters"/>
+    </select>
+
+    <select id="findRemovedBlacklistRows" resultMap="MemberBlacklistRowMap">
+        SELECT l.member_no,
+               COALESCE(p.nick_name, l.member_no) AS member_name,
+               p.phone,
+               p.risk_flags::text AS risk_flags,
+               add_log.reason,
+               add_log.operator_name,
+               add_log.created_at AS joined_at,
+               'removed' AS blacklist_status,
+               l.created_at AS removed_at,
+               COALESCE(l.reason, l.remark) AS remove_reason
+          FROM admin_member_profile_operation_log l
+          LEFT JOIN crm_member_profile p ON p.member_no = l.member_no AND p.deleted = FALSE
+          LEFT JOIN LATERAL (
+              SELECT a.reason, a.operator_name, a.created_at
+                FROM admin_member_profile_operation_log a
+               WHERE a.member_no = l.member_no
+                 AND a.operation_type = 'blacklist'
+                 AND a.created_at &lt;= l.created_at
+               ORDER BY a.created_at DESC, a.id DESC
+               LIMIT 1
+          ) add_log ON TRUE
+        <include refid="RemovedBlacklistFilters"/>
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="LevelColumns">
+        level_code,
+        level_name,
+        level_no,
+        growth_threshold,
+        points_multiplier,
+        qualify_period_days,
+        retain_period_days,
+        grace_period_days,
+        downgrade_policy,
+        linked_benefit_nos::text AS linked_benefit_nos,
+        badge_color,
+        icon_url,
+        sort_order,
+        publish_status,
+        channels::text AS channels,
+        effective_at,
+        expired_at,
+        description,
+        updated_at
+    </sql>
+
+    <sql id="LevelFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (level_code ILIKE CONCAT('%', #{keyword}, '%') OR level_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countLevels" resultType="long">
+        SELECT COUNT(*) FROM crm_member_level_rule
+        <include refid="LevelFilters"/>
+    </select>
+
+    <select id="findLevelRows" resultMap="MemberLevelRowMap">
+        SELECT <include refid="LevelColumns"/>
+          FROM crm_member_level_rule
+        <include refid="LevelFilters"/>
+         ORDER BY level_no ASC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findLevelRowByCode" resultMap="MemberLevelRowMap">
+        SELECT <include refid="LevelColumns"/>
+          FROM crm_member_level_rule
+         WHERE level_code = #{levelCode}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertLevel">
+        INSERT INTO crm_member_level_rule (
+            level_code, level_name, level_no, growth_threshold, points_multiplier,
+            qualify_period_days, retain_period_days, grace_period_days, downgrade_policy,
+            linked_benefit_nos, badge_color, icon_url, sort_order, status, publish_status,
+            channels, effective_at, expired_at, description, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{levelCode}, #{levelName}, #{levelNo}, #{growthThreshold}, #{pointsMultiplier},
+            #{qualifyPeriodDays}, #{retainPeriodDays}, #{gracePeriodDays}, #{downgradePolicy},
+            CAST(#{linkedBenefitNos} AS jsonb), #{badgeColor}, #{iconUrl}, #{sortOrder}, #{status}, #{publishStatus},
+            CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{description}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (level_code) DO UPDATE SET
+            level_name = EXCLUDED.level_name,
+            level_no = EXCLUDED.level_no,
+            growth_threshold = EXCLUDED.growth_threshold,
+            points_multiplier = EXCLUDED.points_multiplier,
+            qualify_period_days = EXCLUDED.qualify_period_days,
+            retain_period_days = EXCLUDED.retain_period_days,
+            grace_period_days = EXCLUDED.grace_period_days,
+            downgrade_policy = EXCLUDED.downgrade_policy,
+            linked_benefit_nos = EXCLUDED.linked_benefit_nos,
+            badge_color = EXCLUDED.badge_color,
+            icon_url = EXCLUDED.icon_url,
+            sort_order = EXCLUDED.sort_order,
+            status = EXCLUDED.status,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            description = EXCLUDED.description,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = crm_member_level_rule.version + 1
+    </insert>
+
+    <sql id="BenefitColumns">
+        benefit_no,
+        level_code,
+        target_level_codes::text AS target_level_codes,
+        benefit_type,
+        benefit_title,
+        benefit_summary,
+        icon_url,
+        highlight_text,
+        sort_order,
+        description,
+        linked_coupon_template_ids::text AS linked_coupon_template_ids,
+        linked_object_ids::text AS linked_object_ids,
+        claim_mode,
+        quota_per_member,
+        reset_period,
+        usage_window_days,
+        granted_member_count,
+        used_member_count,
+        last_granted_at,
+        claim_records::text AS claim_records,
+        grant_batches::text AS grant_batches,
+        publish_status,
+        channels::text AS channels,
+        effective_at,
+        expired_at,
+        updated_by AS operator,
+        updated_at
+    </sql>
+
+    <sql id="BenefitFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (benefit_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR benefit_title ILIKE CONCAT('%', #{keyword}, '%')
+                OR benefit_summary ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countBenefits" resultType="long">
+        SELECT COUNT(*) FROM crm_member_benefit
+        <include refid="BenefitFilters"/>
+    </select>
+
+    <select id="findBenefitRows" resultMap="MemberBenefitRowMap">
+        SELECT <include refid="BenefitColumns"/>
+          FROM crm_member_benefit
+        <include refid="BenefitFilters"/>
+         ORDER BY sort_order DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findBenefitRowByNo" resultMap="MemberBenefitRowMap">
+        SELECT <include refid="BenefitColumns"/>
+          FROM crm_member_benefit
+         WHERE benefit_no = #{benefitNo}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertBenefit">
+        INSERT INTO crm_member_benefit (
+            benefit_no, level_code, target_level_codes, benefit_type, benefit_title, benefit_summary,
+            icon_url, highlight_text, sort_order, description, linked_coupon_template_ids,
+            linked_object_ids, claim_mode, quota_per_member, reset_period, usage_window_days,
+            status, publish_status, channels, effective_at, expired_at, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{benefitNo}, #{levelCode}, CAST(#{targetLevelCodes} AS jsonb), #{benefitType}, #{benefitTitle}, #{benefitSummary},
+            #{iconUrl}, #{highlightText}, #{sortOrder}, #{description}, CAST(#{linkedCouponTemplateIds} AS jsonb),
+            CAST(#{linkedObjectIds} AS jsonb), #{claimMode}, #{quotaPerMember}, #{resetPeriod}, #{usageWindowDays},
+            #{status}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (benefit_no) DO UPDATE SET
+            level_code = EXCLUDED.level_code,
+            target_level_codes = EXCLUDED.target_level_codes,
+            benefit_type = EXCLUDED.benefit_type,
+            benefit_title = EXCLUDED.benefit_title,
+            benefit_summary = EXCLUDED.benefit_summary,
+            icon_url = EXCLUDED.icon_url,
+            highlight_text = EXCLUDED.highlight_text,
+            sort_order = EXCLUDED.sort_order,
+            description = EXCLUDED.description,
+            linked_coupon_template_ids = EXCLUDED.linked_coupon_template_ids,
+            linked_object_ids = EXCLUDED.linked_object_ids,
+            claim_mode = EXCLUDED.claim_mode,
+            quota_per_member = EXCLUDED.quota_per_member,
+            reset_period = EXCLUDED.reset_period,
+            usage_window_days = EXCLUDED.usage_window_days,
+            status = EXCLUDED.status,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = crm_member_benefit.version + 1
+    </insert>
+
+    <update id="appendBenefitGrantBatch">
+        UPDATE crm_member_benefit
+           SET grant_batches = CAST(#{grantBatches} AS jsonb),
+               claim_records = CAST(#{claimRecords} AS jsonb),
+               granted_member_count = granted_member_count + #{grantedMemberCount},
+               last_granted_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE benefit_no = #{benefitNo}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countGrowthRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (member_no ILIKE CONCAT('%', #{keyword}, '%') OR title ILIKE CONCAT('%', #{keyword}, '%') OR biz_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </select>
+
+    <select id="findGrowthRecordRows" resultMap="MemberGrowthRecordRowMap">
+        SELECT record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
+               change_type, points_status, balance_after, expire_at, store_name,
+               operator_name, pos_terminal_id, occurred_at, remark
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (member_no ILIKE CONCAT('%', #{keyword}, '%') OR title ILIKE CONCAT('%', #{keyword}, '%') OR biz_no ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countGrowthRecordsByMemberNo" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+           AND member_no = #{memberNo}
+    </select>
+
+    <select id="findGrowthRecordRowsByMemberNo" resultMap="MemberGrowthRecordRowMap">
+        SELECT record_id, member_no, biz_type, biz_no, title, growth_value, points_value,
+               change_type, points_status, balance_after, expire_at, store_name,
+               operator_name, pos_terminal_id, occurred_at, remark
+          FROM admin_member_growth_record
+         WHERE deleted = FALSE
+           AND member_no = #{memberNo}
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="GrowthSchemeColumns">
+        scheme_id, scheme_name, member_scheme_id, member_scheme_name, scheme_status,
+        publish_status, level_codes::text AS level_codes, transaction_types::text AS transaction_types,
+        settlement_base, base_amount_cent, growth_value, points_linked, points_multiplier,
+        expire_mode, expire_after_days, expire_at, max_daily_times, member_daily_cap,
+        total_daily_cap, downgrade_policy, rules::text AS rules, channels::text AS channels,
+        effective_at, expired_at, description, operator_name AS operator, updated_at
+    </sql>
+
+    <sql id="GrowthSchemeFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (scheme_id ILIKE CONCAT('%', #{keyword}, '%') OR scheme_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="schemeStatus != null">
+           AND scheme_status = #{schemeStatus}
+        </if>
+        <if test="publishStatus != null">
+           AND publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countGrowthSchemes" resultType="long">
+        SELECT COUNT(*) FROM admin_member_growth_scheme
+        <include refid="GrowthSchemeFilters"/>
+    </select>
+
+    <select id="findGrowthSchemeRows" resultMap="MemberGrowthSchemeRowMap">
+        SELECT <include refid="GrowthSchemeColumns"/>
+          FROM admin_member_growth_scheme
+        <include refid="GrowthSchemeFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findGrowthSchemeRowById" resultMap="MemberGrowthSchemeRowMap">
+        SELECT <include refid="GrowthSchemeColumns"/>
+          FROM admin_member_growth_scheme
+         WHERE scheme_id = #{schemeId}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertGrowthScheme">
+        INSERT INTO admin_member_growth_scheme (
+            scheme_id, scheme_name, member_scheme_id, member_scheme_name, scheme_status,
+            publish_status, level_codes, transaction_types, settlement_base, base_amount_cent,
+            growth_value, points_linked, points_multiplier, expire_mode, expire_after_days, expire_at,
+            max_daily_times, member_daily_cap, total_daily_cap, downgrade_policy, rules, channels,
+            effective_at, expired_at, description, operator_name, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{schemeId}, #{schemeName}, #{memberSchemeId}, #{memberSchemeName}, #{schemeStatus},
+            #{publishStatus}, CAST(#{levelCodes} AS jsonb), CAST(#{transactionTypes} AS jsonb), #{settlementBase}, #{baseAmountCent},
+            #{growthValue}, #{pointsLinked}, #{pointsMultiplier}, #{expireMode}, #{expireAfterDays}, #{expireAt},
+            #{maxDailyTimes}, #{memberDailyCap}, #{totalDailyCap}, #{downgradePolicy}, CAST(#{rules} AS jsonb), CAST(#{channels} AS jsonb),
+            #{effectiveAt}, #{expiredAt}, #{description}, #{operator}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (scheme_id) DO UPDATE SET
+            scheme_name = EXCLUDED.scheme_name,
+            member_scheme_id = EXCLUDED.member_scheme_id,
+            member_scheme_name = EXCLUDED.member_scheme_name,
+            scheme_status = EXCLUDED.scheme_status,
+            publish_status = EXCLUDED.publish_status,
+            level_codes = EXCLUDED.level_codes,
+            transaction_types = EXCLUDED.transaction_types,
+            settlement_base = EXCLUDED.settlement_base,
+            base_amount_cent = EXCLUDED.base_amount_cent,
+            growth_value = EXCLUDED.growth_value,
+            points_linked = EXCLUDED.points_linked,
+            points_multiplier = EXCLUDED.points_multiplier,
+            expire_mode = EXCLUDED.expire_mode,
+            expire_after_days = EXCLUDED.expire_after_days,
+            expire_at = EXCLUDED.expire_at,
+            max_daily_times = EXCLUDED.max_daily_times,
+            member_daily_cap = EXCLUDED.member_daily_cap,
+            total_daily_cap = EXCLUDED.total_daily_cap,
+            downgrade_policy = EXCLUDED.downgrade_policy,
+            rules = EXCLUDED.rules,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            description = EXCLUDED.description,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_member_growth_scheme.version + 1
+    </insert>
+
+    <update id="updateGrowthSchemeStatus">
+        UPDATE admin_member_growth_scheme
+           SET scheme_status = #{schemeStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE scheme_id = #{schemeId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="MemberSchemeColumns">
+        scheme_id,
+        scheme_name,
+        scheme_status,
+        effective_at,
+        expired_at,
+        growth_policy::text AS growth_policy,
+        points_policy::text AS points_policy,
+        downgrade_policy,
+        benefit_grant_policy,
+        operator_name,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="MemberSchemeFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (scheme_id ILIKE CONCAT('%', #{keyword}, '%') OR scheme_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="schemeStatus != null">
+           AND scheme_status = #{schemeStatus}
+        </if>
+    </sql>
+
+    <select id="countMemberSchemes" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_member_scheme
+        <include refid="MemberSchemeFilters"/>
+    </select>
+
+    <select id="findMemberSchemes" resultMap="MemberSchemeRowMap">
+        SELECT <include refid="MemberSchemeColumns"/>
+          FROM admin_member_scheme
+        <include refid="MemberSchemeFilters"/>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findMemberSchemeByIdentity" resultMap="MemberSchemeRowMap">
+        SELECT <include refid="MemberSchemeColumns"/>
+          FROM admin_member_scheme
+         WHERE scheme_id = #{schemeId}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="upsertMemberScheme">
+        INSERT INTO admin_member_scheme (
+            scheme_id, scheme_name, scheme_status, effective_at, expired_at,
+            growth_policy, points_policy, downgrade_policy, benefit_grant_policy,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{schemeId}, #{schemeName}, #{schemeStatus}, #{effectiveAt}, #{expiredAt},
+            CAST(#{growthPolicy} AS jsonb), CAST(#{pointsPolicy} AS jsonb), #{downgradePolicy}, #{benefitGrantPolicy},
+            #{operatorName}, #{operatorName}, #{operatorName}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (scheme_id) DO UPDATE SET
+            scheme_name = EXCLUDED.scheme_name,
+            scheme_status = EXCLUDED.scheme_status,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            growth_policy = EXCLUDED.growth_policy,
+            points_policy = EXCLUDED.points_policy,
+            downgrade_policy = EXCLUDED.downgrade_policy,
+            benefit_grant_policy = EXCLUDED.benefit_grant_policy,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_member_scheme.version + 1
+    </insert>
+
+    <select id="countCodes" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+        <if test="keyword != null">
+           AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </select>
+
+    <select id="findCodeRows" resultMap="MemberCodeRowMap">
+        WITH writeoff_summary AS (
+            SELECT member_no,
+                   COUNT(*)::int AS write_off_count,
+                   MAX(write_off_at) AS last_write_off_at
+              FROM admin_member_code_writeoff
+             WHERE deleted = FALSE
+             GROUP BY member_no
+        ),
+        profile_candidates AS (
+            SELECT p.member_no
+              FROM crm_member_profile p
+             WHERE p.deleted = FALSE
+            <if test="keyword != null">
+               AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+             ORDER BY p.updated_at DESC, p.id DESC
+             LIMIT (#{limit} + #{offset})
+        ),
+        writeoff_candidates AS (
+            SELECT w.member_no
+              FROM writeoff_summary w
+              JOIN crm_member_profile p ON p.member_no = w.member_no
+             WHERE p.deleted = FALSE
+            <if test="keyword != null">
+               AND (p.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+             ORDER BY w.last_write_off_at DESC, w.member_no ASC
+             LIMIT (#{limit} + #{offset})
+        ),
+        candidate_members AS (
+            SELECT member_no FROM profile_candidates
+            UNION
+            SELECT member_no FROM writeoff_candidates
+        )
+        SELECT p.member_no, p.nick_name,
+               CASE WHEN b.member_no IS NULL THEN FALSE ELSE TRUE END AS legacy_bound,
+               b.legacy_member_no,
+               COALESCE(w.last_write_off_at, p.updated_at) AS last_refresh_at,
+               COALESCE(w.write_off_count, 0) AS write_off_count,
+               w.last_write_off_at
+          FROM candidate_members c
+          JOIN crm_member_profile p ON p.member_no = c.member_no
+          LEFT JOIN writeoff_summary w ON w.member_no = p.member_no
+          LEFT JOIN crm_legacy_member_bind b ON b.member_no = p.member_no AND b.bind_status = 'BOUND'
+         ORDER BY COALESCE(w.last_write_off_at, p.updated_at) DESC, p.member_no ASC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCodeWriteOffRows" resultMap="MemberCodeWriteOffRowMap">
+        SELECT record_id, write_off_at, store_name, operator_name, pos_terminal_id, device_id,
+               verification_method, id_card_masked, result, business_type, business_no
+          FROM admin_member_code_writeoff
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+         ORDER BY write_off_at DESC, id DESC
+         LIMIT 20
+    </select>
+
+    <select id="countAddresses" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_address a
+          LEFT JOIN crm_member_profile p ON p.member_no = a.member_no AND p.deleted = FALSE
+         WHERE a.deleted = FALSE
+        <if test="keyword != null">
+           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </select>
+
+    <select id="findAddressRows" resultMap="MemberAddressRowMap">
+        SELECT a.address_no, a.member_no, COALESCE(p.nick_name, a.member_no) AS nick_name,
+               a.contact_name, a.phone, a.province_code, a.province_name, a.city_code,
+               a.city_name, a.district_code, a.district_name, a.location_name, a.detail_address,
+               a.address_tag, a.default_address, a.address_limit, a.created_at, a.updated_at
+          FROM crm_member_address a
+          LEFT JOIN crm_member_profile p ON p.member_no = a.member_no AND p.deleted = FALSE
+         WHERE a.deleted = FALSE
+        <if test="keyword != null">
+           AND (a.member_no ILIKE CONCAT('%', #{keyword}, '%') OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%') OR p.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.phone ILIKE CONCAT('%', #{keyword}, '%') OR a.contact_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+         ORDER BY a.updated_at DESC, a.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="EntryColumns">
+        item_no, item_type, item_name, subtitle, image_url, share_image_url, link_type, link_target,
+        price_cent, original_price_cent, points_cost, original_points_cost, stock_total, stock_available,
+        exchanged_count, limit_per_member, fulfillment_type, target_member_level_codes::text AS target_member_level_codes,
+        badge_text, tag_text, sort_order, rule_items::text AS rule_items, extra_payload, detail_html,
+        description, publish_status, channels::text AS channels, start_at AS effective_at, end_at AS expired_at,
+        updated_by AS operator, updated_at
+    </sql>
+
+    <sql id="EntryFilters">
+        WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (item_no ILIKE CONCAT('%', #{keyword}, '%') OR item_name ILIKE CONCAT('%', #{keyword}, '%') OR subtitle ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="itemType != null">
+           AND item_type = #{itemType}
+        </if>
+        <if test="publishStatus != null">
+           AND publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countEntries" resultType="long">
+        SELECT COUNT(*) FROM crm_entry_config_item
+        <include refid="EntryFilters"/>
+    </select>
+
+    <select id="findEntryRows" resultMap="MemberEntryRowMap">
+        SELECT <include refid="EntryColumns"/>
+          FROM crm_entry_config_item
+        <include refid="EntryFilters"/>
+         ORDER BY sort_order DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findEntryRowByNo" resultMap="MemberEntryRowMap">
+        SELECT <include refid="EntryColumns"/>
+          FROM crm_entry_config_item
+         WHERE item_no = #{itemNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findAnnualCardRowsByMemberNo" resultType="map">
+        SELECT card_id AS "cardId",
+               card_no AS "cardNo",
+               product_code AS "productCode",
+               product_name AS "productName",
+               sku_id AS "skuId",
+               sku_name AS "skuName",
+               status AS "status",
+               CASE status
+                   WHEN 'PENDING_ACTIVATION' THEN '待激活'
+                   WHEN 'ACTIVE' THEN '已激活'
+                   WHEN 'EXPIRED' THEN '已过期'
+                   WHEN 'VOID' THEN '已作废'
+                   WHEN 'REFUNDED' THEN '已退款'
+                   ELSE status
+               END AS "statusText",
+               holder_name AS "holderName",
+               holder_mobile AS "holderMobile",
+               CASE
+                   WHEN holder_mobile IS NULL OR length(holder_mobile) &lt; 7 THEN holder_mobile
+                   ELSE concat(left(holder_mobile, 3), '****', right(holder_mobile, 4))
+               END AS "holderMobileMasked",
+               holder_id_card_masked AS "holderIdCardMasked",
+               order_no AS "orderNo",
+               order_item_no AS "orderItemNo",
+               to_char(valid_from AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validFrom",
+               to_char(valid_to AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validTo",
+               to_char(activated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "activatedAt",
+               activated_by AS "activatedBy",
+               physical_card_no AS "physicalCardNo",
+               entry_methods::text AS "entryMethodsJson",
+               usage_instruction_html AS "usageInstructionHtml",
+               left(regexp_replace(COALESCE(usage_instruction_html, ''), '&lt;[^&gt;]+&gt;', '', 'g'), 80) AS "usageInstructionSummary"
+          FROM member_annual_card
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit}
+    </select>
+
+    <insert id="upsertEntry">
+        INSERT INTO crm_entry_config_item (
+            item_no, item_type, item_name, subtitle, image_url, share_image_url, link_type, link_target,
+            price_cent, original_price_cent, points_cost, original_points_cost, stock_total, stock_available,
+            exchanged_count, limit_per_member, fulfillment_type, target_member_level_codes,
+            badge_text, tag_text, sort_order, rule_items, extra_payload, detail_html, description,
+            status, publish_status, channels, start_at, end_at, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{itemNo}, #{itemType}, #{itemName}, #{subtitle}, #{imageUrl}, #{shareImageUrl}, #{linkType}, #{linkTarget},
+            #{priceCent}, #{originalPriceCent}, #{pointsCost}, #{originalPointsCost}, #{stockTotal}, #{stockAvailable},
+            #{exchangedCount}, #{limitPerMember}, #{fulfillmentType}, CAST(#{targetMemberLevelCodes} AS jsonb),
+            #{badgeText}, #{tagText}, #{sortOrder}, CAST(#{ruleItems} AS jsonb), #{extraPayload}, #{detailHtml}, #{description},
+            #{status}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (item_no) DO UPDATE SET
+            item_type = EXCLUDED.item_type,
+            item_name = EXCLUDED.item_name,
+            subtitle = EXCLUDED.subtitle,
+            image_url = EXCLUDED.image_url,
+            share_image_url = EXCLUDED.share_image_url,
+            link_type = EXCLUDED.link_type,
+            link_target = EXCLUDED.link_target,
+            price_cent = EXCLUDED.price_cent,
+            original_price_cent = EXCLUDED.original_price_cent,
+            points_cost = EXCLUDED.points_cost,
+            original_points_cost = EXCLUDED.original_points_cost,
+            stock_total = EXCLUDED.stock_total,
+            stock_available = EXCLUDED.stock_available,
+            exchanged_count = EXCLUDED.exchanged_count,
+            limit_per_member = EXCLUDED.limit_per_member,
+            fulfillment_type = EXCLUDED.fulfillment_type,
+            target_member_level_codes = EXCLUDED.target_member_level_codes,
+            badge_text = EXCLUDED.badge_text,
+            tag_text = EXCLUDED.tag_text,
+            sort_order = EXCLUDED.sort_order,
+            rule_items = EXCLUDED.rule_items,
+            extra_payload = EXCLUDED.extra_payload,
+            detail_html = EXCLUDED.detail_html,
+            description = EXCLUDED.description,
+            status = EXCLUDED.status,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            start_at = EXCLUDED.start_at,
+            end_at = EXCLUDED.end_at,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = crm_entry_config_item.version + 1
+    </insert>
+</mapper>

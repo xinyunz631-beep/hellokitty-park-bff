@@ -6,8 +6,6 @@ import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
-import org.springframework.stereotype.Component;
-
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -17,9 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Mock 数据仓库，先让接口和测试闭环，后续替换为数据库查询。
+ * 单元测试用促销种子数据，生产环境使用 {@link com.example.hellokitty.promotion.repository.MybatisPromotionDataRepository}。
  */
-@Component
 public class PromotionMockData {
 
     private final List<PromotionActivity> activities = new ArrayList<>();
@@ -94,11 +91,11 @@ public class PromotionMockData {
         activities.add(new PromotionActivity(
                 "ACT_MALL_FREE_FREIGHT",
                 PromotionSceneType.MALL,
-                "乐园商城满99包邮",
+                "乐园商城满200包邮",
                 "FREIGHT_REDUCTION",
                 "FREIGHT",
                 "",
-                9900,
+                20000,
                 0,
                 0,
                 0,
@@ -107,6 +104,57 @@ public class PromotionMockData {
                 true,
                 false,
                 70
+        ));
+        activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L1_98",
+                PromotionSceneType.MALL,
+                "初级会员购物9.8折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                98,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
+        ));
+        activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L2_92",
+                PromotionSceneType.MALL,
+                "中级会员购物9.2折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                92,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
+        ));
+        activities.add(new PromotionActivity(
+                "ACT_MALL_MEMBER_L3_88",
+                PromotionSceneType.MALL,
+                "高级会员购物8.8折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0,
+                0,
+                88,
+                0,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                75
         ));
         activities.add(new PromotionActivity(
                 "ACT_DINING_MAIN_5_OFF",
@@ -256,6 +304,13 @@ public class PromotionMockData {
                 .toList();
     }
 
+    public List<MemberCoupon> findAllCoupons(String userId) {
+        return coupons.values().stream()
+                .filter(coupon -> coupon.getUserId().equals(userId))
+                .sorted(Comparator.comparing(MemberCoupon::getValidEndAt))
+                .toList();
+    }
+
     public List<PromotionHolidayInfo> findHoliday(PromotionSceneType sceneType, LocalDate holidayDate) {
         return holidays.stream()
                 .filter(holiday -> holiday.holidayDate().equals(holidayDate))
@@ -292,6 +347,17 @@ public class PromotionMockData {
         if (coupon.getStatus() == CouponStatus.LOCKED) {
             coupon.setStatus(CouponStatus.AVAILABLE);
         }
+    }
+
+    public int refundReturnCoupons(String userId) {
+        int count = 0;
+        for (MemberCoupon coupon : coupons.values()) {
+            if (coupon.getUserId().equals(userId) && coupon.getStatus() == CouponStatus.USED) {
+                coupon.setStatus(CouponStatus.AVAILABLE);
+                count++;
+            }
+        }
+        return count;
     }
 
     private void putCoupon(MemberCoupon coupon) {

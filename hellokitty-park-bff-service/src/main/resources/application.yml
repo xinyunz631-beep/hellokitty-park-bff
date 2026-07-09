@@ -1,5 +1,12 @@
 server:
+  address: ${SERVER_BIND_ADDRESS:127.0.0.1}
   port: 8080
+
+logging:
+  level:
+    org.apache.hc: INFO
+    org.apache.hc.client5.http.headers: OFF
+    org.apache.hc.client5.http.wire: OFF
 
 spring:
   application:
@@ -23,6 +30,10 @@ spring:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DB:0}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   rabbitmq:
     host: ${RABBITMQ_HOST:127.0.0.1}
     port: ${RABBITMQ_PORT:5672}
@@ -47,13 +58,17 @@ hellokitty:
     public-paths:
       - /api/bff/auth/mini-program/login
       - /api/bff/auth/refresh
+      - /api/bff/verifier/auth/login
+      - /api/bff/verifier/app/config
+      - /api/bff/content/mini-program/park-guide
+      - /api/bff/content/mini-program/ads
+      - /api/bff/content/mini-program/ads/*
+      - /api/bff/content/mini-program/slots/*/ads
       - /swagger-ui.html
       - /swagger-ui/**
       - /v3/api-docs/**
       - /actuator/health
       - /actuator/health/**
-      - /api/bff/purchase/**
-      - /api/bff/cms/**
       - /error
     jwt:
       issuer: ${BFF_JWT_ISSUER:hellokitty-park-bff-service}
@@ -70,16 +85,50 @@ hellokitty:
         - DELETE
       protected-paths:
         - /api/bff/**
+      excluded-paths:
+        - /api/bff/files/images
+        - /api/bff/orders/*/confirm-receive
+        - /api/bff/tickets/products/calendar-batch
+        - /api/bff/verifier/coupon-verifications/**
+        - /api/bff/verifier/ticket-verifications/**
     mini-program:
-      mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:true}
       wechat:
+        active-app: ${WECHAT_MINI_ACTIVE_APP:}
         app-id: ${WECHAT_MINI_APP_ID:}
         app-secret: ${WECHAT_MINI_APP_SECRET:}
+        apps:
+          - name: uat
+            app-id: ${WECHAT_MINI_UAT_APP_ID:}
+            app-secret: ${WECHAT_MINI_UAT_APP_SECRET:}
+          - name: prod
+            app-id: ${WECHAT_MINI_PROD_APP_ID:}
+            app-secret: ${WECHAT_MINI_PROD_APP_SECRET:}
         code2-session-url: ${WECHAT_CODE2_SESSION_URL:https://api.weixin.qq.com/sns/jscode2session}
+        stable-access-token-url: ${WECHAT_STABLE_ACCESS_TOKEN_URL:https://api.weixin.qq.com/cgi-bin/stable_token}
+        phone-number-url: ${WECHAT_PHONE_NUMBER_URL:https://api.weixin.qq.com/wxa/business/getuserphonenumber}
       alipay:
         app-id: ${ALIPAY_MINI_APP_ID:}
         private-key: ${ALIPAY_PRIVATE_KEY:}
+        encrypt-key: ${ALIPAY_ENCRYPT_KEY:}
+        alipay-public-key: ${ALIPAY_PUBLIC_KEY:}
+        sign-type: ${ALIPAY_SIGN_TYPE:RSA2}
         gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
+  bff:
+    verifier-auth:
+      jwt:
+        issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
+        secret: ${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}
+    verifier-app:
+      api-base-url: ${BFF_VERIFIER_APP_API_BASE_URL:https://ty.hellokittypark.cn/}
+      latest-version-code: ${BFF_VERIFIER_APP_LATEST_VERSION_CODE:10}
+      latest-version-name: ${BFF_VERIFIER_APP_LATEST_VERSION_NAME:0.3.7}
+      apk-url: ${BFF_VERIFIER_APP_APK_URL:https://ty.hellokittypark.cn/ng/hkp-verifier/apk/hkp-verifier-v0.3.7-release-signed.apk}
+      force-update: ${BFF_VERIFIER_APP_FORCE_UPDATE:false}
+      release-notes: ${BFF_VERIFIER_APP_RELEASE_NOTES:核销员账号登录后核销，操作员记录为账号@设备号。}
+    file-storage:
+      root-directory: ${BFF_FILE_STORAGE_ROOT:/opt/hellokitty-park/static/ng}
+      public-base-url: ${BFF_FILE_PUBLIC_BASE_URL:https://ty.hellokittypark.cn/ng}
+      max-file-size: ${BFF_FILE_MAX_SIZE:10485760}
 
 external:
   inventory:
@@ -93,4 +142,4 @@ xxl:
     appname: ${spring.application.name}
     port: ${XXL_JOB_EXECUTOR_PORT:9990}
     log-path: ./logs/xxl-job/${spring.application.name}
-    log-retention-days: 30
+    log-retention-days: 15

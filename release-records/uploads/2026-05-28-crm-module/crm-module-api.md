@@ -133,6 +133,117 @@ GET /api/bff/crm/addresses
 
 用途：服务与工具里的“我的地址”入口。
 
+### 2.5 保存我的地址
+
+```http
+POST /api/bff/crm/addresses
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "addressNo": "ADDR_001",
+  "contactName": "张三",
+  "phone": "13451896732",
+  "provinceCode": "330000",
+  "provinceName": "浙江省",
+  "cityCode": "330500",
+  "cityName": "湖州市",
+  "districtCode": "330523",
+  "districtName": "安吉县",
+  "detailAddress": "Hello Kitty 乐园",
+  "defaultAddress": true
+}
+```
+
+新增时 `addressNo` 可为空；编辑时传已有 `addressNo`。
+
+### 2.6 删除我的地址
+
+```http
+POST /api/bff/crm/addresses/delete
+```
+
+```json
+{
+  "addressNo": "ADDR_001"
+}
+```
+
+### 2.7 设置默认地址
+
+```http
+POST /api/bff/crm/addresses/default
+```
+
+```json
+{
+  "addressNo": "ADDR_001"
+}
+```
+
+### 2.8 查询会员码
+
+```http
+GET /api/bff/crm/member-code
+```
+
+用途：底部中间会员码入口。
+
+### 2.9 老会员绑定
+
+```http
+POST /api/bff/crm/legacy-bind
+Content-Type: application/json
+```
+
+```json
+{
+  "phone": "13451896732"
+}
+```
+
+### 2.10 P1 商城、领券、兑换、酒店和服务工具
+
+这些接口用于小程序会员中心的后续功能入口。返回配置统一从 `admin-config-service` 读取，底层查询顺序固定为 Redis -> PostgreSQL -> 回填 Redis。
+
+| 模块 | 方法 | 地址 | 说明 |
+| --- | --- | --- | --- |
+| 官方商城 | `GET` | `/api/bff/crm/p1/mall` | onlineStore/官方商城入口 |
+| 领券中心 | `GET` | `/api/bff/crm/p1/coupons` | 优惠券入口和券包配置 |
+| 兑换专区 | `GET` | `/api/bff/crm/p1/exchanges` | K 币/成长值兑换入口和服务兑换券 |
+| 酒店服务 | `GET` | `/api/bff/crm/p1/hotels` | 酒店入口和房型入口 |
+| 服务工具 | `GET` | `/api/bff/crm/p1/services` | 会员权益、我的地址、老会员绑定、开发票、联系客服等入口 |
+| 配置详情 | `GET` | `/api/bff/crm/p1/items/{itemNo}` | 单个 P1 配置详情 |
+
+返回 `data` 示例：
+
+```json
+[
+  {
+    "itemNo": "EXCHANGE_KCOIN_GIFT",
+    "itemType": "EXCHANGE",
+    "itemName": "K 币礼品兑换",
+    "subtitle": "6000 成长值可兑换测试礼品",
+    "imageUrl": "https://hellokitty-uat.yoursite.xin/ng/2f87c96ee684f066feab967a35f2ef9a.jpg",
+    "linkType": "PAGE",
+    "linkTarget": "/pages/exchange/detail?itemNo=EXCHANGE_KCOIN_GIFT",
+    "priceCent": 0,
+    "originalPriceCent": 0,
+    "pointsCost": 6000,
+    "stockTotal": 100,
+    "stockAvailable": 100,
+    "badgeText": "可兑换",
+    "tagText": "成长值兑换",
+    "sortOrder": 100,
+    "status": "ENABLED",
+    "extraPayload": "{\"exchangeType\":\"GIFT\",\"buttonText\":\"立即兑换\"}"
+  }
+]
+```
+
 ## 3. 后台配置接口
 
 后台控制台直接调用 `admin-config-service`。
@@ -200,6 +311,48 @@ GET /api/bff/crm/addresses
 SHOPPING, DINING, BIRTHDAY, ACTIVITY, SERVICE
 ```
 
+### 3.3 P1 功能配置
+
+| 方法 | 地址 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin-config/crm/p1/items?itemType=COUPON` | 查询后台全量 P1 配置 |
+| `GET` | `/api/admin-config/crm/p1/items/active?itemType=COUPON` | 查询启用且在有效期内的配置 |
+| `GET` | `/api/admin-config/crm/p1/items/{itemNo}` | 查询单个配置 |
+| `POST` | `/api/admin-config/crm/p1/items` | 新增或更新配置 |
+| `DELETE` | `/api/admin-config/crm/p1/items/{itemNo}` | 软删除配置 |
+
+`itemType` 当前支持：
+
+```text
+MALL, COUPON, EXCHANGE, HOTEL, SERVICE
+```
+
+保存配置请求：
+
+```json
+{
+  "itemNo": "COUPON_NEW_USER",
+  "itemType": "COUPON",
+  "itemName": "新人礼券包",
+  "subtitle": "注册会员可领取测试券包",
+  "imageUrl": "https://hellokitty-uat.yoursite.xin/ng/2f87c96ee684f066feab967a35f2ef9a.jpg",
+  "linkType": "PAGE",
+  "linkTarget": "/pages/coupon/index",
+  "priceCent": 0,
+  "originalPriceCent": 0,
+  "pointsCost": null,
+  "stockTotal": 9999,
+  "stockAvailable": 9999,
+  "badgeText": "可领取",
+  "tagText": "新人专享",
+  "sortOrder": 100,
+  "status": "ENABLED",
+  "extraPayload": "{\"couponType\":\"PACKAGE\",\"buttonText\":\"立即领取\"}",
+  "description": "领券中心默认测试券包",
+  "updatedBy": "admin"
+}
+```
+
 ## 4. 内部 member-service 接口
 
 BFF 调用，不建议前端直接访问。
@@ -210,6 +363,11 @@ BFF 调用，不建议前端直接访问。
 | `POST` | `/api/member/crm/profile/save` | 保存会员资料 |
 | `POST` | `/api/member/crm/center` | 查询会员中心聚合数据 |
 | `POST` | `/api/member/crm/addresses` | 查询会员地址列表 |
+| `POST` | `/api/member/crm/addresses/save` | 新增或编辑会员地址 |
+| `POST` | `/api/member/crm/addresses/delete` | 删除会员地址 |
+| `POST` | `/api/member/crm/addresses/default` | 设置默认地址 |
+| `POST` | `/api/member/crm/member-code` | 查询会员码 |
+| `POST` | `/api/member/crm/legacy-bind` | 老会员绑定 |
 
 内部身份参数：
 
@@ -230,6 +388,8 @@ BFF 调用，不建议前端直接访问。
 | `crm_member_benefit` | 会员权益配置 |
 | `crm_member_address` | 会员地址 |
 | `crm_member_stat` | 会员轻量统计，收藏数、优惠券数、分销收益 |
+| `crm_legacy_member_bind` | 老会员绑定关系 |
+| `crm_p1_config_item` | P1 功能配置，商城、领券、兑换、酒店、服务入口 |
 
 SQL 存档：
 
@@ -249,9 +409,14 @@ hellokitty-park-admin-config-service/src/main/resources/db/migration/V3__create_
 | --- | --- |
 | `hellokitty:crm:member:profile:{platform}:{appId}:{externalUserId}` | 会员资料缓存 |
 | `hellokitty:crm:member:addresses:{memberNo}` | 会员地址列表缓存 |
+| `hellokitty:crm:member:code:{memberNo}` | 会员码缓存 |
+| `hellokitty:crm:member:legacy-bind:{memberNo}` | 老会员绑定缓存 |
 | `hellokitty:crm:level:list:ACTIVE` | 启用等级列表缓存 |
 | `hellokitty:crm:level:list:ALL` | 后台等级全量列表缓存 |
 | `hellokitty:crm:level:item:{levelCode}` | 单个等级缓存 |
 | `hellokitty:crm:benefit:list:ACTIVE:{levelCode}` | 当前等级启用权益列表缓存 |
 | `hellokitty:crm:benefit:list:ALL:{levelCode}` | 后台权益全量列表缓存 |
 | `hellokitty:crm:benefit:item:{benefitNo}` | 单个权益缓存 |
+| `hellokitty:crm:p1:config:list:ACTIVE:{itemType}` | 启用 P1 配置列表缓存 |
+| `hellokitty:crm:p1:config:list:ALL:{itemType}` | 后台 P1 全量配置列表缓存 |
+| `hellokitty:crm:p1:config:item:{itemNo}` | 单个 P1 配置缓存 |

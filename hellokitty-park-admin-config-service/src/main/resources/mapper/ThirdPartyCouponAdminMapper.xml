@@ -1,0 +1,628 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper">
+
+    <resultMap id="TemplateRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$TemplateRow">
+        <constructor>
+            <arg column="third_party_coupon_id" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="provider_code" javaType="java.lang.String"/>
+            <arg column="provider_name" javaType="java.lang.String"/>
+            <arg column="coupon_type" javaType="java.lang.String"/>
+            <arg column="template_status" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="face_value_cent" javaType="_long"/>
+            <arg column="sale_price_cent" javaType="_long"/>
+            <arg column="valid_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="batch_count" javaType="_int"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="available_count" javaType="_long"/>
+            <arg column="locked_count" javaType="_long"/>
+            <arg column="used_count" javaType="_long"/>
+            <arg column="voided_count" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="BatchRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$BatchRow">
+        <constructor>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="third_party_coupon_id" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="provider_code" javaType="java.lang.String"/>
+            <arg column="provider_name" javaType="java.lang.String"/>
+            <arg column="batch_name" javaType="java.lang.String"/>
+            <arg column="provider_batch_no" javaType="java.lang.String"/>
+            <arg column="import_file_name" javaType="java.lang.String"/>
+            <arg column="batch_status" javaType="java.lang.String"/>
+            <arg column="upload_status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_int"/>
+            <arg column="success_count" javaType="_int"/>
+            <arg column="fail_count" javaType="_int"/>
+            <arg column="available_count" javaType="_long"/>
+            <arg column="locked_count" javaType="_long"/>
+            <arg column="used_count" javaType="_long"/>
+            <arg column="voided_count" javaType="_long"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="UploadRecordRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$UploadRecordRow">
+        <constructor>
+            <arg column="upload_record_id" javaType="java.lang.String"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="file_name" javaType="java.lang.String"/>
+            <arg column="file_url" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_int"/>
+            <arg column="success_count" javaType="_int"/>
+            <arg column="fail_count" javaType="_int"/>
+            <arg column="failure_snapshot" javaType="java.lang.String"/>
+            <arg column="submit_payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CodeRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$CodeRow">
+        <constructor>
+            <arg column="code_record_id" javaType="java.lang.String"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="third_party_coupon_id" javaType="java.lang.String"/>
+            <arg column="coupon_code" javaType="java.lang.String"/>
+            <arg column="coupon_password" javaType="java.lang.String"/>
+            <arg column="external_coupon_no" javaType="java.lang.String"/>
+            <arg column="code_status" javaType="java.lang.String"/>
+            <arg column="valid_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StatisticsRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$StatisticsRow">
+        <constructor>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="third_party_coupon_id" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="available_count" javaType="_long"/>
+            <arg column="locked_count" javaType="_long"/>
+            <arg column="used_count" javaType="_long"/>
+            <arg column="voided_count" javaType="_long"/>
+            <arg column="expired_count" javaType="_long"/>
+            <arg column="failed_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.ThirdPartyCouponAdminMapper$ExportTaskRow">
+        <constructor>
+            <arg column="export_id" javaType="java.lang.String"/>
+            <arg column="export_type" javaType="java.lang.String"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="upload_record_id" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="file_size_bytes" javaType="java.lang.Long"/>
+            <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="TemplateColumns">
+        t.third_party_coupon_id,
+        t.coupon_name,
+        t.provider_code,
+        t.provider_name,
+        t.coupon_type,
+        t.template_status,
+        t.publish_status,
+        t.face_value_cent,
+        t.sale_price_cent,
+        t.valid_start_at,
+        t.valid_end_at,
+        t.payload::text AS payload,
+        t.operator_name,
+        COALESCE(s.batch_count, 0)::int AS batch_count,
+        COALESCE(s.total_count, 0) AS total_count,
+        COALESCE(s.available_count, 0) AS available_count,
+        COALESCE(s.locked_count, 0) AS locked_count,
+        COALESCE(s.used_count, 0) AS used_count,
+        COALESCE(s.voided_count, 0) AS voided_count,
+        t.created_at,
+        t.updated_at
+    </sql>
+
+    <sql id="TemplateFrom">
+        FROM admin_third_party_coupon_template t
+        LEFT JOIN (
+            SELECT
+                b.third_party_coupon_id,
+                COUNT(DISTINCT b.batch_id) AS batch_count,
+                COUNT(c.code_record_id) AS total_count,
+                COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'available') AS available_count,
+                COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'locked') AS locked_count,
+                COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'used') AS used_count,
+                COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'voided') AS voided_count
+              FROM admin_third_party_coupon_batch b
+              LEFT JOIN admin_third_party_coupon_code c
+                ON c.batch_id = b.batch_id
+               AND c.deleted = FALSE
+             WHERE b.deleted = FALSE
+             GROUP BY b.third_party_coupon_id
+        ) s ON s.third_party_coupon_id = t.third_party_coupon_id
+    </sql>
+
+    <sql id="TemplateFilters">
+        WHERE t.deleted = FALSE
+        <if test="keyword != null">
+          AND (
+              t.third_party_coupon_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR t.coupon_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR t.provider_code ILIKE CONCAT('%', #{keyword}, '%')
+              OR t.provider_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR t.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+        <if test="providerCode != null">
+          AND t.provider_code = #{providerCode}
+        </if>
+        <if test="templateStatus != null">
+          AND t.template_status = #{templateStatus}
+        </if>
+        <if test="publishStatus != null">
+          AND t.publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countTemplates" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_third_party_coupon_template t
+        <include refid="TemplateFilters"/>
+    </select>
+
+    <select id="findTemplates" resultMap="TemplateRowMap">
+        SELECT <include refid="TemplateColumns"/>
+        <include refid="TemplateFrom"/>
+        <include refid="TemplateFilters"/>
+         ORDER BY t.updated_at DESC, t.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findTemplateByIdentity" resultMap="TemplateRowMap">
+        SELECT <include refid="TemplateColumns"/>
+        <include refid="TemplateFrom"/>
+         WHERE (t.third_party_coupon_id = #{identity} OR t.id::text = #{identity})
+           AND t.deleted = FALSE
+    </select>
+
+    <insert id="insertTemplate">
+        INSERT INTO admin_third_party_coupon_template (
+            third_party_coupon_id, coupon_name, provider_code, provider_name,
+            coupon_type, template_status, publish_status, face_value_cent, sale_price_cent,
+            valid_start_at, valid_end_at, payload, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{thirdPartyCouponId}, #{couponName}, #{providerCode}, #{providerName},
+            #{couponType}, #{templateStatus}, #{publishStatus}, #{faceValueCent}, #{salePriceCent},
+            #{validStartAt}, #{validEndAt}, CAST(#{payload} AS jsonb), #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="updateTemplate">
+        UPDATE admin_third_party_coupon_template
+           SET coupon_name = #{couponName},
+               provider_code = #{providerCode},
+               provider_name = #{providerName},
+               coupon_type = #{couponType},
+               template_status = #{templateStatus},
+               publish_status = #{publishStatus},
+               face_value_cent = #{faceValueCent},
+               sale_price_cent = #{salePriceCent},
+               valid_start_at = #{validStartAt},
+               valid_end_at = #{validEndAt},
+               payload = CAST(#{payload} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = FALSE,
+               version = version + 1
+         WHERE third_party_coupon_id = #{thirdPartyCouponId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="BatchColumns">
+        b.batch_id,
+        b.third_party_coupon_id,
+        t.coupon_name,
+        t.provider_code,
+        t.provider_name,
+        b.batch_name,
+        b.provider_batch_no,
+        b.import_file_name,
+        b.batch_status,
+        b.upload_status,
+        b.total_count,
+        b.success_count,
+        b.fail_count,
+        COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'available') AS available_count,
+        COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'locked') AS locked_count,
+        COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'used') AS used_count,
+        COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'voided') AS voided_count,
+        b.payload::text AS payload,
+        b.operator_name,
+        b.created_at,
+        b.updated_at
+    </sql>
+
+    <sql id="BatchFrom">
+        FROM admin_third_party_coupon_batch b
+        JOIN admin_third_party_coupon_template t
+          ON t.third_party_coupon_id = b.third_party_coupon_id
+         AND t.deleted = FALSE
+        LEFT JOIN admin_third_party_coupon_code c
+          ON c.batch_id = b.batch_id
+         AND c.deleted = FALSE
+    </sql>
+
+    <sql id="BatchFilters">
+        WHERE b.deleted = FALSE
+          AND b.third_party_coupon_id = #{thirdPartyCouponId}
+        <if test="keyword != null">
+          AND (
+              b.batch_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR b.batch_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR b.provider_batch_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR b.import_file_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR b.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+        <if test="batchStatus != null">
+          AND b.batch_status = #{batchStatus}
+        </if>
+        <if test="uploadStatus != null">
+          AND b.upload_status = #{uploadStatus}
+        </if>
+    </sql>
+
+    <select id="countBatches" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_third_party_coupon_batch b
+         WHERE b.deleted = FALSE
+           AND b.third_party_coupon_id = #{thirdPartyCouponId}
+        <if test="keyword != null">
+           AND (
+               b.batch_id ILIKE CONCAT('%', #{keyword}, '%')
+               OR b.batch_name ILIKE CONCAT('%', #{keyword}, '%')
+               OR b.provider_batch_no ILIKE CONCAT('%', #{keyword}, '%')
+               OR b.import_file_name ILIKE CONCAT('%', #{keyword}, '%')
+               OR b.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+           )
+        </if>
+        <if test="batchStatus != null">
+           AND b.batch_status = #{batchStatus}
+        </if>
+        <if test="uploadStatus != null">
+           AND b.upload_status = #{uploadStatus}
+        </if>
+    </select>
+
+    <select id="findBatches" resultMap="BatchRowMap">
+        SELECT <include refid="BatchColumns"/>
+        <include refid="BatchFrom"/>
+        <include refid="BatchFilters"/>
+         GROUP BY b.batch_id, b.third_party_coupon_id, t.coupon_name, t.provider_code, t.provider_name,
+                  b.batch_name, b.provider_batch_no, b.import_file_name, b.batch_status, b.upload_status,
+                  b.total_count, b.success_count, b.fail_count, b.payload, b.operator_name,
+                  b.created_at, b.updated_at, b.id
+         ORDER BY b.updated_at DESC, b.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findBatchByIdentity" resultMap="BatchRowMap">
+        SELECT <include refid="BatchColumns"/>
+        <include refid="BatchFrom"/>
+         WHERE (b.batch_id = #{identity} OR b.id::text = #{identity})
+           AND b.deleted = FALSE
+         GROUP BY b.batch_id, b.third_party_coupon_id, t.coupon_name, t.provider_code, t.provider_name,
+                  b.batch_name, b.provider_batch_no, b.import_file_name, b.batch_status, b.upload_status,
+                  b.total_count, b.success_count, b.fail_count, b.payload, b.operator_name,
+                  b.created_at, b.updated_at, b.id
+    </select>
+
+    <insert id="insertBatch">
+        INSERT INTO admin_third_party_coupon_batch (
+            batch_id, third_party_coupon_id, batch_name, provider_batch_no, import_file_name,
+            batch_status, upload_status, payload, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{batchId}, #{thirdPartyCouponId}, #{batchName}, #{providerBatchNo}, #{importFileName},
+            #{batchStatus}, #{uploadStatus}, CAST(#{payload} AS jsonb), #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="updateBatchImportResult">
+        UPDATE admin_third_party_coupon_batch
+           SET batch_status = #{batchStatus},
+               upload_status = #{uploadStatus},
+               total_count = #{totalCount},
+               success_count = #{successCount},
+               fail_count = #{failCount},
+               payload = CAST(#{payload} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = FALSE,
+               version = version + 1
+         WHERE batch_id = #{batchId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateBatchOperation">
+        UPDATE admin_third_party_coupon_batch
+           SET batch_status = #{batchStatus},
+               payload = CAST(#{payload} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = FALSE,
+               version = version + 1
+         WHERE batch_id = #{batchId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="voidAvailableCodesByBatch">
+        UPDATE admin_third_party_coupon_code
+           SET code_status = 'voided',
+               payload = jsonb_set(
+                       jsonb_set(payload, '{voidedAt}', to_jsonb(#{now}::text), TRUE),
+                       '{voidedBy}', to_jsonb(#{operator}::text), TRUE
+               ),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE batch_id = #{batchId}
+           AND code_status IN ('available', 'failed')
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertUploadRecord">
+        INSERT INTO admin_third_party_coupon_upload_record (
+            upload_record_id, batch_id, file_name, file_url, status,
+            total_count, success_count, fail_count, failure_snapshot, submit_payload,
+            operator_name, submitted_at, finished_at,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{uploadRecordId}, #{batchId}, #{fileName}, #{fileUrl}, #{status},
+            #{totalCount}, #{successCount}, #{failCount}, CAST(#{failureSnapshot} AS jsonb), CAST(#{submitPayload} AS jsonb),
+            #{operator}, #{now}, #{now},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <sql id="UploadRecordColumns">
+        upload_record_id,
+        batch_id,
+        file_name,
+        file_url,
+        status,
+        total_count,
+        success_count,
+        fail_count,
+        failure_snapshot::text AS failure_snapshot,
+        submit_payload::text AS submit_payload,
+        operator_name,
+        submitted_at,
+        finished_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="UploadRecordFilters">
+        WHERE deleted = FALSE
+          AND batch_id = #{batchId}
+        <if test="status != null">
+          AND status = #{status}
+        </if>
+        <if test="keyword != null">
+          AND (
+              upload_record_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR file_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR operator_name ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <select id="countUploadRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_third_party_coupon_upload_record
+        <include refid="UploadRecordFilters"/>
+    </select>
+
+    <select id="findUploadRecords" resultMap="UploadRecordRowMap">
+        SELECT <include refid="UploadRecordColumns"/>
+          FROM admin_third_party_coupon_upload_record
+        <include refid="UploadRecordFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findUploadRecordByIdentity" resultMap="UploadRecordRowMap">
+        SELECT <include refid="UploadRecordColumns"/>
+          FROM admin_third_party_coupon_upload_record
+         WHERE upload_record_id = #{uploadRecordId}
+           AND deleted = FALSE
+    </select>
+
+    <insert id="insertCode">
+        INSERT INTO admin_third_party_coupon_code (
+            code_record_id, batch_id, third_party_coupon_id, coupon_code, coupon_password,
+            external_coupon_no, code_status, valid_start_at, valid_end_at, payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{codeRecordId}, #{batchId}, #{thirdPartyCouponId}, #{couponCode}, COALESCE(#{couponPassword}, ''),
+            COALESCE(#{externalCouponNo}, ''), #{codeStatus}, #{validStartAt}, #{validEndAt}, CAST(#{payload} AS jsonb),
+            #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (coupon_code) WHERE deleted = FALSE DO NOTHING
+    </insert>
+
+    <sql id="CodeColumns">
+        code_record_id,
+        batch_id,
+        third_party_coupon_id,
+        coupon_code,
+        NULLIF(coupon_password, '') AS coupon_password,
+        NULLIF(external_coupon_no, '') AS external_coupon_no,
+        code_status,
+        valid_start_at,
+        valid_end_at,
+        payload::text AS payload,
+        operator_name,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="CodeFilters">
+        WHERE deleted = FALSE
+          AND batch_id = #{batchId}
+        <if test="keyword != null">
+          AND (
+              code_record_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR coupon_code ILIKE CONCAT('%', #{keyword}, '%')
+              OR external_coupon_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR payload::text ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+        <if test="codeStatus != null">
+          AND code_status = #{codeStatus}
+        </if>
+    </sql>
+
+    <select id="countCodes" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_third_party_coupon_code
+        <include refid="CodeFilters"/>
+    </select>
+
+    <select id="findCodes" resultMap="CodeRowMap">
+        SELECT <include refid="CodeColumns"/>
+          FROM admin_third_party_coupon_code
+        <include refid="CodeFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCodesForExport" resultMap="CodeRowMap">
+        SELECT <include refid="CodeColumns"/>
+          FROM admin_third_party_coupon_code
+        <include refid="CodeFilters"/>
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="statisticsByBatchId" resultMap="StatisticsRowMap">
+        SELECT
+            b.batch_id,
+            b.third_party_coupon_id,
+            COUNT(c.code_record_id) AS total_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'available') AS available_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'locked') AS locked_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'used') AS used_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'voided') AS voided_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'expired') AS expired_count,
+            COUNT(c.code_record_id) FILTER (WHERE c.code_status = 'failed') AS failed_count
+          FROM admin_third_party_coupon_batch b
+          LEFT JOIN admin_third_party_coupon_code c
+            ON c.batch_id = b.batch_id
+           AND c.deleted = FALSE
+         WHERE b.batch_id = #{batchId}
+           AND b.deleted = FALSE
+         GROUP BY b.batch_id, b.third_party_coupon_id
+    </select>
+
+    <insert id="insertExportTask">
+        INSERT INTO admin_third_party_coupon_export_task (
+            export_id, export_type, batch_id, upload_record_id, export_format, status,
+            download_url, file_path, filters_snapshot, columns_snapshot, operator_name,
+            finished_at, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{exportId}, #{exportType}, COALESCE(#{batchId}, ''), COALESCE(#{uploadRecordId}, ''),
+            #{exportFormat}, #{status}, #{downloadUrl}, #{filePath},
+            CAST(#{filtersSnapshot} AS jsonb), CAST(#{columnsSnapshot} AS jsonb), #{operator},
+            CASE WHEN #{status} IN ('finished', 'failed') THEN #{now} ELSE NULL END,
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="startExportTask">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = 'processing',
+               failure_reason = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE export_id = #{exportId}
+           AND status IN ('queued', 'processing')
+           AND deleted = FALSE
+    </update>
+
+    <update id="completeExportTask">
+        UPDATE admin_third_party_coupon_export_task
+           SET status = #{status},
+               download_url = #{downloadUrl},
+               file_path = #{filePath},
+               file_size_bytes = #{fileSizeBytes},
+               failure_reason = #{failureReason},
+               finished_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE export_id = #{exportId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="findExportTaskByIdentity" resultMap="ExportTaskRowMap">
+        SELECT
+            export_id,
+            export_type,
+            NULLIF(batch_id, '') AS batch_id,
+            NULLIF(upload_record_id, '') AS upload_record_id,
+            export_format,
+            status,
+            download_url,
+            file_path,
+            file_size_bytes,
+            filters_snapshot::text AS filters_snapshot,
+            columns_snapshot::text AS columns_snapshot,
+            operator_name,
+            finished_at,
+            created_at,
+            updated_at
+          FROM admin_third_party_coupon_export_task
+         WHERE export_id = #{exportId}
+           AND deleted = FALSE
+    </select>
+</mapper>

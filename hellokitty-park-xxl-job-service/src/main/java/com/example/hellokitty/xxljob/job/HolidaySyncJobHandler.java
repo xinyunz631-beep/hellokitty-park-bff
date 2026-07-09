@@ -1,5 +1,7 @@
 package com.example.hellokitty.xxljob.job;
 
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionNotifier;
+import com.example.hellokitty.xxljob.alert.XxlJobExecutionSummaries;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncService;
 import com.xxl.job.core.context.XxlJobHelper;
@@ -18,8 +20,11 @@ public class HolidaySyncJobHandler {
 
     private final HolidaySyncService holidaySyncService;
 
-    public HolidaySyncJobHandler(HolidaySyncService holidaySyncService) {
+    private final XxlJobExecutionNotifier alertNotifier;
+
+    public HolidaySyncJobHandler(HolidaySyncService holidaySyncService, XxlJobExecutionNotifier alertNotifier) {
         this.holidaySyncService = holidaySyncService;
+        this.alertNotifier = alertNotifier;
     }
 
     /**
@@ -34,10 +39,17 @@ public class HolidaySyncJobHandler {
     @XxlJob("holidaySyncJobHandler")
     public void holidaySyncJobHandler() {
         String jobParam = XxlJobHelper.getJobParam();
-        log.info("开始执行节假日同步任务 jobParam={}", jobParam);
-        XxlJobHelper.log("开始执行节假日同步任务，参数：{}", jobParam);
-
-        HolidaySyncResult result = holidaySyncService.syncByJobParam(jobParam);
+        HolidaySyncResult result = alertNotifier.execute(
+                "holidaySyncJobHandler",
+                "节假日同步",
+                jobParam,
+                () -> {
+                    log.info("开始执行节假日同步任务 jobParam={}", jobParam);
+                    XxlJobHelper.log("开始执行节假日同步任务，参数：{}", jobParam);
+                    return holidaySyncService.syncByJobParam(jobParam);
+                },
+                XxlJobExecutionSummaries::holiday
+        );
 
         XxlJobHelper.log(
                 "节假日同步完成，years={} fetchedCount={} savedCount={} cacheCount={}",

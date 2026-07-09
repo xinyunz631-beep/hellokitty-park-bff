@@ -1,5 +1,11 @@
 server:
+  address: ${SERVER_BIND_ADDRESS:127.0.0.1}
   port: 8087
+
+logging:
+  level:
+    org.springframework.jdbc.core.JdbcTemplate: DEBUG
+    org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate: DEBUG
 
 spring:
   application:
@@ -40,6 +46,12 @@ management:
       exposure:
         include: health,info,metrics,prometheus
 
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -57,7 +69,26 @@ xxl:
     ip: ${XXL_JOB_EXECUTOR_IP:}
     port: ${XXL_JOB_EXECUTOR_PORT:9997}
     log-path: ./logs/xxl-job/${spring.application.name}
-    log-retention-days: 30
+    log-retention-days: 15
+
+hellokitty:
+  xxl-job:
+    alert:
+      enabled: ${XXL_JOB_ALERT_ENABLED:true}
+      environment: ${ALERT_ENV:PROD}
+      mq:
+        exchange: ${XXL_JOB_ALERT_MQ_EXCHANGE:hellokitty.alert.exchange}
+        routing-key: ${XXL_JOB_ALERT_MQ_ROUTING_KEY:alert.xxl-job.execution}
+        queue: ${XXL_JOB_ALERT_MQ_QUEUE:hellokitty.alert.feishu.xxl-job.queue}
+      feishu:
+        enabled: ${XXL_JOB_ALERT_FEISHU_ENABLED:true}
+        config-file: ${FEISHU_CONFIG:/etc/hellokitty-alerting/feishu.env}
+        base-url: ${FEISHU_BASE_URL:https://open.feishu.cn/open-apis}
+        app-id: ${FEISHU_APP_ID:}
+        app-secret: ${FEISHU_APP_SECRET:}
+        receive-id: ${FEISHU_RECEIVE_ID:${FEISHU_CHAT_ID:}}
+        receive-id-type: ${FEISHU_RECEIVE_ID_TYPE:chat_id}
+        timeout: ${FEISHU_REQUEST_TIMEOUT:10s}
 
 holiday:
   sync:
@@ -71,3 +102,35 @@ holiday:
     makeup-workday-promotion-available: true
     connect-timeout: 5s
     request-timeout: 15s
+
+shenda:
+  inventory-sync:
+    # XXL-JOB Admin 推荐 cron：0 30 0 * * ?，每天 00:30 同步深大商城/酒店库存。
+    thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:getStorageCountInfo}
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:disabled}
+    storage-code: ${SHENDA_MALL_INVENTORY_STORAGE_CODE:${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}}
+    location-code: ${SHENDA_MALL_INVENTORY_LOCATION_CODE:${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}}
+    goods-code-limit: ${SHENDA_MALL_INVENTORY_GOODS_CODE_LIMIT:500}
+    mall-goods-type-codes: ${SHENDA_MALL_GOODS_TYPE_CODES:10702}
+    dining-goods-type-codes: ${SHENDA_DINING_GOODS_TYPE_CODES:}
+    mall-location-codes: ${SHENDA_MALL_LOCATION_CODES:001,001045}
+    dining-location-codes: ${SHENDA_DINING_LOCATION_CODES:002}
+    connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
+    read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
+
+inventory:
+  replenishment:
+    # XXL-JOB Admin 推荐 cron：0 45 0 * * ?，每天 00:45 补足门票和酒店库存。
+    target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
+    ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
+    hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
+    operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
+
+order:
+  auto-ticket-refund:
+    # XXL-JOB Admin 推荐 cron：0 0 2 * * ?，每天 02:00 自动退款上一自然日未核销门票/快速通。
+    order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
+    default-limit: ${ORDER_AUTO_TICKET_REFUND_LIMIT:200}
+    connect-timeout: ${ORDER_AUTO_TICKET_REFUND_CONNECT_TIMEOUT:3s}
+    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:60s}

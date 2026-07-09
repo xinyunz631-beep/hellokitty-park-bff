@@ -1,0 +1,1017 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.MallRuntimeMapper">
+
+    <resultMap id="ProductRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$ProductRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="spu_id" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="subtitle" javaType="java.lang.String"/>
+            <arg column="category_ids" javaType="java.lang.String"/>
+            <arg column="brand_name" javaType="java.lang.String"/>
+            <arg column="character_name" javaType="java.lang.String"/>
+            <arg column="merchant_id" javaType="java.lang.String"/>
+            <arg column="merchant_name" javaType="java.lang.String"/>
+            <arg column="product_type" javaType="java.lang.String"/>
+            <arg column="business_scope" javaType="java.lang.String"/>
+            <arg column="linked_biz_id" javaType="java.lang.String"/>
+            <arg column="linked_biz_title" javaType="java.lang.String"/>
+            <arg column="linked_biz_rule_text" javaType="java.lang.String"/>
+            <arg column="member_level_codes" javaType="java.lang.String"/>
+            <arg column="points_price" javaType="java.lang.Long"/>
+            <arg column="shelf_status" javaType="java.lang.String"/>
+            <arg column="health_flags" javaType="java.lang.String"/>
+            <arg column="fulfillment_methods" javaType="java.lang.String"/>
+            <arg column="tags" javaType="java.lang.String"/>
+            <arg column="sales_text" javaType="java.lang.String"/>
+            <arg column="sales_count" javaType="_int"/>
+            <arg column="min_price" javaType="_long"/>
+            <arg column="max_price" javaType="_long"/>
+            <arg column="market_min_price" javaType="java.lang.Long"/>
+            <arg column="market_max_price" javaType="java.lang.Long"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="sale_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="sale_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="main_image_url" javaType="java.lang.String"/>
+            <arg column="gallery_images" javaType="java.lang.String"/>
+            <arg column="detail_images" javaType="java.lang.String"/>
+            <arg column="detail_html" javaType="java.lang.String"/>
+            <arg column="share_title" javaType="java.lang.String"/>
+            <arg column="share_image_url" javaType="java.lang.String"/>
+            <arg column="service_phone" javaType="java.lang.String"/>
+            <arg column="param_groups" javaType="java.lang.String"/>
+            <arg column="limit_per_order" javaType="_int"/>
+            <arg column="limit_per_member" javaType="java.lang.Integer"/>
+            <arg column="can_refund" javaType="_boolean"/>
+            <arg column="can_after_sale" javaType="_boolean"/>
+            <arg column="after_sale_rule" javaType="java.lang.String"/>
+            <arg column="coupon_ids" javaType="java.lang.String"/>
+            <arg column="promotion_text" javaType="java.lang.String"/>
+            <arg column="recommend_product_ids" javaType="java.lang.String"/>
+            <arg column="spec_groups" javaType="java.lang.String"/>
+            <arg column="skus" javaType="java.lang.String"/>
+            <arg column="shipping_rule" javaType="java.lang.String"/>
+            <arg column="audit_records" javaType="java.lang.String"/>
+            <arg column="ticket_product_codes" javaType="java.lang.String"/>
+            <arg column="ticket_bundle_rules" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="SkuRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$SkuRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="spu_id" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="sku_code" javaType="java.lang.String"/>
+            <arg column="option_ids" javaType="java.lang.String"/>
+            <arg column="sku_text" javaType="java.lang.String"/>
+            <arg column="image_url" javaType="java.lang.String"/>
+            <arg column="price" javaType="_long"/>
+            <arg column="market_price" javaType="java.lang.Long"/>
+            <arg column="cost_price" javaType="java.lang.Long"/>
+            <arg column="stock" javaType="_int"/>
+            <arg column="total_stock" javaType="_int"/>
+            <arg column="sold_stock" javaType="_int"/>
+            <arg column="locked_stock" javaType="_int"/>
+            <arg column="safety_stock" javaType="_int"/>
+            <arg column="barcode" javaType="java.lang.String"/>
+            <arg column="weight" javaType="java.lang.Integer"/>
+            <arg column="volume_text" javaType="java.lang.String"/>
+            <arg column="gift_text" javaType="java.lang.String"/>
+            <arg column="limit_per_order" javaType="java.lang.Integer"/>
+            <arg column="pre_sale_ship_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="warehouse_id" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="product_title" javaType="java.lang.String"/>
+            <arg column="shipping_rule" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="InventoryRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$InventoryRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="inventory_id" javaType="java.lang.String"/>
+            <arg column="spu_id" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="product_title" javaType="java.lang.String"/>
+            <arg column="sku_text" javaType="java.lang.String"/>
+            <arg column="warehouse_id" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="price" javaType="_long"/>
+            <arg column="stock" javaType="_int"/>
+            <arg column="total_stock" javaType="_int"/>
+            <arg column="sold_stock" javaType="_int"/>
+            <arg column="locked_stock" javaType="_int"/>
+            <arg column="safety_stock" javaType="_int"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="shipping_mode" javaType="java.lang.String"/>
+            <arg column="freight_amount" javaType="_long"/>
+            <arg column="free_shipping_threshold" javaType="java.lang.Long"/>
+            <arg column="pickup_store_id" javaType="java.lang.String"/>
+            <arg column="supported_region_keywords" javaType="java.lang.String"/>
+            <arg column="unsupported_region_keywords" javaType="java.lang.String"/>
+            <arg column="reason_text" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CategoryRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$CategoryRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="category_id" javaType="java.lang.String"/>
+            <arg column="parent_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="icon_url" javaType="java.lang.String"/>
+            <arg column="banner_url" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="linked_product_count" javaType="_int"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RecommendationRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$RecommendationRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="pool_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="placement" javaType="java.lang.String"/>
+            <arg column="keyword" javaType="java.lang.String"/>
+            <arg column="source_type" javaType="java.lang.String"/>
+            <arg column="source_ref_type" javaType="java.lang.String"/>
+            <arg column="source_ref_id" javaType="java.lang.String"/>
+            <arg column="source_ref_ids" javaType="java.lang.String"/>
+            <arg column="source_ref_label" javaType="java.lang.String"/>
+            <arg column="linked_product_ids" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="GiftRuleRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$GiftRuleRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="gift_rule_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="condition_type" javaType="java.lang.String"/>
+            <arg column="threshold_amount" javaType="java.lang.Long"/>
+            <arg column="threshold_quantity" javaType="java.lang.Integer"/>
+            <arg column="applicable_product_ids" javaType="java.lang.String"/>
+            <arg column="gift_product_ids" javaType="java.lang.String"/>
+            <arg column="coupon_template_ids" javaType="java.lang.String"/>
+            <arg column="gift_quantity" javaType="_int"/>
+            <arg column="stock_limit" javaType="_int"/>
+            <arg column="issued_count" javaType="_int"/>
+            <arg column="locked_count" javaType="_int"/>
+            <arg column="start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketProductOptionRowMap" type="com.example.hellokitty.order.mapper.MallRuntimeMapper$TicketProductOptionRow">
+        <constructor>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="product_type" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="min_price" javaType="_long"/>
+            <arg column="max_price" javaType="_long"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="ProductColumns">
+        p.id::text AS id,
+        p.spu_id,
+        p.product_code,
+        p.title,
+        p.subtitle,
+        p.category_ids::text AS category_ids,
+        p.brand_name,
+        p.character_name,
+        p.merchant_id,
+        p.merchant_name,
+        p.product_type,
+        COALESCE(p.business_scope, 'mall') AS business_scope,
+        p.linked_biz_id,
+        p.linked_biz_title,
+        p.linked_biz_rule_text,
+        COALESCE(p.member_level_codes, '[]'::jsonb)::text AS member_level_codes,
+        p.points_price,
+        COALESCE(p.shelf_status, 'missing') AS shelf_status,
+        COALESCE(p.health_flags, '[]'::jsonb)::text AS health_flags,
+        COALESCE(p.fulfillment_methods, '[]'::jsonb)::text AS fulfillment_methods,
+        p.tags::text AS tags,
+        p.sales_text,
+        COALESCE(p.sales_count, 0) AS sales_count,
+        p.min_price,
+        p.max_price,
+        p.market_min_price,
+        p.market_max_price,
+        p.sale_status,
+        p.sale_start_at,
+        p.sale_end_at,
+        p.main_image_url,
+        p.gallery_images::text AS gallery_images,
+        p.detail_images::text AS detail_images,
+        p.detail_html,
+        p.share_title,
+        p.share_image_url,
+        p.service_phone,
+        p.param_groups::text AS param_groups,
+        p.limit_per_order,
+        p.limit_per_member,
+        p.can_refund,
+        p.can_after_sale,
+        p.after_sale_rule,
+        p.coupon_ids::text AS coupon_ids,
+        p.promotion_text,
+        p.recommend_product_ids::text AS recommend_product_ids,
+        p.spec_groups::text AS spec_groups,
+        p.skus::text AS skus,
+        p.shipping_rule::text AS shipping_rule,
+        p.audit_records::text AS audit_records,
+        p.ticket_product_codes::text AS ticket_product_codes,
+        p.ticket_bundle_rules::text AS ticket_bundle_rules,
+        p.publish_status,
+        p.channels::text AS channels,
+        p.effective_at,
+        p.expired_at,
+        p.operator_name AS operator,
+        p.updated_at
+    </sql>
+
+    <sql id="ProductFilters">
+        WHERE p.deleted = FALSE
+        <if test="keyword != null">
+           AND (p.product_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.spu_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.title ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.subtitle ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.merchant_name ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND p.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND p.sale_status = #{saleStatus}
+        </if>
+        <if test="productType != null">
+           AND p.product_type = #{productType}
+        </if>
+        <if test="businessScope != null">
+           AND COALESCE(p.business_scope, 'mall') = #{businessScope}
+        </if>
+        <if test="shelfStatus != null">
+           AND COALESCE(p.shelf_status, 'missing') = #{shelfStatus}
+        </if>
+        <if test="healthFlag != null">
+           AND (
+                jsonb_exists(COALESCE(p.health_flags, '[]'::jsonb), #{healthFlag})
+                OR (#{healthFlag} = 'missingImage' AND COALESCE(NULLIF(p.main_image_url, ''), '') = '' AND jsonb_array_length(COALESCE(p.gallery_images, '[]'::jsonb)) = 0)
+                OR (#{healthFlag} = 'missingSku' AND jsonb_array_length(COALESCE(p.skus, '[]'::jsonb)) = 0)
+                OR (#{healthFlag} = 'missingShelf' AND COALESCE(p.shelf_status, 'missing') = 'missing')
+                OR (#{healthFlag} = 'missingDeliveryConfig' AND p.product_type = 'normal' AND COALESCE(p.shipping_rule ->> 'shippingMode', 'express') = 'none')
+           )
+        </if>
+        <if test="categoryId != null">
+           AND jsonb_exists(p.category_ids, #{categoryId})
+        </if>
+        <if test="merchantId != null">
+           AND p.merchant_id = #{merchantId}
+        </if>
+        <if test="channel != null">
+           AND jsonb_exists(COALESCE(p.channels, '[]'::jsonb), #{channel})
+        </if>
+        <if test="updatedStartAt != null">
+           AND p.updated_at &gt;= #{updatedStartAt}
+        </if>
+        <if test="updatedEndExclusive != null">
+           AND p.updated_at &lt; #{updatedEndExclusive}
+        </if>
+    </sql>
+
+    <select id="countProducts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_mall_product p
+        <include refid="ProductFilters"/>
+    </select>
+
+    <select id="findProductRows" resultMap="ProductRowMap">
+        SELECT <include refid="ProductColumns"/>
+          FROM admin_mall_product p
+        <include refid="ProductFilters"/>
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProductRowByIdentity" resultMap="ProductRowMap">
+        SELECT <include refid="ProductColumns"/>
+          FROM admin_mall_product p
+         WHERE (p.spu_id = #{identity} OR p.product_code = #{identity} OR p.id::text = #{identity})
+           AND p.deleted = FALSE
+    </select>
+
+    <insert id="upsertProduct">
+        INSERT INTO admin_mall_product (
+            spu_id, product_code, title, subtitle, category_ids, brand_name, character_name,
+            merchant_id, merchant_name, product_type, business_scope, linked_biz_id, linked_biz_title,
+            linked_biz_rule_text, member_level_codes, points_price, shelf_status, health_flags,
+            fulfillment_methods, tags, sales_text, min_price, max_price,
+            market_min_price, market_max_price, sale_status, sale_start_at, sale_end_at,
+            main_image_url, gallery_images, detail_images, detail_html, share_title, share_image_url,
+            service_phone, param_groups, limit_per_order, limit_per_member, can_refund, can_after_sale,
+            after_sale_rule, coupon_ids, promotion_text, recommend_product_ids, spec_groups, skus,
+            shipping_rule, audit_records, ticket_product_codes, ticket_bundle_rules, publish_status,
+            channels, effective_at, expired_at, operator_name, created_by, updated_by, created_at,
+            updated_at, deleted, version
+        ) VALUES (
+            #{spuId}, #{productCode}, #{title}, #{subtitle}, CAST(#{categoryIds} AS jsonb), #{brandName}, #{characterName},
+            #{merchantId}, #{merchantName}, #{productType}, #{businessScope}, #{linkedBizId}, #{linkedBizTitle},
+            #{linkedBizRuleText}, CAST(#{memberLevelCodes} AS jsonb), #{pointsPrice}, #{shelfStatus},
+            CAST(#{healthFlags} AS jsonb), CAST(#{fulfillmentMethods} AS jsonb), CAST(#{tags} AS jsonb), #{salesText}, #{minPrice}, #{maxPrice},
+            #{marketMinPrice}, #{marketMaxPrice}, #{saleStatus}, #{saleStartAt}, #{saleEndAt},
+            #{mainImageUrl}, CAST(#{galleryImages} AS jsonb), CAST(#{detailImages} AS jsonb), #{detailHtml}, #{shareTitle}, #{shareImageUrl},
+            #{servicePhone}, CAST(#{paramGroups} AS jsonb), #{limitPerOrder}, #{limitPerMember}, #{canRefund}, #{canAfterSale},
+            #{afterSaleRule}, CAST(#{couponIds} AS jsonb), #{promotionText}, CAST(#{recommendProductIds} AS jsonb),
+            CAST(#{specGroups} AS jsonb), CAST(#{skus} AS jsonb), CAST(#{shippingRule} AS jsonb),
+            CAST(#{auditRecords} AS jsonb), CAST(#{ticketProductCodes} AS jsonb), CAST(#{ticketBundleRules} AS jsonb),
+            #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (spu_id) DO UPDATE SET
+            product_code = EXCLUDED.product_code,
+            title = EXCLUDED.title,
+            subtitle = EXCLUDED.subtitle,
+            category_ids = EXCLUDED.category_ids,
+            brand_name = EXCLUDED.brand_name,
+            character_name = EXCLUDED.character_name,
+            merchant_id = EXCLUDED.merchant_id,
+            merchant_name = EXCLUDED.merchant_name,
+            product_type = EXCLUDED.product_type,
+            business_scope = EXCLUDED.business_scope,
+            linked_biz_id = EXCLUDED.linked_biz_id,
+            linked_biz_title = EXCLUDED.linked_biz_title,
+            linked_biz_rule_text = EXCLUDED.linked_biz_rule_text,
+            member_level_codes = EXCLUDED.member_level_codes,
+            points_price = EXCLUDED.points_price,
+            shelf_status = EXCLUDED.shelf_status,
+            health_flags = EXCLUDED.health_flags,
+            fulfillment_methods = EXCLUDED.fulfillment_methods,
+            tags = EXCLUDED.tags,
+            sales_text = EXCLUDED.sales_text,
+            min_price = EXCLUDED.min_price,
+            max_price = EXCLUDED.max_price,
+            market_min_price = EXCLUDED.market_min_price,
+            market_max_price = EXCLUDED.market_max_price,
+            sale_status = EXCLUDED.sale_status,
+            sale_start_at = EXCLUDED.sale_start_at,
+            sale_end_at = EXCLUDED.sale_end_at,
+            main_image_url = EXCLUDED.main_image_url,
+            gallery_images = EXCLUDED.gallery_images,
+            detail_images = EXCLUDED.detail_images,
+            detail_html = EXCLUDED.detail_html,
+            share_title = EXCLUDED.share_title,
+            share_image_url = EXCLUDED.share_image_url,
+            service_phone = EXCLUDED.service_phone,
+            param_groups = EXCLUDED.param_groups,
+            limit_per_order = EXCLUDED.limit_per_order,
+            limit_per_member = EXCLUDED.limit_per_member,
+            can_refund = EXCLUDED.can_refund,
+            can_after_sale = EXCLUDED.can_after_sale,
+            after_sale_rule = EXCLUDED.after_sale_rule,
+            coupon_ids = EXCLUDED.coupon_ids,
+            promotion_text = EXCLUDED.promotion_text,
+            recommend_product_ids = EXCLUDED.recommend_product_ids,
+            spec_groups = EXCLUDED.spec_groups,
+            skus = EXCLUDED.skus,
+            shipping_rule = EXCLUDED.shipping_rule,
+            audit_records = EXCLUDED.audit_records,
+            ticket_product_codes = EXCLUDED.ticket_product_codes,
+            ticket_bundle_rules = EXCLUDED.ticket_bundle_rules,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_product.version + 1
+    </insert>
+
+    <update id="updateProductStatus">
+        UPDATE admin_mall_product
+           SET publish_status = #{publishStatus},
+               sale_status = #{saleStatus},
+               shelf_status = CASE
+                   WHEN #{publishStatus} = 'published' AND #{saleStatus} = 'onSale' THEN 'configured'
+                   WHEN #{publishStatus} IN ('pendingReview', 'published') THEN 'partial'
+                   ELSE 'missing'
+               END,
+               audit_records = CAST(#{auditRecords} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE spu_id = #{spuId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProductDeleted">
+        UPDATE admin_mall_product
+           SET publish_status = #{publishStatus},
+               sale_status = #{saleStatus},
+               shelf_status = 'missing',
+               audit_records = CAST(#{auditRecords} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = TRUE,
+               version = version + 1
+         WHERE spu_id = #{spuId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateProductSkus">
+        UPDATE admin_mall_product
+           SET skus = CAST(#{skus} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE spu_id = #{spuId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="deleteProductSkus">
+        UPDATE admin_mall_sku
+           SET deleted = TRUE,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE spu_id = #{spuId}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="upsertSku">
+        INSERT INTO admin_mall_sku (
+            spu_id, sku_id, sku_code, option_ids, sku_text, image_url, price, market_price,
+            cost_price, stock, total_stock, sold_stock, locked_stock, safety_stock, barcode,
+            weight, volume_text, gift_text, limit_per_order, pre_sale_ship_at, warehouse_id,
+            channel, sale_status, operator_name, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{spuId}, #{skuId}, #{skuCode}, CAST(#{optionIds} AS jsonb), #{skuText}, #{imageUrl}, #{price}, #{marketPrice},
+            #{costPrice}, #{stock}, #{totalStock}, #{soldStock}, #{lockedStock}, #{safetyStock}, #{barcode},
+            #{weight}, #{volumeText}, #{giftText}, #{limitPerOrder}, #{preSaleShipAt}, #{warehouseId},
+            #{channel}, #{saleStatus}, #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (spu_id, sku_id) DO UPDATE SET
+            sku_code = EXCLUDED.sku_code,
+            option_ids = EXCLUDED.option_ids,
+            sku_text = EXCLUDED.sku_text,
+            image_url = EXCLUDED.image_url,
+            price = EXCLUDED.price,
+            market_price = EXCLUDED.market_price,
+            cost_price = EXCLUDED.cost_price,
+            stock = EXCLUDED.stock,
+            total_stock = EXCLUDED.total_stock,
+            sold_stock = EXCLUDED.sold_stock,
+            locked_stock = EXCLUDED.locked_stock,
+            safety_stock = EXCLUDED.safety_stock,
+            barcode = EXCLUDED.barcode,
+            weight = EXCLUDED.weight,
+            volume_text = EXCLUDED.volume_text,
+            gift_text = EXCLUDED.gift_text,
+            limit_per_order = EXCLUDED.limit_per_order,
+            pre_sale_ship_at = EXCLUDED.pre_sale_ship_at,
+            warehouse_id = EXCLUDED.warehouse_id,
+            channel = EXCLUDED.channel,
+            sale_status = EXCLUDED.sale_status,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_sku.version + 1
+    </insert>
+
+    <sql id="SkuColumns">
+        s.id::text AS id,
+        s.spu_id,
+        s.sku_id,
+        s.sku_code,
+        s.option_ids::text AS option_ids,
+        s.sku_text,
+        s.image_url,
+        s.price,
+        s.market_price,
+        s.cost_price,
+        s.stock,
+        s.total_stock,
+        s.sold_stock,
+        s.locked_stock,
+        s.safety_stock,
+        s.barcode,
+        s.weight,
+        s.volume_text,
+        s.gift_text,
+        s.limit_per_order,
+        s.pre_sale_ship_at,
+        s.warehouse_id,
+        s.channel,
+        s.sale_status,
+        p.title AS product_title,
+        p.shipping_rule::text AS shipping_rule,
+        p.publish_status,
+        s.operator_name AS operator,
+        s.updated_at
+    </sql>
+
+    <select id="findSkuRows" resultMap="SkuRowMap">
+        SELECT <include refid="SkuColumns"/>
+          FROM admin_mall_sku s
+          JOIN admin_mall_product p ON p.spu_id = s.spu_id AND p.deleted = FALSE
+         WHERE s.spu_id = #{spuId}
+           AND s.deleted = FALSE
+         ORDER BY s.id ASC
+    </select>
+
+    <select id="findSkuRowByInventoryId" resultMap="SkuRowMap">
+        SELECT <include refid="SkuColumns"/>
+          FROM admin_mall_sku s
+          JOIN admin_mall_product p ON p.spu_id = s.spu_id AND p.deleted = FALSE
+         WHERE CONCAT(s.spu_id, '_', s.sku_id) = #{inventoryId}
+           AND s.deleted = FALSE
+    </select>
+
+    <insert id="upsertInventory">
+        INSERT INTO admin_mall_inventory_record (
+            inventory_id, spu_id, sku_id, warehouse_id, channel, price, stock, total_stock,
+            sold_stock, locked_stock, safety_stock, sale_status, shipping_mode, freight_amount,
+            free_shipping_threshold, pickup_store_id, supported_region_keywords,
+            unsupported_region_keywords, reason_text, operator_name, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{inventoryId}, #{spuId}, #{skuId}, #{warehouseId}, #{channel}, #{price}, #{stock}, #{totalStock},
+            #{soldStock}, #{lockedStock}, #{safetyStock}, #{saleStatus}, #{shippingMode}, #{freightAmount},
+            #{freeShippingThreshold}, #{pickupStoreId}, CAST(#{supportedRegionKeywords} AS jsonb),
+            CAST(#{unsupportedRegionKeywords} AS jsonb), #{reasonText}, #{operator}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (inventory_id) DO UPDATE SET
+            warehouse_id = EXCLUDED.warehouse_id,
+            channel = EXCLUDED.channel,
+            price = EXCLUDED.price,
+            stock = EXCLUDED.stock,
+            total_stock = EXCLUDED.total_stock,
+            sold_stock = EXCLUDED.sold_stock,
+            locked_stock = EXCLUDED.locked_stock,
+            safety_stock = EXCLUDED.safety_stock,
+            sale_status = EXCLUDED.sale_status,
+            shipping_mode = EXCLUDED.shipping_mode,
+            freight_amount = EXCLUDED.freight_amount,
+            free_shipping_threshold = EXCLUDED.free_shipping_threshold,
+            pickup_store_id = EXCLUDED.pickup_store_id,
+            supported_region_keywords = EXCLUDED.supported_region_keywords,
+            unsupported_region_keywords = EXCLUDED.unsupported_region_keywords,
+            reason_text = EXCLUDED.reason_text,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_inventory_record.version + 1
+    </insert>
+
+    <sql id="InventoryColumns">
+        COALESCE(i.id::text, s.id::text) AS id,
+        CONCAT(s.spu_id, '_', s.sku_id) AS inventory_id,
+        s.spu_id,
+        s.sku_id,
+        p.title AS product_title,
+        s.sku_text,
+        COALESCE(i.warehouse_id, s.warehouse_id) AS warehouse_id,
+        COALESCE(i.channel, s.channel) AS channel,
+        COALESCE(i.price, s.price) AS price,
+        COALESCE(i.stock, s.stock) AS stock,
+        COALESCE(i.total_stock, s.total_stock) AS total_stock,
+        COALESCE(i.sold_stock, s.sold_stock) AS sold_stock,
+        COALESCE(i.locked_stock, s.locked_stock) AS locked_stock,
+        COALESCE(i.safety_stock, s.safety_stock) AS safety_stock,
+        COALESCE(i.sale_status, s.sale_status) AS sale_status,
+        COALESCE(i.shipping_mode, p.shipping_rule ->> 'shippingMode', 'express') AS shipping_mode,
+        COALESCE(i.freight_amount, NULLIF(p.shipping_rule ->> 'freightAmount', '')::bigint, 0) AS freight_amount,
+        COALESCE(i.free_shipping_threshold, NULLIF(p.shipping_rule ->> 'freeShippingThreshold', '')::bigint) AS free_shipping_threshold,
+        COALESCE(i.pickup_store_id, p.shipping_rule ->> 'pickupStoreId') AS pickup_store_id,
+        COALESCE(i.supported_region_keywords, p.shipping_rule -> 'supportedRegionKeywords', '[]'::jsonb)::text AS supported_region_keywords,
+        COALESCE(i.unsupported_region_keywords, p.shipping_rule -> 'unsupportedRegionKeywords', '[]'::jsonb)::text AS unsupported_region_keywords,
+        COALESCE(i.reason_text, p.shipping_rule ->> 'reasonText') AS reason_text,
+        COALESCE(i.operator_name, s.operator_name, p.operator_name) AS operator,
+        COALESCE(i.updated_at, s.updated_at, p.updated_at) AS updated_at
+    </sql>
+
+    <sql id="InventoryFrom">
+          FROM admin_mall_sku s
+          JOIN admin_mall_product p ON p.spu_id = s.spu_id AND p.deleted = FALSE
+     LEFT JOIN admin_mall_inventory_record i ON i.inventory_id = CONCAT(s.spu_id, '_', s.sku_id) AND i.deleted = FALSE
+         WHERE s.deleted = FALSE
+        <if test="keyword != null">
+           AND (s.sku_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR s.sku_text ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.product_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.title ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND p.publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countInventoryRows" resultType="long">
+        SELECT COUNT(*)
+        <include refid="InventoryFrom"/>
+    </select>
+
+    <select id="findInventoryRows" resultMap="InventoryRowMap">
+        SELECT <include refid="InventoryColumns"/>
+        <include refid="InventoryFrom"/>
+         ORDER BY COALESCE(i.updated_at, s.updated_at, p.updated_at) DESC, s.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findInventoryRowById" resultMap="InventoryRowMap">
+        SELECT <include refid="InventoryColumns"/>
+        <include refid="InventoryFrom"/>
+           AND CONCAT(s.spu_id, '_', s.sku_id) = #{inventoryId}
+    </select>
+
+    <sql id="CategoryColumns">
+        c.id::text AS id,
+        c.category_id,
+        c.parent_id,
+        c.title,
+        c.icon_url,
+        c.banner_url,
+        c.sort_order,
+        (
+            SELECT COUNT(*)
+              FROM admin_mall_product p
+             WHERE p.deleted = FALSE
+               AND jsonb_exists(p.category_ids, c.category_id)
+        )::int AS linked_product_count,
+        c.publish_status,
+        c.channels::text AS channels,
+        c.effective_at,
+        c.expired_at,
+        c.operator_name AS operator,
+        c.updated_at
+    </sql>
+
+    <sql id="CategoryFilters">
+        WHERE c.deleted = FALSE
+        <if test="keyword != null">
+           AND (c.category_id ILIKE CONCAT('%', #{keyword}, '%') OR c.title ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND c.publish_status = #{publishStatus}
+        </if>
+    </sql>
+
+    <select id="countCategories" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_mall_category c
+        <include refid="CategoryFilters"/>
+    </select>
+
+    <select id="findCategoryRows" resultMap="CategoryRowMap">
+        SELECT <include refid="CategoryColumns"/>
+          FROM admin_mall_category c
+        <include refid="CategoryFilters"/>
+         ORDER BY c.sort_order DESC, c.updated_at DESC, c.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCategoryRowByIdentity" resultMap="CategoryRowMap">
+        SELECT <include refid="CategoryColumns"/>
+          FROM admin_mall_category c
+         WHERE (c.category_id = #{identity} OR c.id::text = #{identity})
+           AND c.deleted = FALSE
+    </select>
+
+    <insert id="upsertCategory">
+        INSERT INTO admin_mall_category (
+            category_id, parent_id, title, icon_url, banner_url, sort_order, publish_status,
+            channels, effective_at, expired_at, operator_name, created_by, updated_by,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{categoryId}, #{parentId}, #{title}, #{iconUrl}, #{bannerUrl}, #{sortOrder}, #{publishStatus},
+            CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator}, #{operator}, #{operator},
+            #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (category_id) DO UPDATE SET
+            parent_id = EXCLUDED.parent_id,
+            title = EXCLUDED.title,
+            icon_url = EXCLUDED.icon_url,
+            banner_url = EXCLUDED.banner_url,
+            sort_order = EXCLUDED.sort_order,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_category.version + 1
+    </insert>
+
+    <update id="updateCategoryStatus">
+        UPDATE admin_mall_category
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE category_id = #{categoryId}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateCategoryDeleted">
+        UPDATE admin_mall_category
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = TRUE,
+               version = version + 1
+         WHERE category_id = #{categoryId}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="RecommendationColumns">
+        r.id::text AS id,
+        r.pool_id,
+        r.title,
+        r.placement,
+        r.keyword,
+        r.source_type,
+        r.source_ref_type,
+        r.source_ref_id,
+        COALESCE(r.source_ref_ids, '[]'::jsonb)::text AS source_ref_ids,
+        r.source_ref_label,
+        r.linked_product_ids::text AS linked_product_ids,
+        r.sort_order,
+        r.start_at,
+        r.end_at,
+        r.publish_status,
+        r.channels::text AS channels,
+        r.effective_at,
+        r.expired_at,
+        r.operator_name AS operator,
+        r.updated_at
+    </sql>
+
+    <sql id="RecommendationFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+           AND (r.pool_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.title ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.keyword ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.source_ref_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR r.source_ref_label ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="placement != null">
+           AND r.placement = #{placement}
+        </if>
+    </sql>
+
+    <select id="countRecommendations" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_mall_recommendation r
+        <include refid="RecommendationFilters"/>
+    </select>
+
+    <select id="findRecommendationRows" resultMap="RecommendationRowMap">
+        SELECT <include refid="RecommendationColumns"/>
+          FROM admin_mall_recommendation r
+        <include refid="RecommendationFilters"/>
+         ORDER BY r.sort_order DESC, r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findRecommendationRowByIdentity" resultMap="RecommendationRowMap">
+        SELECT <include refid="RecommendationColumns"/>
+          FROM admin_mall_recommendation r
+         WHERE (r.pool_id = #{identity} OR r.id::text = #{identity})
+           AND r.deleted = FALSE
+    </select>
+
+    <insert id="upsertRecommendation">
+        INSERT INTO admin_mall_recommendation (
+            pool_id, title, placement, keyword, source_type, source_ref_type, source_ref_id,
+            source_ref_ids, source_ref_label, linked_product_ids, sort_order,
+            start_at, end_at, publish_status, channels, effective_at, expired_at, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{poolId}, #{title}, #{placement}, #{keyword}, #{sourceType}, #{sourceRefType}, #{sourceRefId},
+            CAST(#{sourceRefIds} AS jsonb), #{sourceRefLabel}, CAST(#{linkedProductIds} AS jsonb), #{sortOrder},
+            #{startAt}, #{endAt}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (pool_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            placement = EXCLUDED.placement,
+            keyword = EXCLUDED.keyword,
+            source_type = EXCLUDED.source_type,
+            source_ref_type = EXCLUDED.source_ref_type,
+            source_ref_id = EXCLUDED.source_ref_id,
+            source_ref_ids = EXCLUDED.source_ref_ids,
+            source_ref_label = EXCLUDED.source_ref_label,
+            linked_product_ids = EXCLUDED.linked_product_ids,
+            sort_order = EXCLUDED.sort_order,
+            start_at = EXCLUDED.start_at,
+            end_at = EXCLUDED.end_at,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_recommendation.version + 1
+    </insert>
+
+    <sql id="GiftRuleColumns">
+        g.id::text AS id,
+        g.gift_rule_id,
+        g.title,
+        g.condition_type,
+        g.threshold_amount,
+        g.threshold_quantity,
+        g.applicable_product_ids::text AS applicable_product_ids,
+        g.gift_product_ids::text AS gift_product_ids,
+        COALESCE(g.coupon_template_ids, '[]'::jsonb)::text AS coupon_template_ids,
+        g.gift_quantity,
+        g.stock_limit,
+        COALESCE(g.issued_count, 0) AS issued_count,
+        COALESCE(g.locked_count, 0) AS locked_count,
+        g.start_at,
+        g.end_at,
+        g.publish_status,
+        g.channels::text AS channels,
+        g.effective_at,
+        g.expired_at,
+        g.operator_name AS operator,
+        g.updated_at
+    </sql>
+
+    <sql id="GiftRuleFilters">
+        WHERE g.deleted = FALSE
+        <if test="keyword != null">
+           AND (g.gift_rule_id ILIKE CONCAT('%', #{keyword}, '%') OR g.title ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND g.publish_status = #{publishStatus}
+        </if>
+        <if test="conditionType != null">
+           AND g.condition_type = #{conditionType}
+        </if>
+        <if test="startAt != null">
+           AND COALESCE(g.end_at, g.expired_at, '2999-12-31 00:00:00+08'::timestamptz) &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+           AND COALESCE(g.start_at, g.effective_at, g.created_at) &lt; #{endExclusive}
+        </if>
+    </sql>
+
+    <select id="countGiftRules" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_mall_gift_rule g
+        <include refid="GiftRuleFilters"/>
+    </select>
+
+    <select id="findGiftRuleRows" resultMap="GiftRuleRowMap">
+        SELECT <include refid="GiftRuleColumns"/>
+          FROM admin_mall_gift_rule g
+        <include refid="GiftRuleFilters"/>
+         ORDER BY g.updated_at DESC, g.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findGiftRuleRowByIdentity" resultMap="GiftRuleRowMap">
+        SELECT <include refid="GiftRuleColumns"/>
+          FROM admin_mall_gift_rule g
+         WHERE (g.gift_rule_id = #{identity} OR g.id::text = #{identity})
+           AND g.deleted = FALSE
+    </select>
+
+    <insert id="upsertGiftRule">
+        INSERT INTO admin_mall_gift_rule (
+            gift_rule_id, title, condition_type, threshold_amount, threshold_quantity,
+            applicable_product_ids, gift_product_ids, coupon_template_ids, gift_quantity, stock_limit, start_at, end_at,
+            publish_status, channels, effective_at, expired_at, operator_name, created_by,
+            updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{giftRuleId}, #{title}, #{conditionType}, #{thresholdAmount}, #{thresholdQuantity},
+            CAST(#{applicableProductIds} AS jsonb), CAST(#{giftProductIds} AS jsonb), CAST(#{couponTemplateIds} AS jsonb), #{giftQuantity}, #{stockLimit},
+            #{startAt}, #{endAt}, #{publishStatus}, CAST(#{channels} AS jsonb), #{effectiveAt}, #{expiredAt}, #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (gift_rule_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            condition_type = EXCLUDED.condition_type,
+            threshold_amount = EXCLUDED.threshold_amount,
+            threshold_quantity = EXCLUDED.threshold_quantity,
+            applicable_product_ids = EXCLUDED.applicable_product_ids,
+            gift_product_ids = EXCLUDED.gift_product_ids,
+            coupon_template_ids = EXCLUDED.coupon_template_ids,
+            gift_quantity = EXCLUDED.gift_quantity,
+            stock_limit = EXCLUDED.stock_limit,
+            start_at = EXCLUDED.start_at,
+            end_at = EXCLUDED.end_at,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_mall_gift_rule.version + 1
+    </insert>
+
+    <update id="updateGiftRuleStatus">
+        UPDATE admin_mall_gift_rule
+           SET publish_status = #{publishStatus},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE gift_rule_id = #{giftRuleId}
+           AND deleted = FALSE
+    </update>
+
+    <select id="countExistingTicketProducts" resultType="int">
+        SELECT COUNT(DISTINCT product_code)
+          FROM admin_ticket_product
+         WHERE deleted = FALSE
+           AND product_code IN
+        <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
+            #{productCode}
+        </foreach>
+    </select>
+
+    <select id="findTicketProductOptions" resultMap="TicketProductOptionRowMap">
+        SELECT product_code,
+               title,
+               product_type,
+               publish_status,
+               min_price,
+               max_price,
+               channels::text AS channels,
+               updated_at
+          FROM admin_ticket_product
+         WHERE deleted = FALSE
+        <if test="keyword != null">
+           AND (product_code ILIKE CONCAT('%', #{keyword}, '%') OR title ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+         ORDER BY CASE WHEN publish_status = 'published' THEN 0 ELSE 1 END, updated_at DESC, id DESC
+         LIMIT #{limit}
+    </select>
+</mapper>

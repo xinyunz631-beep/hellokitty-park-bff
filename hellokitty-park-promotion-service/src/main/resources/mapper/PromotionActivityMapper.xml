@@ -31,6 +31,7 @@
                 WHEN activity_type = 'ITEM_DISCOUNT' AND discount_method = 'PERCENT' THEN 'ITEM_PERCENT'
                 WHEN activity_type = 'ITEM_DISCOUNT' THEN 'ITEM_AMOUNT'
                 WHEN activity_type = 'PACKAGE' THEN 'PACKAGE_AMOUNT'
+                WHEN activity_type = 'MEMBER_DISCOUNT' AND discount_method = 'PERCENT' THEN 'ORDER_PERCENT'
                 WHEN activity_type = 'ORDER_THRESHOLD' THEN 'ORDER_THRESHOLD_AMOUNT'
                 WHEN activity_type = 'FREIGHT' THEN 'FREIGHT_REDUCTION'
                 ELSE activity_type

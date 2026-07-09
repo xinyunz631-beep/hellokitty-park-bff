@@ -25,7 +25,7 @@ public record PurchaseMenuUpsertRequest(
         @Schema(description = "副标题", example = "一票畅玩 HelloKitty 乐园")
         String subtitle,
 
-        @Schema(description = "图片地址", example = "https://hellokitty-uat.yoursite.xin/ng/2f87c96ee684f066feab967a35f2ef9a.jpg")
+        @Schema(description = "图片地址", example = "https://ty.hellokittypark.cn/ng/2f87c96ee684f066feab967a35f2ef9a.jpg")
         String imageUrl,
 
         @Schema(description = "跳转类型", example = "PAGE")

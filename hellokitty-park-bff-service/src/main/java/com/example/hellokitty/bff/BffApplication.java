@@ -1,7 +1,11 @@
 package com.example.hellokitty.bff;
 
+import com.example.hellokitty.bff.storage.BffFileStorageProperties;
+import com.example.hellokitty.bff.verifier.VerifierAppConfigProperties;
+import com.example.hellokitty.bff.verifier.VerifierAuthProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 
 /**
@@ -12,6 +16,11 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  */
 @SpringBootApplication(scanBasePackages = "com.example.hellokitty")
 @EnableFeignClients(basePackages = "com.example.hellokitty")
+@EnableConfigurationProperties({
+        BffFileStorageProperties.class,
+        VerifierAppConfigProperties.class,
+        VerifierAuthProperties.class
+})
 public class BffApplication {
 
     public static void main(String[] args) {

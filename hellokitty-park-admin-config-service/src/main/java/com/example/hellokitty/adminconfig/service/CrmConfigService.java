@@ -1,8 +1,10 @@
 package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.CrmBenefitUpsertRequest;
+import com.example.hellokitty.adminconfig.dto.CrmEntryConfigItemUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.CrmLevelRuleUpsertRequest;
 import com.example.hellokitty.adminconfig.repository.CrmConfigRepository;
+import com.example.hellokitty.common.crm.CrmEntryConfigItemView;
 import com.example.hellokitty.common.crm.CrmMemberBenefitView;
 import com.example.hellokitty.common.crm.CrmMemberLevelRuleView;
 import com.example.hellokitty.common.error.BizException;
@@ -79,5 +81,44 @@ public class CrmConfigService {
 
     public void deleteBenefit(String benefitNo) {
         crmConfigRepository.deleteBenefit(benefitNo);
+    }
+
+    public List<CrmEntryConfigItemView> listEntryConfigItems(String itemType, boolean activeOnly) {
+        return crmConfigRepository.findEntryConfigItems(itemType, activeOnly);
+    }
+
+    public CrmEntryConfigItemView entryConfigItem(String itemNo) {
+        return crmConfigRepository.findEntryConfigItem(itemNo)
+                .orElseThrow(() -> new BizException("ADMIN_CRM_ENTRY_ITEM_NOT_FOUND", "CRM 会员功能入口配置不存在"));
+    }
+
+    public CrmEntryConfigItemView upsertEntryConfigItem(CrmEntryConfigItemUpsertRequest request) {
+        return crmConfigRepository.upsertEntryConfigItem(
+                request.itemNo(),
+                request.itemType(),
+                request.itemName(),
+                request.subtitle(),
+                request.imageUrl(),
+                request.linkType(),
+                request.linkTarget(),
+                request.priceCent(),
+                request.originalPriceCent(),
+                request.pointsCost(),
+                request.stockTotal(),
+                request.stockAvailable(),
+                request.badgeText(),
+                request.tagText(),
+                request.sortOrder(),
+                request.status(),
+                request.startAt(),
+                request.endAt(),
+                request.extraPayload(),
+                request.description(),
+                request.updatedBy()
+        );
+    }
+
+    public void deleteEntryConfigItem(String itemNo) {
+        crmConfigRepository.deleteEntryConfigItem(itemNo);
     }
 }

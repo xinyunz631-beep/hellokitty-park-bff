@@ -1,0 +1,1021 @@
+package com.example.hellokitty.adminconfig.repository;
+
+import com.example.hellokitty.adminconfig.client.AdminOrderClient;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReconciliationExportTaskRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.ReviewRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchSummaryRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoRow;
+import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
+import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class OrderAdminRepositoryTest {
+
+    private final OrderAdminMapper mapper = mock(OrderAdminMapper.class);
+
+    private final AdminOrderClient orderClient = mock(AdminOrderClient.class);
+
+    private final AdminExportTaskDispatcher exportTaskDispatcher = mock(AdminExportTaskDispatcher.class);
+
+    private final AdminExportFileStorage exportFileStorage = mock(AdminExportFileStorage.class);
+
+    private final OrderAdminRepository repository = new OrderAdminRepository(
+            mapper,
+            orderClient,
+            exportTaskDispatcher,
+            exportFileStorage,
+            new ObjectMapper()
+    );
+
+    @Test
+    void orderMapsRefundSnapshotAndAmount() {
+        when(mapper.findOrderByIdentity("ORD-REF")).thenReturn(orderRow(
+                "REFUNDING",
+                "refunding",
+                "refunding",
+                "PROCESSING",
+                8800L,
+                "RF-1",
+                "PAY-RF-1"
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> response = repository.order("ORD-REF");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> amount = (Map<String, Object>) response.get("amount");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentSnapshot = (Map<String, Object>) response.get("paymentSnapshot");
+        @SuppressWarnings("unchecked")
+        List<String> riskFlags = (List<String>) response.get("riskFlags");
+        assertThat(response.get("orderStatus")).isEqualTo("refunding");
+        assertThat(response.get("paymentStatus")).isEqualTo("refunding");
+        assertThat(amount.get("paidAmount")).isEqualTo(10000L);
+        assertThat(amount.get("refundAmount")).isEqualTo(8800L);
+        assertThat(paymentSnapshot.get("paymentNo")).isEqualTo("PAY-1");
+        assertThat(paymentSnapshot.get("refundNo")).isEqualTo("PAY-RF-1");
+        assertThat(paymentSnapshot.get("refundChannel")).isEqualTo("微信支付");
+        assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("processing");
+        assertThat(riskFlags).contains("退款中");
+    }
+
+    @Test
+    void orderMapsMemberProfilePhoneSeparatelyFromContactPhone() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null,
+                "MBR-001",
+                "张信云",
+                "15366055126",
+                "张信云",
+                "13451896732"
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> response = repository.order("ORD-1");
+
+        assertThat(response.get("memberNo")).isEqualTo("MBR-001");
+        assertThat(response.get("memberName")).isEqualTo("张信云");
+        assertThat(response.get("memberPhone")).isEqualTo("153****5126");
+        assertThat(response.get("contactName")).isEqualTo("张信云");
+        assertThat(response.get("contactPhone")).isEqualTo("134****6732");
+    }
+
+    @Test
+    void ordersAppliesMinuteRangeToMapper() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, "2026-06-10 09:00", "2026-06-10 09:30", 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:31:00+08:00"));
+    }
+
+    @Test
+    void ordersShouldReturnSummaryForWholeFilteredResult() {
+        when(mapper.countOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
+        when(mapper.findOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+                .thenReturn(new OrderListSummaryRow(12L, 4800L, 2L, 5L, 3L));
+
+        var response = repository.orders("HKP", "ticket", "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
+
+        assertThat(response.total()).isEqualTo(12L);
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.pageSize()).isEqualTo(10);
+        assertThat(response.summary().orderCount()).isEqualTo(12L);
+        assertThat(response.summary().paidAmountCent()).isEqualTo(4800L);
+        assertThat(response.summary().refundingCount()).isEqualTo(2L);
+        assertThat(response.summary().riskCount()).isEqualTo(5L);
+        assertThat(response.summary().fulfilledCount()).isEqualTo(3L);
+        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+    }
+
+    @Test
+    void ordersDefaultsToRecentSevenDayWindow() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, null, null, 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
+        assertThat(Duration.between(startCaptor.getValue(), endCaptor.getValue()))
+                .isEqualTo(Duration.ofDays(7).plusMinutes(1));
+    }
+
+    @Test
+    void ordersPassesRoleLimitedBusinessTypesToMapper() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")))).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")))).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, null, null, 1, 20, List.of("hotel"));
+
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")));
+        verify(mapper).findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")));
+    }
+
+    @Test
+    void ordersRejectsInvalidTimeRange() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-10 10:00", "2026-06-10 09:59", 1, 20))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_TIME_RANGE_INVALID");
+    }
+
+    @Test
+    void ordersRejectsTooLargeTimeRange() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-01 00:00", "2026-07-10 00:00", 1, 20))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_TIME_RANGE_TOO_LARGE");
+    }
+
+    @Test
+    void auditAftersaleRejectsAmountOverflow() {
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersaleRow(
+                "{\"requestedAmount\":100,\"requestedQuantity\":1}"
+        ));
+
+        assertThatThrownBy(() -> repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 200,
+                "approvedQuantity", 1,
+                "remark", "同意退款"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_AMOUNT_INVALID");
+
+        verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void auditAftersaleWrapsOrderRefundFeignBusinessFailure() {
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersaleRow(
+                "{\"requestedAmount\":100,\"requestedQuantity\":1}"
+        ));
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+                .thenThrow(feignBadRequest("""
+                        {"success":false,"code":"ORDER_REFUND_NOT_ALLOWED","message":"当前订单状态不允许退款"}
+                        """));
+
+        assertThatThrownBy(() -> repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 100,
+                "approvedQuantity", 1,
+                "remark", "同意退款"
+        )))
+                .isInstanceOf(BizException.class)
+                .satisfies(exception -> {
+                    BizException bizException = (BizException) exception;
+                    assertThat(bizException.code()).isEqualTo("ADMIN_ORDER_REFUND_FAILED");
+                    assertThat(bizException.getMessage()).contains("当前订单状态不允许退款");
+                });
+
+        verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void updateLogisticsRequiresExceptionReason() {
+        when(mapper.findLogisticsByIdentity("LOG-1")).thenReturn(logisticsRow("pendingShipment", "待发货", "{}"));
+
+        assertThatThrownBy(() -> repository.updateLogistics("LOG-1", Map.of(
+                "companyName", "顺丰速运",
+                "trackingNumber", "SF202606090001",
+                "logisticsStatus", "exception",
+                "remark", "物流异常"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED");
+
+        verify(mapper, never()).updateLogistics(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void updateLogisticsPersistsTrackingNumberAndGeneratedStatusText() {
+        when(mapper.findLogisticsByIdentity("LOG-1"))
+                .thenReturn(logisticsRow("pendingShipment", "待发货", "{}"))
+                .thenReturn(logisticsRow("inTransit", "运输中", "{\"trackingNumber\":\"SF202606090001\"}"));
+        when(mapper.updateLogistics(eq("LOG-1"), eq("inTransit"), eq("运输中"), eq("SF202606090001"),
+                anyString(), eq("当前用户"), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.updateLogistics("LOG-1", Map.of(
+                "companyName", "顺丰速运",
+                "trackingNumber", "SF202606090001",
+                "logisticsStatus", "inTransit",
+                "statusText", "错误前端文案",
+                "remark", "更新物流"
+        ));
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateLogistics(eq("LOG-1"), eq("inTransit"), eq("运输中"), eq("SF202606090001"),
+                payloadCaptor.capture(), eq("当前用户"), any());
+        assertThat(payloadCaptor.getValue()).contains("\"trackingNumber\":\"SF202606090001\"");
+        assertThat(payloadCaptor.getValue()).contains("\"statusText\":\"运输中\"");
+        assertThat(response.get("statusText")).isEqualTo("运输中");
+    }
+
+    @Test
+    void updateLogisticsMaterializesDerivedMallFulfillment() {
+        when(mapper.findLogisticsByIdentity("FULFILLMENT_FF-1"))
+                .thenReturn(logisticsRow("FULFILLMENT_FF-1", "pendingShipment", "待发货", "{\"fulfillmentNo\":\"FF-1\"}"))
+                .thenReturn(logisticsRow("FULFILLMENT_FF-1", "collected", "已揽收", "{\"trackingNumber\":\"SF202606260001\"}"));
+        when(mapper.updateLogistics(eq("FULFILLMENT_FF-1"), eq("collected"), eq("已揽收"), eq("SF202606260001"),
+                anyString(), eq("当前用户"), any())).thenReturn(0).thenReturn(1);
+
+        Map<String, Object> response = repository.updateLogistics("FULFILLMENT_FF-1", Map.of(
+                "companyName", "顺丰速运",
+                "trackingNumber", "SF202606260001",
+                "logisticsStatus", "collected",
+                "remark", "已交给快递"
+        ));
+
+        verify(mapper).insertLogistics(eq("FULFILLMENT_FF-1"), eq("ORD-1"), eq("mall"), eq("SF202606260001"),
+                eq("collected"), eq("已揽收"), anyString(), eq("当前用户"), any());
+        assertThat(response.get("logisticsId")).isEqualTo("FULFILLMENT_FF-1");
+        assertThat(response.get("statusText")).isEqualTo("已揽收");
+    }
+
+    @Test
+    void updateReviewRequiresBlockedReason() {
+        when(mapper.findReviewByIdentity("RV-1")).thenReturn(reviewRow("pendingReview", "{}"));
+
+        assertThatThrownBy(() -> repository.updateReview("RV-1", Map.of("reviewStatus", "blocked")))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED");
+
+        verify(mapper, never()).updateReview(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void updateReviewVisibleClearsBlockedReason() {
+        when(mapper.findReviewByIdentity("RV-1"))
+                .thenReturn(reviewRow("blocked", "{\"blockedReason\":\"历史屏蔽\"}"))
+                .thenReturn(reviewRow("visible", "{}"));
+        when(mapper.updateReview(eq("RV-1"), eq("visible"), anyString(), eq("当前用户"), any())).thenReturn(1);
+
+        repository.updateReview("RV-1", Map.of("reviewStatus", "visible"));
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateReview(eq("RV-1"), eq("visible"), payloadCaptor.capture(), eq("当前用户"), any());
+        assertThat(payloadCaptor.getValue()).doesNotContain("blockedReason");
+    }
+
+    @Test
+    void addRemarkPersistsOrderRemark() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.updateOrderRemark(eq("ORD-1"), eq("客服已电话跟进"), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.addRemark("ORD-1", Map.of("remark", "客服已电话跟进"));
+
+        verify(mapper).updateOrderRemark(eq("ORD-1"), eq("客服已电话跟进"), any());
+        assertThat(response.get("action")).isEqualTo("添加订单备注");
+        assertThat(response.get("remark")).isEqualTo("客服已电话跟进");
+    }
+
+    @Test
+    void addRemarkRejectsTagsWithoutStorage() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.addRemark("ORD-1", Map.of(
+                "remark", "客服已电话跟进",
+                "tags", List.of("高风险")
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED");
+
+        verify(mapper, never()).updateOrderRemark(anyString(), anyString(), any());
+    }
+
+    @Test
+    void updateRiskUpsertsManualRiskRecord() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.upsertManualOrderRisk(
+                eq("RISK-ORDER-ORD-1"),
+                eq("ORD-1"),
+                eq("mall"),
+                eq("low"),
+                eq("processing"),
+                eq("人工关注"),
+                eq("客服关注"),
+                eq("张* / 138****8000"),
+                eq(10000L),
+                any(),
+                eq("风控A"),
+                anyString(),
+                any()
+        )).thenReturn(1);
+        when(mapper.findOrderRiskByIdentity("RISK-ORDER-ORD-1")).thenReturn(orderRiskRow("RISK-ORDER-ORD-1", "processing"));
+
+        Map<String, Object> response = repository.updateRisk("ORD-1", Map.of(
+                "riskFlags", List.of("人工关注"),
+                "riskLevel", "low",
+                "riskStatus", "processing",
+                "reason", "客服关注",
+                "operator", "风控A"
+        ));
+
+        verify(mapper).upsertManualOrderRisk(
+                eq("RISK-ORDER-ORD-1"),
+                eq("ORD-1"),
+                eq("mall"),
+                eq("low"),
+                eq("processing"),
+                eq("人工关注"),
+                eq("客服关注"),
+                eq("张* / 138****8000"),
+                eq(10000L),
+                any(),
+                eq("风控A"),
+                anyString(),
+                any()
+        );
+        assertThat(response.get("riskId")).isEqualTo("RISK-ORDER-ORD-1");
+        assertThat(response.get("riskStatus")).isEqualTo("processing");
+    }
+
+    @Test
+    void updateRiskRecordPersistsAllowedStatusAndRemark() {
+        when(mapper.findOrderRiskByIdentity("RISK-1"))
+                .thenReturn(orderRiskRow("pending"))
+                .thenReturn(orderRiskRow("resolved"));
+        when(mapper.updateOrderRisk(eq("RISK-1"), eq("resolved"), eq("财务A"), eq("已核实无风险"), any()))
+                .thenReturn(1);
+
+        Map<String, Object> response = repository.updateRiskRecord("RISK-1", Map.of(
+                "riskStatus", "resolved",
+                "handleRemark", "已核实无风险",
+                "operator", "财务A"
+        ));
+
+        verify(mapper).updateOrderRisk(eq("RISK-1"), eq("resolved"), eq("财务A"), eq("已核实无风险"), any());
+        assertThat(response.get("riskStatus")).isEqualTo("resolved");
+        assertThat(response.get("handleRemark")).isEqualTo("已核实无风险");
+    }
+
+    @Test
+    void risksAppliesStartAndEndAtToMapper() {
+        when(mapper.countOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"), any(), any())).thenReturn(0L);
+        when(mapper.findOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"), any(), any(), eq(20), eq(0)))
+                .thenReturn(List.of());
+
+        repository.risks(" ORD ", "ticket", "high", "pending", "2026-06-12 09:00", "2026-06-12 09:30", 1, 20);
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(mapper).countOrderRisks(eq("ORD"), eq("ticket"), eq("high"), eq("pending"),
+                startCaptor.capture(), endCaptor.capture());
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:31:00+08:00"));
+        verify(mapper).upsertOrderRiskCandidates(eq("ticket"),
+                eq(OffsetDateTime.parse("2026-06-12T09:00:00+08:00")),
+                eq(OffsetDateTime.parse("2026-06-12T09:31:00+08:00")),
+                any());
+    }
+
+    @Test
+    void createReconciliationExportStoresReconciliationType() {
+        repository.createReconciliationExport(Map.of(
+                "filters", Map.of(
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket"
+                ),
+                "columns", List.of("orderNo", "paidAmountCent"),
+                "exportFormat", "xlsx",
+                "operator", "财务A"
+        ));
+
+        ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<String> filtersCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> columnsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertReconciliationExportTask(
+                anyString(),
+                anyString(),
+                eq("reconciliation"),
+                eq("xlsx"),
+                eq("queued"),
+                anyLong(),
+                startCaptor.capture(),
+                endCaptor.capture(),
+                eq("财务A"),
+                isNull(),
+                isNull(),
+                filtersCaptor.capture(),
+                columnsCaptor.capture(),
+                any()
+        );
+        assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T00:00:00+08:00"));
+        assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T23:59:00+08:00"));
+        assertThat(filtersCaptor.getValue()).contains("businessType").contains("ticket");
+        assertThat(columnsCaptor.getValue()).contains("orderNo").contains("paidAmountCent");
+    }
+
+    @Test
+    void createReconciliationExportSupportsOrderDetailType() {
+        when(mapper.countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+                .thenReturn(12L);
+
+        repository.createReconciliationExport(Map.of(
+                "exportType", "orders",
+                "filters", Map.of(
+                        "keyword", "ORD",
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket",
+                        "orderStatus", "paid",
+                        "channel", "miniProgram"
+                ),
+                "columns", List.of("orderNo", "frontendOrderStatus"),
+                "exportFormat", "csv",
+                "operator", "订单运营"
+        ));
+
+        verify(mapper).insertReconciliationExportTask(
+                anyString(),
+                anyString(),
+                eq("orders"),
+                eq("csv"),
+                eq("queued"),
+                anyLong(),
+                any(),
+                any(),
+                eq("订单运营"),
+                isNull(),
+                isNull(),
+                anyString(),
+                anyString(),
+                any()
+        );
+        verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+    }
+
+    @Test
+    void reconciliationExportTasksReturnsProgressPercentAlias() {
+        when(mapper.countReconciliationExportTasks(isNull(), isNull(), any(), any())).thenReturn(1L);
+        when(mapper.findReconciliationExportTasks(isNull(), isNull(), any(), any(), eq(20), eq(0)))
+                .thenReturn(List.of(new ReconciliationExportTaskRow(
+                        "REC-1",
+                        "订单明细导出",
+                        "orders",
+                        "xlsx",
+                        "finished",
+                        534L,
+                        OffsetDateTime.parse("2026-06-01T00:00:00+08:00"),
+                        OffsetDateTime.parse("2026-06-27T23:59:00+08:00"),
+                        "ACC_ADMIN_UAT/admin",
+                        "https://hellokitty-uat.yoursite.xin/ng/exports/order-export.xlsx",
+                        "/opt/hellokitty-park/static/ng/exports/order-export.xlsx",
+                        59631L,
+                        null,
+                        OffsetDateTime.parse("2026-06-27T00:13:00+08:00"),
+                        OffsetDateTime.parse("2026-06-27T00:13:00+08:00")
+                )));
+
+        PageResult<Map<String, Object>> response =
+                repository.reconciliationExportTasks(null, null, null, null, 1, 20);
+
+        Map<String, Object> task = response.list().get(0);
+        assertThat(task.get("progress")).isEqualTo(100);
+        assertThat(task.get("progressPercent")).isEqualTo(100);
+    }
+
+    @Test
+    void orderDetailExportUsesChineseHeadersAndReadableFileName() throws IOException {
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
+        when(mapper.findOrders(anyString(), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
+                .thenReturn(List.of(orderRow("PAID", "paid", "paid", "NONE", 0L, null, null)));
+        when(exportFileStorage.write(eq("order-exports"), anyString(), eq("xlsx"), any()))
+                .thenReturn(new StoredExport(
+                        "exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
+                        "/tmp/REC-20260626221212-01220DDF.xlsx",
+                        "/ng/exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
+                        128L
+                ));
+
+        repository.createReconciliationExport(Map.of(
+                "exportType", "orders",
+                "filters", Map.of(
+                        "keyword", "ORD",
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket",
+                        "orderStatus", "paid",
+                        "channel", "miniProgram"
+                ),
+                "columns", List.of("orderNo", "frontendOrderStatus", "paidAmountCent"),
+                "exportFormat", "xlsx",
+                "operator", "订单运营"
+        ));
+
+        ArgumentCaptor<String> filePrefixCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<byte[]> contentCaptor = ArgumentCaptor.forClass(byte[].class);
+        verify(exportFileStorage).write(eq("order-exports"), filePrefixCaptor.capture(), eq("xlsx"), contentCaptor.capture());
+        assertThat(filePrefixCaptor.getValue()).startsWith("REC-");
+        assertThat(filePrefixCaptor.getValue()).doesNotContain("订单明细导出");
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contentCaptor.getValue()))) {
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("订单号");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(1).getStringCellValue()).isEqualTo("订单状态");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("实付金额(分)");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue()).isEqualTo("ORD-1");
+        }
+    }
+
+    @Test
+    void workbenchMapsCancelledTodoTitleToCancelOrder() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(new WorkbenchTodoRow(
+                        "risk",
+                        "high",
+                        "TKT202606211726298DC70C54",
+                        "TKT202606211726298DC70C54",
+                        "ticket",
+                        "关闭订单",
+                        "cancelled",
+                        6120L,
+                        OffsetDateTime.parse("2026-06-21T17:26:00+08:00"),
+                        "/trade/order/risk"
+                )));
+
+        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).hasSize(1);
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已取消");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("取消订单");
+    }
+
+    @Test
+    void workbenchKeepsClosedTodoTitleAsCloseOrder() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(new WorkbenchTodoRow(
+                        "risk",
+                        "high",
+                        "TKT202606211726298DC70C55",
+                        "TKT202606211726298DC70C55",
+                        "ticket",
+                        "关闭订单",
+                        "closed",
+                        6120L,
+                        OffsetDateTime.parse("2026-06-21T17:27:00+08:00"),
+                        "/trade/order/risk"
+                )));
+
+        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).hasSize(1);
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已关闭");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
+    }
+
+    @Test
+    void workbenchMapsTodoStatusDisplayByTodoType() {
+        when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
+                .thenReturn(new WorkbenchSummaryRow(0, 1, 1, 0, 1, 0, 0, 0));
+        when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
+                .thenReturn(List.of(
+                        new WorkbenchTodoRow(
+                                "aftersale",
+                                "high",
+                                "TKT202607010001",
+                                "AFTERSALE-202607010001",
+                                "ticket",
+                                "取消申请",
+                                "pendingReview",
+                                9800L,
+                                OffsetDateTime.parse("2026-07-01T10:00:00+08:00"),
+                                "/trade/order/aftersales"
+                        ),
+                        new WorkbenchTodoRow(
+                                "fulfillment",
+                                "normal",
+                                "TKT202607010002",
+                                "LOGI-202607010002",
+                                "mall",
+                                "待发货",
+                                "pendingShipment",
+                                0L,
+                                OffsetDateTime.parse("2026-07-01T10:01:00+08:00"),
+                                "/trade/order/fulfillment"
+                        ),
+                        new WorkbenchTodoRow(
+                                "review",
+                                "normal",
+                                "TKT202607010003",
+                                "REVIEW-202607010003",
+                                "hotel",
+                                "评价待审核",
+                                "pendingReview",
+                                0L,
+                                OffsetDateTime.parse("2026-07-01T10:02:00+08:00"),
+                                "/trade/order/risk"
+                        )
+                ));
+
+        Map<String, Object> response = repository.workbench("2026-07-01 00:00", "2026-07-01 23:59", null, null);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
+        assertThat(todoItems).extracting(item -> item.get("statusDisplay"))
+                .containsExactly("待审核", "待发货", "待审核");
+        assertThat(todoItems).extracting(item -> item.get("statusCode"))
+                .containsExactly("pendingReview", "pendingShipment", "pendingReview");
+    }
+
+    @Test
+    void orderCouponsExposeChineseStatusFieldsAndKeepRawCodes() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderCouponSnapshots("ORD-1")).thenReturn(List.of(new CouponSnapshotRow(
+                "CP-1",
+                "TPL-1",
+                "K币礼品兑换凭证",
+                "AVAILABLE",
+                "TICKET",
+                10000L,
+                5000L,
+                "claim",
+                "领券",
+                "returned",
+                OffsetDateTime.parse("2026-06-27T19:26:00+08:00"),
+                null,
+                null,
+                OffsetDateTime.parse("2026-12-31T23:59:00+08:00")
+        )));
+
+        Map<String, Object> response = repository.orderCoupons("ORD-1");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> snapshots = (List<Map<String, Object>>) response.get("couponSnapshots");
+        assertThat(snapshots).singleElement().satisfies(item -> {
+            assertThat(item.get("couponStatus")).isEqualTo("可用");
+            assertThat(item.get("couponStatusCode")).isEqualTo("AVAILABLE");
+            assertThat(item.get("couponStatusDisplay")).isEqualTo("可用");
+            assertThat(item.get("sceneTypeDisplay")).isEqualTo("票务");
+            assertThat(item.get("refundReturnStatus")).isEqualTo("已返还");
+            assertThat(item.get("refundReturnStatusCode")).isEqualTo("returned");
+            assertThat(item.get("refundReturnStatusDisplay")).isEqualTo("已返还");
+            assertThat(item.get("sourceDisplay")).isEqualTo("领券");
+        });
+    }
+
+    @Test
+    void orderCouponsShouldHideStaleRefundReturnStatusForActiveUsedCoupon() {
+        when(mapper.findOrderByIdentity("ORD-2")).thenReturn(orderRow(
+                "COMPLETED",
+                "completed",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderCouponSnapshots("ORD-2")).thenReturn(List.of(new CouponSnapshotRow(
+                "CP-2",
+                "TPL-2",
+                "新人注册礼",
+                "USED",
+                "MALL",
+                15000L,
+                500L,
+                "new_user_gift",
+                "新人注册礼",
+                "returned",
+                OffsetDateTime.parse("2026-06-27T19:26:00+08:00"),
+                OffsetDateTime.parse("2026-07-09T15:57:52+08:00"),
+                OffsetDateTime.parse("2026-07-09T15:57:58+08:00"),
+                OffsetDateTime.parse("2029-10-31T23:59:00+08:00")
+        )));
+
+        Map<String, Object> response = repository.orderCoupons("ORD-2");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> snapshots = (List<Map<String, Object>>) response.get("couponSnapshots");
+        assertThat(snapshots).singleElement().satisfies(item -> {
+            assertThat(item.get("couponStatus")).isEqualTo("已核销");
+            assertThat(item.get("refundReturnStatus")).isEqualTo("未返还");
+            assertThat(item.get("refundReturnStatusCode")).isEqualTo("none");
+        });
+    }
+
+    private OrderRow orderRow(
+            String orderStatus,
+            String frontendOrderStatus,
+            String paymentStatus,
+            String refundStatus,
+            long refundAmountCent,
+            String refundNo,
+            String payRefundNo
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        return new OrderRow(
+                "1",
+                "ORD-1",
+                "member-openid-001",
+                "MALL",
+                "mall",
+                orderStatus,
+                frontendOrderStatus,
+                paymentStatus,
+                "shipping",
+                "WECHAT",
+                "PAY-1",
+                refundStatus,
+                refundAmountCent,
+                refundNo,
+                payRefundNo,
+                "WECHAT",
+                "miniProgram",
+                12000L,
+                0L,
+                2000L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                "{}",
+                null,
+                null,
+                null,
+                "张三",
+                "13800138000",
+                "退款中",
+                now.minusDays(1),
+                now,
+                now.minusHours(23),
+                null
+        );
+    }
+
+    private OrderRow orderRow(
+            String orderStatus,
+            String frontendOrderStatus,
+            String paymentStatus,
+            String refundStatus,
+            long refundAmountCent,
+            String refundNo,
+            String payRefundNo,
+            String memberNo,
+            String memberName,
+            String memberPhone,
+            String contactName,
+            String contactPhone
+    ) {
+        OffsetDateTime now = OffsetDateTime.now();
+        return new OrderRow(
+                "1",
+                "ORD-1",
+                "member-openid-001",
+                "MALL",
+                "mall",
+                orderStatus,
+                frontendOrderStatus,
+                paymentStatus,
+                "shipping",
+                "WECHAT",
+                "PAY-1",
+                refundStatus,
+                refundAmountCent,
+                refundNo,
+                payRefundNo,
+                "WECHAT",
+                "miniProgram",
+                12000L,
+                0L,
+                2000L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                "{}",
+                memberNo,
+                memberName,
+                memberPhone,
+                contactName,
+                contactPhone,
+                "退款中",
+                now.minusDays(1),
+                now,
+                now.minusHours(23),
+                null
+        );
+    }
+
+    private OrderRiskRow orderRiskRow(String status) {
+        return orderRiskRow("RISK-1", status);
+    }
+
+    private OrderRiskRow orderRiskRow(String riskId, String status) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-12T10:00:00+08:00");
+        return new OrderRiskRow(
+                riskId,
+                "ORD-1",
+                "ticket",
+                "high",
+                status,
+                "高额退款风险",
+                "同订单短时间多次退款",
+                "张* / 138****8000",
+                8800L,
+                now.minusHours(2),
+                "财务A",
+                "resolved".equals(status) ? "已核实无风险" : "",
+                now.minusHours(1),
+                now
+        );
+    }
+
+    private AftersaleRow aftersaleRow(String payload) {
+        return new AftersaleRow(
+                "AS-1",
+                "ORD-1",
+                "hotel",
+                "refund",
+                "pendingReview",
+                payload,
+                "客服运营",
+                OffsetDateTime.now()
+        );
+    }
+
+    private FeignException feignBadRequest(String body) {
+        Request request = Request.create(
+                Request.HttpMethod.POST,
+                "/api/order/orders/ORD-1/refunds",
+                Map.of(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response response = Response.builder()
+                .status(400)
+                .reason("Bad Request")
+                .request(request)
+                .headers(Map.of("content-type", List.of("application/json")))
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        return FeignException.errorStatus("AdminOrderClient#refund", response);
+    }
+
+    private LogisticsRow logisticsRow(String status, String statusText, String payload) {
+        return logisticsRow("LOG-1", status, statusText, payload);
+    }
+
+    private LogisticsRow logisticsRow(String logisticsId, String status, String statusText, String payload) {
+        return new LogisticsRow(
+                logisticsId,
+                "ORD-1",
+                "mall",
+                status,
+                statusText,
+                payload,
+                "仓配运营",
+                OffsetDateTime.now()
+        );
+    }
+
+    private ReviewRow reviewRow(String status, String payload) {
+        return new ReviewRow(
+                "RV-1",
+                "ORD-1",
+                "ITEM-1",
+                "ticket",
+                status,
+                payload,
+                "客服运营",
+                OffsetDateTime.now()
+        );
+    }
+}

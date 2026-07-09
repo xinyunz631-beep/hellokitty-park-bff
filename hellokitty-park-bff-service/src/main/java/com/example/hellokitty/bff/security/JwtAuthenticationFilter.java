@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.StringUtils;
@@ -24,7 +25,7 @@ import java.util.List;
  * 解析 Authorization Bearer JWT，建立 BFF 当前用户上下文。
  */
 @Component
-public class JwtAuthenticationFilter extends OncePerRequestFilter {
+public class JwtAuthenticationFilter extends OncePerRequestFilter implements Ordered {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -53,6 +54,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
+        if (VerifierSecurityPaths.PROTECTED_PATHS.stream().anyMatch(pattern -> pathMatcher.match(pattern, path))) {
+            return true;
+        }
         return properties.getPublicPaths().stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
     }
 
@@ -69,10 +73,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            AuthenticatedUser user = jwtTokenService.parse(authorization.substring(BEARER_PREFIX.length()));
-            if (tokenStore.isBlacklisted(user.tokenId())) {
+            ParsedAccessToken accessToken = jwtTokenService.parse(authorization.substring(BEARER_PREFIX.length()));
+            if (tokenStore.isBlacklisted(accessToken.tokenId())) {
                 throw new BizException("AUTH_TOKEN_LOGGED_OUT", "登录令牌已登出");
             }
+            RefreshTokenSession session = tokenStore.findAccessTokenSession(accessToken.tokenId())
+                    .orElseThrow(() -> new BizException("AUTH_TOKEN_SESSION_EXPIRED", "登录令牌会话已过期"));
+            AuthenticatedUser user = new AuthenticatedUser(
+                    session.subject(),
+                    session.platform(),
+                    session.externalUserId(),
+                    session.appId(),
+                    accessToken.tokenId(),
+                    accessToken.expiresAt()
+            );
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                     user,
                     null,
@@ -93,5 +107,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      */
     public Duration remainingTtl(AuthenticatedUser user) {
         return Duration.between(Instant.now(), user.expiresAt());
+    }
+
+    @Override
+    public int getOrder() {
+        return 30;
     }
 }

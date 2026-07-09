@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper">
+
+    <resultMap id="SnapshotRowMap" type="com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper$SnapshotRow">
+        <constructor>
+            <arg column="snapshot_no" javaType="java.lang.String"/>
+            <arg column="quote_snapshot_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="snapshot_status" javaType="java.lang.String"/>
+            <arg column="original_amount_cent" javaType="_long"/>
+            <arg column="freight_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="freight_discount_cent" javaType="_long"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="selected_coupon_nos" javaType="java.lang.String"/>
+            <arg column="applied_discounts" javaType="java.lang.String"/>
+            <arg column="item_allocations" javaType="java.lang.String"/>
+            <arg column="mutual_exclusion_payload" javaType="java.lang.String"/>
+            <arg column="request_payload" javaType="java.lang.String"/>
+            <arg column="response_payload" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="SnapshotColumns">
+        snapshot_no,
+        quote_snapshot_no,
+        order_no,
+        user_id,
+        scene_type,
+        snapshot_status,
+        original_amount_cent,
+        freight_amount_cent,
+        discount_amount_cent,
+        freight_discount_cent,
+        payable_amount_cent,
+        selected_coupon_nos::text AS selected_coupon_nos,
+        applied_discounts::text AS applied_discounts,
+        item_allocations::text AS item_allocations,
+        mutual_exclusion_payload::text AS mutual_exclusion_payload,
+        request_payload::text AS request_payload,
+        response_payload::text AS response_payload
+    </sql>
+
+    <insert id="insertSnapshot">
+        INSERT INTO promotion_snapshot (
+            snapshot_no, quote_snapshot_no, order_no, user_id, scene_type, snapshot_status,
+            original_amount_cent, freight_amount_cent, discount_amount_cent, freight_discount_cent,
+            payable_amount_cent, selected_coupon_nos, applied_discounts, item_allocations,
+            mutual_exclusion_payload, request_payload, response_payload, expires_at, locked_at,
+            created_at, updated_at, version
+        ) VALUES (
+            #{snapshotNo}, #{quoteSnapshotNo}, #{orderNo}, #{userId}, #{sceneType}, #{snapshotStatus},
+            #{originalAmountCent}, #{freightAmountCent}, #{discountAmountCent}, #{freightDiscountCent},
+            #{payableAmountCent}, CAST(#{selectedCouponNos} AS jsonb), CAST(#{appliedDiscounts} AS jsonb),
+            CAST(#{itemAllocations} AS jsonb), CAST(#{mutualExclusionPayload} AS jsonb),
+            CAST(#{requestPayload} AS jsonb), CAST(#{responsePayload} AS jsonb), #{expiresAt}, #{lockedAt},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <select id="findBySnapshotNo" resultMap="SnapshotRowMap">
+        SELECT <include refid="SnapshotColumns"/>
+          FROM promotion_snapshot
+         WHERE snapshot_no = #{snapshotNo}
+    </select>
+
+    <select id="findBySnapshotNoForUpdate" resultMap="SnapshotRowMap">
+        SELECT <include refid="SnapshotColumns"/>
+          FROM promotion_snapshot
+         WHERE snapshot_no = #{snapshotNo}
+         FOR UPDATE
+    </select>
+
+    <update id="updateStatus">
+        UPDATE promotion_snapshot
+           SET snapshot_status = #{toStatus},
+               used_at = CASE WHEN #{toStatus} = 'USED' THEN CURRENT_TIMESTAMP ELSE used_at END,
+               released_at = CASE WHEN #{toStatus} = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE released_at END,
+               release_reason = CASE WHEN #{toStatus} = 'RELEASED' THEN #{releaseReason} ELSE release_reason END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE snapshot_no = #{snapshotNo}
+           AND order_no = #{orderNo}
+           AND snapshot_status = #{fromStatus}
+    </update>
+</mapper>

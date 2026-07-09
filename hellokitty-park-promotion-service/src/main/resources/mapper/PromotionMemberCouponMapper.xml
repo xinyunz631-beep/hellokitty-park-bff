@@ -10,14 +10,119 @@
         <result column="coupon_name" property="couponName"/>
         <result column="user_id" property="userId"/>
         <result column="scene_type" property="sceneType"/>
+        <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="target_scope" property="targetScope"/>
+        <result column="target_ids_json" property="targetIdsJson"/>
         <result column="stackable" property="stackable"/>
         <result column="holiday_available" property="holidayAvailable"/>
         <result column="valid_end_at" property="validEndAt"/>
         <result column="coupon_status" property="couponStatus"/>
     </resultMap>
+
+    <resultMap id="PromotionCouponAssetRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponAssetRecord">
+        <result column="coupon_no" property="couponNo"/>
+        <result column="template_no" property="templateNo"/>
+        <result column="coupon_name" property="couponName"/>
+        <result column="user_id" property="userId"/>
+        <result column="scene_type" property="sceneType"/>
+        <result column="coupon_type" property="couponType"/>
+        <result column="threshold_amount_cent" property="thresholdAmountCent"/>
+        <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
+        <result column="refund_return_policy" property="refundReturnPolicy"/>
+        <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="stackable" property="stackable"/>
+        <result column="holiday_available" property="holidayAvailable"/>
+        <result column="valid_start_at" property="validStartAt"/>
+        <result column="valid_end_at" property="validEndAt"/>
+        <result column="coupon_status" property="couponStatus"/>
+        <result column="issued_at" property="issuedAt"/>
+        <result column="locked_at" property="lockedAt"/>
+        <result column="used_at" property="usedAt"/>
+        <result column="expired_at" property="expiredAt"/>
+        <result column="lock_order_no" property="lockOrderNo"/>
+        <result column="used_order_no" property="usedOrderNo"/>
+        <result column="source" property="source"/>
+        <result column="source_name" property="sourceName"/>
+        <result column="package_no" property="packageNo"/>
+        <result column="package_id" property="packageId"/>
+        <result column="package_name" property="packageName"/>
+        <result column="refund_return_status" property="refundReturnStatus"/>
+    </resultMap>
+
+    <resultMap id="PromotionCouponTemplateRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord">
+        <result column="template_no" property="templateNo"/>
+        <result column="template_name" property="templateName"/>
+        <result column="scene_type" property="sceneType"/>
+        <result column="coupon_type" property="couponType"/>
+        <result column="threshold_amount_cent" property="thresholdAmountCent"/>
+        <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
+        <result column="validity_type" property="validityType"/>
+        <result column="valid_days_after_claim" property="validDaysAfterClaim"/>
+        <result column="target_scope" property="targetScope"/>
+        <result column="refund_return_policy" property="refundReturnPolicy"/>
+        <result column="mutual_group_code" property="mutualGroupCode"/>
+        <result column="stackable" property="stackable"/>
+        <result column="holiday_available" property="holidayAvailable"/>
+        <result column="issue_start_at" property="issueStartAt"/>
+        <result column="issue_end_at" property="issueEndAt"/>
+        <result column="valid_start_at" property="validStartAt"/>
+        <result column="valid_end_at" property="validEndAt"/>
+        <result column="total_stock" property="totalStock"/>
+        <result column="issued_stock" property="issuedStock"/>
+        <result column="per_user_limit" property="perUserLimit"/>
+        <result column="claimed_count" property="claimedCount"/>
+    </resultMap>
+
+    <resultMap id="PromotionCouponClaimOperationRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOperationRecord">
+        <result column="user_id" property="userId"/>
+        <result column="idempotency_key" property="idempotencyKey"/>
+        <result column="template_no" property="templateNo"/>
+        <result column="activity_id" property="activityId"/>
+        <result column="request_hash" property="requestHash"/>
+        <result column="status" property="status"/>
+        <result column="coupon_no" property="couponNo"/>
+        <result column="response_payload" property="responsePayload"/>
+        <result column="operated_at" property="operatedAt"/>
+    </resultMap>
+
+    <resultMap id="PromotionRefundReturnOperationRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord">
+        <result column="user_id" property="userId"/>
+        <result column="idempotency_key" property="idempotencyKey"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="refund_no" property="refundNo"/>
+        <result column="request_coupon_nos" property="requestCouponNos"/>
+        <result column="status" property="status"/>
+        <result column="returned_count" property="returnedCount"/>
+        <result column="returned_coupon_nos" property="returnedCouponNos"/>
+        <result column="pending_review_count" property="pendingReviewCount"/>
+        <result column="pending_review_coupon_nos" property="pendingReviewCouponNos"/>
+        <result column="not_returned_count" property="notReturnedCount"/>
+        <result column="not_returned_coupon_nos" property="notReturnedCouponNos"/>
+        <result column="operated_at" property="operatedAt"/>
+    </resultMap>
+
+    <sql id="currentMemberNoByUserId">
+        SELECT p_current.member_no
+          FROM crm_member_profile p_current
+         WHERE p_current.deleted = FALSE
+           AND p_current.status = 'ENABLED'
+           AND p_current.external_user_id = #{userId}
+         ORDER BY p_current.updated_at DESC, p_current.id DESC
+         LIMIT 1
+    </sql>
+
+    <sql id="currentMemberCouponOwnerFilter">
+        AND c.member_no = (
+            <include refid="currentMemberNoByUserId"/>
+        )
+    </sql>
 
     <select id="selectAvailableCoupons" resultMap="PromotionCouponRecordMap">
         SELECT
@@ -26,26 +131,607 @@
             ct.template_name AS coupon_name,
             mc.user_id,
             mc.scene_type,
+            ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
             ct.mutual_group_code,
+            ct.target_scope,
+            COALESCE(ct.target_ids::text, '[]') AS target_ids_json,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
-            LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at) AS valid_end_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
             mc.coupon_status
         FROM promotion_member_coupon mc
         INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+        LEFT JOIN crm_member_coupon_instance c
+               ON c.coupon_instance_no = mc.coupon_no
+              AND c.deleted = FALSE
         WHERE mc.user_id = #{userId}
-          AND mc.scene_type = #{sceneType}
+          <include refid="currentMemberCouponOwnerFilter"/>
+          AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+          AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
           AND mc.coupon_status = 'AVAILABLE'
           AND ct.status = 'ENABLED'
           AND ct.deleted = FALSE
           AND ct.threshold_amount_cent &lt;= #{orderAmountCent}
-          AND #{bizTime} BETWEEN ct.valid_start_at AND ct.valid_end_at
-          AND (mc.expired_at IS NULL OR mc.expired_at >= #{bizTime})
+          AND (
+                (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
+                OR
+                (COALESCE(ct.validity_type, 'FIXED') &lt;&gt; 'AFTER_CLAIM'
+                    AND #{bizTime} BETWEEN COALESCE(c.valid_start_at, ct.valid_start_at) AND ct.valid_end_at
+                    AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
+          )
           AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)
+        <if test="targetIds != null and targetIds.size() > 0">
+          AND (
+                COALESCE(ct.target_scope, 'ORDER') NOT IN ('ITEM', 'SKU')
+                OR ct.target_ids IS NULL
+                OR ct.target_ids = '[]'::jsonb
+                OR EXISTS (
+                    SELECT 1
+                      FROM jsonb_array_elements_text(ct.target_ids) AS target(target_id)
+                     WHERE target.target_id IN
+                    <foreach collection="targetIds" item="targetId" open="(" separator="," close=")">
+                        #{targetId}
+                    </foreach>
+                )
+          )
+        </if>
         ORDER BY ct.discount_amount_cent DESC, valid_end_at ASC, mc.id ASC
     </select>
+
+    <select id="selectMissingCrmCouponsForUser" resultMap="PromotionCouponAssetRecordMap">
+        SELECT
+            c.coupon_instance_no AS coupon_no,
+            c.template_no,
+            ct.template_name AS coupon_name,
+            p.external_user_id AS user_id,
+            COALESCE(NULLIF(c.scene_type, ''), 'ALL') AS scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(c.valid_start_at, c.issued_at, ct.valid_start_at)
+                ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
+            END AS valid_start_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
+            c.coupon_status,
+            c.issued_at,
+            c.locked_at,
+            c.used_at,
+            COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+            NULLIF(c.lock_order_no, '') AS lock_order_no,
+            NULLIF(c.used_order_no, '') AS used_order_no,
+            COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel, 'manual') AS source,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'sourceName', ''),
+                NULLIF(c.extra_payload ->> 'packageName', ''),
+                NULLIF(c.extra_payload ->> 'couponTemplateName', ''),
+                c.issue_channel,
+                'CRM发券'
+            ) AS source_name,
+            NULLIF(c.extra_payload ->> 'packageNo', '') AS package_no,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'packageId', ''),
+                NULLIF(c.extra_payload ->> 'packageCode', '')
+            ) AS package_id,
+            COALESCE(
+                NULLIF(c.extra_payload ->> 'packageName', ''),
+                NULLIF(c.extra_payload ->> 'sourceName', '')
+            ) AS package_name,
+            CASE
+                WHEN c.coupon_status = 'RETURNED' THEN 'returned'
+                WHEN c.coupon_status = 'VOIDED' THEN 'voided'
+                ELSE 'none'
+            END AS refund_return_status
+        FROM crm_member_coupon_instance c
+        INNER JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        INNER JOIN promotion_coupon_template ct
+            ON ct.template_no = c.template_no
+           AND ct.deleted = FALSE
+        LEFT JOIN promotion_member_coupon mc
+            ON mc.coupon_no = c.coupon_instance_no
+        WHERE mc.coupon_no IS NULL
+          AND c.deleted = FALSE
+          AND p.external_user_id = #{userId}
+          <include refid="currentMemberCouponOwnerFilter"/>
+        <if test="sceneType != null and sceneType != ''">
+          AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+          AND (c.scene_type = #{sceneType} OR c.scene_type = 'ALL')
+        </if>
+        ORDER BY c.issued_at DESC NULLS LAST, c.id DESC
+    </select>
+
+    <select id="selectMemberNoByExternalUserId" resultType="string">
+        SELECT p.member_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND p.status = 'ENABLED'
+           AND p.external_user_id = #{userId}
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="selectMemberCoupons" resultMap="PromotionCouponAssetRecordMap">
+        SELECT *
+        FROM (
+            SELECT
+                mc.coupon_no,
+                mc.template_no,
+                ct.template_name AS coupon_name,
+                mc.user_id,
+                mc.scene_type,
+                ct.coupon_type,
+                ct.threshold_amount_cent,
+                ct.discount_amount_cent,
+                ct.discount_percent,
+                ct.max_discount_cent,
+                ct.refund_return_policy,
+                ct.mutual_group_code,
+                ct.stack_mode = 'STACKABLE' AS stackable,
+                ct.holiday_available,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
+                    ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
+                END AS valid_start_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                END AS valid_end_at,
+                CASE
+                    WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
+                         AND (
+                             CASE
+                                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                                 THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                             END
+                         ) &lt; #{bizTime}
+                    THEN 'EXPIRED'
+                    ELSE mc.coupon_status
+                END AS coupon_status,
+                mc.issued_at,
+                mc.locked_at,
+                mc.used_at,
+                mc.expired_at,
+                mc.lock_order_no,
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageId', ''),
+                    NULLIF(c.extra_payload ->> 'packageCode', '')
+                ) AS package_id,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageName', ''),
+                    NULLIF(c.extra_payload ->> 'sourceName', ''),
+                    mc.source_name
+                ) AS package_name,
+                mc.refund_return_status
+            FROM promotion_member_coupon mc
+            INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = mc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE mc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            <if test="sceneType != null and sceneType != ''">
+              AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+              AND (mc.scene_type = #{sceneType} OR mc.scene_type = 'ALL')
+            </if>
+        ) asset
+        WHERE 1 = 1
+        <if test="status != null and status != ''">
+          AND asset.coupon_status = #{status}
+        </if>
+        ORDER BY asset.issued_at DESC, asset.valid_end_at ASC, asset.coupon_no ASC
+    </select>
+
+    <select id="selectMemberCoupon" resultMap="PromotionCouponAssetRecordMap">
+        SELECT *
+        FROM (
+            SELECT
+                mc.coupon_no,
+                mc.template_no,
+                ct.template_name AS coupon_name,
+                mc.user_id,
+                mc.scene_type,
+                ct.coupon_type,
+                ct.threshold_amount_cent,
+                ct.discount_amount_cent,
+                ct.discount_percent,
+                ct.max_discount_cent,
+                ct.refund_return_policy,
+                ct.mutual_group_code,
+                ct.stack_mode = 'STACKABLE' AS stackable,
+                ct.holiday_available,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
+                    ELSE COALESCE(c.valid_start_at, ct.valid_start_at)
+                END AS valid_start_at,
+                CASE
+                    WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                    THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                    ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                END AS valid_end_at,
+                CASE
+                    WHEN mc.coupon_status IN ('AVAILABLE', 'LOCKED')
+                         AND (
+                             CASE
+                                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                                 THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
+                                 ELSE LEAST(COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                             END
+                         ) &lt; #{bizTime}
+                    THEN 'EXPIRED'
+                    ELSE mc.coupon_status
+                END AS coupon_status,
+                mc.issued_at,
+                mc.locked_at,
+                mc.used_at,
+                mc.expired_at,
+                mc.lock_order_no,
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageId', ''),
+                    NULLIF(c.extra_payload ->> 'packageCode', '')
+                ) AS package_id,
+                COALESCE(
+                    NULLIF(c.extra_payload ->> 'packageName', ''),
+                    NULLIF(c.extra_payload ->> 'sourceName', ''),
+                    mc.source_name
+                ) AS package_name,
+                mc.refund_return_status
+            FROM promotion_member_coupon mc
+            INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = mc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE mc.user_id = #{userId}
+              AND mc.coupon_no = #{couponNo}
+              <include refid="currentMemberCouponOwnerFilter"/>
+        ) asset
+    </select>
+
+    <select id="selectClaimableTemplates" resultMap="PromotionCouponTemplateRecordMap">
+        SELECT
+            ct.template_no,
+            ct.template_name,
+            ct.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
+            ct.target_scope,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.issue_start_at,
+            ct.issue_end_at,
+            CASE WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' THEN NULL ELSE ct.valid_start_at END AS valid_start_at,
+            CASE WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' THEN NULL ELSE ct.valid_end_at END AS valid_end_at,
+            ct.total_stock,
+            ct.issued_stock,
+            ct.per_user_limit,
+            COALESCE(uc.claimed_count, 0) AS claimed_count
+        FROM promotion_coupon_template ct
+        LEFT JOIN (
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
+        ) uc ON uc.template_no = ct.template_no
+        WHERE ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
+          AND #{bizTime} BETWEEN ct.issue_start_at AND ct.issue_end_at
+        <if test="sceneType != null and sceneType != ''">
+          AND (ct.scene_type = #{sceneType} OR ct.scene_type = 'ALL')
+        </if>
+        ORDER BY ct.scene_type ASC, ct.discount_amount_cent DESC, ct.valid_end_at ASC, ct.id ASC
+    </select>
+
+    <select id="selectClaimableTemplateForUpdate" resultMap="PromotionCouponTemplateRecordMap">
+        SELECT
+            ct.template_no,
+            ct.template_name,
+            ct.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
+            ct.target_scope,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.issue_start_at,
+            ct.issue_end_at,
+            ct.valid_start_at,
+            ct.valid_end_at,
+            ct.total_stock,
+            ct.issued_stock,
+            ct.per_user_limit,
+            COALESCE(uc.claimed_count, 0) AS claimed_count
+        FROM promotion_coupon_template ct
+        LEFT JOIN (
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
+        ) uc ON uc.template_no = ct.template_no
+        WHERE ct.template_no = #{templateNo}
+          AND ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
+          AND #{bizTime} BETWEEN ct.issue_start_at AND ct.issue_end_at
+        FOR UPDATE OF ct
+    </select>
+
+    <select id="selectExchangeTemplateForUpdate" resultMap="PromotionCouponTemplateRecordMap">
+        SELECT
+            ct.template_no,
+            ct.template_name,
+            ct.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
+            ct.target_scope,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.issue_start_at,
+            ct.issue_end_at,
+            ct.valid_start_at,
+            ct.valid_end_at,
+            ct.total_stock,
+            ct.issued_stock,
+            ct.per_user_limit,
+            COALESCE(uc.claimed_count, 0) AS claimed_count
+        FROM promotion_coupon_exchange_code ec
+        INNER JOIN promotion_coupon_template ct ON ct.template_no = ec.template_no
+        LEFT JOIN (
+            SELECT pmc.template_no, COUNT(*) AS claimed_count
+            FROM promotion_member_coupon pmc
+            LEFT JOIN crm_member_coupon_instance c
+                   ON c.coupon_instance_no = pmc.coupon_no
+                  AND c.deleted = FALSE
+            WHERE pmc.user_id = #{userId}
+              <include refid="currentMemberCouponOwnerFilter"/>
+            GROUP BY pmc.template_no
+        ) uc ON uc.template_no = ct.template_no
+        WHERE ec.exchange_code = #{exchangeCode}
+          AND ec.code_status = 'AVAILABLE'
+          AND (ec.expired_at IS NULL OR ec.expired_at &gt;= #{bizTime})
+          AND ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
+          AND (COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' OR ct.valid_end_at &gt;= #{bizTime})
+        FOR UPDATE OF ec, ct
+    </select>
+
+    <update id="increaseIssuedStock">
+        UPDATE promotion_coupon_template
+        SET issued_stock = issued_stock + 1,
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE template_no = #{templateNo}
+          AND status = 'ENABLED'
+          AND deleted = FALSE
+          AND (total_stock IS NULL OR issued_stock &lt; total_stock)
+    </update>
+
+    <insert id="insertMemberCoupon">
+        INSERT INTO promotion_member_coupon (
+            coupon_no, template_no, user_id, scene_type, coupon_status, issued_at, expired_at,
+            source, source_name, refund_return_status
+        ) VALUES (
+            #{couponNo}, #{templateNo}, #{userId}, #{sceneType}, 'AVAILABLE', #{issuedAt}, #{expiredAt},
+            #{source}, #{sourceName}, 'none'
+        )
+    </insert>
+
+    <insert id="insertCrmCouponInstance">
+        INSERT INTO crm_member_coupon_instance (
+            coupon_instance_no,
+            idempotency_key,
+            source_task_no,
+            source_recipient_no,
+            member_no,
+            template_no,
+            coupon_code,
+            scene_type,
+            issue_channel,
+            coupon_status,
+            valid_start_at,
+            valid_end_at,
+            issued_at,
+            expired_at,
+            extra_payload,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{idempotencyKey},
+            '',
+            '',
+            #{memberNo},
+            #{templateNo},
+            #{couponNo},
+            COALESCE(NULLIF(#{sceneType,jdbcType=VARCHAR}, ''), 'ALL'),
+            'API',
+            'AVAILABLE',
+            #{validStartAt},
+            #{expiredAt},
+            #{issuedAt},
+            #{expiredAt},
+            jsonb_strip_nulls(
+                jsonb_build_object(
+                    'source', #{source,jdbcType=VARCHAR}::text,
+                    'sourceName', #{sourceName,jdbcType=VARCHAR}::text,
+                    'sourceId', #{activityId,jdbcType=VARCHAR}::text,
+                    'couponTemplateId', #{templateNo,jdbcType=VARCHAR}::text,
+                    'couponTemplateName', #{templateName,jdbcType=VARCHAR}::text,
+                    'sceneType', COALESCE(NULLIF(#{sceneType,jdbcType=VARCHAR}, ''), 'ALL')::text,
+                    'activityId', #{activityId,jdbcType=VARCHAR}::text,
+                    'activityName', #{activityName,jdbcType=VARCHAR}::text,
+                    'claimActivityId', #{activityId,jdbcType=VARCHAR}::text,
+                    'claimActivityName', #{activityName,jdbcType=VARCHAR}::text,
+                    'giftId', #{giftId,jdbcType=VARCHAR}::text,
+                    'giftObjectId', #{giftObjectId,jdbcType=VARCHAR}::text,
+                    'batchId', #{batchId,jdbcType=VARCHAR}::text,
+                    'issueBatchId', #{batchId,jdbcType=VARCHAR}::text,
+                    'operationRecords', jsonb_build_array(
+                        jsonb_strip_nulls(
+                            jsonb_build_object(
+                                'operationType', #{source,jdbcType=VARCHAR}::text,
+                                'operationName', #{operationName,jdbcType=VARCHAR}::text,
+                                'operatedAt', #{issuedAt}
+                            )
+                        )
+                    )
+                )
+            ),
+            #{issuedAt},
+            #{issuedAt},
+            FALSE,
+            0
+        )
+        ON CONFLICT (coupon_instance_no) DO NOTHING
+    </insert>
+
+    <update id="increaseClaimActivityClaimedCount">
+        UPDATE admin_marketing_claim_activity
+           SET payload = jsonb_set(
+                   payload,
+                   '{claimedCount}',
+                   to_jsonb(COALESCE((payload ->> 'claimedCount')::bigint, 0) + #{claimCount}),
+                   true
+               ),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE record_id = #{activityId}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="upsertMemberCouponFromCrm">
+        INSERT INTO promotion_member_coupon (
+            coupon_no,
+            template_no,
+            user_id,
+            scene_type,
+            coupon_status,
+            lock_order_no,
+            used_order_no,
+            issued_at,
+            locked_at,
+            used_at,
+            expired_at,
+            source,
+            source_name,
+            package_no,
+            refund_return_status,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{templateNo},
+            #{userId},
+            #{sceneType},
+            #{couponStatus},
+            #{lockOrderNo},
+            #{usedOrderNo},
+            COALESCE(#{issuedAt}, CURRENT_TIMESTAMP),
+            #{lockedAt},
+            #{usedAt},
+            #{expiredAt},
+            #{source},
+            #{sourceName},
+            #{packageNo},
+            COALESCE(#{refundReturnStatus}, 'none'),
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP,
+            0
+        )
+        ON CONFLICT (coupon_no) DO UPDATE SET
+            template_no = EXCLUDED.template_no,
+            user_id = EXCLUDED.user_id,
+            scene_type = EXCLUDED.scene_type,
+            coupon_status = CASE
+                WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED')
+                    THEN promotion_member_coupon.coupon_status
+                ELSE EXCLUDED.coupon_status
+            END,
+            lock_order_no = COALESCE(EXCLUDED.lock_order_no, promotion_member_coupon.lock_order_no),
+            used_order_no = COALESCE(EXCLUDED.used_order_no, promotion_member_coupon.used_order_no),
+            issued_at = COALESCE(EXCLUDED.issued_at, promotion_member_coupon.issued_at),
+            locked_at = COALESCE(EXCLUDED.locked_at, promotion_member_coupon.locked_at),
+            used_at = COALESCE(EXCLUDED.used_at, promotion_member_coupon.used_at),
+            expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+            source = COALESCE(EXCLUDED.source, promotion_member_coupon.source),
+            source_name = COALESCE(EXCLUDED.source_name, promotion_member_coupon.source_name),
+            package_no = COALESCE(EXCLUDED.package_no, promotion_member_coupon.package_no),
+            refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+            updated_at = CURRENT_TIMESTAMP,
+            version = promotion_member_coupon.version + 1
+    </insert>
+
+    <update id="markExchangeCodeUsed">
+        UPDATE promotion_coupon_exchange_code
+        SET code_status = 'USED',
+            user_id = #{userId},
+            coupon_no = #{couponNo},
+            issued_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE exchange_code = #{exchangeCode}
+          AND code_status = 'AVAILABLE'
+    </update>
 
     <update id="lockCoupon">
         UPDATE promotion_member_coupon
@@ -53,6 +739,7 @@
             lock_snapshot_no = #{promotionSnapshotNo},
             lock_order_no = #{orderNo},
             locked_at = CURRENT_TIMESTAMP,
+            refund_return_status = 'none',
             updated_at = CURRENT_TIMESTAMP,
             version = version + 1
         WHERE coupon_no = #{couponNo}
@@ -70,6 +757,16 @@
           AND coupon_status = 'LOCKED'
     </update>
 
+    <update id="increaseTemplateUsedStockByCouponNo">
+        UPDATE promotion_coupon_template ct
+        SET used_stock = ct.used_stock + 1,
+            updated_at = CURRENT_TIMESTAMP,
+            version = ct.version + 1
+        FROM promotion_member_coupon mc
+        WHERE mc.coupon_no = #{couponNo}
+          AND mc.template_no = ct.template_no
+    </update>
+
     <update id="releaseCoupon">
         UPDATE promotion_member_coupon
         SET coupon_status = 'AVAILABLE',
@@ -80,5 +777,250 @@
             version = version + 1
         WHERE coupon_no = #{couponNo}
           AND coupon_status = 'LOCKED'
+    </update>
+
+    <select id="selectUsedCouponsForRefund" resultMap="PromotionCouponAssetRecordMap">
+        SELECT
+            mc.coupon_no,
+            mc.template_no,
+            ct.template_name AS coupon_name,
+            mc.user_id,
+            mc.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(mc.issued_at, ct.valid_start_at)
+                ELSE ct.valid_start_at
+            END AS valid_start_at,
+            CASE
+                WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+            END AS valid_end_at,
+            CASE
+                WHEN (
+                    CASE
+                        WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                        THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    END
+                ) &lt; #{bizTime}
+                THEN 'EXPIRED'
+                ELSE mc.coupon_status
+            END AS coupon_status,
+            mc.issued_at,
+            mc.locked_at,
+            mc.used_at,
+                mc.expired_at,
+                mc.lock_order_no,
+                mc.used_order_no,
+                mc.source,
+                mc.source_name,
+                mc.package_no,
+                mc.refund_return_status
+        FROM promotion_member_coupon mc
+        INNER JOIN promotion_coupon_template ct ON ct.template_no = mc.template_no
+        WHERE mc.user_id = #{userId}
+          AND mc.used_order_no = #{orderNo}
+          AND mc.coupon_status = 'USED'
+        ORDER BY mc.used_at ASC, mc.id ASC
+    </select>
+
+    <update id="refundReturnCoupons">
+        UPDATE promotion_member_coupon mc
+        SET coupon_status = CASE
+                WHEN (
+                    CASE
+                        WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
+                        THEN COALESCE(mc.expired_at, ct.valid_end_at)
+                        ELSE LEAST(COALESCE(mc.expired_at, ct.valid_end_at), ct.valid_end_at)
+                    END
+                ) &lt; CURRENT_TIMESTAMP
+                THEN 'EXPIRED'
+                ELSE 'AVAILABLE'
+            END,
+            lock_snapshot_no = NULL,
+            lock_order_no = NULL,
+            used_order_no = NULL,
+            locked_at = NULL,
+            used_at = NULL,
+            refund_return_status = 'returned',
+            updated_at = CURRENT_TIMESTAMP,
+            version = mc.version + 1
+        FROM promotion_coupon_template ct
+        WHERE mc.template_no = ct.template_no
+          AND mc.user_id = #{userId}
+          AND mc.used_order_no = #{orderNo}
+          AND mc.coupon_status = 'USED'
+        <if test="couponNos != null and couponNos.size() > 0">
+          AND mc.coupon_no IN
+          <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+          </foreach>
+        </if>
+    </update>
+
+    <update id="markRefundReturnStatus">
+        UPDATE promotion_member_coupon
+        SET refund_return_status = #{refundReturnStatus},
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE user_id = #{userId}
+          AND used_order_no = #{orderNo}
+          AND coupon_status = 'USED'
+        <if test="couponNos != null and couponNos.size() > 0">
+          AND coupon_no IN
+          <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+          </foreach>
+        </if>
+    </update>
+
+    <select id="selectCouponClaimOperation" resultMap="PromotionCouponClaimOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            template_no,
+            activity_id,
+            request_hash,
+            status,
+            coupon_no,
+            response_payload::text AS response_payload,
+            operated_at
+        FROM promotion_coupon_claim_operation
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <insert id="insertCouponClaimOperation">
+        INSERT INTO promotion_coupon_claim_operation (
+            user_id,
+            idempotency_key,
+            template_no,
+            activity_id,
+            request_hash,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            #{userId},
+            #{idempotencyKey},
+            #{templateNo},
+            #{activityId},
+            #{requestHash},
+            'processing',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+    </insert>
+
+    <update id="completeCouponClaimOperation">
+        UPDATE promotion_coupon_claim_operation
+           SET status = 'completed',
+               coupon_no = #{couponNo},
+               response_payload = CAST(#{responsePayload} AS jsonb),
+               operated_at = #{operatedAt},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE user_id = #{userId}
+           AND idempotency_key = #{idempotencyKey}
+    </update>
+
+    <select id="selectRefundReturnOperation" resultMap="PromotionRefundReturnOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            returned_count,
+            returned_coupon_nos,
+            pending_review_count,
+            pending_review_coupon_nos,
+            not_returned_count,
+            not_returned_coupon_nos,
+            operated_at
+        FROM promotion_refund_return_operation
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="selectRefundReturnOperationsByOrderNo" resultMap="PromotionRefundReturnOperationRecordMap">
+        SELECT
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            returned_count,
+            returned_coupon_nos,
+            pending_review_count,
+            pending_review_coupon_nos,
+            not_returned_count,
+            not_returned_coupon_nos,
+            operated_at
+        FROM promotion_refund_return_operation
+        WHERE user_id = #{userId}
+          AND order_no = #{orderNo}
+        ORDER BY operated_at ASC NULLS LAST, updated_at ASC, created_at ASC
+    </select>
+
+    <insert id="insertRefundReturnOperation">
+        INSERT INTO promotion_refund_return_operation (
+            user_id,
+            idempotency_key,
+            order_no,
+            refund_no,
+            request_coupon_nos,
+            status,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            #{userId},
+            #{idempotencyKey},
+            #{orderNo},
+            #{refundNo},
+            #{requestCouponNos},
+            'processing',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+    </insert>
+
+    <update id="completeRefundReturnOperation">
+        UPDATE promotion_refund_return_operation
+        SET status = 'completed',
+            returned_count = #{returnedCount},
+            returned_coupon_nos = #{returnedCouponNos},
+            pending_review_count = #{pendingReviewCount},
+            pending_review_coupon_nos = #{pendingReviewCouponNos},
+            not_returned_count = #{notReturnedCount},
+            not_returned_coupon_nos = #{notReturnedCouponNos},
+            operated_at = #{operatedAt},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId}
+          AND idempotency_key = #{idempotencyKey}
+    </update>
+
+    <update id="decreaseTemplateUsedStock">
+        UPDATE promotion_coupon_template
+        SET used_stock = GREATEST(0, used_stock - #{count}),
+            updated_at = CURRENT_TIMESTAMP,
+            version = version + 1
+        WHERE template_no = #{templateNo}
     </update>
 </mapper>

@@ -1,0 +1,150 @@
+%%{init: {"theme": "neutral", "sequence": {"mirrorActors": false, "wrap": true, "width": 170}} }%%
+sequenceDiagram
+    autonumber
+    actor U as 用户/运营
+    participant Mini as 小程序/后台
+    participant Order as 本地订单中心<br/>order-service
+    participant Pay as 支付中心<br/>pay-service
+    participant Third as 三方对接<br/>thirdparty-service
+    participant ZYB as 智游宝<br/>票务中心
+    participant SD as 深大<br/>订单中心
+    participant CRM as CRM券/会员券
+    participant Job as 定时任务<br/>xxl-job
+    participant Stock as 本地商城库存
+    participant Comp as 补偿任务/告警
+
+    rect rgb(240, 248, 255)
+    Note over U,SD: 一、所有涉及支付的商城、酒店、票务、券购买订单，最终都要进入深大订单中心；深大失败不直接触发用户退款
+    U->>Mini: 提交商城/酒店/券购买订单
+    Mini->>Order: 创建本地订单
+    Order->>Pay: 发起支付
+    Pay-->>Order: 支付成功
+    Order->>Third: 推送深大订单
+    Third->>SD: 创建订单
+    alt 深大创建成功
+        SD-->>Third: 成功
+        Third-->>Order: 标记深大已同步
+        Order-->>Mini: 订单继续履约
+    else 深大创建失败
+        SD-->>Third: 失败/超时
+        Third-->>Order: 记录深大同步失败
+        Order->>Comp: 投递深大订单补偿
+        Order-->>Mini: 不因深大失败退款，订单继续本地履约
+    end
+    end
+
+    rect rgb(245, 255, 245)
+    Note over U,SD: 二、票务单次票、年卡等景区票：先智游宝出票，成功后再推深大；智游宝失败则订单失败并退款
+    U->>Mini: 提交景区票/年卡订单
+    Mini->>Order: 创建本地票务订单
+    Order->>Pay: 发起支付
+    Pay-->>Order: 支付成功
+    Order->>Third: 请求智游宝下单出票
+    Third->>ZYB: 创建智游宝订单/出票
+    alt 智游宝出票成功
+        ZYB-->>Third: 返回票码/出票成功
+        Third-->>Order: 保存本地票务履约/票码
+        Order->>Third: 推送深大订单
+        Third->>SD: 创建深大订单
+        alt 深大创建成功
+            SD-->>Third: 成功
+            Third-->>Order: 标记深大已同步
+            Order-->>Mini: 购票成功
+        else 深大创建失败
+            SD-->>Third: 失败/超时
+            Third-->>Order: 记录深大同步失败
+            Order->>Comp: 投递深大订单补偿
+            Order-->>Mini: 购票成功，后端补偿深大
+        end
+    else 智游宝出票失败
+        ZYB-->>Third: 出票失败
+        Third-->>Order: 标记票务出票失败
+        Order->>Pay: 发起原路退款
+        Pay-->>Order: 退款结果
+        opt 如果失败前已经推送过深大订单
+            Order->>Third: 请求深大退单/退款
+            Third->>SD: 深大退单/退款
+            SD-->>Third: 退单结果
+        end
+        Order-->>Mini: 返回购票失败/退款处理中
+    end
+    end
+
+    rect rgb(255, 248, 235)
+    Note over U,SD: 三、用户或后台退单退款：本地先按订单场景判断是否需要智游宝退票，再执行支付退款和深大退单
+    U->>Mini: 发起退单/退款
+    Mini->>Order: 退款申请
+    alt 票务订单且智游宝已出票
+        Order->>Third: 请求智游宝退票/作废
+        Third->>ZYB: 退票/作废
+        ZYB-->>Third: 退票结果
+        Third-->>Order: 回写票务退票状态
+    else 非票务订单或智游宝未出票
+        Order->>Order: 跳过智游宝退票
+    end
+    Order->>Pay: 发起支付退款
+    Pay-->>Order: 退款成功/处理中
+    Order->>Third: 请求深大退单/退款
+    Third->>SD: 退单/退款
+    alt 深大退单成功
+        SD-->>Third: 成功
+        Third-->>Order: 标记深大退单已同步
+    else 深大退单失败
+        SD-->>Third: 失败/超时
+        Third-->>Order: 记录失败
+        Order->>Comp: 投递深大退单补偿
+    end
+    end
+
+    rect rgb(255, 245, 250)
+    Note over Mini,SD: 四、商米 APK 只核销小程序 CRM 券；核销成功后按实际抵扣金额推深大券订单，不调用智游宝
+    Mini->>CRM: 商米 APK 扫 CRM 券码
+    CRM->>CRM: 校验券归属、有效期、状态、抵扣金额
+    alt CRM 券可核销
+        CRM->>CRM: 写本地券核销成功
+        CRM->>Third: 推送深大券订单，金额=实际抵扣金额
+        Third->>SD: 创建券核销订单
+        alt 深大券订单成功
+            SD-->>Third: 成功
+            Third-->>CRM: 标记已同步
+            CRM-->>Mini: 核销成功
+        else 深大券订单失败
+            SD-->>Third: 失败/超时
+            Third-->>CRM: 记录失败
+            CRM->>Comp: 投递深大券订单补偿
+            CRM-->>Mini: 券已核销，深大后端补偿
+        end
+    else CRM 券不可核销
+        CRM-->>Mini: 核销失败原因
+    end
+    end
+
+    rect rgb(248, 245, 255)
+    Note over Mini,ZYB: 五、景区门店核销门票或年卡：查询智游宝门票核销状态，按轮次/次数结果更新本地履约
+    Mini->>Order: 门店提交票码/年卡核销查询
+    Order->>Third: 查询票务核销状态
+    Third->>ZYB: 查询门票/年卡核销状态
+    ZYB-->>Third: 返回轮次、可用次数、已核销状态
+    Third-->>Order: 标准化核销状态
+    alt 可核销或已核销
+        Order->>Order: 更新本地票务履约状态
+        Order-->>Mini: 返回核销结果
+    else 不可核销/异常
+        Order-->>Mini: 返回不可核销原因
+    end
+    end
+
+    rect rgb(245, 250, 250)
+    Note over Job,Stock: 六、每天凌晨拉深大商城商品库存：只更新库存，按增量判断，不覆盖本地运营字段
+    Job->>Third: 定时触发深大商城库存同步
+    Third->>SD: 拉取商城商品基础信息和库存
+    SD-->>Third: 商品/规格/库存清单
+    Third->>Stock: 按外部 SKU 比对库存增量
+    alt 库存有变化
+        Stock->>Stock: 只更新库存相关字段
+        Stock-->>Third: 返回更新数量
+    else 库存无变化
+        Stock-->>Third: 跳过更新
+    end
+    Third->>Comp: 记录同步批次、失败明细和告警
+    end

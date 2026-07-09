@@ -17,10 +17,10 @@ import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.RefundRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -58,9 +58,6 @@ public class AlipayPaymentProvider implements PaymentProvider {
 
     @Override
     public ChannelPrepayResult prepay(PaymentRecord record) {
-        if (useMock()) {
-            return mockPrepay(record);
-        }
         assertConfigured();
 
         PayProperties.Alipay alipay = properties.getAlipay();
@@ -108,14 +105,21 @@ public class AlipayPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
+        throw new BizException("ALIPAY_REFUND_UNSUPPORTED", "支付宝退款暂未接入");
+    }
+
+    @Override
+    public ChannelRefundResult queryRefund(PaymentRecord record, String refundNo) {
+        throw new BizException("ALIPAY_REFUND_UNSUPPORTED", "支付宝退款暂未接入");
+    }
+
+    @Override
     public PaymentCallbackResult parseCallback(
             HttpServletRequest request,
             String rawBody,
             Map<String, String> formParams
     ) {
-        if (useMock()) {
-            return mockCallback(formParams);
-        }
         assertConfigured();
 
         PayProperties.Alipay alipay = properties.getAlipay();
@@ -148,17 +152,6 @@ public class AlipayPaymentProvider implements PaymentProvider {
 
     @Override
     public PaymentQueryResult queryStatus(PaymentRecord record) {
-        if (useMock()) {
-            return new PaymentQueryResult(
-                    PaymentChannel.ALIPAY,
-                    record.getPayNo(),
-                    "dev_alipay_" + record.getPayNo(),
-                    record.getAmountCent(),
-                    record.getStatus(),
-                    record.getPaidAt(),
-                    toJson(Map.of("mock", true, "payNo", record.getPayNo(), "status", record.getStatus().name()))
-            );
-        }
         assertConfigured();
 
         AlipayTradeQueryModel model = new AlipayTradeQueryModel();
@@ -189,36 +182,6 @@ public class AlipayPaymentProvider implements PaymentProvider {
         } catch (AlipayApiException exception) {
             throw new BizException("ALIPAY_QUERY_ERROR", "调用支付宝支付查询失败");
         }
-    }
-
-    private ChannelPrepayResult mockPrepay(PaymentRecord record) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        String tradeNo = "dev_alipay_" + record.getPayNo();
-        params.put("tradeNo", tradeNo);
-        params.put("outTradeNo", record.getPayNo());
-        params.put("orderStr", tradeNo);
-        return new ChannelPrepayResult(tradeNo, "", params, toJson(params));
-    }
-
-    private PaymentCallbackResult mockCallback(Map<String, String> formParams) {
-        String payNo = formParams.getOrDefault("out_trade_no", formParams.getOrDefault("payNo", ""));
-        String tradeNo = formParams.getOrDefault("trade_no", "dev_alipay_" + payNo);
-        long amountCent = StringUtils.hasText(formParams.get("total_amount"))
-                ? yuanToCent(formParams.get("total_amount"))
-                : Long.parseLong(formParams.getOrDefault("amount_cent", "0"));
-        return new PaymentCallbackResult(
-                PaymentChannel.ALIPAY,
-                payNo,
-                tradeNo,
-                amountCent,
-                true,
-                OffsetDateTime.now(),
-                toJson(formParams)
-        );
-    }
-
-    private boolean useMock() {
-        return properties.isMockEnabled();
     }
 
     private void assertConfigured() {
@@ -269,7 +232,7 @@ public class AlipayPaymentProvider implements PaymentProvider {
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JacksonException exception) {
+        } catch (Exception exception) {
             throw new BizException("ALIPAY_JSON_FAILED", "支付宝支付报文序列化失败");
         }
     }

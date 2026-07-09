@@ -1,0 +1,10 @@
+[Unit]
+Description=HelloKitty external availability probe
+
+[Service]
+Type=oneshot
+Environment=EXTERNAL_PROBE_CONFIG=/etc/hellokitty-alerting/external-probe.env
+ExecStart=/usr/bin/python3 /opt/hellokitty-park/alerting/external_probe.py
+User=root
+Group=root
+WorkingDirectory=/opt/hellokitty-park/alerting

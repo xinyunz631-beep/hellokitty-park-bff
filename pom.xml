@@ -20,7 +20,7 @@
 
     <modules>
         <module>hellokitty-park-common</module>
-        <module>hellokitty-park-thirdparty-api</module>
+        <module>hellokitty-park-thirdparty-service</module>
         <module>hellokitty-park-order-service</module>
         <module>hellokitty-park-promotion-service</module>
         <module>hellokitty-park-member-service</module>
@@ -73,6 +73,16 @@
                 <version>${drools.version}</version>
             </dependency>
             <dependency>
+                <groupId>org.drools</groupId>
+                <artifactId>drools-mvel</artifactId>
+                <version>${drools.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.drools</groupId>
+                <artifactId>drools-xml-support</artifactId>
+                <version>${drools.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>org.kie</groupId>
                 <artifactId>kie-api</artifactId>
                 <version>${drools.version}</version>
@@ -104,6 +114,20 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <profiles>
+        <profile>
+            <id>deploy-skip-test-compile</id>
+            <activation>
+                <property>
+                    <name>skipTests</name>
+                </property>
+            </activation>
+            <properties>
+                <maven.test.skip>true</maven.test.skip>
+            </properties>
+        </profile>
+    </profiles>
 
     <build>
         <pluginManagement>

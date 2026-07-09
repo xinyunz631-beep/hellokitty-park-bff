@@ -24,7 +24,9 @@ public class SecurityConfiguration {
     public SecurityFilterChain bffSecurityFilterChain(
             HttpSecurity http,
             MiniProgramSecurityProperties properties,
+            VerifierJwtAuthenticationFilter verifierJwtAuthenticationFilter,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalApiBlockFilter internalApiBlockFilter,
             ApiSignatureFilter apiSignatureFilter,
             SecurityResponseWriter responseWriter
     ) throws Exception {
@@ -32,6 +34,7 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
+                    VerifierSecurityPaths.PROTECTED_PATHS.forEach(path -> authorize.requestMatchers(path).authenticated());
                     authorize.anyRequest().authenticated();
                 })
                 .exceptionHandling(exception -> exception
@@ -39,8 +42,10 @@ public class SecurityConfiguration {
                                 responseWriter.write(response, HttpStatus.UNAUTHORIZED, "AUTH_TOKEN_MISSING", "缺少登录令牌"))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 responseWriter.write(response, HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "没有接口访问权限")))
+                .addFilterBefore(internalApiBlockFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(verifierJwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(apiSignatureFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(apiSignatureFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

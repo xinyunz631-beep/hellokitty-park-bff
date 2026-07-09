@@ -1,0 +1,1124 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.TicketRuntimeMapper">
+
+    <resultMap id="TicketProductRowMap" type="com.example.hellokitty.order.mapper.TicketRuntimeMapper$TicketProductRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="subtitle" javaType="java.lang.String"/>
+            <arg column="product_type" javaType="java.lang.String"/>
+            <arg column="category_section" javaType="java.lang.String"/>
+            <arg column="admission_mode" javaType="java.lang.String"/>
+            <arg column="capacity_mode" javaType="java.lang.String"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="real_name_required" javaType="_boolean"/>
+            <arg column="required_fields" javaType="java.lang.String"/>
+            <arg column="traveler_slot_mode" javaType="java.lang.String"/>
+            <arg column="verification_methods" javaType="java.lang.String"/>
+            <arg column="entry_methods" javaType="java.lang.String"/>
+            <arg column="usage_instruction_html" javaType="java.lang.String"/>
+            <arg column="card_rule" javaType="java.lang.String"/>
+            <arg column="cover_images" javaType="java.lang.String"/>
+            <arg column="tags" javaType="java.lang.String"/>
+            <arg column="badge_text" javaType="java.lang.String"/>
+            <arg column="min_price" javaType="_long"/>
+            <arg column="max_price" javaType="_long"/>
+            <arg column="stock_mode" javaType="java.lang.String"/>
+            <arg column="sale_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="sale_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="daily_sale_start_time" javaType="java.lang.String"/>
+            <arg column="daily_sale_end_time" javaType="java.lang.String"/>
+            <arg column="visit_start_at" javaType="java.time.LocalDate"/>
+            <arg column="visit_end_at" javaType="java.time.LocalDate"/>
+            <arg column="blackout_dates" javaType="java.lang.String"/>
+            <arg column="entry_time_text" javaType="java.lang.String"/>
+            <arg column="entry_address" javaType="java.lang.String"/>
+            <arg column="service_phone" javaType="java.lang.String"/>
+            <arg column="notice" javaType="java.lang.String"/>
+            <arg column="refund_rule" javaType="java.lang.String"/>
+            <arg column="offline_sale_enabled" javaType="_boolean"/>
+            <arg column="offline_issue_mode" javaType="java.lang.String"/>
+            <arg column="pos_terminal_scope" javaType="java.lang.String"/>
+            <arg column="gate_device_scope" javaType="java.lang.String"/>
+            <arg column="verification_channels" javaType="java.lang.String"/>
+            <arg column="id_card_verification_required" javaType="_boolean"/>
+            <arg column="member_code_verification_required" javaType="_boolean"/>
+            <arg column="manual_fallback_enabled" javaType="_boolean"/>
+            <arg column="addons" javaType="java.lang.String"/>
+            <arg column="audit_records" javaType="java.lang.String"/>
+            <arg column="sku_rules" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="channels" javaType="java.lang.String"/>
+            <arg column="effective_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInventoryRowMap" type="com.example.hellokitty.order.mapper.TicketRuntimeMapper$TicketInventoryRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="inventory_no" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="inventory_date" javaType="java.time.LocalDate"/>
+            <arg column="time_slot" javaType="java.lang.String"/>
+            <arg column="price" javaType="_long"/>
+            <arg column="total_stock" javaType="_int"/>
+            <arg column="sold_stock" javaType="_int"/>
+            <arg column="locked_stock" javaType="_int"/>
+            <arg column="safety_stock" javaType="_int"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="sale_status" javaType="java.lang.String"/>
+            <arg column="restriction_reason" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInstanceRowMap" type="com.example.hellokitty.order.mapper.TicketRuntimeMapper$TicketInstanceRow">
+        <constructor>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="order_item_id" javaType="java.lang.String"/>
+            <arg column="product_id" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="sku_name" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name_masked" javaType="java.lang.String"/>
+            <arg column="holder_name_masked" javaType="java.lang.String"/>
+            <arg column="holder_mobile_masked" javaType="java.lang.String"/>
+            <arg column="holder_id_card_masked" javaType="java.lang.String"/>
+            <arg column="visit_date" javaType="java.time.LocalDate"/>
+            <arg column="valid_start_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_use_times" javaType="_int"/>
+            <arg column="remaining_use_times" javaType="_int"/>
+            <arg column="used_times" javaType="_int"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="last_verified_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="voided_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_resend_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="resend_count" javaType="_int"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInstanceOperationLogRowMap" type="com.example.hellokitty.order.mapper.TicketRuntimeMapper$TicketInstanceOperationLogRow">
+        <constructor>
+            <arg column="log_id" javaType="java.lang.String"/>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="operation_type" javaType="java.lang.String"/>
+            <arg column="operation_status" javaType="java.lang.String"/>
+            <arg column="operator_type" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="before_status" javaType="java.lang.String"/>
+            <arg column="after_status" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketVerificationRowMap" type="com.example.hellokitty.order.mapper.TicketRuntimeMapper$TicketVerificationRow">
+        <constructor>
+            <arg column="log_id" javaType="java.lang.String"/>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="operation_status" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="verify_point" javaType="java.lang.String"/>
+            <arg column="before_status" javaType="java.lang.String"/>
+            <arg column="after_status" javaType="java.lang.String"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="TicketProductColumns">
+        p.id::text AS id,
+        p.product_code,
+        p.title,
+        p.subtitle,
+        p.product_type,
+        p.category_section,
+        p.admission_mode,
+        p.capacity_mode,
+        COALESCE(p.fulfillment_type, CASE
+            WHEN p.product_type = 'annualPass' THEN 'ANNUAL_CARD_ASSET'
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'LOCAL_FAST_PASS_VOUCHER'
+            ELSE 'TICKET_VOUCHER'
+        END) AS fulfillment_type,
+        COALESCE(p.real_name_required, CASE
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN FALSE
+            ELSE TRUE
+        END) AS real_name_required,
+        COALESCE(p.required_fields, CASE
+            WHEN p.product_type = 'annualPass' THEN '["holderName","holderIdCard","holderPhone"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '[]'::jsonb
+            ELSE '["travelerName","travelerIdCard","travelerPhone"]'::jsonb
+        END)::text AS required_fields,
+        COALESCE(p.traveler_slot_mode, CASE
+            WHEN p.product_type = 'annualPass' THEN 'annualAdultHolder'
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'noRealName'
+            ELSE 'singleTraveler'
+        END) AS traveler_slot_mode,
+        COALESCE(p.verification_methods, CASE
+            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+        END)::text AS verification_methods,
+        COALESCE(p.entry_methods, CASE
+            WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
+            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+            ELSE '["ID_CARD","QR_CODE"]'::jsonb
+        END)::text AS entry_methods,
+        p.usage_instruction_html,
+        COALESCE(p.card_rule, '{}'::jsonb)::text AS card_rule,
+        p.cover_images::text AS cover_images,
+        p.tags::text AS tags,
+        p.badge_text,
+        p.min_price,
+        p.max_price,
+        p.stock_mode,
+        p.sale_start_at,
+        p.sale_end_at,
+        p.daily_sale_start_time,
+        p.daily_sale_end_time,
+        p.visit_start_at,
+        p.visit_end_at,
+        p.blackout_dates::text AS blackout_dates,
+        p.entry_time_text,
+        p.entry_address,
+        p.service_phone,
+        p.notice,
+        p.refund_rule,
+        p.offline_sale_enabled,
+        p.offline_issue_mode,
+        p.pos_terminal_scope::text AS pos_terminal_scope,
+        p.gate_device_scope::text AS gate_device_scope,
+        p.verification_channels::text AS verification_channels,
+        p.id_card_verification_required,
+        p.member_code_verification_required,
+        p.manual_fallback_enabled,
+        p.addons::text AS addons,
+        p.audit_records::text AS audit_records,
+        p.sku_rules::text AS sku_rules,
+        p.publish_status,
+        p.channels::text AS channels,
+        p.effective_at,
+        p.expired_at,
+        p.operator_name AS operator,
+        p.updated_at
+    </sql>
+
+    <sql id="TicketProductFilters">
+        WHERE p.deleted = FALSE
+        <if test="keyword != null">
+           AND (p.product_code ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.title ILIKE CONCAT('%', #{keyword}, '%')
+                OR p.subtitle ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="publishStatus != null">
+           AND p.publish_status = #{publishStatus}
+        </if>
+        <if test="publishStatus == null and publishStatuses != null and publishStatuses.size() > 0">
+           AND p.publish_status IN
+           <foreach collection="publishStatuses" item="status" open="(" separator="," close=")">
+               #{status}
+           </foreach>
+        </if>
+        <if test="productType != null">
+           AND p.product_type = #{productType}
+        </if>
+        <if test="categorySection != null">
+           AND p.category_section = #{categorySection}
+        </if>
+        <if test="channel != null">
+           AND jsonb_exists(p.channels, #{channel})
+        </if>
+        <if test="visitDate != null">
+           AND (p.visit_start_at IS NULL OR #{visitDate} &gt;= p.visit_start_at)
+           AND (p.visit_end_at IS NULL OR #{visitDate} &lt;= p.visit_end_at)
+           AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), #{visitDate}::text)
+           AND (
+               (
+                   (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                   AND #{visitDate} = CURRENT_DATE
+               )
+               OR (
+                   NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                   AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'night'))
+               )
+           )
+           AND EXISTS (
+               SELECT 1
+                 FROM admin_ticket_inventory_day i
+                WHERE i.deleted = FALSE
+                  AND i.product_code = p.product_code
+                  AND i.inventory_date = #{visitDate}
+                  AND i.publish_status = 'published'
+                  AND i.sale_status = 'onSale'
+                  AND COALESCE(i.total_stock, 0)
+                      - COALESCE(i.sold_stock, 0)
+                      - COALESCE(i.locked_stock, 0)
+                      - COALESCE(i.safety_stock, 0) &gt; 0
+           )
+        </if>
+    </sql>
+
+    <select id="countProducts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_ticket_product p
+        <include refid="TicketProductFilters"/>
+    </select>
+
+    <select id="findProductRows" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+        <include refid="TicketProductFilters"/>
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findProductsForInventory" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE p.deleted = FALSE
+        <if test="productCode != null">
+           AND p.product_code = #{productCode}
+        </if>
+         ORDER BY p.updated_at DESC, p.id DESC
+    </select>
+
+    <select id="findProductsForInventoryBatch" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE p.deleted = FALSE
+           AND p.product_code IN
+           <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
+               #{productCode}
+           </foreach>
+         ORDER BY p.updated_at DESC, p.id DESC
+    </select>
+
+    <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">
+        SELECT <include refid="TicketProductColumns"/>
+          FROM admin_ticket_product p
+         WHERE (p.product_code = #{identity} OR p.id::text = #{identity})
+           AND p.deleted = FALSE
+    </select>
+
+    <insert id="upsertProduct">
+        INSERT INTO admin_ticket_product (
+            product_code,
+            title,
+            subtitle,
+            product_type,
+            category_section,
+            admission_mode,
+            capacity_mode,
+            fulfillment_type,
+            real_name_required,
+            required_fields,
+            traveler_slot_mode,
+            verification_methods,
+            entry_methods,
+            usage_instruction_html,
+            card_rule,
+            cover_images,
+            tags,
+            badge_text,
+            min_price,
+            max_price,
+            stock_mode,
+            sale_start_at,
+            sale_end_at,
+            daily_sale_start_time,
+            daily_sale_end_time,
+            visit_start_at,
+            visit_end_at,
+            blackout_dates,
+            entry_time_text,
+            entry_address,
+            service_phone,
+            notice,
+            refund_rule,
+            offline_sale_enabled,
+            offline_issue_mode,
+            pos_terminal_scope,
+            gate_device_scope,
+            verification_channels,
+            id_card_verification_required,
+            member_code_verification_required,
+            manual_fallback_enabled,
+            addons,
+            audit_records,
+            sku_rules,
+            publish_status,
+            channels,
+            effective_at,
+            expired_at,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{productCode},
+            #{title},
+            #{subtitle},
+            #{productType},
+            #{categorySection},
+            #{admissionMode},
+            #{capacityMode},
+            #{fulfillmentType},
+            #{realNameRequired},
+            CAST(#{requiredFields} AS jsonb),
+            #{travelerSlotMode},
+            CAST(#{verificationMethods} AS jsonb),
+            CAST(#{entryMethods} AS jsonb),
+            #{usageInstructionHtml},
+            CAST(#{cardRule} AS jsonb),
+            CAST(#{coverImages} AS jsonb),
+            CAST(#{tags} AS jsonb),
+            #{badgeText},
+            #{minPrice},
+            #{maxPrice},
+            #{stockMode},
+            #{saleStartAt},
+            #{saleEndAt},
+            #{dailySaleStartTime},
+            #{dailySaleEndTime},
+            #{visitStartAt},
+            #{visitEndAt},
+            CAST(#{blackoutDates} AS jsonb),
+            #{entryTimeText},
+            #{entryAddress},
+            #{servicePhone},
+            #{notice},
+            #{refundRule},
+            #{offlineSaleEnabled},
+            #{offlineIssueMode},
+            CAST(#{posTerminalScope} AS jsonb),
+            CAST(#{gateDeviceScope} AS jsonb),
+            CAST(#{verificationChannels} AS jsonb),
+            #{idCardVerificationRequired},
+            #{memberCodeVerificationRequired},
+            #{manualFallbackEnabled},
+            CAST(#{addons} AS jsonb),
+            CAST(#{auditRecords} AS jsonb),
+            CAST(#{skuRules} AS jsonb),
+            #{publishStatus},
+            CAST(#{channels} AS jsonb),
+            #{effectiveAt},
+            #{expiredAt},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (product_code) DO UPDATE SET
+            title = EXCLUDED.title,
+            subtitle = EXCLUDED.subtitle,
+            product_type = EXCLUDED.product_type,
+            category_section = EXCLUDED.category_section,
+            admission_mode = EXCLUDED.admission_mode,
+            capacity_mode = EXCLUDED.capacity_mode,
+            fulfillment_type = EXCLUDED.fulfillment_type,
+            real_name_required = EXCLUDED.real_name_required,
+            required_fields = EXCLUDED.required_fields,
+            traveler_slot_mode = EXCLUDED.traveler_slot_mode,
+            verification_methods = EXCLUDED.verification_methods,
+            entry_methods = EXCLUDED.entry_methods,
+            usage_instruction_html = EXCLUDED.usage_instruction_html,
+            card_rule = EXCLUDED.card_rule,
+            cover_images = EXCLUDED.cover_images,
+            tags = EXCLUDED.tags,
+            badge_text = EXCLUDED.badge_text,
+            min_price = EXCLUDED.min_price,
+            max_price = EXCLUDED.max_price,
+            stock_mode = EXCLUDED.stock_mode,
+            sale_start_at = EXCLUDED.sale_start_at,
+            sale_end_at = EXCLUDED.sale_end_at,
+            daily_sale_start_time = EXCLUDED.daily_sale_start_time,
+            daily_sale_end_time = EXCLUDED.daily_sale_end_time,
+            visit_start_at = EXCLUDED.visit_start_at,
+            visit_end_at = EXCLUDED.visit_end_at,
+            blackout_dates = EXCLUDED.blackout_dates,
+            entry_time_text = EXCLUDED.entry_time_text,
+            entry_address = EXCLUDED.entry_address,
+            service_phone = EXCLUDED.service_phone,
+            notice = EXCLUDED.notice,
+            refund_rule = EXCLUDED.refund_rule,
+            offline_sale_enabled = EXCLUDED.offline_sale_enabled,
+            offline_issue_mode = EXCLUDED.offline_issue_mode,
+            pos_terminal_scope = EXCLUDED.pos_terminal_scope,
+            gate_device_scope = EXCLUDED.gate_device_scope,
+            verification_channels = EXCLUDED.verification_channels,
+            id_card_verification_required = EXCLUDED.id_card_verification_required,
+            member_code_verification_required = EXCLUDED.member_code_verification_required,
+            manual_fallback_enabled = EXCLUDED.manual_fallback_enabled,
+            addons = EXCLUDED.addons,
+            audit_records = EXCLUDED.audit_records,
+            sku_rules = EXCLUDED.sku_rules,
+            publish_status = EXCLUDED.publish_status,
+            channels = EXCLUDED.channels,
+            effective_at = EXCLUDED.effective_at,
+            expired_at = EXCLUDED.expired_at,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_ticket_product.version + 1
+    </insert>
+
+    <update id="updateProductStatus">
+        UPDATE admin_ticket_product
+           SET publish_status = #{publishStatus},
+               audit_records = CAST(#{auditRecords} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE product_code = #{productCode}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="TicketInventoryColumns">
+        i.id::text AS id,
+        i.inventory_no,
+        i.product_code,
+        i.sku_id,
+        i.inventory_date,
+        i.time_slot,
+        i.price,
+        i.total_stock,
+        i.sold_stock,
+        i.locked_stock,
+        i.safety_stock,
+        i.publish_status,
+        i.sale_status,
+        i.restriction_reason,
+        i.operator_name AS operator,
+        i.updated_at
+    </sql>
+
+    <select id="findInventoryRows" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.deleted = FALSE
+        <if test="productCode != null">
+           AND i.product_code = #{productCode}
+        </if>
+        <if test="skuId != null">
+           AND i.sku_id = #{skuId}
+        </if>
+        <if test="startDate != null">
+           AND i.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND i.inventory_date &lt;= #{endDate}
+        </if>
+        <if test="publishStatus != null">
+           AND i.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND i.sale_status = #{saleStatus}
+        </if>
+         ORDER BY i.inventory_date ASC, i.product_code ASC, i.sku_id ASC, i.time_slot ASC NULLS FIRST
+    </select>
+
+    <select id="findInventoryRowsByProductCodes" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.deleted = FALSE
+           AND i.product_code IN
+           <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
+               #{productCode}
+           </foreach>
+        <if test="skuId != null">
+           AND i.sku_id = #{skuId}
+        </if>
+        <if test="startDate != null">
+           AND i.inventory_date &gt;= #{startDate}
+        </if>
+        <if test="endDate != null">
+           AND i.inventory_date &lt;= #{endDate}
+        </if>
+        <if test="publishStatus != null">
+           AND i.publish_status = #{publishStatus}
+        </if>
+        <if test="saleStatus != null">
+           AND i.sale_status = #{saleStatus}
+        </if>
+         ORDER BY i.inventory_date ASC, i.product_code ASC, i.sku_id ASC, i.time_slot ASC NULLS FIRST
+    </select>
+
+    <select id="findInventoryRowByNo" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+         WHERE i.inventory_no = #{inventoryNo}
+           AND i.deleted = FALSE
+    </select>
+
+    <insert id="upsertInventoryDay">
+        INSERT INTO admin_ticket_inventory_day (
+            inventory_no,
+            product_code,
+            sku_id,
+            inventory_date,
+            time_slot,
+            price,
+            total_stock,
+            sold_stock,
+            locked_stock,
+            safety_stock,
+            publish_status,
+            sale_status,
+            restriction_reason,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{inventoryNo},
+            #{productCode},
+            #{skuId},
+            #{inventoryDate},
+            #{timeSlot},
+            #{price},
+            #{totalStock},
+            #{soldStock},
+            #{lockedStock},
+            #{safetyStock},
+            #{publishStatus},
+            #{saleStatus},
+            #{restrictionReason},
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (inventory_no) DO UPDATE SET
+            price = EXCLUDED.price,
+            total_stock = EXCLUDED.total_stock,
+            sold_stock = EXCLUDED.sold_stock,
+            locked_stock = EXCLUDED.locked_stock,
+            safety_stock = EXCLUDED.safety_stock,
+            publish_status = EXCLUDED.publish_status,
+            sale_status = EXCLUDED.sale_status,
+            restriction_reason = EXCLUDED.restriction_reason,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_ticket_inventory_day.version + 1
+    </insert>
+
+    <update id="updateExistingInventoryDay">
+        UPDATE admin_ticket_inventory_day
+           SET price = #{price},
+               total_stock = #{totalStock},
+               safety_stock = #{safetyStock},
+               publish_status = #{publishStatus},
+               sale_status = #{saleStatus},
+               restriction_reason = #{restrictionReason},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE inventory_no = #{inventoryNo}
+           AND deleted = FALSE
+    </update>
+
+    <sql id="TicketInstanceColumns">
+        t.ticket_no,
+        t.order_no,
+        t.order_item_id,
+        t.product_id,
+        t.product_code,
+        t.product_name,
+        t.sku_id,
+        t.sku_name,
+        t.member_no,
+        t.member_name_masked,
+        t.holder_name_masked,
+        t.holder_mobile_masked,
+        t.holder_id_card_masked,
+        t.visit_date,
+        t.valid_start_at,
+        t.valid_end_at,
+        t.status,
+        t.total_use_times,
+        t.remaining_use_times,
+        t.used_times,
+        t.refund_status,
+        t.channel,
+        t.verify_point,
+        t.last_verified_at,
+        t.issued_at,
+        t.voided_at,
+        t.refunded_at,
+        t.expired_at,
+        t.last_resend_at,
+        t.resend_count,
+        t.created_at,
+        t.updated_at
+    </sql>
+
+    <sql id="TicketInstanceFilters">
+        WHERE t.deleted = FALSE
+        <if test="ticketNo != null">
+           AND t.ticket_no ILIKE CONCAT('%', #{ticketNo}, '%')
+        </if>
+        <if test="orderNo != null">
+           AND t.order_no ILIKE CONCAT('%', #{orderNo}, '%')
+        </if>
+        <if test="productId != null">
+           AND (t.product_id = #{productId} OR t.product_code = #{productId})
+        </if>
+        <if test="status != null">
+           AND t.status = #{status}
+        </if>
+    </sql>
+
+    <select id="countTicketInstances" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_ticket_instance t
+        <include refid="TicketInstanceFilters"/>
+    </select>
+
+    <select id="findTicketInstances" resultMap="TicketInstanceRowMap">
+        SELECT <include refid="TicketInstanceColumns"/>
+          FROM admin_ticket_instance t
+        <include refid="TicketInstanceFilters"/>
+         ORDER BY t.updated_at DESC, t.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findTicketInstanceByNo" resultMap="TicketInstanceRowMap">
+        SELECT <include refid="TicketInstanceColumns"/>
+          FROM admin_ticket_instance t
+         WHERE t.ticket_no = #{ticketNo}
+           AND t.deleted = FALSE
+    </select>
+
+    <update id="updateTicketInstanceVoided">
+        UPDATE admin_ticket_instance
+           SET status = 'voided',
+               remaining_use_times = 0,
+               voided_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateTicketInstanceResent">
+        UPDATE admin_ticket_instance
+           SET last_resend_at = #{now},
+               resend_count = resend_count + 1,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateTicketInstanceVerified">
+        UPDATE admin_ticket_instance
+           SET status = #{afterStatus},
+               used_times = LEAST(total_use_times, used_times + 1),
+               remaining_use_times = GREATEST(remaining_use_times - 1, 0),
+               verify_point = #{verifyPoint},
+               last_verified_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+           AND status IN ('unused', 'partiallyUsed')
+           AND remaining_use_times &gt; 0
+    </update>
+
+    <insert id="insertTicketInstanceOperationLog">
+        INSERT INTO admin_ticket_instance_operation_log (
+            log_id,
+            ticket_no,
+            order_no,
+            operation_type,
+            operation_status,
+            operator_type,
+            operator_name,
+            verify_point,
+            before_status,
+            after_status,
+            reason,
+            remark,
+            request_snapshot,
+            response_snapshot,
+            operated_at,
+            created_at
+        ) VALUES (
+            #{logId},
+            #{ticketNo},
+            #{orderNo},
+            #{operationType},
+            'success',
+            #{operatorType},
+            #{operatorName},
+            #{verifyPoint},
+            #{beforeStatus},
+            #{afterStatus},
+            #{reason},
+            #{remark},
+            CAST(#{requestSnapshot} AS jsonb),
+            CAST(#{responseSnapshot} AS jsonb),
+            #{operatedAt},
+            #{operatedAt}
+        )
+    </insert>
+
+    <select id="findTicketInstanceOperationLogs" resultMap="TicketInstanceOperationLogRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               l.operation_type,
+               l.operation_status,
+               l.operator_type,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+         WHERE l.ticket_no = #{ticketNo}
+         ORDER BY l.operated_at DESC, l.id DESC
+    </select>
+
+    <sql id="TicketVerificationFilters">
+        WHERE l.operation_type = 'verify'
+        <if test="status != null">
+           AND l.operation_status = #{status}
+        </if>
+        <if test="verifyPoint != null">
+           AND l.verify_point = #{verifyPoint}
+        </if>
+        <if test="keyword != null">
+           AND (l.log_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.ticket_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR l.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(t.product_name, '') ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="countTicketVerificationRows" resultType="long">
+        SELECT COUNT(1)
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+        <include refid="TicketVerificationFilters"/>
+    </select>
+
+    <select id="findTicketVerificationRows" resultMap="TicketVerificationRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               t.product_name,
+               l.operation_status,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+        <include refid="TicketVerificationFilters"/>
+         ORDER BY l.operated_at DESC, l.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findLatestTicketVerificationRow" resultMap="TicketVerificationRowMap">
+        SELECT l.log_id,
+               l.ticket_no,
+               l.order_no,
+               t.product_name,
+               l.operation_status,
+               l.operator_name,
+               l.verify_point,
+               l.before_status,
+               l.after_status,
+               l.reason,
+               l.remark,
+               l.operated_at
+          FROM admin_ticket_instance_operation_log l
+     LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+         WHERE l.operation_type = 'verify'
+           AND l.ticket_no = #{ticketNo}
+           AND (#{verifyPoint} IS NULL OR #{verifyPoint} = '' OR l.verify_point = #{verifyPoint})
+         ORDER BY l.operated_at DESC, l.id DESC
+         LIMIT 1
+    </select>
+
+    <sql id="AnnualCardColumns">
+        a.card_id AS "cardId",
+        a.card_no AS "cardNo",
+        a.member_no AS "memberNo",
+        a.user_id AS "userId",
+        a.external_user_id AS "externalUserId",
+        a.product_code AS "productCode",
+        a.product_name AS "productName",
+        a.sku_id AS "skuId",
+        a.sku_name AS "skuName",
+        a.status AS "status",
+        CASE a.status
+            WHEN 'PENDING_ACTIVATION' THEN '待激活'
+            WHEN 'ACTIVE' THEN '已激活'
+            WHEN 'EXPIRED' THEN '已过期'
+            WHEN 'VOID' THEN '已作废'
+            WHEN 'REFUNDED' THEN '已退款'
+            ELSE a.status
+        END AS "statusText",
+        a.holder_name AS "holderName",
+        a.holder_mobile AS "holderMobile",
+        CASE
+            WHEN a.holder_mobile IS NULL OR length(a.holder_mobile) &lt; 7 THEN a.holder_mobile
+            ELSE concat(left(a.holder_mobile, 3), '****', right(a.holder_mobile, 4))
+        END AS "holderMobileMasked",
+        a.holder_id_card_masked AS "holderIdCardMasked",
+        a.order_no AS "orderNo",
+        a.order_item_no AS "orderItemNo",
+        to_char(a.valid_from AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validFrom",
+        to_char(a.valid_to AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "validTo",
+        to_char(a.activated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "activatedAt",
+        a.activated_by AS "activatedBy",
+        a.activation_store_id AS "activationStoreId",
+        a.activation_store_name AS "activationStoreName",
+        a.physical_card_no AS "physicalCardNo",
+        a.entry_methods::text AS "entryMethodsJson",
+        a.usage_instruction_html AS "usageInstructionHtml",
+        left(regexp_replace(COALESCE(a.usage_instruction_html, ''), '&lt;[^&gt;]+&gt;', '', 'g'), 80) AS "usageInstructionSummary",
+        a.card_rule_snapshot::text AS "cardRuleSnapshotJson",
+        a.source_order_snapshot::text AS "sourceOrderSnapshotJson",
+        a.member_snapshot::text AS "memberSnapshotJson",
+        a.activation_logs::text AS "activationLogsJson",
+        a.status_logs::text AS "statusLogsJson",
+        to_char(a.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "createdAt",
+        to_char(a.updated_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI') AS "updatedAt"
+    </sql>
+
+    <sql id="AnnualCardFilters">
+        WHERE a.deleted = FALSE
+        <if test="keyword != null">
+           AND (a.card_id ILIKE CONCAT('%', #{keyword}, '%')
+                OR a.card_no ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.member_no, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.order_no, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.holder_mobile, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.holder_id_card, '') ILIKE CONCAT('%', #{keyword}, '%')
+                OR COALESCE(a.product_name, '') ILIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="mobile != null">
+           AND a.holder_mobile = #{mobile}
+        </if>
+        <if test="idCard != null">
+           AND a.holder_id_card = #{idCard}
+        </if>
+        <if test="orderNo != null">
+           AND a.order_no = #{orderNo}
+        </if>
+        <if test="memberNo != null">
+           AND a.member_no = #{memberNo}
+        </if>
+        <if test="externalUserId != null">
+           AND a.external_user_id = #{externalUserId}
+        </if>
+        <if test="cardNo != null">
+           AND (a.card_no = #{cardNo} OR a.card_id = #{cardNo})
+        </if>
+        <if test="status != null">
+           AND a.status = #{status}
+        </if>
+        <if test="productCode != null">
+           AND a.product_code = #{productCode}
+        </if>
+        <if test="createdAtStart != null">
+           AND a.created_at &gt;= #{createdAtStart}
+        </if>
+        <if test="createdAtEnd != null">
+           AND a.created_at &lt;= #{createdAtEnd}
+        </if>
+        <if test="activatedAtStart != null">
+           AND a.activated_at &gt;= #{activatedAtStart}
+        </if>
+        <if test="activatedAtEnd != null">
+           AND a.activated_at &lt;= #{activatedAtEnd}
+        </if>
+    </sql>
+
+    <select id="countAnnualCards" resultType="long">
+        SELECT COUNT(1)
+          FROM member_annual_card a
+        <include refid="AnnualCardFilters"/>
+    </select>
+
+    <select id="findAnnualCards" resultType="map">
+        SELECT <include refid="AnnualCardColumns"/>
+          FROM member_annual_card a
+        <include refid="AnnualCardFilters"/>
+         ORDER BY a.created_at DESC, a.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAnnualCardByIdentity" resultType="map">
+        SELECT <include refid="AnnualCardColumns"/>
+          FROM member_annual_card a
+         WHERE (a.card_id = #{identity} OR a.card_no = #{identity})
+           AND a.deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <update id="activateAnnualCard">
+        UPDATE member_annual_card AS a
+           SET status = 'ACTIVE',
+               member_no = COALESCE(
+                   NULLIF(a.member_no, ''),
+                   (
+                       SELECT p.member_no
+                         FROM crm_member_profile p
+                        WHERE p.deleted = FALSE
+                          AND (
+                              (a.external_user_id IS NOT NULL AND a.external_user_id &lt;&gt; '' AND p.external_user_id = a.external_user_id)
+                              OR
+                              (a.holder_mobile IS NOT NULL AND a.holder_mobile &lt;&gt; '' AND p.phone = a.holder_mobile)
+                          )
+                        ORDER BY CASE
+                                     WHEN a.external_user_id IS NOT NULL
+                                          AND a.external_user_id &lt;&gt; ''
+                                          AND p.external_user_id = a.external_user_id
+                                         THEN 0
+                                     ELSE 1
+                                 END,
+                                 p.updated_at DESC,
+                                 p.id DESC
+                        LIMIT 1
+                   )
+               ),
+               valid_from = #{validFrom},
+               valid_to = #{validTo},
+               activated_at = #{now},
+               activated_by = #{activatedBy},
+               activation_store_id = #{activationStoreId,jdbcType=VARCHAR},
+               activation_store_name = #{activationStoreName,jdbcType=VARCHAR},
+               physical_card_no = #{physicalCardNo,jdbcType=VARCHAR},
+               updated_by = #{activatedBy},
+               updated_at = #{now},
+               activation_logs = a.activation_logs || jsonb_build_array(jsonb_build_object(
+                   'action', 'activate',
+                   'operator', CAST(#{activatedBy,jdbcType=VARCHAR} AS text),
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'physicalCardNo', CAST(#{physicalCardNo,jdbcType=VARCHAR} AS text),
+                   'activationStoreId', CAST(#{activationStoreId,jdbcType=VARCHAR} AS text),
+                   'activationStoreName', CAST(#{activationStoreName,jdbcType=VARCHAR} AS text),
+                   'remark', CAST(#{remark,jdbcType=VARCHAR} AS text)
+               )),
+               status_logs = a.status_logs || jsonb_build_array(jsonb_build_object(
+                   'fromStatus', 'PENDING_ACTIVATION',
+                   'toStatus', 'ACTIVE',
+                   'operator', CAST(#{activatedBy,jdbcType=VARCHAR} AS text),
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'remark', CAST(#{remark,jdbcType=VARCHAR} AS text)
+               )),
+               version = a.version + 1
+         WHERE (a.card_id = #{cardId} OR a.card_no = #{cardId})
+           AND a.status = 'PENDING_ACTIVATION'
+           AND a.deleted = FALSE
+    </update>
+
+    <update id="updateAnnualCardFulfillmentActivated">
+        UPDATE park_order_fulfillment f
+           SET voucher_payload = jsonb_set(
+                   COALESCE(f.voucher_payload, '{}'::jsonb),
+                   '{status}',
+                   to_jsonb('ACTIVE'::text),
+                   TRUE
+               ),
+               updated_at = #{now},
+               version = f.version + 1
+          FROM member_annual_card a
+         WHERE (a.card_id = #{cardId} OR a.card_no = #{cardId})
+           AND a.deleted = FALSE
+           AND f.order_no = a.order_no
+           AND (
+               f.line_no = a.order_item_no
+               OR f.vendor_order_no = a.card_no
+               OR f.voucher_code = a.card_no
+           )
+           AND f.fulfillment_type = 'ANNUAL_CARD_ASSET'
+    </update>
+
+    <update id="updateLocalFulfillmentAfterVerify">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               voucher_payload = jsonb_set(
+                   jsonb_set(
+                       jsonb_set(
+                           jsonb_set(COALESCE(voucher_payload, '{}'::jsonb), '{ticketStatus}', to_jsonb(#{ticketStatus}::text), true),
+                           '{fields,ticketStatus}', to_jsonb(#{ticketStatus}::text), true
+                       ),
+                       '{fields,usedNum}', to_jsonb(#{usedNum}::text), true
+                   ),
+                   '{fields,totalNum}', to_jsonb(#{totalNum}::text), true
+               ),
+               updated_at = #{now},
+               version = version + 1
+         WHERE scene_type = 'TICKET'
+           AND vendor = 'LOCAL'
+           AND voucher_code = #{ticketNo}
+    </update>
+
+    <update id="updateLocalOrderStatusAfterVerify">
+        UPDATE park_order
+           SET order_status = #{orderStatus},
+               fulfillment_status = #{fulfillmentStatus},
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           AND order_status IN ('WAIT_USE', 'PART_USED', 'USED')
+    </update>
+</mapper>

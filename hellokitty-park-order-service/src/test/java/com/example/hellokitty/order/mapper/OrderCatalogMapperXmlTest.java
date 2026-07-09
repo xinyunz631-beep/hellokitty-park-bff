@@ -1,0 +1,26 @@
+package com.example.hellokitty.order.mapper;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class OrderCatalogMapperXmlTest {
+
+    @Test
+    void ticketOrderCatalogShouldOnlyAllowSameDayProductsForCurrentDate() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderCatalogMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("p.product_type = 'sameDay'");
+            assertThat(xml).contains("COALESCE(p.badge_text, '') = '当日票'");
+            assertThat(xml).contains("#{visitDate} = CURRENT_DATE");
+            assertThat(xml).contains("#{visitDate} &lt;&gt; CURRENT_DATE");
+            assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'night')");
+        }
+    }
+}

@@ -1,0 +1,2344 @@
+package com.example.hellokitty.order.runtime.ticket;
+
+import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchResponse;
+import com.example.hellokitty.order.runtime.verifier.CouponVerificationResponse;
+import com.example.hellokitty.order.runtime.verifier.VerifyCouponRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketInventoryBatchUpdateResponse;
+import com.example.hellokitty.order.runtime.ticket.TicketInventoryDayUpdateRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketInventoryDayView;
+import com.example.hellokitty.order.runtime.ticket.TicketProductAuditActionRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketProductAuditView;
+import com.example.hellokitty.order.runtime.ticket.TicketProductStatusUpdateRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketProductUpsertRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketProductView;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketInventoryRow;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketInstanceOperationLogRow;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketInstanceRow;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketProductRow;
+import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketVerificationRow;
+import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/**
+ * 管理后台票务商品和库存配置仓库。
+ */
+@Repository
+public class TicketRuntimeRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(TicketRuntimeRepository.class);
+
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private static final Pattern CLOCK_TIME_PATTERN = Pattern.compile("^(?:[01]\\d|2[0-3]):[0-5]\\d$");
+
+    private static final String DEFAULT_DAILY_SALE_START_TIME = "00:00";
+
+    private static final String DEFAULT_DAILY_SALE_END_TIME = "16:00";
+
+    private static final String DEFAULT_ENTRY_TIME_TEXT = "10:00-16:00";
+
+    private static final String AUDIT_ID_SUFFIX = "_AUDIT";
+
+    private static final Set<String> PRODUCT_TYPES = Set.of(
+            "singleDay",
+            "sameDay",
+            "annualPass",
+            "combo",
+            "night",
+            "channel",
+            "monthPass",
+            "activityPass",
+            "multiUseCard",
+            "fastPass"
+    );
+
+    private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
+
+    private static final Set<String> SALE_STATUSES = Set.of("onSale", "soldOut", "closed", "restricted");
+
+    private static final Set<String> TICKET_INSTANCE_STATUSES = Set.of("unused", "used", "partiallyUsed", "refunded", "voided", "expired");
+
+    private static final Set<String> TICKET_INSTANCE_VOIDABLE_STATUSES = Set.of("unused", "partiallyUsed");
+
+    private static final int MAX_CALENDAR_BATCH_PRODUCTS = 20;
+
+    private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
+
+    private static final String MINI_PROGRAM_CHANNEL = "miniProgram";
+
+    private static final TypeReference<List<TicketProductView.ImageAsset>> IMAGE_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<TicketProductView.TicketAddon>> ADDON_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<TicketProductView.AuditRecord>> AUDIT_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<TicketProductView.SkuRule>> SKU_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
+    };
+
+    private final TicketRuntimeMapper ticketAdminMapper;
+
+    private final ObjectMapper objectMapper;
+
+    public TicketRuntimeRepository(TicketRuntimeMapper ticketAdminMapper, ObjectMapper objectMapper) {
+        this.ticketAdminMapper = ticketAdminMapper;
+        this.objectMapper = objectMapper;
+    }
+
+    public PageResult<TicketProductView> findProducts(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String channel,
+            int page,
+            int size
+    ) {
+        return findProducts(keyword, publishStatus, productType, null, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProducts(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
+        return findProducts(keyword, publishStatus, productType, categorySection, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProducts(
+            String keyword,
+            String publishStatus,
+            String productType,
+            String categorySection,
+            String channel,
+            LocalDate visitDate,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
+        String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedCategorySection = trimToNull(categorySection);
+        String normalizedChannel = trimToNull(channel);
+        long total = ticketAdminMapper.countProducts(
+                trimToNull(keyword),
+                normalizedPublishStatus,
+                null,
+                normalizedProductType,
+                normalizedCategorySection,
+                normalizedChannel,
+                visitDate
+        );
+        List<TicketProductView> list = ticketAdminMapper.findProductRows(
+                        trimToNull(keyword),
+                        normalizedPublishStatus,
+                        null,
+                        normalizedProductType,
+                        normalizedCategorySection,
+                        normalizedChannel,
+                        visitDate,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toProductView)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String channel,
+            int page,
+            int size
+    ) {
+        return findProductsByPublishStatuses(keyword, publishStatuses, productType, null, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            int page,
+            int size
+    ) {
+        return findProductsByPublishStatuses(keyword, publishStatuses, productType, categorySection, channel, null, page, size);
+    }
+
+    public PageResult<TicketProductView> findProductsByPublishStatuses(
+            String keyword,
+            List<String> publishStatuses,
+            String productType,
+            String categorySection,
+            String channel,
+            LocalDate visitDate,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        List<String> normalizedPublishStatuses = normalizeOptionalPublishStatuses(publishStatuses);
+        String normalizedProductType = normalizeOptionalProductType(productType);
+        String normalizedCategorySection = trimToNull(categorySection);
+        String normalizedChannel = trimToNull(channel);
+        long total = ticketAdminMapper.countProducts(
+                trimToNull(keyword),
+                null,
+                normalizedPublishStatuses,
+                normalizedProductType,
+                normalizedCategorySection,
+                normalizedChannel,
+                visitDate
+        );
+        List<TicketProductView> list = ticketAdminMapper.findProductRows(
+                        trimToNull(keyword),
+                        null,
+                        normalizedPublishStatuses,
+                        normalizedProductType,
+                        normalizedCategorySection,
+                        normalizedChannel,
+                        visitDate,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toProductView)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public TicketProductView findProduct(String identity) {
+        TicketProductRow row = resolveProduct(identity);
+        return toProductView(row);
+    }
+
+    public TicketProductView upsertProduct(TicketProductUpsertRequest request) {
+        return upsertProduct(null, request);
+    }
+
+    public TicketProductView upsertProduct(String identity, TicketProductUpsertRequest request) {
+        TicketProductRow existing = StringUtils.hasText(identity) ? resolveProduct(identity) : null;
+        if (existing != null && "published".equals(existing.publishStatus())) {
+            throw new BizException("TICKET_PRODUCT_PUBLISHED_LOCKED", "已发布票务商品不允许编辑商品正文，请先下线后再调整；价格库存请走库存接口维护");
+        }
+        String requestedProductCode = trimToNull(request.productCode());
+        String productCode = firstText(requestedProductCode, existing == null ? null : existing.productCode());
+        if (!StringUtils.hasText(productCode)) {
+            productCode = generateProductCode();
+        }
+        String operator = normalizeOperator(request.operator());
+        OffsetDateTime now = OffsetDateTime.now();
+        if (existing == null) {
+            existing = ticketAdminMapper.findProductRowByIdentity(productCode);
+        }
+        if (existing != null && "published".equals(existing.publishStatus())) {
+            throw new BizException("TICKET_PRODUCT_PUBLISHED_LOCKED", "已发布票务商品不允许编辑商品正文，请先下线后再调整；价格库存请走库存接口维护");
+        }
+        String dailySaleStartTime = normalizeDailySaleTime(request.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME);
+        String dailySaleEndTime = normalizeDailySaleTime(request.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
+        validateDailySaleWindow(dailySaleStartTime, dailySaleEndTime);
+        String productType = normalizeProductType(request.productType());
+        String categorySection = defaultText(request.categorySection(), "ticket");
+        String fulfillmentType = normalizeFulfillmentType(request.fulfillmentType(), productType, categorySection);
+        boolean realNameRequired = request.realNameRequired() == null
+                ? defaultRealNameRequired(productType, categorySection, fulfillmentType)
+                : request.realNameRequired();
+        List<String> requiredFields = defaultList(
+                request.requiredFields(),
+                defaultRequiredFields(productType, categorySection, fulfillmentType)
+        );
+        String travelerSlotMode = defaultText(
+                request.travelerSlotMode(),
+                defaultTravelerSlotMode(productType, categorySection, fulfillmentType)
+        );
+        List<String> verificationMethods = defaultList(
+                request.verificationMethods(),
+                defaultVerificationMethods(productType, categorySection, fulfillmentType)
+        );
+        List<String> entryMethods = defaultList(
+                request.entryMethods(),
+                defaultEntryMethods(productType, categorySection, fulfillmentType)
+        );
+        Map<String, Object> cardRule = defaultCardRule(request.cardRule(), productType, fulfillmentType, entryMethods);
+        List<TicketProductView.AuditRecord> audits = existing == null
+                ? new ArrayList<>()
+                : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
+        audits.add(new TicketProductView.AuditRecord(
+                "TICKET_AUDIT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                existing == null ? "新增商品" : "编辑商品",
+                operator,
+                formatTime(now),
+                "管理后台保存票务商品配置"
+        ));
+        int affected = ticketAdminMapper.upsertProduct(
+                productCode,
+                requireText(request.title(), "title"),
+                trimToNull(request.subtitle()),
+                productType,
+                categorySection,
+                defaultText(request.admissionMode(), "dateOnly"),
+                defaultText(request.capacityMode(), "limited"),
+                fulfillmentType,
+                realNameRequired,
+                writeJson(requiredFields, List.of()),
+                travelerSlotMode,
+                writeJson(verificationMethods, List.of()),
+                writeJson(entryMethods, List.of()),
+                defaultText(request.usageInstructionHtml(), request.notice()),
+                writeJson(cardRule, Map.of()),
+                writeJson(request.coverImages(), List.of()),
+                writeJson(request.tags(), List.of()),
+                trimToNull(request.badgeText()),
+                value(request.minPrice()),
+                Math.max(value(request.maxPrice()), value(request.minPrice())),
+                defaultText(request.stockMode(), "daily"),
+                parseApiTime(request.saleStartAt()),
+                parseApiTime(request.saleEndAt()),
+                dailySaleStartTime,
+                dailySaleEndTime,
+                parseDate(request.visitStartAt()),
+                parseDate(request.visitEndAt()),
+                writeJson(request.blackoutDates(), List.of()),
+                defaultText(request.entryTimeText(), DEFAULT_ENTRY_TIME_TEXT),
+                defaultText(request.entryAddress(), "乐园主入口"),
+                defaultText(request.servicePhone(), "400-668-2026"),
+                defaultText(request.notice(), "<p>按购票规则购买和入园。</p>"),
+                defaultText(request.refundRule(), "<p>按乐园票务退改规则处理。</p>"),
+                request.offlineSaleEnabled() == null || request.offlineSaleEnabled(),
+                trimToNull(request.offlineIssueMode()),
+                writeJson(request.posTerminalScope(), List.of()),
+                writeJson(request.gateDeviceScope(), List.of()),
+                writeJson(request.verificationChannels(), List.of("ticketCode", "idCard")),
+                request.idCardVerificationRequired() == null || request.idCardVerificationRequired(),
+                Boolean.TRUE.equals(request.memberCodeVerificationRequired()),
+                request.manualFallbackEnabled() == null || request.manualFallbackEnabled(),
+                writeJson(request.addons(), List.of()),
+                writeJson(audits, List.of()),
+                writeJson(normalizeSkuRules(productCode, request.skuRules(), productType, categorySection, fulfillmentType), List.of()),
+                normalizePublishStatus(request.publishStatus()),
+                writeJson(defaultList(request.channels(), List.of("miniProgram")), List.of("miniProgram")),
+                parseApiTime(firstText(request.effectiveAt(), request.saleStartAt())),
+                parseApiTime(firstText(request.expiredAt(), request.saleEndAt())),
+                operator,
+                now
+        );
+        if (affected <= 0) {
+            throw new IllegalStateException("保存票务商品失败");
+        }
+        return findProduct(productCode);
+    }
+
+    public TicketProductView updateProductStatus(String identity, TicketProductStatusUpdateRequest request) {
+        TicketProductRow product = resolveProduct(identity);
+        String publishStatus = normalizePublishStatus(request.publishStatus());
+        validateProductReadyForPublish(product, publishStatus);
+        String operator = normalizeOperator(request.operator());
+        OffsetDateTime now = OffsetDateTime.now();
+        String auditRecords = appendAuditRecord(product, statusAuditAction(publishStatus), operator, request.remark(), now);
+        int affected = ticketAdminMapper.updateProductStatus(
+                product.productCode(),
+                publishStatus,
+                auditRecords,
+                operator,
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_NOT_FOUND", "票务商品不存在");
+        }
+        return findProduct(product.productCode());
+    }
+
+    public TicketProductView submitProductReview(String identity, TicketProductAuditActionRequest request) {
+        return updateProductStatus(
+                identity,
+                new TicketProductStatusUpdateRequest("pendingReview", requestOperator(request), requestRemark(request, "提交票务商品发布审核"))
+        );
+    }
+
+    public PageResult<TicketProductAuditView> audits(String keyword, String auditStatus, int page, int size) {
+        List<TicketProductAuditView> filtered = ticketAdminMapper.findProductRows(
+                        trimToNull(keyword),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        1000,
+                        0
+                )
+                .stream()
+                .map(this::toAuditView)
+                .filter(view -> matchesAuditStatus(view.auditStatus(), auditStatus))
+                .toList();
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), filtered.size());
+        int to = Math.min(from + window.limit(), filtered.size());
+        return new PageResult<>(filtered.size(), filtered.subList(from, to));
+    }
+
+    public TicketProductAuditView audit(String auditId) {
+        return toAuditView(resolveAuditProduct(auditId));
+    }
+
+    public TicketProductView approveAudit(String auditId, TicketProductAuditActionRequest request) {
+        TicketProductRow product = resolveAuditProduct(auditId);
+        ensurePendingAudit(product);
+        return updateProductStatus(
+                product.productCode(),
+                new TicketProductStatusUpdateRequest("published", requestOperator(request), requestRemark(request, "票务商品审核通过"))
+        );
+    }
+
+    public TicketProductView rejectAudit(String auditId, TicketProductAuditActionRequest request) {
+        TicketProductRow product = resolveAuditProduct(auditId);
+        ensurePendingAudit(product);
+        return updateProductStatus(
+                product.productCode(),
+                new TicketProductStatusUpdateRequest("draft", requestOperator(request), requestRemark(request, "票务商品审核驳回"))
+        );
+    }
+
+    public PageResult<TicketInventoryDayView> findInventoryDays(
+            String productId,
+            String skuId,
+            String startDate,
+            String endDate,
+            String publishStatus,
+            String saleStatus,
+            int page,
+            int size
+    ) {
+        LocalDate start = parseDateOrDefault(startDate, LocalDate.now(DEFAULT_ZONE));
+        LocalDate end = parseDateOrDefault(endDate, start.plusDays(30));
+        if (end.isBefore(start)) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能早于 startDate");
+        }
+        if (end.isAfter(start.plusDays(370))) {
+            end = start.plusDays(370);
+        }
+        String normalizedProduct = trimToNull(productId);
+        String normalizedSku = trimToNull(skuId);
+        String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
+        String normalizedSaleStatus = normalizeOptionalSaleStatus(saleStatus);
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRows(
+                normalizedProduct,
+                normalizedSku,
+                start,
+                end,
+                null,
+                null
+        );
+        Map<String, TicketInventoryDayView> persisted = new LinkedHashMap<>();
+        for (TicketInventoryRow row : persistedRows) {
+            persisted.put(row.inventoryNo(), toInventoryView(row));
+        }
+        List<TicketInventoryDayView> result = new ArrayList<>();
+        List<TicketProductRow> products = ticketAdminMapper.findProductsForInventory(normalizedProduct);
+        for (TicketProductRow product : products) {
+            List<TicketProductView.SkuRule> skuRules = readList(product.skuRules(), SKU_LIST_TYPE, defaultSkuRules(product.productCode(), product.minPrice()));
+            List<String> blackoutDates = readList(product.blackoutDates(), STRING_LIST_TYPE, List.of());
+            for (TicketProductView.SkuRule skuRule : skuRules) {
+                if (normalizedSku != null && !normalizedSku.equals(skuRule.id())) {
+                    continue;
+                }
+                LocalDate cursor = start;
+                while (!cursor.isAfter(end)) {
+                    String inventoryNo = buildInventoryNo(product.productCode(), skuRule.id(), cursor, null);
+                    TicketInventoryDayView view = persisted.getOrDefault(
+                            inventoryNo,
+                            synthesizeInventoryDay(product, skuRule, cursor, blackoutDates)
+                    );
+                    if (matchesInventory(view, normalizedPublishStatus, normalizedSaleStatus)) {
+                        result.add(view);
+                    }
+                    cursor = cursor.plusDays(1);
+                }
+            }
+        }
+        result.sort(Comparator.comparing(TicketInventoryDayView::date)
+                .thenComparing(TicketInventoryDayView::productId)
+                .thenComparing(TicketInventoryDayView::skuId));
+        PageWindow window = pageWindow(page, size);
+        int from = Math.min(window.offset(), result.size());
+        int to = Math.min(from + window.limit(), result.size());
+        return new PageResult<>(result.size(), result.subList(from, to));
+    }
+
+    public TicketCalendarBatchResponse findInventoryCalendarBatch(TicketCalendarBatchRequest request) {
+        List<String> productCodes = normalizeCalendarBatchProductCodes(request == null ? List.of() : request.safeProductCodes());
+        LocalDate start = resolveCalendarBatchStartDate(request);
+        LocalDate end = resolveCalendarBatchEndDate(request, start);
+        validateCalendarBatchDateRange(start, end);
+        boolean includeSkuInventory = request != null && request.includeSkuInventoryEnabled();
+
+        List<TicketProductRow> productRows = ticketAdminMapper.findProductsForInventoryBatch(productCodes);
+        Map<String, TicketProductRow> productMap = new LinkedHashMap<>();
+        for (TicketProductRow productRow : productRows) {
+            productMap.putIfAbsent(productRow.productCode(), productRow);
+        }
+
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRowsByProductCodes(
+                productCodes,
+                null,
+                start,
+                end,
+                null,
+                null
+        );
+        Map<String, TicketInventoryDayView> persisted = new LinkedHashMap<>();
+        for (TicketInventoryRow row : persistedRows) {
+            persisted.put(row.inventoryNo(), toInventoryView(row));
+        }
+
+        List<TicketCalendarBatchResponse.ProductCalendarView> calendars = new ArrayList<>();
+        for (String productCode : productCodes) {
+            calendars.add(buildCalendarBatchProduct(
+                    productCode,
+                    productMap.get(productCode),
+                    start,
+                    end,
+                    persisted,
+                    includeSkuInventory
+            ));
+        }
+        return new TicketCalendarBatchResponse(nextCalendarBatchTraceId(), calendars);
+    }
+
+    public TicketInventoryDayView updateInventoryDay(String identity, TicketInventoryDayUpdateRequest request) {
+        InventoryIdentity inventoryIdentity = parseInventoryIdentity(identity);
+        TicketProductRow product = resolveProduct(inventoryIdentity.productCode());
+        TicketProductView.SkuRule skuRule = findSku(product, inventoryIdentity.skuId());
+        TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(identity);
+        int soldStock = existing == null ? 0 : existing.soldStock();
+        int lockedStock = existing == null ? 0 : existing.lockedStock();
+        int totalStock = Math.max(value(request.totalStock()), soldStock + lockedStock);
+        int safetyStock = Math.max(value(request.safetyStock()), 0);
+        int affected = ticketAdminMapper.upsertInventoryDay(
+                identity,
+                product.productCode(),
+                skuRule.id(),
+                inventoryIdentity.date(),
+                inventoryIdentity.timeSlot(),
+                value(request.price()),
+                totalStock,
+                soldStock,
+                lockedStock,
+                safetyStock,
+                normalizePublishStatus(request.publishStatus()),
+                normalizeSaleStatus(request.saleStatus()),
+                trimToNull(request.restrictionReason()),
+                normalizeOperator(request.operator()),
+                OffsetDateTime.now()
+        );
+        if (affected <= 0) {
+            throw new IllegalStateException("保存票务库存日历失败");
+        }
+        TicketInventoryRow row = ticketAdminMapper.findInventoryRowByNo(identity);
+        if (row == null) {
+            throw new IllegalStateException("保存票务库存日历后无法读取");
+        }
+        return toInventoryView(row);
+    }
+
+    public TicketInventoryBatchUpdateResponse updateInventoryBatch(TicketInventoryBatchUpdateRequest request) {
+        if (request == null || request.safeItems().isEmpty()) {
+            return new TicketInventoryBatchUpdateResponse(0, 0, List.of());
+        }
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<TicketInventoryBatchUpdateResponse.FailedItem> failedItems = new ArrayList<>();
+        List<TicketInventoryBatchUpdateRequest.Item> items = request.safeItems();
+        for (int index = 0; index < items.size(); index++) {
+            TicketInventoryBatchUpdateRequest.Item item = items.get(index);
+            try {
+                boolean updated = updateInventoryBatchItem(item, request.operator());
+                if (updated) {
+                    updatedCount++;
+                } else {
+                    skippedCount++;
+                }
+            } catch (BizException exception) {
+                failedItems.add(failedItem(index, item, exception.code(), exception.getMessage()));
+            } catch (RuntimeException exception) {
+                failedItems.add(failedItem(index, item, "ADMIN_TICKET_INVENTORY_BATCH_ITEM_FAILED", exception.getMessage()));
+            }
+        }
+        return new TicketInventoryBatchUpdateResponse(updatedCount, skippedCount, failedItems);
+    }
+
+    public PageResult<Map<String, Object>> instances(
+            String ticketNo,
+            String orderNo,
+            String productId,
+            String status,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedTicketNo = trimToNull(ticketNo);
+        String normalizedOrderNo = trimToNull(orderNo);
+        String normalizedProductId = trimToNull(productId);
+        String normalizedStatus = normalizeOptionalTicketInstanceStatus(status);
+        long total = ticketAdminMapper.countTicketInstances(
+                normalizedTicketNo,
+                normalizedOrderNo,
+                normalizedProductId,
+                normalizedStatus
+        );
+        List<Map<String, Object>> list = ticketAdminMapper.findTicketInstances(
+                        normalizedTicketNo,
+                        normalizedOrderNo,
+                        normalizedProductId,
+                        normalizedStatus,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(row -> toTicketInstance(row, false))
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> instance(String ticketNo) {
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        return toTicketInstance(row, true);
+    }
+
+    public Map<String, Object> voidInstance(String ticketNo, Map<String, Object> request) {
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        Map<String, Object> payload = mutable(request);
+        String reason = requireText(text(payload.get("reason")), "reason");
+        if (reason.length() > 512) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VOID_REASON_TOO_LONG", "作废原因不能超过 512 个字符");
+        }
+        if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID", "当前票码状态不允许作废");
+        }
+        String operator = normalizeOperator(text(payload.get("operator")));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = ticketAdminMapper.updateTicketInstanceVoided(row.ticketNo(), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "void",
+                operator,
+                "admin",
+                row.verifyPoint(),
+                row.status(),
+                "voided",
+                reason,
+                reason,
+                Map.of("reason", reason),
+                now
+        );
+        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
+    }
+
+    public Map<String, Object> resendInstance(String ticketNo) {
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        String operator = "当前用户";
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = ticketAdminMapper.updateTicketInstanceResent(row.ticketNo(), operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "resend",
+                operator,
+                "admin",
+                row.verifyPoint(),
+                row.status(),
+                row.status(),
+                "补发票码",
+                "补发票码",
+                Map.of("ticketNo", row.ticketNo()),
+                now
+        );
+        return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
+    }
+
+    public PageResult<Map<String, Object>> verifications(String keyword, String status, int page, int size) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedKeyword = trimToNull(keyword);
+        String normalizedStatus = normalizeVerificationStatus(status);
+        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus, null);
+        List<Map<String, Object>> list = ticketAdminMapper.findTicketVerificationRows(
+                        normalizedKeyword,
+                        normalizedStatus,
+                        null,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toTicketVerificationRecord)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public PageResult<Map<String, Object>> annualCards(
+            String keyword,
+            String mobile,
+            String idCard,
+            String orderNo,
+            String memberNo,
+            String externalUserId,
+            String cardNo,
+            String status,
+            String productCode,
+            String createdAtStart,
+            String createdAtEnd,
+            String activatedAtStart,
+            String activatedAtEnd,
+            int page,
+            int size
+    ) {
+        PageWindow window = pageWindow(page, size);
+        String normalizedStatus = normalizeAnnualCardStatus(status);
+        OffsetDateTime createdStart = parseApiTime(createdAtStart);
+        OffsetDateTime createdEnd = parseApiTime(createdAtEnd);
+        OffsetDateTime activatedStart = parseApiTime(activatedAtStart);
+        OffsetDateTime activatedEnd = parseApiTime(activatedAtEnd);
+        long total = ticketAdminMapper.countAnnualCards(
+                trimToNull(keyword),
+                trimToNull(mobile),
+                trimToNull(idCard),
+                trimToNull(orderNo),
+                trimToNull(memberNo),
+                trimToNull(externalUserId),
+                trimToNull(cardNo),
+                normalizedStatus,
+                trimToNull(productCode),
+                createdStart,
+                createdEnd,
+                activatedStart,
+                activatedEnd
+        );
+        List<Map<String, Object>> list = ticketAdminMapper.findAnnualCards(
+                        trimToNull(keyword),
+                        trimToNull(mobile),
+                        trimToNull(idCard),
+                        trimToNull(orderNo),
+                        trimToNull(memberNo),
+                        trimToNull(externalUserId),
+                        trimToNull(cardNo),
+                        normalizedStatus,
+                        trimToNull(productCode),
+                        createdStart,
+                        createdEnd,
+                        activatedStart,
+                        activatedEnd,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toAnnualCardView)
+                .toList();
+        return new PageResult<>(total, list);
+    }
+
+    public Map<String, Object> annualCard(String identity) {
+        Map<String, Object> row = ticketAdminMapper.findAnnualCardByIdentity(requireText(identity, "cardId"));
+        if (row == null) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_NOT_FOUND", "年卡资产不存在");
+        }
+        return toAnnualCardView(row);
+    }
+
+    public Map<String, Object> activateAnnualCard(String identity, Map<String, Object> request) {
+        Map<String, Object> payload = mutable(request);
+        if (!Boolean.TRUE.equals(payload.get("faceCaptureConfirmed"))) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_FACE_CONFIRM_REQUIRED", "请先确认线下录脸已完成");
+        }
+        Map<String, Object> before = annualCard(identity);
+        if (!"PENDING_ACTIVATION".equals(text(before.get("status")))) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "仅待激活年卡可以激活");
+        }
+        String operator = normalizeOperator(text(payload.get("operator")));
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> cardRule = mapValue(before.get("cardRuleSnapshot"));
+        OffsetDateTime validTo = annualCardValidTo(now, cardRule);
+        int affected = ticketAdminMapper.activateAnnualCard(
+                identity,
+                trimToNull(text(payload.get("physicalCardNo"))),
+                trimToNull(text(payload.get("activationStoreId"))),
+                trimToNull(text(payload.get("activationStoreName"))),
+                operator,
+                now,
+                validTo,
+                trimToNull(text(payload.get("remark"))),
+                now
+        );
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "年卡已被激活或状态已变化，请刷新后重试");
+        }
+        ticketAdminMapper.updateAnnualCardFulfillmentActivated(identity, now);
+        return annualCard(identity);
+    }
+
+    public Map<String, Object> miniProgramAnnualCards(String memberNo, String externalUserId, String status, int page, int size) {
+        PageResult<Map<String, Object>> result = annualCards(
+                null,
+                null,
+                null,
+                null,
+                memberNo,
+                externalUserId,
+                null,
+                status,
+                null,
+                null,
+                null,
+                null,
+                null,
+                page,
+                size
+        );
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("list", result.list());
+        response.put("total", result.total());
+        response.put("statusCounts", annualCardStatusCounts(memberNo, externalUserId));
+        return response;
+    }
+
+    public Map<String, Object> manualVerify(Map<String, Object> request) {
+        Map<String, Object> payload = mutable(request);
+        String ticketNo = requireText(firstText(text(payload.get("ticketNo")), text(payload.get("couponCode"))), "ticketNo");
+        String verifyPoint = defaultText(firstText(text(payload.get("verifyPoint")), text(payload.get("deviceNo"))), "admin-console");
+        String operator = normalizeOperator(text(payload.get("operator")));
+        String remark = defaultText(text(payload.get("remark")), "后台人工核销");
+        TicketInstanceRow updatedRow = verifyTicketInstance(
+                ticketNo,
+                verifyPoint,
+                operator,
+                "admin",
+                "后台人工核销",
+                remark,
+                payload
+        );
+        return toTicketInstance(updatedRow, true);
+    }
+
+    public CouponVerificationResponse deviceVerify(VerifyCouponRequest request) {
+        String ticketNo = requireText(text(request.couponCode()), "couponCode");
+        String deviceNo = requireText(text(request.deviceNo()), "deviceNo");
+        String operator = resolveOperatorName(request, deviceNo);
+        TicketInstanceRow updatedRow = verifyTicketInstance(
+                ticketNo,
+                deviceNo,
+                operator,
+                "device",
+                "商米设备核销",
+                "商米设备核销",
+                Map.of("ticketNo", ticketNo, "deviceNo", deviceNo)
+        );
+        TicketVerificationRow row = ticketAdminMapper.findLatestTicketVerificationRow(updatedRow.ticketNo(), deviceNo);
+        return row == null
+                ? new CouponVerificationResponse(
+                updatedRow.ticketNo(),
+                updatedRow.ticketNo(),
+                firstText(updatedRow.productName(), "快速通票码"),
+                "SUCCESS",
+                operator,
+                OffsetDateTime.now(DEFAULT_ZONE).toInstant().toEpochMilli(),
+                "核销成功"
+        )
+                : toDeviceVerificationRecord(row);
+    }
+
+    public List<CouponVerificationResponse> deviceVerificationRecords(String deviceNo, int page, int pageSize) {
+        String normalizedDeviceNo = requireText(trimToNull(deviceNo), "deviceNo");
+        PageWindow window = pageWindow(page, Math.min(pageSize, 100));
+        return ticketAdminMapper.findTicketVerificationRows(
+                        null,
+                        null,
+                        normalizedDeviceNo,
+                        window.limit(),
+                        window.offset()
+                )
+                .stream()
+                .map(this::toDeviceVerificationRecord)
+                .toList();
+    }
+
+    private TicketInstanceRow verifyTicketInstance(
+            String ticketNo,
+            String verifyPoint,
+            String operator,
+            String operatorType,
+            String reason,
+            String remark,
+            Map<String, Object> payload
+    ) {
+        TicketInstanceRow row = resolveTicketInstance(ticketNo);
+        if (!TICKET_INSTANCE_VOIDABLE_STATUSES.contains(row.status())) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_STATUS_INVALID", "当前票码状态不允许核销");
+        }
+        if (row.remainingUseTimes() <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_TIMES_EMPTY", "票码剩余核销次数不足");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        if (row.validEndAt() != null && row.validEndAt().isBefore(now)) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_EXPIRED", "票码已过有效期");
+        }
+        String afterStatus = row.remainingUseTimes() <= 1 ? "used" : "partiallyUsed";
+        int affected = ticketAdminMapper.updateTicketInstanceVerified(row.ticketNo(), afterStatus, verifyPoint, operator, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_FAILED", "票码核销失败，请刷新后重试");
+        }
+        insertTicketInstanceOperationLog(
+                row,
+                "verify",
+                operator,
+                operatorType,
+                verifyPoint,
+                row.status(),
+                afterStatus,
+                reason,
+                remark,
+                payload,
+                now
+        );
+        TicketInstanceRow updatedRow = resolveTicketInstance(row.ticketNo());
+        syncLocalFastPassVerification(updatedRow, now);
+        return updatedRow;
+    }
+
+    private void syncLocalFastPassVerification(TicketInstanceRow row, OffsetDateTime now) {
+        VerificationTransition ticketTransition = transitionByUsage(row.usedTimes(), row.totalUseTimes());
+        ticketAdminMapper.updateLocalFulfillmentAfterVerify(
+                row.ticketNo(),
+                ticketTransition.fulfillmentStatus(),
+                ticketTransition.ticketStatus(),
+                row.usedTimes(),
+                row.totalUseTimes(),
+                now
+        );
+        List<TicketInstanceRow> orderRows = ticketAdminMapper.findTicketInstances(null, row.orderNo(), null, null, 200, 0);
+        int totalUseTimes = orderRows.stream().mapToInt(TicketInstanceRow::totalUseTimes).sum();
+        int usedTimes = orderRows.stream().mapToInt(TicketInstanceRow::usedTimes).sum();
+        VerificationTransition orderTransition = transitionByUsage(usedTimes, totalUseTimes);
+        ticketAdminMapper.updateLocalOrderStatusAfterVerify(
+                row.orderNo(),
+                orderTransition.orderStatus(),
+                orderTransition.fulfillmentStatus(),
+                now
+        );
+    }
+
+    private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
+        if (item == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_BATCH_ITEM_INVALID", "库存批量更新项不能为空");
+        }
+        if (!hasInventoryBatchUpdates(item)) {
+            return false;
+        }
+        String inventoryNo = resolveBatchInventoryNo(item);
+        TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(inventoryNo);
+        if (existing == null) {
+            return false;
+        }
+        int minimumStock = existing.soldStock() + existing.lockedStock();
+        int totalStock = item.totalStock() == null
+                ? existing.totalStock()
+                : Math.max(item.totalStock(), minimumStock);
+        int safetyStock = item.safetyStock() == null
+                ? existing.safetyStock()
+                : Math.max(item.safetyStock(), 0);
+        int affected = ticketAdminMapper.updateExistingInventoryDay(
+                inventoryNo,
+                item.price() == null ? existing.price() : Math.max(item.price(), 0L),
+                totalStock,
+                safetyStock,
+                item.publishStatus() == null ? existing.publishStatus() : normalizePublishStatus(item.publishStatus()),
+                item.saleStatus() == null ? existing.saleStatus() : normalizeSaleStatus(item.saleStatus()),
+                item.restrictionReason() == null ? existing.restrictionReason() : trimToNull(item.restrictionReason()),
+                normalizeOperator(firstText(item.operator(), defaultOperator)),
+                OffsetDateTime.now()
+        );
+        return affected > 0;
+    }
+
+    private boolean hasInventoryBatchUpdates(TicketInventoryBatchUpdateRequest.Item item) {
+        return item.price() != null
+                || item.totalStock() != null
+                || item.safetyStock() != null
+                || item.publishStatus() != null
+                || item.saleStatus() != null
+                || item.restrictionReason() != null;
+    }
+
+    private String resolveBatchInventoryNo(TicketInventoryBatchUpdateRequest.Item item) {
+        String inventoryNo = firstText(item.inventoryNo(), item.id());
+        if (StringUtils.hasText(inventoryNo)) {
+            return inventoryNo;
+        }
+        String productCode = requireText(firstText(item.productCode(), item.productId()), "productCode");
+        String skuId = requireText(item.skuId(), "skuId");
+        LocalDate date = parseDate(requireText(firstText(item.date(), item.inventoryDate()), "date"));
+        return buildInventoryNo(productCode, skuId, date, item.timeSlot());
+    }
+
+    private TicketInventoryBatchUpdateResponse.FailedItem failedItem(
+            int index,
+            TicketInventoryBatchUpdateRequest.Item item,
+            String code,
+            String message
+    ) {
+        return new TicketInventoryBatchUpdateResponse.FailedItem(
+                index,
+                item == null ? null : firstText(item.inventoryNo(), item.id()),
+                item == null ? null : firstText(item.productCode(), item.productId()),
+                item == null ? null : item.skuId(),
+                item == null ? null : firstText(item.date(), item.inventoryDate()),
+                code,
+                StringUtils.hasText(message) ? message : "库存批量更新失败"
+        );
+    }
+
+    private TicketProductView toProductView(TicketProductRow row) {
+        List<TicketProductView.SkuRule> skuRules = readList(row.skuRules(), SKU_LIST_TYPE, defaultSkuRules(row.productCode(), row.minPrice()));
+        List<TicketProductView.AuditRecord> audits = readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of());
+        if (audits.isEmpty()) {
+            audits = List.of(new TicketProductView.AuditRecord(
+                    row.productCode() + "_sync",
+                    "同步配置",
+                    row.operator(),
+                    formatTime(row.updatedAt()),
+                    "同步票务商品配置"
+            ));
+        }
+        return new TicketProductView(
+                row.id(),
+                row.productCode(),
+                row.title(),
+                row.subtitle(),
+                row.productType(),
+                row.categorySection(),
+                row.admissionMode(),
+                row.capacityMode(),
+                row.fulfillmentType(),
+                row.realNameRequired(),
+                readList(row.requiredFields(), STRING_LIST_TYPE, defaultRequiredFields(row.productType(), row.categorySection(), row.fulfillmentType())),
+                defaultText(row.travelerSlotMode(), defaultTravelerSlotMode(row.productType(), row.categorySection(), row.fulfillmentType())),
+                readList(row.verificationMethods(), STRING_LIST_TYPE, defaultVerificationMethods(row.productType(), row.categorySection(), row.fulfillmentType())),
+                readList(row.entryMethods(), STRING_LIST_TYPE, defaultEntryMethods(row.productType(), row.categorySection(), row.fulfillmentType())),
+                defaultText(row.usageInstructionHtml(), row.notice()),
+                readMap(row.cardRule(), defaultCardRule(null, row.productType(), row.fulfillmentType(),
+                        defaultEntryMethods(row.productType(), row.categorySection(), row.fulfillmentType()))),
+                readList(row.coverImages(), IMAGE_LIST_TYPE, List.of()),
+                readList(row.tags(), STRING_LIST_TYPE, List.of()),
+                row.badgeText(),
+                row.minPrice(),
+                row.maxPrice(),
+                row.stockMode(),
+                formatTime(row.saleStartAt()),
+                formatTime(row.saleEndAt()),
+                defaultText(row.dailySaleStartTime(), DEFAULT_DAILY_SALE_START_TIME),
+                defaultText(row.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME),
+                formatDate(row.visitStartAt()),
+                formatDate(row.visitEndAt()),
+                readList(row.blackoutDates(), STRING_LIST_TYPE, List.of()),
+                defaultText(row.entryTimeText(), DEFAULT_ENTRY_TIME_TEXT),
+                row.entryAddress(),
+                row.servicePhone(),
+                row.notice(),
+                row.refundRule(),
+                row.offlineSaleEnabled(),
+                row.offlineIssueMode(),
+                readList(row.posTerminalScope(), STRING_LIST_TYPE, List.of()),
+                readList(row.gateDeviceScope(), STRING_LIST_TYPE, List.of()),
+                readList(row.verificationChannels(), STRING_LIST_TYPE, List.of()),
+                row.idCardVerificationRequired(),
+                row.memberCodeVerificationRequired(),
+                row.manualFallbackEnabled(),
+                readList(row.addons(), ADDON_LIST_TYPE, List.of()),
+                audits,
+                skuRules,
+                row.publishStatus(),
+                readList(row.channels(), STRING_LIST_TYPE, List.of("miniProgram")),
+                formatTime(row.effectiveAt()),
+                formatTime(row.expiredAt()),
+                row.operator(),
+                formatTime(row.updatedAt())
+        );
+    }
+
+    private TicketProductAuditView toAuditView(TicketProductRow row) {
+        TicketProductView product = toProductView(row);
+        TicketProductView.AuditRecord submitted = latestAudit(product.auditRecords(), "提交审核");
+        TicketProductView.AuditRecord reviewed = latestReviewAudit(product.auditRecords());
+        TicketProductView.AuditRecord rejected = latestAudit(product.auditRecords(), "退回修改");
+        String auditStatus = auditStatus(row.publishStatus(), rejected);
+        return new TicketProductAuditView(
+                auditId(row.productCode()),
+                row.id(),
+                row.productCode(),
+                row.title(),
+                row.productType(),
+                row.categorySection(),
+                auditStatus,
+                row.publishStatus(),
+                submitted == null ? row.operator() : submitted.operator(),
+                submitted == null ? null : submitted.operatedAt(),
+                reviewed == null ? null : reviewed.operator(),
+                reviewed == null ? null : reviewed.operatedAt(),
+                rejected == null ? null : rejected.remark(),
+                auditChecks(row, product),
+                product.channels(),
+                product.updatedAt(),
+                product
+        );
+    }
+
+    private List<TicketProductAuditView.CheckItem> auditChecks(TicketProductRow row, TicketProductView product) {
+        List<TicketProductAuditView.CheckItem> checks = new ArrayList<>();
+        checks.add(check(
+                "basic",
+                "商品基础信息",
+                StringUtils.hasText(product.title()) && product.coverImages() != null && !product.coverImages().isEmpty(),
+                "商品标题和图片已配置",
+                "商品标题或图片未配置"
+        ));
+        checks.add(check(
+                "sku",
+                "票种规则",
+                product.skuRules() != null && !product.skuRules().isEmpty(),
+                "票种规则已配置",
+                "缺少票种规则"
+        ));
+        checks.add(check(
+                "channel",
+                "售卖渠道",
+                product.channels() != null && !product.channels().isEmpty(),
+                "售卖渠道已配置",
+                "缺少售卖渠道"
+        ));
+        List<TicketProductView.SkuRule> skuRules = product.skuRules() == null ? List.of() : product.skuRules();
+        boolean realNameReady = skuRules.stream().allMatch(rule ->
+                "noRealName".equals(rule.travelerSlotMode())
+                        || (rule.requiredFields() != null && !rule.requiredFields().isEmpty())
+                        || rule.mobileRequired()
+                        || rule.certificateRequired()
+        );
+        checks.add(check("traveler", "实名核验", realNameReady, "实名或免实名规则已配置", "缺少实名或免实名规则"));
+        boolean requiresZhiyoubao = requiresZhiyoubaoGoodsCode(
+                row.productType(),
+                row.categorySection(),
+                row.fulfillmentType()
+        );
+        boolean zhiyoubaoReady = !requiresZhiyoubao
+                || skuRules.stream().allMatch(rule -> StringUtils.hasText(rule.zhiyoubaoGoodsCode()));
+        checks.add(check(
+                "zhiyoubao",
+                "智游宝商品编码",
+                zhiyoubaoReady,
+                requiresZhiyoubao ? "智游宝商品编码已配置" : "当前履约类型无需智游宝商品编码",
+                "存在票种缺少智游宝商品编码"
+        ));
+        List<TicketInventoryRow> inventoryRows = ticketAdminMapper.findInventoryRows(
+                row.productCode(),
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+        checks.add(check("inventory", "价格库存", !inventoryRows.isEmpty(), "已配置库存日历", "未找到持久化库存日历"));
+        return checks;
+    }
+
+    private TicketProductAuditView.CheckItem check(
+            String code,
+            String name,
+            boolean passed,
+            String successMessage,
+            String failureMessage
+    ) {
+        return new TicketProductAuditView.CheckItem(
+                code,
+                name,
+                passed ? "passed" : "failed",
+                passed ? "info" : "error",
+                passed ? successMessage : failureMessage
+        );
+    }
+
+    private TicketInventoryDayView toInventoryView(TicketInventoryRow row) {
+        int availableStock = Math.max(row.totalStock() - row.soldStock() - row.lockedStock() - row.safetyStock(), 0);
+        return new TicketInventoryDayView(
+                row.inventoryNo(),
+                row.productCode(),
+                row.skuId(),
+                row.inventoryDate().toString(),
+                row.price(),
+                row.totalStock(),
+                row.soldStock(),
+                row.lockedStock(),
+                availableStock,
+                row.safetyStock(),
+                row.publishStatus(),
+                row.timeSlot(),
+                row.saleStatus(),
+                row.restrictionReason(),
+                row.operator(),
+                formatTime(row.updatedAt())
+        );
+    }
+
+    private Map<String, Object> toTicketInstance(TicketInstanceRow row, boolean withOperationLogs) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("orderItemId", row.orderItemId());
+        view.put("productId", firstText(row.productId(), row.productCode()));
+        view.put("productCode", row.productCode());
+        view.put("productName", row.productName());
+        view.put("skuId", row.skuId());
+        view.put("skuName", row.skuName());
+        view.put("memberNo", row.memberNo());
+        view.put("memberNameMasked", row.memberNameMasked());
+        view.put("holderNameMasked", row.holderNameMasked());
+        view.put("holderMobileMasked", row.holderMobileMasked());
+        view.put("holderIdCardMasked", row.holderIdCardMasked());
+        view.put("visitDate", formatDate(row.visitDate()));
+        view.put("validStartAt", formatTime(row.validStartAt()));
+        view.put("validEndAt", formatTime(row.validEndAt()));
+        view.put("status", row.status());
+        view.put("totalUseTimes", row.totalUseTimes());
+        view.put("remainingUseTimes", row.remainingUseTimes());
+        view.put("usedTimes", row.usedTimes());
+        view.put("refundStatus", row.refundStatus());
+        view.put("channel", row.channel());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("lastVerifiedAt", formatTime(row.lastVerifiedAt()));
+        view.put("issuedAt", formatTime(row.issuedAt()));
+        view.put("voidedAt", formatTime(row.voidedAt()));
+        view.put("refundedAt", formatTime(row.refundedAt()));
+        view.put("expiredAt", formatTime(row.expiredAt()));
+        view.put("lastResendAt", formatTime(row.lastResendAt()));
+        view.put("resendCount", row.resendCount());
+        view.put("createdAt", formatTime(row.createdAt()));
+        view.put("updatedAt", formatTime(row.updatedAt()));
+        if (withOperationLogs) {
+            List<Map<String, Object>> logs = ticketAdminMapper.findTicketInstanceOperationLogs(row.ticketNo())
+                    .stream()
+                    .map(this::toTicketInstanceOperationLog)
+                    .toList();
+            view.put("operationLogs", logs);
+        }
+        return view;
+    }
+
+    private Map<String, Object> toTicketInstanceOperationLog(TicketInstanceOperationLogRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("logId", row.logId());
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("operationType", row.operationType());
+        view.put("operationStatus", row.operationStatus());
+        view.put("operatorType", row.operatorType());
+        view.put("operatorName", row.operatorName());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("beforeStatus", row.beforeStatus());
+        view.put("afterStatus", row.afterStatus());
+        view.put("reason", row.reason());
+        view.put("remark", row.remark());
+        view.put("operatedAt", formatTime(row.operatedAt()));
+        return view;
+    }
+
+    private Map<String, Object> toTicketVerificationRecord(TicketVerificationRow row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        view.put("verificationNo", row.logId());
+        view.put("couponCode", row.ticketNo());
+        view.put("couponName", row.productName());
+        view.put("status", toFrontendVerificationStatus(row.operationStatus()));
+        view.put("operatorName", row.operatorName());
+        view.put("verifiedAt", formatTime(row.operatedAt()));
+        view.put("message", firstText(row.remark(), row.reason(), "核销成功"));
+        view.put("ticketNo", row.ticketNo());
+        view.put("orderNo", row.orderNo());
+        view.put("productName", row.productName());
+        view.put("verifyPoint", row.verifyPoint());
+        view.put("beforeStatus", row.beforeStatus());
+        view.put("afterStatus", row.afterStatus());
+        return view;
+    }
+
+    private Map<String, Object> toAnnualCardView(Map<String, Object> row) {
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+        row.forEach((key, value) -> {
+            if (!key.endsWith("Json")) {
+                view.put(key, value);
+            }
+        });
+        copyJsonValue(view, row, "entryMethodsJson", "entryMethods", List.of());
+        copyJsonValue(view, row, "cardRuleSnapshotJson", "cardRuleSnapshot", Map.of());
+        copyJsonValue(view, row, "sourceOrderSnapshotJson", "sourceOrderSnapshot", Map.of());
+        copyJsonValue(view, row, "memberSnapshotJson", "memberSnapshot", Map.of());
+        copyJsonValue(view, row, "activationLogsJson", "activationLogs", List.of());
+        copyJsonValue(view, row, "statusLogsJson", "statusLogs", List.of());
+        view.put("entryMethods", view.getOrDefault("entryMethods", List.of()));
+        view.put("usageInstructionSummary", defaultText(text(view.get("usageInstructionSummary")), "按年卡使用说明入园"));
+        return view;
+    }
+
+    private void copyJsonValue(
+            Map<String, Object> view,
+            Map<String, Object> row,
+            String sourceKey,
+            String targetKey,
+            Object defaultValue
+    ) {
+        Object raw = row.get(sourceKey);
+        if (raw == null) {
+            view.put(targetKey, defaultValue);
+            return;
+        }
+        try {
+            view.put(targetKey, objectMapper.readValue(String.valueOf(raw), Object.class));
+        } catch (Exception exception) {
+            view.put(targetKey, defaultValue);
+        }
+    }
+
+    private CouponVerificationResponse toDeviceVerificationRecord(TicketVerificationRow row) {
+        return new CouponVerificationResponse(
+                row.logId(),
+                row.ticketNo(),
+                firstText(row.productName(), "快速通票码"),
+                toFrontendVerificationStatus(row.operationStatus()),
+                firstText(row.operatorName(), deviceOperatorName(row.verifyPoint())),
+                row.operatedAt() == null ? 0L : row.operatedAt().toInstant().toEpochMilli(),
+                firstText(row.remark(), row.reason(), "核销成功")
+        );
+    }
+
+    private TicketInventoryDayView synthesizeInventoryDay(
+            TicketProductRow product,
+            TicketProductView.SkuRule skuRule,
+            LocalDate date,
+            List<String> blackoutDates
+    ) {
+        boolean blackout = blackoutDates.contains(date.toString());
+        String publishStatus = product.publishStatus();
+        String saleStatus = blackout ? "restricted" : "published".equals(publishStatus) ? "onSale" : "closed";
+        String inventoryNo = buildInventoryNo(product.productCode(), skuRule.id(), date, null);
+        return new TicketInventoryDayView(
+                inventoryNo,
+                product.productCode(),
+                skuRule.id(),
+                date.toString(),
+                skuRule.basePrice() > 0 ? skuRule.basePrice() : product.minPrice(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                publishStatus,
+                null,
+                saleStatus,
+                blackout ? "黑名单日期不可售" : null,
+                product.operator(),
+                formatTime(product.updatedAt())
+        );
+    }
+
+    private TicketCalendarBatchResponse.ProductCalendarView buildCalendarBatchProduct(
+            String productCode,
+            TicketProductRow product,
+            LocalDate startDate,
+            LocalDate endDate,
+            Map<String, TicketInventoryDayView> persisted,
+            boolean includeSkuInventory
+    ) {
+        if (product == null) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品不存在",
+                    List.of()
+            );
+        }
+        if (!visibleInMiniProgram(product)) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品对当前渠道不可见",
+                    List.of()
+            );
+        }
+        if (!"published".equals(product.publishStatus())) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品未发布",
+                    List.of()
+            );
+        }
+        List<TicketProductView.SkuRule> skuRules = readList(
+                product.skuRules(),
+                SKU_LIST_TYPE,
+                defaultSkuRules(product.productCode(), product.minPrice())
+        );
+        if (skuRules.isEmpty()) {
+            return new TicketCalendarBatchResponse.ProductCalendarView(
+                    productCode,
+                    "NOT_SALEABLE",
+                    "票务商品暂无可售票种",
+                    List.of()
+            );
+        }
+        Map<String, String> variantCodesBySkuId = new LinkedHashMap<>();
+        for (TicketProductView.SkuRule skuRule : skuRules) {
+            variantCodesBySkuId.put(skuRule.id(), skuRule.variantCode());
+        }
+        List<String> blackoutDates = readList(product.blackoutDates(), STRING_LIST_TYPE, List.of());
+        List<TicketCalendarBatchResponse.CalendarDayView> days = new ArrayList<>();
+        LocalDate cursor = startDate;
+        while (!cursor.isAfter(endDate)) {
+            List<TicketInventoryDayView> skuDays = new ArrayList<>();
+            for (TicketProductView.SkuRule skuRule : skuRules) {
+                String inventoryNo = buildInventoryNo(product.productCode(), skuRule.id(), cursor, null);
+                TicketInventoryDayView dayView = persisted.getOrDefault(
+                        inventoryNo,
+                        synthesizeInventoryDay(product, skuRule, cursor, blackoutDates)
+                );
+                skuDays.add(dayView);
+            }
+            days.add(summarizeCalendarBatchDay(cursor, skuDays, variantCodesBySkuId, includeSkuInventory));
+            cursor = cursor.plusDays(1);
+        }
+        return new TicketCalendarBatchResponse.ProductCalendarView(productCode, "SUCCESS", "", days);
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView summarizeCalendarBatchDay(
+            LocalDate date,
+            List<TicketInventoryDayView> skuDays,
+            Map<String, String> variantCodesBySkuId,
+            boolean includeSkuInventory
+    ) {
+        List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories =
+                buildSkuInventories(skuDays, variantCodesBySkuId, includeSkuInventory);
+        long minAvailablePrice = 0L;
+        long minOnSalePrice = 0L;
+        int availableStock = 0;
+        String restrictionReason = "";
+        boolean hasOnSale = false;
+        boolean hasAvailable = false;
+        for (TicketInventoryDayView skuDay : skuDays) {
+            if ("onSale".equals(skuDay.saleStatus())) {
+                hasOnSale = true;
+                if (skuDay.price() > 0 && (minOnSalePrice <= 0 || skuDay.price() < minOnSalePrice)) {
+                    minOnSalePrice = skuDay.price();
+                }
+                if (skuDay.availableStock() > 0) {
+                    hasAvailable = true;
+                    availableStock += skuDay.availableStock();
+                    if (minAvailablePrice <= 0 || skuDay.price() < minAvailablePrice) {
+                        minAvailablePrice = skuDay.price();
+                    }
+                }
+            }
+            if (!StringUtils.hasText(restrictionReason) && StringUtils.hasText(skuDay.restrictionReason())) {
+                restrictionReason = skuDay.restrictionReason().trim();
+            }
+        }
+        if (hasAvailable) {
+            return new TicketCalendarBatchResponse.CalendarDayView(
+                    date.toString(),
+                    minAvailablePrice,
+                    availableStock,
+                    "ON_SALE",
+                    "",
+                    skuInventories
+            );
+        }
+        if (hasOnSale) {
+            return new TicketCalendarBatchResponse.CalendarDayView(
+                    date.toString(),
+                    minOnSalePrice,
+                    0,
+                    "SOLD_OUT",
+                    defaultText(restrictionReason, "当前日期库存不足"),
+                    skuInventories
+            );
+        }
+        return new TicketCalendarBatchResponse.CalendarDayView(
+                date.toString(),
+                0L,
+                0,
+                "NOT_SALEABLE",
+                defaultText(restrictionReason, "当前日期不可售"),
+                skuInventories
+        );
+    }
+
+    private List<TicketCalendarBatchResponse.SkuInventoryView> buildSkuInventories(
+            List<TicketInventoryDayView> skuDays,
+            Map<String, String> variantCodesBySkuId,
+            boolean includeSkuInventory
+    ) {
+        if (!includeSkuInventory) {
+            return null;
+        }
+        List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories = new ArrayList<>();
+        for (TicketInventoryDayView skuDay : skuDays) {
+            skuInventories.add(new TicketCalendarBatchResponse.SkuInventoryView(
+                    skuDay.skuId(),
+                    variantCodesBySkuId.get(skuDay.skuId()),
+                    skuDay.price(),
+                    skuDay.totalStock(),
+                    skuDay.soldStock(),
+                    skuDay.lockedStock(),
+                    skuDay.availableStock(),
+                    skuDay.publishStatus(),
+                    skuDay.saleStatus(),
+                    skuDay.restrictionReason(),
+                    skuDay.timeSlot()
+            ));
+        }
+        return skuInventories;
+    }
+
+    private boolean matchesInventory(TicketInventoryDayView view, String publishStatus, String saleStatus) {
+        boolean publishMatched = publishStatus == null || publishStatus.equals(view.publishStatus());
+        boolean saleMatched = saleStatus == null || saleStatus.equals(view.saleStatus());
+        return publishMatched && saleMatched;
+    }
+
+    private TicketProductRow resolveProduct(String identity) {
+        TicketProductRow row = ticketAdminMapper.findProductRowByIdentity(requireText(identity, "productId"));
+        if (row == null) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_NOT_FOUND", "票务商品不存在");
+        }
+        return row;
+    }
+
+    private boolean visibleInMiniProgram(TicketProductRow product) {
+        List<String> channels = readList(product.channels(), STRING_LIST_TYPE, List.of(MINI_PROGRAM_CHANNEL));
+        return channels.contains(MINI_PROGRAM_CHANNEL);
+    }
+
+    private TicketInstanceRow resolveTicketInstance(String ticketNo) {
+        TicketInstanceRow row = ticketAdminMapper.findTicketInstanceByNo(requireText(ticketNo, "ticketNo"));
+        if (row == null) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_NOT_FOUND", "票码实例不存在");
+        }
+        return row;
+    }
+
+    private void insertTicketInstanceOperationLog(
+            TicketInstanceRow row,
+            String operationType,
+            String operator,
+            String operatorType,
+            String verifyPoint,
+            String beforeStatus,
+            String afterStatus,
+            String reason,
+            String remark,
+            Map<String, ?> requestSnapshot,
+            OffsetDateTime now
+    ) {
+        String logId = "TICKET_OP_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        Map<String, Object> responseSnapshot = Map.of(
+                "ticketNo", row.ticketNo(),
+                "status", afterStatus,
+                "operationType", operationType
+        );
+        ticketAdminMapper.insertTicketInstanceOperationLog(
+                logId,
+                row.ticketNo(),
+                row.orderNo(),
+                operationType,
+                operatorType,
+                operator,
+                verifyPoint,
+                beforeStatus,
+                afterStatus,
+                reason,
+                remark,
+                writeJson(requestSnapshot, Map.of()),
+                writeJson(responseSnapshot, Map.of()),
+                now
+        );
+    }
+
+    private TicketProductView.SkuRule findSku(TicketProductRow product, String skuId) {
+        return readList(product.skuRules(), SKU_LIST_TYPE, defaultSkuRules(product.productCode(), product.minPrice()))
+                .stream()
+                .filter(sku -> sku.id().equals(skuId))
+                .findFirst()
+                .orElseThrow(() -> new BizException("ADMIN_TICKET_SKU_NOT_FOUND", "票种不存在"));
+    }
+
+    private String normalizeFulfillmentType(String requested, String productType, String categorySection) {
+        String normalized = trimToNull(requested);
+        if (normalized != null) {
+            return normalized;
+        }
+        if ("annualPass".equals(productType)) {
+            return "ANNUAL_CARD_ASSET";
+        }
+        if (isFastPass(productType, categorySection)) {
+            return "LOCAL_FAST_PASS_VOUCHER";
+        }
+        return "TICKET_VOUCHER";
+    }
+
+    private boolean defaultRealNameRequired(String productType, String categorySection, String fulfillmentType) {
+        return !"LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) && !isFastPass(productType, categorySection);
+    }
+
+    private List<String> defaultRequiredFields(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return List.of("holderName", "holderIdCard", "holderPhone");
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return List.of();
+        }
+        return List.of("travelerName", "travelerIdCard", "travelerPhone");
+    }
+
+    private String defaultTravelerSlotMode(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return "annualAdultHolder";
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return "noRealName";
+        }
+        return "singleTraveler";
+    }
+
+    private List<String> defaultVerificationMethods(String productType, String categorySection, String fulfillmentType) {
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            return List.of("ID_CARD", "PHYSICAL_CARD");
+        }
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+            return List.of("QR_CODE");
+        }
+        return List.of("ID_CARD", "QR_CODE");
+    }
+
+    private List<String> defaultEntryMethods(String productType, String categorySection, String fulfillmentType) {
+        return defaultVerificationMethods(productType, categorySection, fulfillmentType);
+    }
+
+    private Map<String, Object> defaultCardRule(
+            Map<String, Object> requested,
+            String productType,
+            String fulfillmentType,
+            List<String> entryMethods
+    ) {
+        Map<String, Object> rule = new LinkedHashMap<>();
+        if (requested != null) {
+            rule.putAll(requested);
+        }
+        if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
+            rule.putIfAbsent("activationRequired", true);
+            rule.putIfAbsent("activationMode", "OFFLINE_FACE_ACTIVATION");
+            rule.putIfAbsent("validityStartMode", "ACTIVATED_AT");
+            rule.putIfAbsent("validMonths", 12);
+            rule.putIfAbsent("entryMethods", entryMethods);
+            rule.putIfAbsent("physicalCardSupported", true);
+            rule.putIfAbsent("faceActivationRequired", true);
+        }
+        return rule;
+    }
+
+    private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
+        return "TICKET_VOUCHER".equals(fulfillmentType)
+                && !isAnnualPass(productType, categorySection)
+                && !isFastPass(productType, categorySection);
+    }
+
+    private boolean isAnnualPass(String productType, String categorySection) {
+        return "annualPass".equals(productType)
+                || "annualPass".equals(categorySection)
+                || "annualCard".equals(categorySection);
+    }
+
+    private boolean isFastPass(String productType, String categorySection) {
+        return "fastPass".equals(productType) || "fastPass".equals(categorySection);
+    }
+
+    private List<TicketProductView.SkuRule> normalizeSkuRules(
+            String productCode,
+            List<TicketProductView.SkuRule> skuRules,
+            String productType,
+            String categorySection,
+            String fulfillmentType
+    ) {
+        if (skuRules == null || skuRules.isEmpty()) {
+            return defaultSkuRules(productCode, 0L);
+        }
+        List<String> defaultRequiredFields = defaultRequiredFields(productType, categorySection, fulfillmentType);
+        String defaultTravelerSlotMode = defaultTravelerSlotMode(productType, categorySection, fulfillmentType);
+        List<TicketProductView.SkuRule> normalized = new ArrayList<>();
+        Set<String> skuIds = new HashSet<>();
+        Set<String> variantCodes = new HashSet<>();
+        int index = 1;
+        for (TicketProductView.SkuRule rule : skuRules) {
+            String id = firstText(rule.id(), productCode + "_sku_" + index);
+            if (!skuIds.add(id)) {
+                throw new BizException("ADMIN_TICKET_SKU_ID_DUPLICATE", "skuRules.id 不能重复");
+            }
+            String requestedVariantCode = trimToNull(rule.variantCode());
+            String variantCode = requestedVariantCode == null ? id : requestedVariantCode;
+            if (variantCodes.contains(variantCode)) {
+                if (requestedVariantCode != null) {
+                    throw new BizException("ADMIN_TICKET_SKU_VARIANT_DUPLICATE", "skuRules.variantCode 不能重复");
+                }
+                variantCode = generateVariantCode(productCode, index, variantCodes);
+            }
+            variantCodes.add(variantCode);
+            normalized.add(new TicketProductView.SkuRule(
+                    id,
+                    productCode,
+                    variantCode,
+                    requireText(rule.name(), "skuRules.name"),
+                    defaultText(rule.audience(), "普通游客"),
+                    rule.basePrice(),
+                    rule.marketPrice(),
+                    Math.max(rule.minQuantity(), 1),
+                    Math.max(rule.maxQuantity(), Math.max(rule.minQuantity(), 1)),
+                    defaultText(rule.travelerSlotMode(), defaultTravelerSlotMode),
+                    defaultList(rule.travelerRoles(), List.of("adult")),
+                    defaultList(rule.requiredFields(), defaultRequiredFields),
+                    rule.mobileRequired(),
+                    rule.certificateRequired(),
+                    defaultText(rule.qualificationRule(), "按票务规则购买"),
+                    defaultText(rule.verificationMethod(), "idCard"),
+                    trimToNull(rule.zhiyoubaoGoodsCode()),
+                    rule.offlineIdentityRequired(),
+                    defaultText(rule.refundRule(), "按乐园票务退改规则处理")
+            ));
+            index++;
+        }
+        return normalized;
+    }
+
+    private void validateProductReadyForPublish(TicketProductRow product, String publishStatus) {
+        if (!Set.of("pendingReview", "published").contains(publishStatus)) {
+            return;
+        }
+        if (!requiresZhiyoubaoGoodsCode(product.productType(), product.categorySection(), product.fulfillmentType())) {
+            return;
+        }
+        List<String> missingSkuNames = readList(product.skuRules(), SKU_LIST_TYPE, defaultSkuRules(product.productCode(), product.minPrice()))
+                .stream()
+                .filter(sku -> !StringUtils.hasText(sku.zhiyoubaoGoodsCode()))
+                .map(sku -> firstText(sku.name(), sku.id()))
+                .toList();
+        if (!missingSkuNames.isEmpty()) {
+            throw new BizException(
+                    "ADMIN_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                    "票务商品发布前必须配置智游宝商品编码：" + String.join("、", missingSkuNames)
+            );
+        }
+    }
+
+    private TicketProductRow resolveAuditProduct(String auditId) {
+        String normalizedAuditId = requireText(auditId, "auditId");
+        String identity = normalizedAuditId.endsWith(AUDIT_ID_SUFFIX)
+                ? normalizedAuditId.substring(0, normalizedAuditId.length() - AUDIT_ID_SUFFIX.length())
+                : normalizedAuditId;
+        TicketProductRow direct = ticketAdminMapper.findProductRowByIdentity(identity);
+        if (direct != null) {
+            return direct;
+        }
+        List<TicketProductRow> rows = ticketAdminMapper.findProductRows(null, null, null, null, null, null, null, 1000, 0);
+        for (TicketProductRow row : rows) {
+            List<TicketProductView.AuditRecord> audits = readList(row.auditRecords(), AUDIT_LIST_TYPE, List.of());
+            if (audits.stream().anyMatch(audit -> normalizedAuditId.equals(audit.id()))) {
+                return row;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_AUDIT_NOT_FOUND", "票务审核记录不存在");
+    }
+
+    private void ensurePendingAudit(TicketProductRow product) {
+        if (!"pendingReview".equals(product.publishStatus())) {
+            throw new BizException("ADMIN_TICKET_AUDIT_STATUS_INVALID", "只有待审核票务商品可以执行审核动作");
+        }
+    }
+
+    private String appendAuditRecord(TicketProductRow product, String action, String operator, String remark, OffsetDateTime now) {
+        List<TicketProductView.AuditRecord> audits = new ArrayList<>(readList(product.auditRecords(), AUDIT_LIST_TYPE, List.of()));
+        audits.add(new TicketProductView.AuditRecord(
+                "TICKET_AUDIT_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                action,
+                operator,
+                formatTime(now),
+                defaultText(remark, action)
+        ));
+        return writeJson(audits, List.of());
+    }
+
+    private String statusAuditAction(String publishStatus) {
+        return switch (publishStatus) {
+            case "pendingReview" -> "提交审核";
+            case "published" -> "审核通过";
+            case "draft" -> "退回修改";
+            case "offline" -> "下线商品";
+            case "archived" -> "归档商品";
+            default -> "变更状态";
+        };
+    }
+
+    private String auditStatus(String publishStatus, TicketProductView.AuditRecord rejected) {
+        return switch (publishStatus) {
+            case "pendingReview" -> "pending";
+            case "published" -> "approved";
+            case "offline" -> "offline";
+            case "archived" -> "archived";
+            case "draft" -> rejected == null ? "draft" : "rejected";
+            default -> publishStatus;
+        };
+    }
+
+    private boolean matchesAuditStatus(String current, String expected) {
+        String normalizedExpected = trimToNull(expected);
+        return !StringUtils.hasText(normalizedExpected) || normalizedExpected.equals(current);
+    }
+
+    private TicketProductView.AuditRecord latestReviewAudit(List<TicketProductView.AuditRecord> audits) {
+        TicketProductView.AuditRecord approved = latestAudit(audits, "审核通过");
+        return approved == null ? latestAudit(audits, "退回修改") : approved;
+    }
+
+    private TicketProductView.AuditRecord latestAudit(List<TicketProductView.AuditRecord> audits, String action) {
+        if (audits == null || audits.isEmpty()) {
+            return null;
+        }
+        for (int index = audits.size() - 1; index >= 0; index--) {
+            TicketProductView.AuditRecord audit = audits.get(index);
+            if (audit != null && action.equals(audit.action())) {
+                return audit;
+            }
+        }
+        return null;
+    }
+
+    private String auditId(String productCode) {
+        return productCode + AUDIT_ID_SUFFIX;
+    }
+
+    private String requestOperator(TicketProductAuditActionRequest request) {
+        return normalizeOperator(request == null ? null : request.operator());
+    }
+
+    private String requestRemark(TicketProductAuditActionRequest request, String defaultRemark) {
+        return defaultText(request == null ? null : request.remark(), defaultRemark);
+    }
+
+    private String generateProductCode() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            String candidate = "TICKET_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) + "_" + suffix;
+            if (ticketAdminMapper.findProductRowByIdentity(candidate) == null) {
+                return candidate;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_PRODUCT_CODE_GENERATE_FAILED", "生成票务商品编码失败");
+    }
+
+    private String generateVariantCode(String productCode, int index, Set<String> usedVariantCodes) {
+        String base = productCode + "_sku_" + index;
+        if (!usedVariantCodes.contains(base)) {
+            return base;
+        }
+        for (int attempt = 0; attempt < 10; attempt++) {
+            String candidate = base + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+            if (!usedVariantCodes.contains(candidate)) {
+                return candidate;
+            }
+        }
+        throw new BizException("ADMIN_TICKET_SKU_VARIANT_GENERATE_FAILED", "生成票种编码失败");
+    }
+
+    private List<TicketProductView.SkuRule> defaultSkuRules(String productCode, long price) {
+        String skuId = productCode + "_standard";
+        return List.of(new TicketProductView.SkuRule(
+                skuId,
+                productCode,
+                skuId,
+                "标准票",
+                "普通游客",
+                price,
+                price,
+                1,
+                4,
+                "singleTraveler",
+                List.of("adult"),
+                List.of("travelerName", "travelerPhone", "travelerIdCard"),
+                true,
+                true,
+                "按票务规则购买",
+                "idCard",
+                null,
+                true,
+                "按乐园票务退改规则处理"
+        ));
+    }
+
+    private InventoryIdentity parseInventoryIdentity(String value) {
+        String[] parts = requireText(value, "inventoryId").split("~", -1);
+        if (parts.length != 4) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_ID_INVALID", "库存日历 ID 不合法");
+        }
+        LocalDate date = parseDate(parts[2]);
+        if (date == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_ID_INVALID", "库存日历日期不合法");
+        }
+        return new InventoryIdentity(parts[0], parts[1], date, "default".equals(parts[3]) ? null : parts[3]);
+    }
+
+    private String buildInventoryNo(String productCode, String skuId, LocalDate date, String timeSlot) {
+        return productCode + "~" + skuId + "~" + date + "~" + (StringUtils.hasText(timeSlot) ? timeSlot.trim() : "default");
+    }
+
+    private String writeJson(Object value, Object defaultValue) {
+        try {
+            return objectMapper.writeValueAsString(value == null ? defaultValue : value);
+        } catch (JacksonException exception) {
+            throw new BizException("ADMIN_TICKET_JSON_INVALID", "票务配置 JSON 字段不合法");
+        }
+    }
+
+    private <T> List<T> readList(String value, TypeReference<List<T>> type, List<T> defaultValue) {
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        try {
+            List<T> list = objectMapper.readValue(value, type);
+            return list == null ? defaultValue : list;
+        } catch (Exception exception) {
+            log.warn("解析票务 JSON 字段失败 message={}", exception.getMessage());
+            return defaultValue;
+        }
+    }
+
+    private Map<String, Object> readMap(String value, Map<String, Object> defaultValue) {
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        try {
+            Map<String, Object> map = objectMapper.readValue(value, OBJECT_MAP_TYPE);
+            return map == null ? defaultValue : map;
+        } catch (Exception exception) {
+            log.warn("解析票务 JSON 对象字段失败 message={}", exception.getMessage());
+            return defaultValue;
+        }
+    }
+
+    private String normalizeProductType(String value) {
+        String normalized = defaultText(value, "singleDay");
+        if (!PRODUCT_TYPES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_TYPE_INVALID", "productType 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalProductType(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeProductType(value);
+    }
+
+    private String normalizePublishStatus(String value) {
+        String normalized = defaultText(value, "draft");
+        if (!PUBLISH_STATUSES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_PUBLISH_STATUS_INVALID", "publishStatus 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalPublishStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizePublishStatus(value);
+    }
+
+    private List<String> normalizeOptionalPublishStatuses(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        List<String> normalized = values.stream()
+                .filter(StringUtils::hasText)
+                .map(this::normalizePublishStatus)
+                .distinct()
+                .toList();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private String normalizeSaleStatus(String value) {
+        String normalized = defaultText(value, "closed");
+        if (!SALE_STATUSES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_SALE_STATUS_INVALID", "saleStatus 不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalSaleStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeSaleStatus(value);
+    }
+
+    private String normalizeOptionalTicketInstanceStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!TICKET_INSTANCE_STATUSES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_INSTANCE_STATUS_INVALID", "票码实例状态不合法");
+        }
+        return normalized;
+    }
+
+    private String normalizeVerificationStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim().toLowerCase();
+        return switch (normalized) {
+            case "success", "succeeded" -> "success";
+            case "failed", "fail" -> "failed";
+            case "processing", "pending" -> "processing";
+            default -> normalized;
+        };
+    }
+
+    private String normalizeAnnualCardStatus(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase();
+        return switch (normalized) {
+            case "PENDING", "PENDING_ACTIVATION" -> "PENDING_ACTIVATION";
+            case "ACTIVE", "EXPIRED", "VOID", "REFUNDED" -> normalized;
+            default -> throw new BizException("ADMIN_TICKET_ANNUAL_CARD_STATUS_INVALID", "年卡状态不合法");
+        };
+    }
+
+    private String toFrontendVerificationStatus(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "SUCCESS";
+        }
+        return switch (value.trim().toLowerCase()) {
+            case "failed", "fail" -> "FAILED";
+            case "processing", "pending" -> "PROCESSING";
+            default -> "SUCCESS";
+        };
+    }
+
+    private Map<String, Object> mutable(Map<String, Object> request) {
+        return request == null ? Map.of() : request;
+    }
+
+    private Map<String, Object> annualCardStatusCounts(String memberNo, String externalUserId) {
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (String status : List.of("PENDING_ACTIVATION", "ACTIVE", "EXPIRED", "VOID", "REFUNDED")) {
+            counts.put(status, ticketAdminMapper.countAnnualCards(
+                    null,
+                    null,
+                    null,
+                    null,
+                    trimToNull(memberNo),
+                    trimToNull(externalUserId),
+                    null,
+                    status,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            ));
+        }
+        return counts;
+    }
+
+    private OffsetDateTime annualCardValidTo(OffsetDateTime validFrom, Map<String, Object> cardRule) {
+        int validDays = intValue(cardRule.get("validDays"));
+        if (validDays > 0) {
+            return validFrom.plusDays(validDays);
+        }
+        int validMonths = intValue(cardRule.get("validMonths"));
+        if (validMonths > 0) {
+            return validFrom.plusMonths(validMonths);
+        }
+        return validFrom.plusYears(1);
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (value instanceof Map<?, ?> source) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            source.forEach((key, item) -> map.put(String.valueOf(key), item));
+            return map;
+        }
+        return Map.of();
+    }
+
+    private int intValue(Object value) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return 0;
+        }
+    }
+
+    private String text(Object value) {
+        return value == null || !StringUtils.hasText(String.valueOf(value)) ? null : String.valueOf(value).trim();
+    }
+
+    private OffsetDateTime parseApiTime(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String trimmed = value.trim();
+        try {
+            return OffsetDateTime.parse(trimmed);
+        } catch (DateTimeParseException ignored) {
+            try {
+                return LocalDateTime.parse(trimmed, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+            } catch (DateTimeParseException exception) {
+                try {
+                    return LocalDateTime.parse(trimmed, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                            .atZone(DEFAULT_ZONE)
+                            .toOffsetDateTime();
+                } catch (DateTimeParseException nested) {
+                    throw new BizException("ADMIN_TICKET_TIME_INVALID", "时间格式必须为 YYYY-MM-DD HH:mm 或 ISO-8601");
+                }
+            }
+        }
+    }
+
+    private LocalDate parseDate(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException exception) {
+            throw new BizException("ADMIN_TICKET_DATE_INVALID", "日期格式必须为 YYYY-MM-DD");
+        }
+    }
+
+    private LocalDate parseDateOrDefault(String value, LocalDate defaultValue) {
+        LocalDate parsed = parseDate(value);
+        return parsed == null ? defaultValue : parsed;
+    }
+
+    private String normalizeDailySaleTime(String value, String defaultValue) {
+        String normalized = defaultText(value, defaultValue);
+        if (!CLOCK_TIME_PATTERN.matcher(normalized).matches()) {
+            throw new BizException("ADMIN_TICKET_DAILY_SALE_TIME_INVALID", "每日售卖时间格式必须为 HH:mm");
+        }
+        return normalized;
+    }
+
+    private void validateDailySaleWindow(String startTime, String endTime) {
+        if (startTime.compareTo(endTime) >= 0) {
+            throw new BizException("ADMIN_TICKET_DAILY_SALE_TIME_INVALID", "每日售卖开始时间必须早于截止时间");
+        }
+    }
+
+    private LocalDate resolveCalendarBatchStartDate(TicketCalendarBatchRequest request) {
+        String startDate = request == null ? null : firstText(request.startDate(), request.visitDate());
+        LocalDate start = parseDate(startDate);
+        if (start == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "startDate 不能为空");
+        }
+        return start;
+    }
+
+    private LocalDate resolveCalendarBatchEndDate(TicketCalendarBatchRequest request, LocalDate startDate) {
+        String endDate = request == null ? null : firstText(request.endDate(), request.visitDate(), request.startDate());
+        LocalDate end = parseDate(endDate);
+        if (end == null) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能为空");
+        }
+        return end;
+    }
+
+    private void validateCalendarBatchDateRange(LocalDate startDate, LocalDate endDate) {
+        if (endDate.isBefore(startDate)) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能早于 startDate");
+        }
+        if (endDate.isAfter(startDate.plusDays(MAX_CALENDAR_BATCH_RANGE_DAYS - 1L))) {
+            throw new BizException(
+                    "ADMIN_TICKET_INVENTORY_DATE_INVALID",
+                    "日期范围不能超过 " + MAX_CALENDAR_BATCH_RANGE_DAYS + " 天"
+            );
+        }
+    }
+
+    private String formatTime(OffsetDateTime value) {
+        if (value == null) {
+            return null;
+        }
+        return value.atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime().format(API_TIME_FORMATTER);
+    }
+
+    private String formatDate(LocalDate value) {
+        return value == null ? null : value.toString();
+    }
+
+    private String normalizeOperator(String value) {
+        return StringUtils.hasText(value) ? value.trim() : "system";
+    }
+
+    private String deviceOperatorName(String deviceNo) {
+        return "设备-" + requireText(deviceNo, "deviceNo");
+    }
+
+    private String resolveOperatorName(VerifyCouponRequest request, String deviceNo) {
+        if (StringUtils.hasText(request.operatorName())) {
+            return request.operatorName().trim();
+        }
+        return deviceOperatorName(deviceNo);
+    }
+
+    private String requireText(String value, String field) {
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_TICKET_PARAM_INVALID", field + " 不能为空");
+        }
+        return value.trim();
+    }
+
+    private String defaultText(String value, String defaultValue) {
+        return StringUtils.hasText(value) ? value.trim() : defaultValue;
+    }
+
+    private List<String> normalizeCalendarBatchProductCodes(List<String> productCodes) {
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String productCode : productCodes) {
+            String candidate = trimToNull(productCode);
+            if (candidate != null) {
+                normalized.add(candidate);
+            }
+        }
+        if (normalized.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_REQUIRED", "批量日历至少需要一个商品");
+        }
+        if (normalized.size() > MAX_CALENDAR_BATCH_PRODUCTS) {
+            throw new BizException(
+                    "ADMIN_TICKET_CALENDAR_BATCH_PRODUCT_LIMIT_EXCEEDED",
+                    "单次最多查询 " + MAX_CALENDAR_BATCH_PRODUCTS + " 个商品"
+            );
+        }
+        return List.copyOf(normalized);
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private long value(Long value) {
+        return value == null ? 0L : value;
+    }
+
+    private String nextCalendarBatchTraceId() {
+        return "ticket-calendar-batch-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    private int value(Integer value) {
+        return value == null ? 0 : value;
+    }
+
+    private <T> List<T> defaultList(List<T> value, List<T> defaultValue) {
+        return value == null || value.isEmpty() ? defaultValue : value;
+    }
+
+    private PageWindow pageWindow(int page, int size) {
+        int normalizedPage = Math.max(page, 1);
+        int normalizedSize = Math.max(1, Math.min(size, 200));
+        return new PageWindow(normalizedSize, (normalizedPage - 1) * normalizedSize);
+    }
+
+    private record PageWindow(int limit, int offset) {
+    }
+
+    private VerificationTransition transitionByUsage(int usedTimes, int totalUseTimes) {
+        if (totalUseTimes > 0 && usedTimes >= totalUseTimes) {
+            return new VerificationTransition("USED", "USED", "FULFILLED");
+        }
+        if (usedTimes > 0) {
+            return new VerificationTransition("PART_USED", "PART_USED", "PART_USED");
+        }
+        return new VerificationTransition("WAIT_USE", "WAIT_USE", "WAIT_USE");
+    }
+
+    private record VerificationTransition(String ticketStatus, String orderStatus, String fulfillmentStatus) {
+    }
+
+    private record InventoryIdentity(String productCode, String skuId, LocalDate date, String timeSlot) {
+    }
+}

@@ -1,45 +1,18 @@
 package com.example.hellokitty.bff.client;
 
+import com.example.hellokitty.bff.verifier.BffVerifierLoginRequest;
+import com.example.hellokitty.bff.verifier.BffVerifierTokenResponse;
 import com.example.hellokitty.common.api.ApiResponse;
-import com.example.hellokitty.common.api.ModuleStatus;
-import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import org.springframework.cloud.openfeign.FeignClient;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-
-import java.util.List;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * 后台配置服务的 Feign 客户端。
- *
- * <p>BFF 不再依赖 admin-config-service 的 jar，
- * 仅通过该客户端访问它暴露的 HTTP 接口。</p>
+ * 管理配置服务 Feign 客户端，供 BFF 代理商米核销登录。
  */
-@FeignClient(
-        name = "hellokitty-park-admin-config-service",
-        path = "/api/admin-config"
-)
-public interface AdminConfigClient extends ModuleStatusClient {
+@FeignClient(name = "hellokitty-park-admin-config-service", path = "/api/admin-config")
+public interface AdminConfigClient {
 
-    /**
-     * 查询后台默认配置。
-     */
-    @GetMapping("/defaults")
-    ApiResponse<AdminConfigSnapshot> defaults();
-
-    /**
-     * 查询 CMS 资源位可见列表。
-     */
-    @GetMapping("/cms/resources/active")
-    ApiResponse<List<CmsResourceSlotView>> activeCmsResources(
-            @RequestParam("sceneType") String sceneType,
-            @RequestParam("pageCode") String pageCode
-    );
-
-    /**
-     * 查询单个 CMS 资源位。
-     */
-    @GetMapping("/cms/resources/{slotCode}")
-    ApiResponse<CmsResourceSlotView> cmsResource(@PathVariable("slotCode") String slotCode);
+    @PostMapping("/verifier/auth/login")
+    ApiResponse<BffVerifierTokenResponse> verifierLogin(@RequestBody BffVerifierLoginRequest request);
 }

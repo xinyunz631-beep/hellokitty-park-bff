@@ -1,0 +1,40 @@
+package com.example.hellokitty.adminconfig.repository;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AdminDisplayLabelsTest {
+
+    @Test
+    void couponAndRefundReturnStatusesUseChineseLabels() {
+        assertThat(AdminDisplayLabels.couponStatus("AVAILABLE")).isEqualTo("可用");
+        assertThat(AdminDisplayLabels.couponStatus("LOCKED")).isEqualTo("已锁定");
+        assertThat(AdminDisplayLabels.couponStatus("FROZEN")).isEqualTo("已冻结");
+        assertThat(AdminDisplayLabels.couponStatus("USED")).isEqualTo("已核销");
+        assertThat(AdminDisplayLabels.couponStatus("EXPIRED")).isEqualTo("已过期");
+        assertThat(AdminDisplayLabels.couponStatus("VOIDED")).isEqualTo("已作废");
+        assertThat(AdminDisplayLabels.couponStatus("RETURNED")).isEqualTo("已返还");
+
+        assertThat(AdminDisplayLabels.refundReturnStatus("none")).isEqualTo("未返还");
+        assertThat(AdminDisplayLabels.refundReturnStatus("pending")).isEqualTo("待返还");
+        assertThat(AdminDisplayLabels.refundReturnStatus("pendingReview")).isEqualTo("待人工审核");
+        assertThat(AdminDisplayLabels.refundReturnStatus("returned")).isEqualTo("已返还");
+        assertThat(AdminDisplayLabels.refundReturnStatus("voided")).isEqualTo("已作废");
+        assertThat(AdminDisplayLabels.fulfillmentType("MALL_DELIVERY")).isEqualTo("商城配送");
+    }
+
+    @Test
+    void commonAdminEnumsUseChineseLabelsWithoutLosingUnknownValues() {
+        assertThat(AdminDisplayLabels.businessType("ticket")).isEqualTo("票务");
+        assertThat(AdminDisplayLabels.businessType("MALL")).isEqualTo("商城");
+        assertThat(AdminDisplayLabels.paymentStatus("refunding")).isEqualTo("退款中");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("shipping")).isEqualTo("配送中");
+        assertThat(AdminDisplayLabels.publishStatus("pendingReview")).isEqualTo("待审核");
+        assertThat(AdminDisplayLabels.taskStatus("partiallyCompleted")).isEqualTo("部分完成");
+        assertThat(AdminDisplayLabels.commonStatus("ENABLED")).isEqualTo("启用");
+        assertThat(AdminDisplayLabels.configType("OPTION_LIST")).isEqualTo("选项列表");
+        assertThat(AdminDisplayLabels.controlType("select")).isEqualTo("下拉选择");
+        assertThat(AdminDisplayLabels.couponStatus("UNKNOWN_STATUS")).isEqualTo("UNKNOWN_STATUS");
+    }
+}

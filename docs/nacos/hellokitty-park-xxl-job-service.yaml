@@ -1,0 +1,66 @@
+# Copy this block into Nacos Data ID: hellokitty-park-xxl-job-service.yaml
+# Keep environment-specific service addresses and vendor method names in Nacos or environment variables.
+
+hellokitty:
+  xxl-job:
+    alert:
+      enabled: ${XXL_JOB_ALERT_ENABLED:true}
+      environment: ${ALERT_ENV:PROD}
+      mq:
+        exchange: ${XXL_JOB_ALERT_MQ_EXCHANGE:hellokitty.alert.exchange}
+        routing-key: ${XXL_JOB_ALERT_MQ_ROUTING_KEY:alert.xxl-job.execution}
+        queue: ${XXL_JOB_ALERT_MQ_QUEUE:hellokitty.alert.feishu.xxl-job.queue}
+      feishu:
+        enabled: ${XXL_JOB_ALERT_FEISHU_ENABLED:true}
+        # 真实 App ID、Secret、Chat ID 只放服务器受限文件或环境变量，不写入 Nacos 模板。
+        config-file: ${FEISHU_CONFIG:/etc/hellokitty-alerting/feishu.env}
+        base-url: ${FEISHU_BASE_URL:https://open.feishu.cn/open-apis}
+        app-id: ${FEISHU_APP_ID:}
+        app-secret: ${FEISHU_APP_SECRET:}
+        receive-id: ${FEISHU_RECEIVE_ID:${FEISHU_CHAT_ID:}}
+        receive-id-type: ${FEISHU_RECEIVE_ID_TYPE:chat_id}
+        timeout: ${FEISHU_REQUEST_TIMEOUT:10s}
+
+shenda:
+  inventory-sync:
+    # XXL-JOB Admin:
+    # JobHandler = shendaMallInventorySyncJobHandler
+    # Cron = 0 30 0 * * ?
+    # 用 thirdparty-service 调深大基础数据 METHOD，thirdparty_api_call_log 会记录最终 URL（含主机和端口）。
+    thirdparty-base-url: ${THIRDPARTY_SERVICE_BASE_URL:http://127.0.0.1:8089}
+    # 深大真实 METHOD：仓库库存为 getStorageCountInfo，旧 MALL_GOODS_STOCK_QUERY 仅作兼容别名。
+    mall-method-name: ${SHENDA_MALL_INVENTORY_METHOD_NAME:getStorageCountInfo}
+    # 当前申达资料未提供 HOTEL_ROOM_STOCK_QUERY 对应 METHOD，默认禁用酒店房态同步。
+    hotel-method-name: ${SHENDA_HOTEL_INVENTORY_METHOD_NAME:disabled}
+    storage-code: ${SHENDA_MALL_INVENTORY_STORAGE_CODE:${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}}
+    location-code: ${SHENDA_MALL_INVENTORY_LOCATION_CODE:${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}}
+    goods-code-limit: ${SHENDA_MALL_INVENTORY_GOODS_CODE_LIMIT:500}
+    # 只把商城/餐饮商品落库；未知类型和其他业务商品跳过。
+    mall-goods-type-codes: ${SHENDA_MALL_GOODS_TYPE_CODES:10702}
+    dining-goods-type-codes: ${SHENDA_DINING_GOODS_TYPE_CODES:}
+    mall-location-codes: ${SHENDA_MALL_LOCATION_CODES:001,001045}
+    dining-location-codes: ${SHENDA_DINING_LOCATION_CODES:002}
+    connect-timeout: ${SHENDA_MALL_INVENTORY_CONNECT_TIMEOUT:3s}
+    read-timeout: ${SHENDA_MALL_INVENTORY_READ_TIMEOUT:30s}
+
+inventory:
+  replenishment:
+    # XXL-JOB Admin:
+    # JobHandler = inventoryReplenishmentJobHandler
+    # Cron = 0 45 0 * * ?
+    # 默认每天补足已发布在售门票与酒店房态库存；补跑参数支持 targetStock=99999,ticketDays=180,hotelDays=60。
+    target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
+    ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
+    hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
+    operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
+
+order:
+  auto-ticket-refund:
+    # XXL-JOB Admin:
+    # JobHandler = ticketNoShowAutoRefundJobHandler
+    # Cron = 0 0 2 * * ?
+    # 默认退款上一自然日未核销门票/快速通；补跑参数支持 targetDate=yyyy-MM-dd,limit=200。
+    order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
+    default-limit: ${ORDER_AUTO_TICKET_REFUND_LIMIT:200}
+    connect-timeout: ${ORDER_AUTO_TICKET_REFUND_CONNECT_TIMEOUT:3s}
+    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:60s}

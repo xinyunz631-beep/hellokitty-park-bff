@@ -26,7 +26,7 @@ public record CmsResourceSlotUpsertRequest(
         @NotBlank(message = "资源位名称不能为空")
         String slotName,
 
-        @Schema(description = "图片地址", example = "https://hellokitty-uat.yoursite.xin/ng/2f87c96ee684f066feab967a35f2ef9a.jpg")
+        @Schema(description = "图片地址", example = "https://ty.hellokittypark.cn/ng/2f87c96ee684f066feab967a35f2ef9a.jpg")
         @NotBlank(message = "图片地址不能为空")
         String imageUrl,
 

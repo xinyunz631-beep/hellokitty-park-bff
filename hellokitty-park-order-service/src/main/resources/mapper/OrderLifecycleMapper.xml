@@ -1,0 +1,1158 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.order.mapper.OrderLifecycleMapper">
+
+    <resultMap id="OrderRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderRow">
+        <constructor>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="payment_channel" javaType="java.lang.String"/>
+            <arg column="channel" javaType="java.lang.String"/>
+            <arg column="member_level" javaType="java.lang.String"/>
+            <arg column="original_amount_cent" javaType="_long"/>
+            <arg column="freight_amount_cent" javaType="_long"/>
+            <arg column="discount_amount_cent" javaType="_long"/>
+            <arg column="freight_discount_cent" javaType="_long"/>
+            <arg column="payable_amount_cent" javaType="_long"/>
+            <arg column="quote_snapshot_no" javaType="java.lang.String"/>
+            <arg column="promotion_snapshot_no" javaType="java.lang.String"/>
+            <arg column="selected_coupon_nos" javaType="java.lang.String"/>
+            <arg column="pay_no" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="contact_phone" javaType="java.lang.String"/>
+            <arg column="remark" javaType="java.lang.String"/>
+            <arg column="context_payload" javaType="java.lang.String"/>
+            <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderItemRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderItemRow">
+        <constructor>
+            <arg column="line_no" javaType="java.lang.String"/>
+            <arg column="item_id" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="category_id" javaType="java.lang.String"/>
+            <arg column="brand_id" javaType="java.lang.String"/>
+            <arg column="unit_price_cent" javaType="_long"/>
+            <arg column="quantity" javaType="_int"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="attributes" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="FulfillmentRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$FulfillmentRow">
+        <constructor>
+            <arg column="fulfillment_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="line_no" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="vendor" javaType="java.lang.String"/>
+            <arg column="vendor_order_no" javaType="java.lang.String"/>
+            <arg column="voucher_code" javaType="java.lang.String"/>
+            <arg column="voucher_payload" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AnnualCardAssetRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AnnualCardAssetRow">
+        <constructor>
+            <arg column="card_id" javaType="java.lang.String"/>
+            <arg column="card_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="order_item_no" javaType="java.lang.String"/>
+            <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="sku_id" javaType="java.lang.String"/>
+            <arg column="sku_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="holder_name" javaType="java.lang.String"/>
+            <arg column="holder_mobile" javaType="java.lang.String"/>
+            <arg column="holder_id_card_masked" javaType="java.lang.String"/>
+            <arg column="valid_from" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_to" javaType="java.time.OffsetDateTime"/>
+            <arg column="activated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="entry_methods" javaType="java.lang.String"/>
+            <arg column="usage_instruction_html" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="RefundRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$RefundRow">
+        <constructor>
+            <arg column="refund_no" javaType="java.lang.String"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+            <arg column="reason" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="thirdparty_payload" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StatusEventRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$StatusEventRow">
+        <constructor>
+            <arg column="event_type" javaType="java.lang.String"/>
+            <arg column="event_payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketInstanceRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$TicketInstanceRow">
+        <constructor>
+            <arg column="ticket_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="product_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_use_times" javaType="_int"/>
+            <arg column="remaining_use_times" javaType="_int"/>
+            <arg column="used_times" javaType="_int"/>
+            <arg column="refund_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderStatusCountsRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderStatusCountsRow">
+        <constructor>
+            <arg column="pending_pay_count" javaType="_long"/>
+            <arg column="pending_receive_count" javaType="_long"/>
+            <arg column="pending_review_count" javaType="_long"/>
+            <arg column="aftersale_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderAggregateCountRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$OrderAggregateCountRow">
+        <constructor>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="tab_key" javaType="java.lang.String"/>
+            <arg column="count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AuxiliaryStatusRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AuxiliaryStatusRow">
+        <constructor>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="LogisticsDetailRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$LogisticsDetailRow">
+        <constructor>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="status_text" javaType="java.lang.String"/>
+            <arg column="tracking_number" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="OrderColumns">
+        order_no,
+        user_id,
+        platform,
+        app_id,
+        external_user_id,
+        scene_type,
+        order_status,
+        payment_channel,
+        channel,
+        member_level,
+        original_amount_cent,
+        freight_amount_cent,
+        discount_amount_cent,
+        freight_discount_cent,
+        payable_amount_cent,
+        quote_snapshot_no,
+        promotion_snapshot_no,
+        selected_coupon_nos::text AS selected_coupon_nos,
+        pay_no,
+        fulfillment_status,
+        refund_status,
+        contact_name,
+        contact_phone,
+        remark,
+        context_payload::text AS context_payload,
+        paid_at,
+        created_at,
+        updated_at
+    </sql>
+
+    <sql id="ScopedOrderVisibilityPredicate">
+        (
+            (
+                user_id = #{userId}
+                AND #{includeNonMemberOrders} = TRUE
+                AND (
+                    context_payload -&gt;&gt; 'memberCheckout' = 'false'
+                    OR (
+                        NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                        AND COALESCE(member_level, '') = ''
+                    )
+                )
+            )
+            OR (
+                (
+                    (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '')
+                    OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '')
+                )
+                AND (
+                    context_payload -&gt;&gt; 'memberCheckout' = 'true'
+                    OR (
+                        NULLIF(context_payload -&gt;&gt; 'memberCheckout', '') IS NULL
+                        AND COALESCE(member_level, '') &lt;&gt; ''
+                    )
+                )
+                AND (
+                    (#{memberNo,jdbcType=VARCHAR} IS NOT NULL AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR})
+                    OR (#{phone,jdbcType=VARCHAR} IS NOT NULL AND #{phone,jdbcType=VARCHAR} &lt;&gt; '' AND context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR})
+                    OR (
+                        NULLIF(context_payload -&gt;&gt; 'memberNo', '') IS NULL
+                        AND NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
+                        AND #{phone,jdbcType=VARCHAR} IS NOT NULL
+                        AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                        AND contact_phone = #{phone,jdbcType=VARCHAR}
+                    )
+                )
+            )
+            OR (
+                #{phone,jdbcType=VARCHAR} IS NOT NULL
+                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                AND contact_phone = #{phone,jdbcType=VARCHAR}
+                AND (
+                    NULLIF(context_payload -&gt;&gt; 'memberPhone', '') IS NULL
+                    OR context_payload -&gt;&gt; 'memberPhone' = #{phone,jdbcType=VARCHAR}
+                )
+            )
+            OR (
+                #{phone,jdbcType=VARCHAR} IS NOT NULL
+                AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                AND app_id = 'LEGACY_IMPORT'
+                AND context_payload -&gt;&gt; 'legacyImported' = 'true'
+                AND contact_phone = #{phone,jdbcType=VARCHAR}
+            )
+        )
+    </sql>
+
+    <sql id="PendingMallReviewPredicate">
+        (
+            scene_type = 'MALL'
+            AND order_status IN ('FULFILLED', 'USED', 'COMPLETED')
+            AND (
+                NOT EXISTS (
+                    SELECT 1
+                      FROM park_order_item pending_review_item
+                     WHERE pending_review_item.order_no = park_order.order_no
+                )
+                OR (
+                    #{memberNo,jdbcType=VARCHAR} IS NOT NULL
+                    AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; ''
+                    AND NOT EXISTS (
+                        SELECT 1
+                          FROM admin_order_review pending_review_record
+                         WHERE pending_review_record.deleted = FALSE
+                           AND pending_review_record.business_type = 'mall'
+                           AND pending_review_record.order_no = park_order.order_no
+                           AND pending_review_record.payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}
+                    )
+                )
+                OR (
+                    (#{memberNo,jdbcType=VARCHAR} IS NULL OR #{memberNo,jdbcType=VARCHAR} = '')
+                    AND EXISTS (
+                        SELECT 1
+                          FROM park_order_item pending_review_item
+                         WHERE pending_review_item.order_no = park_order.order_no
+                           AND NOT EXISTS (
+                               SELECT 1
+                                 FROM admin_order_review pending_review_record
+                                WHERE pending_review_record.deleted = FALSE
+                                  AND pending_review_record.business_type = 'mall'
+                                  AND pending_review_record.order_no = park_order.order_no
+                                  AND pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)
+                           )
+                    )
+                )
+            )
+        )
+    </sql>
+
+    <sql id="OrderCenterBaseVisibilityPredicate">
+        AND NOT (
+            order_status IN ('PENDING_PAYMENT', 'PAYING')
+            AND created_at &lt;= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+        )
+        AND NOT (
+            order_status IN ('CANCELED', 'CANCELLED', 'CLOSED')
+            AND (
+                paid_at IS NULL
+                OR NULLIF(payment_channel, '') IS NULL
+                OR NULLIF(pay_no, '') IS NULL
+                OR pay_no LIKE 'BYPASS_%'
+            )
+        )
+    </sql>
+
+    <sql id="FreshPendingPaymentPredicate">
+        (
+            order_status IN ('PENDING_PAYMENT', 'PAYING')
+            AND paid_at IS NULL
+            AND canceled_at IS NULL
+            AND COALESCE(fulfillment_status, '') NOT IN ('CANCELED', 'CANCELLED')
+        )
+    </sql>
+
+    <sql id="OrderListStatusPredicate">
+        <if test="status != null and status != ''">
+            <choose>
+                <when test="status == 'pendingPay'">
+                    AND <include refid="FreshPendingPaymentPredicate"/>
+                </when>
+                <when test="status == 'pendingReceive'">
+                    AND order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
+                </when>
+                <when test="status == 'pendingReview'">
+                    AND <include refid="PendingMallReviewPredicate"/>
+                </when>
+                <when test="status == 'aftersale'">
+                    AND (
+                        order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
+                        OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                    )
+                </when>
+                <otherwise>
+                    AND order_status = #{status}
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <insert id="insertOrder">
+        INSERT INTO park_order (
+            order_no, user_id, platform, app_id, external_user_id, scene_type,
+            order_status, payment_channel, channel, member_level, original_amount_cent,
+            freight_amount_cent, discount_amount_cent, freight_discount_cent,
+            payable_amount_cent, quote_snapshot_no, promotion_snapshot_no,
+            selected_coupon_nos, context_payload, contact_name, contact_phone, remark,
+            created_at, updated_at, deleted, version
+        ) VALUES (
+            #{orderNo}, #{userId}, #{platform}, #{appId}, #{externalUserId}, #{sceneType},
+            #{orderStatus}, #{paymentChannel}, #{channel}, #{memberLevel}, #{originalAmountCent},
+            #{freightAmountCent}, #{discountAmountCent}, #{freightDiscountCent},
+            #{payableAmountCent}, #{quoteSnapshotNo}, #{promotionSnapshotNo},
+            CAST(#{selectedCouponNos} AS jsonb), CAST(#{contextPayload} AS jsonb), #{contactName}, #{contactPhone}, #{remark},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0
+        )
+    </insert>
+
+    <insert id="insertOrderItem">
+        INSERT INTO park_order_item (
+            order_no, line_no, item_id, item_type, item_name, category_id, brand_id,
+            unit_price_cent, quantity, amount_cent, attributes, created_at
+        ) VALUES (
+            #{orderNo}, #{lineNo}, #{itemId}, #{itemType}, #{itemName}, #{categoryId}, #{brandId},
+            #{unitPriceCent}, #{quantity}, #{amountCent}, CAST(#{attributes} AS jsonb), CURRENT_TIMESTAMP
+        )
+    </insert>
+
+    <select id="findOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND order_no = #{orderNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findOrderByOrderNo" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+    </select>
+
+    <select id="findScopedOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND <include refid="ScopedOrderVisibilityPredicate"/>
+           AND deleted = FALSE
+    </select>
+
+    <select id="findOrderForUpdate" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <select id="findLinkedChildOrder" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE deleted = FALSE
+           AND context_payload -&gt;&gt; 'sourceOrderNo' = #{sourceOrderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+         ORDER BY id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLinkedChildOrderForUpdate" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE deleted = FALSE
+           AND context_payload -&gt;&gt; 'sourceOrderNo' = #{sourceOrderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+         ORDER BY id DESC
+         LIMIT 1
+         FOR UPDATE
+    </select>
+
+    <select id="findMemberCertificateNo" resultType="java.lang.String">
+        SELECT p.id_card_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND p.id_card_no IS NOT NULL
+           AND BTRIM(p.id_card_no) &lt;&gt; ''
+           AND (
+               (#{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId})
+               OR
+               (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '' AND p.phone = #{phone})
+           )
+         ORDER BY CASE
+                      WHEN #{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId}
+                          THEN 0
+                      ELSE 1
+                  END,
+                  p.updated_at DESC,
+                  p.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findMemberNo" resultType="java.lang.String">
+        SELECT p.member_no
+          FROM crm_member_profile p
+         WHERE p.deleted = FALSE
+           AND (
+               (#{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId})
+               OR
+               (#{phone} IS NOT NULL AND #{phone} &lt;&gt; '' AND p.phone = #{phone})
+           )
+         ORDER BY CASE
+                      WHEN #{externalUserId} IS NOT NULL AND #{externalUserId} &lt;&gt; '' AND p.external_user_id = #{externalUserId}
+                          THEN 0
+                      ELSE 1
+                  END,
+                  p.updated_at DESC,
+                  p.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="countUserOrders" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order
+         WHERE user_id = #{userId}
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+    </select>
+
+    <select id="countScopedUserOrders" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+    </select>
+
+    <select id="countScopedUserOrdersByStatus" resultType="long">
+        SELECT COUNT(1)
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+           <include refid="OrderListStatusPredicate"/>
+    </select>
+
+    <select id="aggregateScopedOrderCounts" resultMap="OrderAggregateCountRowMap">
+        SELECT scene_type,
+               order_status,
+               tab_key,
+               COUNT(1) AS count
+          FROM (
+                SELECT scene_type,
+                       order_status,
+                       CASE
+                           WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 'pendingPay'
+                           WHEN (
+                               order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
+                               OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                           ) THEN 'aftersale'
+                           WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
+                           WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED') THEN 'pendingReceive'
+                           ELSE 'all'
+                       END AS tab_key
+                  FROM park_order
+                 WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+                   <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+                     AND scene_type = #{sceneType}
+                   </if>
+                   <if test="startAt != null">
+                     AND created_at &gt;= #{startAt}
+                   </if>
+                   <if test="endExclusive != null">
+                     AND created_at &lt; #{endExclusive}
+                   </if>
+                   AND deleted = FALSE
+                   <include refid="OrderCenterBaseVisibilityPredicate"/>
+               ) aggregate_rows
+         GROUP BY scene_type, order_status, tab_key
+         ORDER BY scene_type ASC, order_status ASC, tab_key ASC
+    </select>
+
+    <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
+        SELECT COALESCE(SUM(CASE WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 1 ELSE 0 END), 0) AS pending_pay_count,
+               COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
+               COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
+               COALESCE(SUM(CASE
+                                WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                                    OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                                    THEN 1
+                                ELSE 0
+                            END), 0) AS aftersale_count
+          FROM park_order
+         WHERE user_id = #{userId}
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+    </select>
+
+    <select id="findLatestAftersaleStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT aftersale_status AS status,
+               updated_at
+          FROM admin_order_aftersale
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestLogisticsStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT logistics_status AS status,
+               updated_at
+          FROM admin_order_logistics
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestLogisticsDetail" resultMap="LogisticsDetailRowMap">
+        SELECT logistics_status AS status,
+               status_text,
+               tracking_number,
+               payload::text AS payload,
+               updated_at
+          FROM admin_order_logistics
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestReviewStatus" resultMap="AuxiliaryStatusRowMap">
+        SELECT review_status AS status,
+               updated_at
+          FROM admin_order_review
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findUserOrderNos" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE user_id = #{userId}
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+         ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <select id="findScopedUserOrderNos" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+         ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <select id="findScopedUserOrderNosByStatus" resultType="java.lang.String">
+        SELECT order_no
+          FROM park_order
+         WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="startAt != null">
+             AND created_at &gt;= #{startAt}
+           </if>
+           <if test="endExclusive != null">
+             AND created_at &lt; #{endExclusive}
+           </if>
+           AND deleted = FALSE
+           <include refid="OrderCenterBaseVisibilityPredicate"/>
+           <include refid="OrderListStatusPredicate"/>
+         ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+        OFFSET #{offset}
+    </select>
+
+    <select id="findAutoRefundableTicketOrderNos" resultType="java.lang.String">
+        SELECT DISTINCT o.order_no
+          FROM park_order o
+         WHERE o.scene_type = 'TICKET'
+           AND o.deleted = FALSE
+           AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED')
+           AND COALESCE(o.refund_status, 'NONE') NOT IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+           AND (
+               COALESCE(o.context_payload -&gt;&gt; 'sourceSceneType', '') &lt;&gt; 'HOTEL'
+               OR NULLIF(o.context_payload -&gt;&gt; 'sourceOrderNo', '') IS NULL
+           )
+           AND EXISTS (
+               SELECT 1
+                 FROM park_order_item vi
+                WHERE vi.order_no = o.order_no
+                  AND vi.attributes -&gt;&gt; 'visitDate' = #{visitDate}::text
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM park_order_item ai
+                WHERE ai.order_no = o.order_no
+                  AND (
+                      ai.attributes -&gt;&gt; 'fulfillmentType' = 'ANNUAL_CARD_ASSET'
+                      OR LOWER(COALESCE(ai.attributes -&gt;&gt; 'productType', '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                      OR LOWER(COALESCE(ai.attributes -&gt;&gt; 'categorySection', '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                      OR LOWER(COALESCE(ai.category_id, '')) IN ('annualpass', 'annual_pass', 'annual-pass')
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM admin_ticket_instance t
+                WHERE t.order_no = o.order_no
+                  AND t.deleted = FALSE
+                  AND (
+                      t.used_times &gt; 0
+                      OR LOWER(COALESCE(t.status, '')) IN ('used', 'partused', 'part_used', 'checked')
+                  )
+           )
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM park_order_refund r
+                WHERE r.order_no = o.order_no
+                  AND r.refund_status IN ('REQUESTED', 'PROCESSING', 'SUCCESS')
+           )
+         ORDER BY o.order_no ASC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findOrderItems" resultMap="OrderItemRowMap">
+        SELECT line_no, item_id, item_type, item_name, category_id, brand_id,
+               unit_price_cent, quantity, amount_cent, attributes::text AS attributes
+          FROM park_order_item
+         WHERE order_no = #{orderNo}
+         ORDER BY id ASC
+    </select>
+
+    <update id="updatePaymentStarted">
+        UPDATE park_order
+           SET order_status = 'PAYING',
+               pay_no = #{payNo},
+               payment_channel = #{paymentChannel},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND user_id = #{userId}
+           AND payable_amount_cent = #{amountCent}
+           AND order_status = 'PENDING_PAYMENT'
+           AND deleted = FALSE
+    </update>
+
+    <update id="updatePaid">
+        UPDATE park_order
+           SET order_status = 'PAID',
+               pay_no = #{payNo},
+               payment_channel = #{paymentChannel},
+               paid_at = #{paidAt},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND order_status IN ('PENDING_PAYMENT', 'PAYING', 'CLOSED', 'CANCELED')
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateStatus">
+        UPDATE park_order
+           SET order_status = #{toStatus},
+               fulfillment_status = COALESCE(#{fulfillmentStatus}, fulfillment_status),
+               refund_status = COALESCE(#{refundStatus}, refund_status),
+               canceled_at = COALESCE(#{canceledAt}, canceled_at),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           <if test="fromStatuses != null and fromStatuses.size() > 0">
+             AND order_status IN
+             <foreach collection="fromStatuses" item="status" open="(" separator="," close=")">
+                 #{status}
+             </foreach>
+           </if>
+    </update>
+
+    <insert id="insertStatusEvent">
+        INSERT INTO park_order_status_event (
+            order_no, event_type, from_status, to_status, operator_type, operator_id, event_payload, created_at
+        ) VALUES (
+            #{orderNo}, #{eventType}, #{fromStatus}, #{toStatus}, #{operatorType}, #{operatorId},
+            CAST(#{eventPayload} AS jsonb), CURRENT_TIMESTAMP
+        )
+    </insert>
+
+    <insert id="insertInventoryLock">
+        INSERT INTO park_order_inventory_lock (
+            lock_no, order_no, line_no, scene_type, item_id, sku_id, inventory_key, inventory_date,
+            quantity, lock_status, locked_at, created_at, updated_at, version
+        ) VALUES (
+            #{lockNo}, #{orderNo}, #{lineNo}, #{sceneType}, #{itemId}, #{skuId}, #{inventoryKey}, #{inventoryDate},
+            #{quantity}, 'LOCKED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <update id="updateInventoryLocks">
+        UPDATE park_order_inventory_lock
+           SET lock_status = #{toStatus},
+               confirmed_at = CASE WHEN #{toStatus} = 'CONFIRMED' THEN CURRENT_TIMESTAMP ELSE confirmed_at END,
+               released_at = CASE WHEN #{toStatus} IN ('RELEASED', 'REFUNDED') THEN CURRENT_TIMESTAMP ELSE released_at END,
+               release_reason = CASE WHEN #{toStatus} IN ('RELEASED', 'REFUNDED') THEN #{reason} ELSE release_reason END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           <if test="fromStatuses != null and fromStatuses.size() > 0">
+             AND lock_status IN
+             <foreach collection="fromStatuses" item="status" open="(" separator="," close=")">
+                 #{status}
+             </foreach>
+           </if>
+    </update>
+
+    <insert id="insertFulfillment">
+        INSERT INTO park_order_fulfillment (
+            fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+            vendor, vendor_order_no, voucher_code, voucher_payload, error_message,
+            fulfilled_at, created_at, updated_at, version
+        ) VALUES (
+            #{fulfillmentNo}, #{orderNo}, #{lineNo}, #{sceneType}, #{fulfillmentType}, #{fulfillmentStatus},
+            #{vendor}, #{vendorOrderNo}, #{voucherCode}, CAST(#{voucherPayload} AS jsonb), #{errorMessage},
+            CASE WHEN #{fulfillmentStatus} = 'SUCCESS' THEN CURRENT_TIMESTAMP ELSE NULL END,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <insert id="insertTicketInstance">
+        INSERT INTO admin_ticket_instance (
+            ticket_no, order_no, order_item_id, product_id, product_code, product_name,
+            sku_id, sku_name, member_no, member_name_masked, holder_name_masked,
+            holder_mobile_masked, holder_id_card_masked, traveler_snapshot, visit_date,
+            valid_start_at, valid_end_at, status, qr_code_payload, total_use_times,
+            remaining_use_times, used_times, refund_status, channel, verify_point,
+            issued_at, extra_payload, created_by, updated_by, created_at, updated_at,
+            deleted, version
+        ) VALUES (
+            #{ticketNo}, #{orderNo}, #{orderItemId}, #{productId}, #{productCode}, #{productName},
+            #{skuId}, #{skuName}, #{memberNo}, #{memberNameMasked}, #{holderNameMasked},
+            #{holderMobileMasked}, #{holderIdCardMasked}, CAST(#{travelerSnapshot} AS jsonb), #{visitDate},
+            #{validStartAt}, #{validEndAt}, #{status}, #{qrCodePayload}, #{totalUseTimes},
+            #{remainingUseTimes}, #{usedTimes}, #{refundStatus}, #{channel}, #{verifyPoint},
+            #{issuedAt}, CAST(#{extraPayload} AS jsonb), #{operator}, #{operator}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+            FALSE, 0
+        )
+    </insert>
+
+    <update id="updateFulfillment">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               vendor_order_no = COALESCE(#{vendorOrderNo}, vendor_order_no),
+               voucher_code = COALESCE(#{voucherCode}, voucher_code),
+               voucher_payload = CAST(#{voucherPayload} AS jsonb),
+               error_message = #{errorMessage},
+               fulfilled_at = CASE
+                   WHEN #{fulfillmentStatus} IN ('SUCCESS', 'WAIT_USE', 'USED', 'FULFILLED') THEN COALESCE(fulfilled_at, CURRENT_TIMESTAMP)
+                   ELSE fulfilled_at
+               END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE fulfillment_no = #{fulfillmentNo}
+    </update>
+
+    <select id="findFulfillments" resultMap="FulfillmentRowMap">
+        SELECT fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+               vendor, vendor_order_no, voucher_code, voucher_payload::text AS voucher_payload, error_message
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           <if test="sceneType != null and sceneType != ''">
+             AND scene_type = #{sceneType}
+           </if>
+           <if test="vendor != null and vendor != ''">
+             AND vendor = #{vendor}
+           </if>
+         ORDER BY id ASC
+    </select>
+
+    <select id="findAnnualCardsByOrder" resultMap="AnnualCardAssetRowMap">
+        SELECT card_id,
+               card_no,
+               order_no,
+               order_item_no,
+               product_code,
+               product_name,
+               sku_id,
+               sku_name,
+               status,
+               holder_name,
+               holder_mobile,
+               holder_id_card_masked,
+               valid_from,
+               valid_to,
+               activated_at,
+               entry_methods::text AS entry_methods,
+               usage_instruction_html
+          FROM member_annual_card
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY id ASC
+    </select>
+
+    <select id="findLatestRefund" resultMap="RefundRowMap">
+        SELECT refund_no,
+               refund_status,
+               refund_amount_cent,
+               reason,
+               error_message,
+               thirdparty_payload::text AS thirdparty_payload
+          FROM park_order_refund
+         WHERE order_no = #{orderNo}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestRelevantStatusEvent" resultMap="StatusEventRowMap">
+        SELECT event_type,
+               event_payload::text AS event_payload,
+               created_at
+          FROM park_order_status_event
+         WHERE order_no = #{orderNo}
+           AND (
+               COALESCE(
+                   NULLIF(event_payload-&gt;&gt;'error', ''),
+                   NULLIF(event_payload-&gt;&gt;'issueError', ''),
+                   NULLIF(event_payload-&gt;&gt;'detail', ''),
+                   NULLIF(event_payload-&gt;&gt;'message', ''),
+                   NULLIF(event_payload-&gt;&gt;'remark', ''),
+                   NULLIF(event_payload-&gt;&gt;'description', ''),
+                   NULLIF(event_payload-&gt;&gt;'reason', '')
+               ) IS NOT NULL
+               OR event_type LIKE '%FAILED%'
+               OR event_type LIKE '%COMPENSATION%'
+           )
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findTicketInstancesByOrderNo" resultMap="TicketInstanceRowMap">
+        SELECT ticket_no, order_no, product_name, status, total_use_times, remaining_use_times, used_times, refund_status
+          FROM admin_ticket_instance
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY id ASC
+    </select>
+
+    <select id="findTicketInstanceByTicketNo" resultMap="TicketInstanceRowMap">
+        SELECT ticket_no, order_no, product_name, status, total_use_times, remaining_use_times, used_times, refund_status
+          FROM admin_ticket_instance
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <select id="findTicketFulfillmentForCallback" resultMap="FulfillmentRowMap">
+        SELECT fulfillment_no, order_no, line_no, scene_type, fulfillment_type, fulfillment_status,
+               vendor, vendor_order_no, voucher_code, voucher_payload::text AS voucher_payload, error_message
+          FROM park_order_fulfillment
+         WHERE scene_type = 'TICKET'
+           AND vendor = 'ZHIYOUBAO'
+           <trim prefix="AND (" suffix=")" prefixOverrides="OR">
+             <if test="orderCode != null and orderCode != ''">
+               OR order_no = #{orderCode}
+               OR vendor_order_no = #{orderCode}
+               OR voucher_payload -&gt;&gt; 'orderCode' = #{orderCode}
+               OR voucher_payload #&gt;&gt; '{fields,orderCode}' = #{orderCode}
+             </if>
+             <if test="subOrderCode != null and subOrderCode != ''">
+               OR line_no = #{subOrderCode}
+               OR vendor_order_no = #{subOrderCode}
+               OR voucher_payload -&gt;&gt; 'subOrderCode' = #{subOrderCode}
+               OR voucher_payload #&gt;&gt; '{fields,subOrderCode}' = #{subOrderCode}
+             </if>
+             <if test="ticketCode != null and ticketCode != ''">
+               OR voucher_code = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'ticketCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'voucherCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'couponCode' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,ticketCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,voucherCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
+             </if>
+           </trim>
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <update id="updateFulfillmentFromCallback">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = #{fulfillmentStatus},
+               voucher_code = COALESCE(#{voucherCode}, voucher_code),
+               voucher_payload = CAST(#{voucherPayload} AS jsonb),
+               error_message = #{errorMessage},
+               fulfilled_at = CASE
+                   WHEN #{fulfillmentStatus} IN ('SUCCESS', 'USED', 'FULFILLED') THEN COALESCE(fulfilled_at, CURRENT_TIMESTAMP)
+                   ELSE fulfilled_at
+               END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE fulfillment_no = #{fulfillmentNo}
+    </update>
+
+    <update id="updateTicketInstanceRefunded">
+        UPDATE admin_ticket_instance
+           SET status = 'refunded',
+               refund_status = 'succeeded',
+               remaining_use_times = 0,
+               refunded_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateTicketInstanceState">
+        UPDATE admin_ticket_instance
+           SET status = #{status},
+               remaining_use_times = #{remainingUseTimes},
+               used_times = #{usedTimes},
+               refund_status = COALESCE(#{refundStatus}, refund_status),
+               verify_point = COALESCE(#{verifyPoint}, verify_point),
+               last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at),
+               extra_payload = CAST(#{extraPayload} AS jsonb),
+               updated_by = #{operator},
+               updated_at = #{updatedAt},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertTicketInstanceOperationLog">
+        INSERT INTO admin_ticket_instance_operation_log (
+            log_id,
+            ticket_no,
+            order_no,
+            operation_type,
+            operation_status,
+            operator_type,
+            operator_name,
+            verify_point,
+            before_status,
+            after_status,
+            reason,
+            remark,
+            request_snapshot,
+            response_snapshot,
+            operated_at,
+            created_at
+        ) VALUES (
+            #{logId},
+            #{ticketNo},
+            #{orderNo},
+            #{operationType},
+            #{operationStatus},
+            #{operatorType},
+            #{operatorName},
+            #{verifyPoint},
+            #{beforeStatus},
+            #{afterStatus},
+            #{reason},
+            #{remark},
+            CAST(#{requestSnapshot} AS jsonb),
+            CAST(#{responseSnapshot} AS jsonb),
+            #{operatedAt},
+            #{operatedAt}
+        )
+    </insert>
+
+    <insert id="upsertAnnualCardAsset">
+        INSERT INTO member_annual_card (
+            card_id, card_no, member_no, user_id, external_user_id,
+            product_code, product_name, sku_id, sku_name, status,
+            holder_name, holder_mobile, holder_id_card, holder_id_card_masked,
+            order_no, order_item_no, entry_methods, usage_instruction_html,
+            card_rule_snapshot, source_order_snapshot, member_snapshot,
+            status_logs, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{cardId}, #{cardNo}, #{memberNo}, #{userId}, #{externalUserId},
+            #{productCode}, #{productName}, #{skuId}, #{skuName}, 'PENDING_ACTIVATION',
+            #{holderName}, #{holderMobile}, #{holderIdCard}, #{holderIdCardMasked},
+            #{orderNo}, #{orderItemNo}, CAST(#{entryMethods} AS jsonb), #{usageInstructionHtml},
+            CAST(#{cardRuleSnapshot} AS jsonb), CAST(#{sourceOrderSnapshot} AS jsonb), CAST(#{memberSnapshot} AS jsonb),
+            jsonb_build_array(jsonb_build_object(
+                'fromStatus', NULL,
+                'toStatus', 'PENDING_ACTIVATION',
+                'operator', #{operator},
+                'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                'remark', '支付成功创建年卡资产'
+            )),
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (order_no, order_item_no) DO UPDATE SET
+            member_no = COALESCE(member_annual_card.member_no, EXCLUDED.member_no),
+            user_id = COALESCE(member_annual_card.user_id, EXCLUDED.user_id),
+            external_user_id = COALESCE(member_annual_card.external_user_id, EXCLUDED.external_user_id),
+            product_name = EXCLUDED.product_name,
+            sku_name = EXCLUDED.sku_name,
+            holder_name = COALESCE(member_annual_card.holder_name, EXCLUDED.holder_name),
+            holder_mobile = COALESCE(member_annual_card.holder_mobile, EXCLUDED.holder_mobile),
+            holder_id_card = COALESCE(member_annual_card.holder_id_card, EXCLUDED.holder_id_card),
+            holder_id_card_masked = COALESCE(member_annual_card.holder_id_card_masked, EXCLUDED.holder_id_card_masked),
+            entry_methods = EXCLUDED.entry_methods,
+            usage_instruction_html = EXCLUDED.usage_instruction_html,
+            card_rule_snapshot = EXCLUDED.card_rule_snapshot,
+            source_order_snapshot = EXCLUDED.source_order_snapshot,
+            member_snapshot = EXCLUDED.member_snapshot,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = member_annual_card.version + 1
+    </insert>
+
+    <update id="updateAnnualCardsRefunded">
+        UPDATE member_annual_card
+           SET status = 'REFUNDED',
+               updated_by = #{operator},
+               updated_at = #{now},
+               status_logs = status_logs || jsonb_build_array(jsonb_build_object(
+                   'fromStatus', status,
+                   'toStatus', 'REFUNDED',
+                   'operator', #{operator},
+                   'operatedAt', to_char(#{now}::timestamptz AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                   'remark', '订单退款同步关闭年卡'
+               )),
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND status IN ('PENDING_ACTIVATION', 'ACTIVE')
+           AND deleted = FALSE
+    </update>
+
+    <insert id="insertRefund">
+        INSERT INTO park_order_refund (
+            refund_no, order_no, pay_no, scene_type, refund_amount_cent, refund_status,
+            reason, line_nos, thirdparty_payload, requested_at, created_at, updated_at, version
+        ) VALUES (
+            #{refundNo}, #{orderNo}, #{payNo}, #{sceneType}, #{refundAmountCent}, #{refundStatus},
+            #{reason}, CAST(#{lineNos} AS jsonb), CAST(#{thirdpartyPayload} AS jsonb),
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+
+    <update id="updateRefund">
+        UPDATE park_order_refund
+           SET refund_status = #{refundStatus},
+               pay_refund_no = COALESCE(#{payRefundNo}, pay_refund_no),
+               thirdparty_payload = CAST(#{thirdpartyPayload} AS jsonb),
+               error_message = #{errorMessage},
+               completed_at = CASE WHEN #{refundStatus} IN ('SUCCESS', 'REJECTED') THEN CURRENT_TIMESTAMP ELSE completed_at END,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE refund_no = #{refundNo}
+    </update>
+
+    <insert id="insertThirdPartyCompensation">
+        INSERT INTO park_order_thirdparty_compensation (
+            compensation_no, order_no, scene_type, vendor, operation, business_no,
+            request_payload, response_payload, error_message, next_retry_at,
+            compensation_status, created_at, updated_at, version
+        ) VALUES (
+            #{compensationNo}, #{orderNo}, #{sceneType}, #{vendor}, #{operation}, #{businessNo},
+            CAST(#{requestPayload} AS jsonb), CAST(#{responsePayload} AS jsonb), #{errorMessage}, #{nextRetryAt},
+            'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+    </insert>
+</mapper>

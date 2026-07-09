@@ -1,0 +1,1419 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper">
+
+    <resultMap id="MarketingRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$MarketingRow">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="publish_status" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="operator" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="MarketingColumns">
+        r.id::text AS id,
+        r.record_id,
+        r.title,
+        r.publish_status,
+        r.status,
+        r.payload::text AS payload,
+        r.operator_name AS operator,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="MarketingFilters">
+        WHERE r.deleted = FALSE
+        <if test="keyword != null">
+          AND (
+              r.record_id ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.title ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.payload::text ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+        <if test="publishStatus != null">
+          AND r.publish_status = #{publishStatus}
+        </if>
+        <if test="status != null">
+          AND r.status = #{status}
+        </if>
+    </sql>
+
+    <select id="countRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM ${tableName} r
+        <include refid="MarketingFilters"/>
+    </select>
+
+    <select id="findRecords" resultMap="MarketingRowMap">
+        SELECT <include refid="MarketingColumns"/>
+          FROM ${tableName} r
+        <include refid="MarketingFilters"/>
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findRecordByIdentity" resultMap="MarketingRowMap">
+        SELECT <include refid="MarketingColumns"/>
+          FROM ${tableName} r
+         WHERE (r.record_id = #{identity} OR r.id::text = #{identity})
+           AND r.deleted = FALSE
+    </select>
+
+    <insert id="upsertRecord">
+        INSERT INTO ${tableName} (
+            record_id, title, publish_status, status, payload, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{recordId}, #{title}, #{publishStatus}, #{status}, CAST(#{payload} AS jsonb), #{operator},
+            #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+        ON CONFLICT (record_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            publish_status = EXCLUDED.publish_status,
+            status = EXCLUDED.status,
+            payload = EXCLUDED.payload,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = ${tableName}.version + 1
+    </insert>
+
+    <resultMap id="MemberProfileRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$MemberProfileRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findMemberProfileByPhone" resultMap="MemberProfileRowMap">
+        SELECT
+            member_no,
+            nick_name AS member_name,
+            phone AS member_phone,
+            external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = #{phone}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findMemberProfileByMemberNo" resultMap="MemberProfileRowMap">
+        SELECT
+            member_no,
+            nick_name AS member_name,
+            phone AS member_phone,
+            external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND member_no = #{memberNo}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findMemberProfileByExternalUserId" resultMap="MemberProfileRowMap">
+        SELECT
+            member_no,
+            nick_name AS member_name,
+            phone AS member_phone,
+            external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND external_user_id = #{externalUserId}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findMemberProfilesByPhones" resultMap="MemberProfileRowMap">
+        SELECT
+            member_no,
+            nick_name AS member_name,
+            phone AS member_phone,
+            external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') IN
+        <foreach collection="phones" item="phone" open="(" separator="," close=")">
+            #{phone}
+        </foreach>
+         ORDER BY updated_at DESC, id DESC
+    </select>
+
+    <insert id="upsertIssueTask">
+        INSERT INTO crm_coupon_issue_task (
+            task_no,
+            task_name,
+            issue_type,
+            target_scope,
+            task_status,
+            template_no,
+            issue_channel,
+            total_recipient_count,
+            pending_count,
+            success_count,
+            failed_count,
+            skipped_count,
+            issued_coupon_count,
+            source_snapshot,
+            extra_payload,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            #{taskType},
+            #{issueMode},
+            #{taskStatus},
+            #{couponTemplateId},
+            #{source},
+            #{estimatedMembers},
+            GREATEST(#{estimatedMembers} - #{successCount} - #{failCount} - #{skippedCount}, 0),
+            #{successCount},
+            #{failCount},
+            #{skippedCount},
+            #{successCount},
+            CAST(#{payload} AS jsonb),
+            CAST(#{payload} AS jsonb),
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (task_no) DO UPDATE SET
+            task_name = EXCLUDED.task_name,
+            issue_type = EXCLUDED.issue_type,
+            target_scope = EXCLUDED.target_scope,
+            task_status = EXCLUDED.task_status,
+            template_no = EXCLUDED.template_no,
+            issue_channel = EXCLUDED.issue_channel,
+            total_recipient_count = EXCLUDED.total_recipient_count,
+            pending_count = EXCLUDED.pending_count,
+            success_count = EXCLUDED.success_count,
+            failed_count = EXCLUDED.failed_count,
+            skipped_count = EXCLUDED.skipped_count,
+            issued_coupon_count = EXCLUDED.issued_coupon_count,
+            source_snapshot = EXCLUDED.source_snapshot,
+            extra_payload = EXCLUDED.extra_payload,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = crm_coupon_issue_task.version + 1
+    </insert>
+
+    <update id="updateIssueTaskState">
+        UPDATE crm_coupon_issue_task
+           SET task_status = #{taskStatus},
+               success_count = #{successCount},
+               failed_count = #{failCount},
+               skipped_count = #{skippedCount},
+               issued_coupon_count = #{successCount},
+               extra_payload = CAST(#{payload} AS jsonb),
+               updated_by = #{operator},
+               updated_at = #{now},
+               deleted = FALSE,
+               version = version + 1
+         WHERE task_no = #{taskId}
+    </update>
+
+    <insert id="upsertIssueShard">
+        INSERT INTO crm_coupon_issue_shard (
+            task_no,
+            shard_index,
+            recipient_seq_start,
+            recipient_seq_end,
+            shard_status,
+            total_recipient_count,
+            pending_count,
+            success_count,
+            failed_count,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{taskId},
+            #{chunkNo},
+            1,
+            GREATEST(#{totalCount}, 1),
+            #{shardStatus},
+            #{totalCount},
+            GREATEST(#{totalCount} - #{successCount} - #{failCount}, 0),
+            #{successCount},
+            #{failCount},
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (task_no, shard_index) DO UPDATE SET
+            shard_status = EXCLUDED.shard_status,
+            total_recipient_count = EXCLUDED.total_recipient_count,
+            pending_count = EXCLUDED.pending_count,
+            success_count = EXCLUDED.success_count,
+            failed_count = EXCLUDED.failed_count,
+            updated_at = EXCLUDED.updated_at,
+            version = crm_coupon_issue_shard.version + 1
+    </insert>
+
+    <insert id="insertIssueRecipient">
+        INSERT INTO crm_coupon_issue_recipient (
+            recipient_no,
+            task_no,
+            shard_index,
+            recipient_seq,
+            member_no,
+            phone_hash,
+            masked_phone,
+            template_no,
+            idempotency_key,
+            recipient_status,
+            coupon_instance_no,
+            last_error_message,
+            metadata,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{recipientId},
+            #{taskId},
+            #{chunkNo},
+            COALESCE(
+                (SELECT MAX(recipient_seq) + 1 FROM crm_coupon_issue_recipient WHERE task_no = #{taskId}),
+                1
+            ),
+            COALESCE(#{memberNo}, ''),
+            md5(COALESCE(#{memberPhone}, '')),
+            COALESCE(NULLIF(regexp_replace(COALESCE(#{memberPhone}, ''), '^([0-9]{3})[0-9]+([0-9]{4})$', '\1****\2'), ''), ''),
+            #{couponTemplateId},
+            CONCAT(#{taskId}, ':', #{recipientId}),
+            #{status},
+            COALESCE(#{couponNo}, ''),
+            COALESCE(#{failReason}, ''),
+            CAST(#{payload} AS jsonb),
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (recipient_no) DO NOTHING
+    </insert>
+
+    <insert id="insertCouponInstance">
+        INSERT INTO crm_member_coupon_instance (
+            coupon_instance_no,
+            idempotency_key,
+            source_task_no,
+            source_recipient_no,
+            member_no,
+            template_no,
+            coupon_code,
+            issue_channel,
+            coupon_status,
+            valid_start_at,
+            valid_end_at,
+            issued_at,
+            expired_at,
+            scene_type,
+            extra_payload,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{couponNo},
+            CONCAT(#{issueTaskId}, ':', #{recipientId}, ':', #{couponTemplateId}),
+            #{issueTaskId},
+            #{recipientId},
+            #{memberNo},
+            #{couponTemplateId},
+            #{couponNo},
+            CASE
+                WHEN #{source} = 'PACKAGE_GRANT' THEN 'MANUAL'
+                WHEN #{source} IN ('CRM_TASK', 'API', 'AUTO', 'MANUAL') THEN #{source}
+                ELSE 'CRM_TASK'
+            END,
+            #{couponStatus},
+            #{claimAt},
+            #{expiredAt},
+            #{claimAt},
+            #{expiredAt},
+            COALESCE(NULLIF(#{sceneType}, ''), 'ALL'),
+            CAST(#{payload} AS jsonb),
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (coupon_instance_no) DO NOTHING
+    </insert>
+
+    <insert id="insertIssueFlowLog">
+        INSERT INTO crm_coupon_issue_flow_log (
+            flow_no,
+            task_no,
+            shard_index,
+            recipient_no,
+            coupon_instance_no,
+            flow_type,
+            action,
+            to_status,
+            result,
+            error_message,
+            payload,
+            operator_name,
+            created_at
+        ) VALUES (
+            #{flowNo},
+            #{taskId},
+            0,
+            COALESCE(#{recipientId}, ''),
+            COALESCE(#{couponNo}, ''),
+            CASE
+                WHEN #{flowType} LIKE 'TASK%' THEN 'TASK'
+                WHEN #{flowType} LIKE 'COUPON_ISSUED%' THEN 'INSTANCE'
+                ELSE 'RECIPIENT'
+            END,
+            #{flowType},
+            COALESCE(#{flowStatus}, ''),
+            CASE
+                WHEN #{flowStatus} = 'FAILED' THEN 'FAILED'
+                WHEN #{flowStatus} = 'SKIPPED' THEN 'SKIPPED'
+                ELSE 'SUCCESS'
+            END,
+            COALESCE(#{message}, ''),
+            CAST(#{payload} AS jsonb),
+            #{operator},
+            #{now}
+        )
+        ON CONFLICT (flow_no) DO NOTHING
+    </insert>
+
+    <resultMap id="IssueRecipientRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$IssueRecipientRow">
+        <constructor>
+            <arg column="recipient_id" javaType="java.lang.String"/>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="chunk_no" javaType="_int"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="fail_reason" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="IssueRecipientColumns">
+        r.recipient_no AS recipient_id,
+        r.task_no AS task_id,
+        r.shard_index AS chunk_no,
+        NULLIF(r.member_no, '') AS member_no,
+        COALESCE(p.nick_name, '') AS member_name,
+        COALESCE(p.phone, r.masked_phone) AS member_phone,
+        NULLIF(r.coupon_instance_no, '') AS coupon_no,
+        r.recipient_status AS status,
+        NULLIF(r.last_error_message, '') AS fail_reason,
+        COALESCE(NULLIF(r.metadata ->> 'source', ''), 'CRM_TASK') AS source,
+        r.metadata::text AS payload,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="IssueRecipientFilters">
+        WHERE r.task_no = #{taskId}
+        <if test="status != null">
+          AND r.recipient_status = #{status}
+        </if>
+        <if test="chunkNo != null">
+          AND r.shard_index = #{chunkNo}
+        </if>
+        <if test="keyword != null">
+          AND (
+              r.recipient_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.member_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.masked_phone ILIKE CONCAT('%', #{keyword}, '%')
+              OR r.coupon_instance_no ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <select id="countIssueRecipients" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_coupon_issue_recipient r
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = r.member_no
+           AND p.deleted = FALSE
+        <include refid="IssueRecipientFilters"/>
+    </select>
+
+    <select id="findIssueRecipients" resultMap="IssueRecipientRowMap">
+        SELECT <include refid="IssueRecipientColumns"/>
+          FROM crm_coupon_issue_recipient r
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = r.member_no
+           AND p.deleted = FALSE
+        <include refid="IssueRecipientFilters"/>
+         ORDER BY r.shard_index ASC, r.created_at DESC, r.recipient_no DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <resultMap id="CouponInstanceRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$CouponInstanceRow">
+        <constructor>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="coupon_template_id" javaType="java.lang.String"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="issue_task_id" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+            <arg column="claim_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="locked_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="redeemed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="scene_type" javaType="java.lang.String"/>
+            <arg column="lock_order_no" javaType="java.lang.String"/>
+            <arg column="used_order_no" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponInstanceStatisticsRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$CouponInstanceStatisticsRow">
+        <constructor>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="available_count" javaType="_long"/>
+            <arg column="locked_count" javaType="_long"/>
+            <arg column="used_count" javaType="_long"/>
+            <arg column="expired_count" javaType="_long"/>
+            <arg column="voided_count" javaType="_long"/>
+            <arg column="member_count" javaType="_long"/>
+            <arg column="package_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponInstanceVerifyHistoryRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$CouponInstanceVerifyHistoryRow">
+        <constructor>
+            <arg column="verification_no" javaType="java.lang.String"/>
+            <arg column="coupon_code" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="device_no" javaType="java.lang.String"/>
+            <arg column="vendor_code" javaType="java.lang.String"/>
+            <arg column="vendor_message" javaType="java.lang.String"/>
+            <arg column="vendor_transaction" javaType="java.lang.String"/>
+            <arg column="vendor_reference" javaType="java.lang.String"/>
+            <arg column="message" javaType="java.lang.String"/>
+            <arg column="recorded_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="MemberCouponAssetRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$MemberCouponAssetRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="available_count" javaType="_long"/>
+            <arg column="locked_count" javaType="_long"/>
+            <arg column="used_count" javaType="_long"/>
+            <arg column="expired_count" javaType="_long"/>
+            <arg column="voided_count" javaType="_long"/>
+            <arg column="latest_coupon_no" javaType="java.lang.String"/>
+            <arg column="latest_claim_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="latest_used_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="latest_expired_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponInstanceExportTaskRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$CouponInstanceExportTaskRow">
+        <constructor>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="task_name" javaType="java.lang.String"/>
+            <arg column="export_format" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="_long"/>
+            <arg column="filters_snapshot" javaType="java.lang.String"/>
+            <arg column="columns_snapshot" javaType="java.lang.String"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+            <arg column="download_url" javaType="java.lang.String"/>
+            <arg column="file_path" javaType="java.lang.String"/>
+            <arg column="failure_reason" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expires_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="CouponInstanceColumns">
+        c.coupon_instance_no AS coupon_no,
+        c.member_no,
+        COALESCE(p.nick_name, '') AS member_name,
+        COALESCE(p.phone, '') AS member_phone,
+        c.template_no AS coupon_template_id,
+        COALESCE(NULLIF(c.extra_payload ->> 'batchId', ''), '') AS batch_id,
+        NULLIF(c.source_task_no, '') AS issue_task_id,
+        c.coupon_status,
+        c.issued_at AS claim_at,
+        c.locked_at,
+        c.used_at AS redeemed_at,
+        COALESCE(c.expired_at, c.valid_end_at) AS expired_at,
+        COALESCE(NULLIF(c.extra_payload ->> 'source', ''), c.issue_channel) AS source,
+        NULLIF(c.scene_type, '') AS scene_type,
+        NULLIF(c.lock_order_no, '') AS lock_order_no,
+        NULLIF(c.used_order_no, '') AS used_order_no,
+        c.extra_payload::text AS payload,
+        c.created_at,
+        c.updated_at
+    </sql>
+
+    <sql id="CouponInstanceFilters">
+        WHERE c.deleted = FALSE
+        <if test="status != null">
+          AND c.coupon_status = #{status}
+        </if>
+        <if test="memberNo != null">
+          AND c.member_no = #{memberNo}
+        </if>
+        <if test="couponTemplateId != null">
+          AND c.template_no = #{couponTemplateId}
+        </if>
+        <if test="batchId != null">
+          AND (c.extra_payload ->> 'batchId') = #{batchId}
+        </if>
+        <if test="issueTaskId != null">
+          AND (
+              c.source_task_no = #{issueTaskId}
+              OR (c.extra_payload ->> 'issueTaskId') = #{issueTaskId}
+              OR (c.extra_payload ->> 'taskId') = #{issueTaskId}
+          )
+        </if>
+        <if test="source != null">
+          AND (c.issue_channel = #{source} OR (c.extra_payload ->> 'source') = #{source})
+        </if>
+        <if test="activityId != null">
+          AND (
+              (c.extra_payload ->> 'activityId') = #{activityId}
+              OR (c.extra_payload ->> 'claimActivityId') = #{activityId}
+          )
+        </if>
+        <if test="packageNo != null">
+          AND (c.extra_payload ->> 'packageNo') = #{packageNo}
+        </if>
+        <if test="orderNo != null">
+          AND (
+              c.lock_order_no = #{orderNo}
+              OR c.used_order_no = #{orderNo}
+              OR (c.extra_payload ->> 'orderNo') = #{orderNo}
+              OR (c.extra_payload ->> 'lockOrderNo') = #{orderNo}
+              OR (c.extra_payload ->> 'usedOrderNo') = #{orderNo}
+          )
+        </if>
+        <if test="businessType != null">
+          AND (
+              c.scene_type = #{businessType}
+              OR (c.extra_payload ->> 'businessType') = #{businessType}
+              OR (c.extra_payload ->> 'sceneType') = #{businessType}
+          )
+        </if>
+        <if test="keyword != null">
+          AND (
+              c.coupon_instance_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.coupon_code ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.member_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.template_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'batchId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.source_task_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'issueTaskId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'taskId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'activityId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.lock_order_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.used_order_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'orderNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.scene_type ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'businessType') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'storeName') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'operatorName') ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <sql id="CouponPackageInstanceFilters">
+        WHERE c.deleted = FALSE
+          AND NULLIF(c.extra_payload ->> 'packageNo', '') IS NOT NULL
+        <if test="memberNo != null">
+          AND c.member_no = #{memberNo}
+        </if>
+        <if test="packageNo != null">
+          AND (c.extra_payload ->> 'packageNo') = #{packageNo}
+        </if>
+        <if test="packageId != null">
+          AND (
+              (c.extra_payload ->> 'packageId') = #{packageId}
+              OR (c.extra_payload ->> 'packageCode') = #{packageId}
+          )
+        </if>
+        <if test="source != null">
+          AND (c.issue_channel = #{source} OR (c.extra_payload ->> 'source') = #{source})
+        </if>
+        <if test="keyword != null">
+          AND (
+              (c.extra_payload ->> 'packageNo') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageId') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'packageName') ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.member_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.coupon_instance_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.source_task_no ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <sql id="CouponPackageInstanceStatusHaving">
+        <if test="packageStatus != null">
+          HAVING CASE
+              WHEN BOOL_AND(c.coupon_status = 'VOIDED') THEN 'voided'
+              WHEN BOOL_AND(c.coupon_status = 'EXPIRED') THEN 'expired'
+              WHEN BOOL_AND(c.coupon_status = 'USED') THEN 'used'
+              WHEN BOOL_OR(c.coupon_status IN ('USED', 'LOCKED')) THEN 'partiallyUsed'
+              ELSE 'available'
+          END = #{packageStatus}
+        </if>
+    </sql>
+
+    <sql id="MemberCouponAssetFilters">
+        WHERE c.deleted = FALSE
+        <if test="status != null">
+          AND c.coupon_status = #{status}
+        </if>
+        <if test="memberNo != null">
+          AND c.member_no = #{memberNo}
+        </if>
+        <if test="couponTemplateId != null">
+          AND c.template_no = #{couponTemplateId}
+        </if>
+        <if test="source != null">
+          AND (c.issue_channel = #{source} OR (c.extra_payload ->> 'source') = #{source})
+        </if>
+        <if test="businessType != null">
+          AND (
+              c.scene_type = #{businessType}
+              OR (c.extra_payload ->> 'businessType') = #{businessType}
+              OR (c.extra_payload ->> 'sceneType') = #{businessType}
+          )
+        </if>
+        <if test="keyword != null">
+          AND (
+              c.member_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.nick_name ILIKE CONCAT('%', #{keyword}, '%')
+              OR p.phone ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.coupon_instance_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.coupon_code ILIKE CONCAT('%', #{keyword}, '%')
+              OR c.template_no ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'couponTemplateName') ILIKE CONCAT('%', #{keyword}, '%')
+              OR (c.extra_payload ->> 'sourceName') ILIKE CONCAT('%', #{keyword}, '%')
+          )
+        </if>
+    </sql>
+
+    <select id="countCouponInstances" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="CouponInstanceFilters"/>
+    </select>
+
+    <select id="findCouponInstances" resultMap="CouponInstanceRowMap">
+        SELECT <include refid="CouponInstanceColumns"/>
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="CouponInstanceFilters"/>
+         ORDER BY c.issued_at DESC NULLS LAST, c.created_at DESC, c.coupon_instance_no DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCouponInstanceByCouponNo" resultMap="CouponInstanceRowMap">
+        SELECT <include refid="CouponInstanceColumns"/>
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+         WHERE (c.coupon_instance_no = #{couponNo} OR c.coupon_code = #{couponNo})
+           AND c.deleted = FALSE
+    </select>
+
+    <select id="couponInstanceStatistics" resultMap="CouponInstanceStatisticsRowMap">
+        SELECT COUNT(*) AS total_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'AVAILABLE') AS available_count,
+               COUNT(*) FILTER (WHERE c.coupon_status IN ('LOCKED', 'FROZEN')) AS locked_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'USED') AS used_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'EXPIRED') AS expired_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'VOIDED') AS voided_count,
+               COUNT(DISTINCT c.member_no) AS member_count,
+               COUNT(DISTINCT NULLIF(c.extra_payload ->> 'packageNo', '')) AS package_count
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="CouponInstanceFilters"/>
+    </select>
+
+    <update id="updateCouponInstanceOperation">
+        UPDATE crm_member_coupon_instance
+           SET coupon_status = COALESCE(#{targetStatus}, coupon_status),
+               locked_at = CASE
+                   WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL
+                   WHEN #{operationType} = 'freeze' THEN #{now}
+                   ELSE locked_at
+               END,
+               lock_order_no = CASE WHEN #{operationType} IN ('unlock', 'unfreeze') THEN '' ELSE lock_order_no END,
+               valid_end_at = CASE
+                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   ELSE valid_end_at
+               END,
+               expired_at = CASE WHEN #{targetStatus} = 'EXPIRED' THEN #{now} ELSE expired_at END,
+               voided_at = CASE WHEN #{targetStatus} = 'VOIDED' THEN #{now} ELSE voided_at END,
+               extra_payload = CASE
+                   WHEN #{operationType} = 'refundReturn' THEN jsonb_set(
+                       jsonb_set(
+                           COALESCE(extra_payload, '{}'::jsonb),
+                           '{operationRecords}',
+                           COALESCE(extra_payload -> 'operationRecords', '[]'::jsonb) || CAST(#{operationRecords} AS jsonb),
+                           true
+                       ),
+                       '{refundReturnStatus}',
+                       '"returned"'::jsonb,
+                       true
+                   )
+                   ELSE jsonb_set(
+                       COALESCE(extra_payload, '{}'::jsonb),
+                       '{operationRecords}',
+                       COALESCE(extra_payload -> 'operationRecords', '[]'::jsonb) || CAST(#{operationRecords} AS jsonb),
+                       true
+                   )
+               END,
+               updated_at = #{now},
+               version = version + 1
+         WHERE (coupon_instance_no = #{couponNo} OR coupon_code = #{couponNo})
+           AND deleted = FALSE
+           AND coupon_status IN
+           <foreach collection="allowedStatuses" item="status" open="(" separator="," close=")">
+             #{status}
+           </foreach>
+    </update>
+
+    <insert id="upsertPromotionCouponTemplate">
+        INSERT INTO promotion_coupon_template (
+            template_no,
+            template_name,
+            scene_type,
+            coupon_type,
+            status,
+            threshold_amount_cent,
+            discount_amount_cent,
+            discount_percent,
+            max_discount_cent,
+            validity_type,
+            valid_days_after_claim,
+            target_scope,
+            target_ids,
+            refund_return_policy,
+            mutual_group_code,
+            stack_mode,
+            holiday_available,
+            issue_start_at,
+            issue_end_at,
+            valid_start_at,
+            valid_end_at,
+            total_stock,
+            per_user_limit,
+            description,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{templateNo},
+            #{templateName},
+            #{sceneType},
+            #{couponType},
+            #{status},
+            #{thresholdAmountCent},
+            #{discountAmountCent},
+            #{discountPercent},
+            #{maxDiscountCent},
+            #{validityType},
+            #{validDaysAfterClaim},
+            #{targetScope},
+            CAST(#{targetIds, jdbcType=VARCHAR} AS jsonb),
+            #{refundReturnPolicy},
+            #{mutualGroupCode},
+            #{stackMode},
+            #{holidayAvailable},
+            #{issueStartAt},
+            #{issueEndAt},
+            #{validStartAt},
+            #{validEndAt},
+            #{totalStock},
+            #{perUserLimit},
+            #{description},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (template_no) DO UPDATE SET
+            template_name = EXCLUDED.template_name,
+            scene_type = EXCLUDED.scene_type,
+            coupon_type = EXCLUDED.coupon_type,
+            status = EXCLUDED.status,
+            threshold_amount_cent = EXCLUDED.threshold_amount_cent,
+            discount_amount_cent = EXCLUDED.discount_amount_cent,
+            discount_percent = EXCLUDED.discount_percent,
+            max_discount_cent = EXCLUDED.max_discount_cent,
+            validity_type = EXCLUDED.validity_type,
+            valid_days_after_claim = EXCLUDED.valid_days_after_claim,
+            target_scope = EXCLUDED.target_scope,
+            target_ids = EXCLUDED.target_ids,
+            refund_return_policy = EXCLUDED.refund_return_policy,
+            mutual_group_code = EXCLUDED.mutual_group_code,
+            stack_mode = EXCLUDED.stack_mode,
+            holiday_available = EXCLUDED.holiday_available,
+            issue_start_at = EXCLUDED.issue_start_at,
+            issue_end_at = EXCLUDED.issue_end_at,
+            valid_start_at = EXCLUDED.valid_start_at,
+            valid_end_at = EXCLUDED.valid_end_at,
+            total_stock = EXCLUDED.total_stock,
+            per_user_limit = EXCLUDED.per_user_limit,
+            description = EXCLUDED.description,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = promotion_coupon_template.version + 1
+    </insert>
+
+    <insert id="upsertPromotionMemberCoupon">
+        INSERT INTO promotion_member_coupon (
+            coupon_no,
+            template_no,
+            user_id,
+            scene_type,
+            coupon_status,
+            issued_at,
+            expired_at,
+            source,
+            source_name,
+            package_no,
+            refund_return_status,
+            created_at,
+            updated_at,
+            version
+        ) VALUES (
+            #{couponNo},
+            #{templateNo},
+            #{userId},
+            #{sceneType},
+            #{couponStatus},
+            #{now},
+            #{expiredAt},
+            #{source},
+            #{sourceName},
+            #{packageNo},
+            'none',
+            #{now},
+            #{now},
+            0
+        )
+        ON CONFLICT (coupon_no) DO UPDATE SET
+            template_no = EXCLUDED.template_no,
+            user_id = EXCLUDED.user_id,
+            scene_type = EXCLUDED.scene_type,
+            source = COALESCE(EXCLUDED.source, promotion_member_coupon.source),
+            source_name = COALESCE(EXCLUDED.source_name, promotion_member_coupon.source_name),
+            package_no = COALESCE(EXCLUDED.package_no, promotion_member_coupon.package_no),
+            refund_return_status = COALESCE(EXCLUDED.refund_return_status, promotion_member_coupon.refund_return_status),
+            coupon_status = CASE
+                WHEN promotion_member_coupon.coupon_status IN ('LOCKED', 'USED') THEN promotion_member_coupon.coupon_status
+                ELSE EXCLUDED.coupon_status
+            END,
+            expired_at = COALESCE(EXCLUDED.expired_at, promotion_member_coupon.expired_at),
+            updated_at = EXCLUDED.updated_at,
+            version = promotion_member_coupon.version + 1
+    </insert>
+
+    <update id="updatePromotionMemberCouponOperation">
+        UPDATE promotion_member_coupon
+           SET coupon_status = COALESCE(#{targetStatus}, coupon_status),
+               locked_at = CASE
+                   WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL
+                   WHEN #{operationType} = 'freeze' THEN #{now}
+                   ELSE locked_at
+               END,
+               lock_order_no = CASE WHEN #{operationType} IN ('unlock', 'unfreeze') THEN NULL ELSE lock_order_no END,
+               refund_return_status = CASE
+                   WHEN #{operationType} = 'refundReturn' THEN 'returned'
+                   WHEN #{operationType} = 'void' THEN 'voided'
+                   ELSE refund_return_status
+               END,
+               expired_at = CASE
+                   WHEN #{operationType} = 'extend' AND #{newExpiredAt} IS NOT NULL THEN #{newExpiredAt}
+                   WHEN #{targetStatus} = 'EXPIRED' THEN #{now}
+                   ELSE expired_at
+               END,
+               updated_at = #{now},
+               version = version + 1
+         WHERE coupon_no = #{couponNo}
+    </update>
+
+    <select id="countCouponInstanceVerifyHistory" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_coupon_verification v
+          JOIN crm_member_coupon_instance c
+            ON (v.coupon_code = c.coupon_code OR v.coupon_code = c.coupon_instance_no)
+         WHERE (c.coupon_instance_no = #{couponNo} OR c.coupon_code = #{couponNo})
+           AND c.deleted = FALSE
+    </select>
+
+    <select id="findCouponInstanceVerifyHistory" resultMap="CouponInstanceVerifyHistoryRowMap">
+        SELECT v.verification_no,
+               v.coupon_code,
+               v.coupon_name,
+               v.status,
+               v.operator_name,
+               v.device_no,
+               v.vendor_code,
+               v.vendor_message,
+               v.vendor_transaction,
+               v.vendor_reference,
+               v.message,
+               COALESCE(v.verified_at, v.updated_at) AS recorded_at
+          FROM admin_coupon_verification v
+          JOIN crm_member_coupon_instance c
+            ON (v.coupon_code = c.coupon_code OR v.coupon_code = c.coupon_instance_no)
+         WHERE (c.coupon_instance_no = #{couponNo} OR c.coupon_code = #{couponNo})
+           AND c.deleted = FALSE
+         ORDER BY COALESCE(v.verified_at, v.updated_at) DESC, v.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countCouponPackageInstances" resultType="long">
+        SELECT COUNT(*)
+          FROM (
+                SELECT c.extra_payload ->> 'packageNo' AS package_no
+                  FROM crm_member_coupon_instance c
+                  LEFT JOIN crm_member_profile p
+                    ON p.member_no = c.member_no
+                   AND p.deleted = FALSE
+                <include refid="CouponPackageInstanceFilters"/>
+                 GROUP BY c.extra_payload ->> 'packageNo'
+                <include refid="CouponPackageInstanceStatusHaving"/>
+          ) package_instances
+    </select>
+
+    <select id="findCouponPackageInstanceNos" resultType="string">
+        SELECT c.extra_payload ->> 'packageNo' AS package_no
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="CouponPackageInstanceFilters"/>
+         GROUP BY c.extra_payload ->> 'packageNo'
+        <include refid="CouponPackageInstanceStatusHaving"/>
+         ORDER BY MAX(c.issued_at) DESC NULLS LAST, MAX(c.created_at) DESC, c.extra_payload ->> 'packageNo' DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findCouponInstancesByPackageNos" resultMap="CouponInstanceRowMap">
+        SELECT <include refid="CouponInstanceColumns"/>
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+         WHERE c.deleted = FALSE
+           AND (c.extra_payload ->> 'packageNo') IN
+           <foreach collection="packageNos" item="packageNo" open="(" separator="," close=")">
+             #{packageNo}
+           </foreach>
+         ORDER BY c.extra_payload ->> 'packageNo', c.issued_at DESC NULLS LAST, c.created_at DESC, c.coupon_instance_no DESC
+    </select>
+
+    <select id="countMemberCouponAssets" resultType="long">
+        SELECT COUNT(*)
+          FROM (
+                SELECT c.member_no
+                  FROM crm_member_coupon_instance c
+                  LEFT JOIN crm_member_profile p
+                    ON p.member_no = c.member_no
+                   AND p.deleted = FALSE
+                <include refid="MemberCouponAssetFilters"/>
+                 GROUP BY c.member_no
+          ) member_assets
+    </select>
+
+    <select id="findMemberCouponAssets" resultMap="MemberCouponAssetRowMap">
+        SELECT c.member_no,
+               COALESCE(MAX(p.nick_name), '') AS member_name,
+               COALESCE(MAX(p.phone), '') AS member_phone,
+               COUNT(*) AS total_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'AVAILABLE') AS available_count,
+               COUNT(*) FILTER (WHERE c.coupon_status IN ('LOCKED', 'FROZEN')) AS locked_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'USED') AS used_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'EXPIRED') AS expired_count,
+               COUNT(*) FILTER (WHERE c.coupon_status = 'VOIDED') AS voided_count,
+               (ARRAY_AGG(c.coupon_instance_no ORDER BY c.issued_at DESC NULLS LAST, c.created_at DESC, c.id DESC))[1] AS latest_coupon_no,
+               MAX(c.issued_at) AS latest_claim_at,
+               MAX(c.used_at) AS latest_used_at,
+               MAX(COALESCE(c.expired_at, c.valid_end_at)) AS latest_expired_at
+          FROM crm_member_coupon_instance c
+          LEFT JOIN crm_member_profile p
+            ON p.member_no = c.member_no
+           AND p.deleted = FALSE
+        <include refid="MemberCouponAssetFilters"/>
+         GROUP BY c.member_no
+         ORDER BY MAX(c.issued_at) DESC NULLS LAST, MAX(c.created_at) DESC, c.member_no DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <insert id="insertCouponInstanceExportTask">
+        INSERT INTO admin_marketing_coupon_export_task (
+            task_id,
+            task_name,
+            export_type,
+            export_format,
+            status,
+            total_count,
+            filters_snapshot,
+            columns_snapshot,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            'coupon_instance',
+            #{exportFormat},
+            #{status},
+            #{totalCount},
+            CAST(#{filters} AS jsonb),
+            CAST(#{columns} AS jsonb),
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+    </insert>
+
+    <insert id="insertIssueFailureExportTask">
+        INSERT INTO admin_marketing_coupon_export_task (
+            task_id,
+            task_name,
+            export_type,
+            export_format,
+            status,
+            total_count,
+            filters_snapshot,
+            columns_snapshot,
+            operator_name,
+            download_url,
+            file_path,
+            started_at,
+            finished_at,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{taskId},
+            #{taskName},
+            'issue_failure',
+            'csv',
+            'finished',
+            #{totalCount},
+            CAST(#{filters} AS jsonb),
+            '[]'::jsonb,
+            #{operator},
+            #{downloadUrl},
+            #{filePath},
+            #{now},
+            #{now},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (task_id) DO UPDATE
+           SET status = EXCLUDED.status,
+               total_count = EXCLUDED.total_count,
+               filters_snapshot = EXCLUDED.filters_snapshot,
+               download_url = EXCLUDED.download_url,
+               file_path = EXCLUDED.file_path,
+               started_at = EXCLUDED.started_at,
+               finished_at = EXCLUDED.finished_at,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = EXCLUDED.updated_at,
+               deleted = FALSE,
+               version = admin_marketing_coupon_export_task.version + 1
+    </insert>
+
+    <select id="findCouponInstanceExportTaskById" resultMap="CouponInstanceExportTaskRowMap">
+        SELECT task_id,
+               task_name,
+               export_format,
+               status,
+               total_count,
+               filters_snapshot::text AS filters_snapshot,
+               columns_snapshot::text AS columns_snapshot,
+               operator_name,
+               download_url,
+               file_path,
+               failure_reason,
+               started_at,
+               finished_at,
+               expires_at,
+               created_at,
+               updated_at
+         FROM admin_marketing_coupon_export_task
+         WHERE task_id = #{taskId}
+           AND deleted = FALSE
+    </select>
+
+    <resultMap id="NewUserGiftRecordRowMap" type="com.example.hellokitty.promotion.mapper.PromotionMarketingRuntimeMapper$NewUserGiftRecordRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="activity_id" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="member_name" javaType="java.lang.String"/>
+            <arg column="member_phone" javaType="java.lang.String"/>
+            <arg column="trigger_scene" javaType="java.lang.String"/>
+            <arg column="trigger_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="issue_status" javaType="java.lang.String"/>
+            <arg column="issue_message" javaType="java.lang.String"/>
+            <arg column="coupon_nos" javaType="java.lang.String"/>
+            <arg column="package_no" javaType="java.lang.String"/>
+            <arg column="popup_status" javaType="java.lang.String"/>
+            <arg column="popup_shown_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="confirmed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="retry_count" javaType="_int"/>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="NewUserGiftRecordColumns">
+        r.record_id,
+        r.activity_id,
+        r.member_no,
+        r.member_name,
+        r.member_phone,
+        r.trigger_scene,
+        r.trigger_at,
+        r.issue_status,
+        r.issue_message,
+        r.coupon_nos::text AS coupon_nos,
+        r.package_no,
+        r.popup_status,
+        r.popup_shown_at,
+        r.confirmed_at,
+        r.retry_count,
+        r.task_id,
+        r.payload::text AS payload,
+        r.created_at,
+        r.updated_at
+    </sql>
+
+    <sql id="NewUserGiftRecordFilters">
+        WHERE r.deleted = FALSE
+          AND r.activity_id = #{activityId}
+        <if test="memberNo != null">
+          AND r.member_no = #{memberNo}
+        </if>
+        <if test="memberPhone != null">
+          AND regexp_replace(COALESCE(r.member_phone, ''), '[^0-9]', '', 'g') = #{memberPhone}
+        </if>
+        <if test="issueStatus != null">
+          AND r.issue_status = #{issueStatus}
+        </if>
+        <if test="popupStatus != null">
+          AND r.popup_status = #{popupStatus}
+        </if>
+        <if test="startAt != null">
+          AND r.trigger_at &gt;= #{startAt}
+        </if>
+        <if test="endAt != null">
+          AND r.trigger_at &lt;= #{endAt}
+        </if>
+    </sql>
+
+    <select id="countNewUserGiftRecords" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_marketing_new_user_gift_record r
+        <include refid="NewUserGiftRecordFilters"/>
+    </select>
+
+    <select id="findNewUserGiftRecords" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+        <include refid="NewUserGiftRecordFilters"/>
+         ORDER BY r.trigger_at DESC, r.id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findNewUserGiftRecord" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.activity_id = #{activityId}
+           AND (r.record_id = #{recordId} OR r.id::text = #{recordId})
+         LIMIT 1
+    </select>
+
+    <select id="findNewUserGiftRecordByMember" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.activity_id = #{activityId}
+           AND r.member_no = #{memberNo}
+         ORDER BY r.updated_at DESC, r.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestPendingNewUserGiftRecord" resultMap="NewUserGiftRecordRowMap">
+        SELECT <include refid="NewUserGiftRecordColumns"/>
+          FROM admin_marketing_new_user_gift_record r
+         WHERE r.deleted = FALSE
+           AND r.member_no = #{memberNo}
+           AND r.issue_status = 'success'
+           AND r.popup_status IN ('pending', 'shown')
+         ORDER BY r.trigger_at DESC, r.id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="upsertNewUserGiftRecord">
+        INSERT INTO admin_marketing_new_user_gift_record (
+            record_id,
+            activity_id,
+            member_no,
+            member_name,
+            member_phone,
+            trigger_scene,
+            trigger_at,
+            issue_status,
+            issue_message,
+            coupon_nos,
+            package_no,
+            popup_status,
+            popup_shown_at,
+            confirmed_at,
+            retry_count,
+            task_id,
+            payload,
+            operator_name,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at,
+            deleted,
+            version
+        ) VALUES (
+            #{recordId},
+            #{activityId},
+            #{memberNo},
+            #{memberName},
+            #{memberPhone},
+            #{triggerScene},
+            #{triggerAt},
+            #{issueStatus},
+            #{issueMessage},
+            CAST(#{couponNos} AS jsonb),
+            #{packageNo},
+            #{popupStatus},
+            #{popupShownAt},
+            #{confirmedAt},
+            #{retryCount},
+            #{taskId},
+            CAST(#{payload} AS jsonb),
+            #{operator},
+            #{operator},
+            #{operator},
+            #{now},
+            #{now},
+            FALSE,
+            0
+        )
+        ON CONFLICT (record_id) DO UPDATE SET
+            activity_id = EXCLUDED.activity_id,
+            member_no = EXCLUDED.member_no,
+            member_name = EXCLUDED.member_name,
+            member_phone = EXCLUDED.member_phone,
+            trigger_scene = EXCLUDED.trigger_scene,
+            trigger_at = EXCLUDED.trigger_at,
+            issue_status = EXCLUDED.issue_status,
+            issue_message = EXCLUDED.issue_message,
+            coupon_nos = EXCLUDED.coupon_nos,
+            package_no = EXCLUDED.package_no,
+            popup_status = EXCLUDED.popup_status,
+            popup_shown_at = EXCLUDED.popup_shown_at,
+            confirmed_at = EXCLUDED.confirmed_at,
+            retry_count = EXCLUDED.retry_count,
+            task_id = EXCLUDED.task_id,
+            payload = EXCLUDED.payload,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = EXCLUDED.updated_at,
+            deleted = FALSE,
+            version = admin_marketing_new_user_gift_record.version + 1
+    </insert>
+</mapper>

@@ -1,0 +1,67 @@
+{
+  "calledAt": "2026-06-18T12:21:57.647536",
+  "results": [
+    {
+      "traceId": "codex-shenda-getJxcGoodsInfoByGoodsCode-10702009491-20260618122157",
+      "methodName": "getJxcGoodsInfoByGoodsCode",
+      "goodsCode": "10702009491",
+      "httpStatus": 200,
+      "response": {
+        "success": true,
+        "code": "OK",
+        "message": "success",
+        "data": {
+          "fields": {
+            "DATA": {
+              "v_sRet": "True",
+              "v_sMsg": "访问成功",
+              "DATA": [
+                {
+                  "FID": "5023",
+                  "GOODSTYPE": "10702",
+                  "GOODSNAME": "KT17-粉色公仔",
+                  "GOODSCODE": "10702009491",
+                  "MODEL": "6951260502572",
+                  "SELLPRICE": "325",
+                  "BRAND": ""
+                }
+              ]
+            },
+            "SUCCESS": "True"
+          }
+        }
+      }
+    },
+    {
+      "traceId": "codex-shenda-getJxcGoodsInfoByGoodsCode-11219009625-20260618122157",
+      "methodName": "getJxcGoodsInfoByGoodsCode",
+      "goodsCode": "11219009625",
+      "httpStatus": 200,
+      "response": {
+        "success": true,
+        "code": "OK",
+        "message": "success",
+        "data": {
+          "fields": {
+            "DATA": {
+              "v_sRet": "True",
+              "v_sMsg": "访问成功",
+              "DATA": [
+                {
+                  "FID": "5316",
+                  "GOODSTYPE": "10910",
+                  "GOODSNAME": "KT红黑系列蝴蝶结杂物筒",
+                  "GOODSCODE": "11219009625",
+                  "MODEL": "",
+                  "SELLPRICE": "165",
+                  "BRAND": ""
+                }
+              ]
+            },
+            "SUCCESS": "True"
+          }
+        }
+      }
+    }
+  ]
+}
