@@ -23,7 +23,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.Signature;
@@ -33,9 +32,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -105,7 +102,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
         WechatCredential credential = resolveWechatCredential(requestAppId);
         if (!StringUtils.hasText(credential.appId()) || !StringUtils.hasText(credential.appSecret())) {
-            return mockOrFail(MiniProgramPlatform.WECHAT, credential.appId(), code, "微信小程序 appId/appSecret 未配置");
+            return failMissingConfig("微信小程序 appId/appSecret 未配置");
         }
 
         URI uri = UriComponentsBuilder.fromUriString(wechat.getCode2SessionUrl())
@@ -157,12 +154,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         MiniProgramSecurityProperties.Wechat wechat = properties.getMiniProgram().getWechat();
         WechatCredential wechatCredential = resolveWechatCredential(requestAppId);
         if (!StringUtils.hasText(wechatCredential.appId()) || !StringUtils.hasText(wechatCredential.appSecret())) {
-            return mockPhoneOrFail(
-                    MiniProgramPlatform.WECHAT,
-                    wechatCredential.appId(),
-                    credential,
-                    "微信小程序 appId/appSecret 未配置"
-            );
+            return failMissingPhoneConfig("微信小程序 appId/appSecret 未配置");
         }
 
         URI uri = UriComponentsBuilder.fromUriString(wechat.getPhoneNumberUrl())
@@ -337,7 +329,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         MiniProgramSecurityProperties.Alipay alipay = properties.getMiniProgram().getAlipay();
         String appId = firstText(requestAppId, alipay.getAppId());
         if (!StringUtils.hasText(appId) || !StringUtils.hasText(alipay.getPrivateKey())) {
-            return mockOrFail(MiniProgramPlatform.ALIPAY, appId, code, "支付宝小程序 appId/privateKey 未配置");
+            return failMissingConfig("支付宝小程序 appId/privateKey 未配置");
         }
 
         Map<String, String> params = new TreeMap<>();
@@ -388,7 +380,7 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         MiniProgramSecurityProperties.Alipay alipay = properties.getMiniProgram().getAlipay();
         String appId = firstText(requestAppId, alipay.getAppId());
         if (!StringUtils.hasText(appId) || !StringUtils.hasText(alipay.getEncryptKey())) {
-            return mockPhoneOrFail(MiniProgramPlatform.ALIPAY, appId, credential, "支付宝小程序 appId/encryptKey 未配置");
+            return failMissingPhoneConfig("支付宝小程序 appId/encryptKey 未配置");
         }
 
         AlipayEncryptedPhoneMessage phoneMessage = alipayEncryptedPhoneMessage(rawResponse, credential);
@@ -570,33 +562,12 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         return value.substring(0, maxLength) + "...";
     }
 
-    private MiniProgramIdentity mockOrFail(MiniProgramPlatform platform, String appId, String code, String message) {
-        if (!properties.getMiniProgram().isMockEnabled()) {
-            throw new BizException("MINI_PROGRAM_CONFIG_MISSING", message);
-        }
-        String resolvedAppId = firstText(appId, "dev-mini-program");
-        String externalUserId = "dev-" + platform.name().toLowerCase() + "-" + sha256(resolvedAppId + ":" + code).substring(0, 24);
-        return new MiniProgramIdentity(platform, resolvedAppId, externalUserId, "", "dev-session-key");
+    private MiniProgramIdentity failMissingConfig(String message) {
+        throw new BizException("MINI_PROGRAM_CONFIG_MISSING", message);
     }
 
-    private MiniProgramPhoneNumber mockPhoneOrFail(
-            MiniProgramPlatform platform,
-            String appId,
-            MiniProgramPhoneCredential credential,
-            String message
-    ) {
-        if (!properties.getMiniProgram().isMockEnabled()) {
-            throw new BizException("MINI_PROGRAM_CONFIG_MISSING", message);
-        }
-        String resolvedAppId = firstText(appId, "dev-mini-program");
-        String seed = resolvedAppId + ":" + (credential == null ? "mock" : firstText(
-                credential.code(),
-                credential.response(),
-                credential.encryptedData(),
-                "mock"
-        ));
-        String phone = mockPhone(seed);
-        return new MiniProgramPhoneNumber(platform, resolvedAppId, phone, phone, DEFAULT_COUNTRY_CODE);
+    private MiniProgramPhoneNumber failMissingPhoneConfig(String message) {
+        throw new BizException("MINI_PROGRAM_CONFIG_MISSING", message);
     }
 
     private String rsa2Sign(String content, String privateKeyText) {
@@ -636,20 +607,6 @@ public class DefaultMiniProgramIdentityClient implements MiniProgramIdentityClie
         Map<String, Object> result = new LinkedHashMap<>();
         value.forEach((nestedKey, nestedValue) -> result.put(String.valueOf(nestedKey), nestedValue));
         return result;
-    }
-
-    private String sha256(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new BizException("MINI_PROGRAM_HASH_FAILED", "生成开发登录身份失败");
-        }
-    }
-
-    private String mockPhone(String seed) {
-        long suffix = Math.abs((long) seed.hashCode()) % 100_000_000L;
-        return "130" + String.format(Locale.ROOT, "%08d", suffix);
     }
 
     private String firstText(String first, String... more) {

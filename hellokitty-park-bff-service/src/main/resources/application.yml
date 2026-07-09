@@ -92,7 +92,6 @@ hellokitty:
         - /api/bff/verifier/coupon-verifications/**
         - /api/bff/verifier/ticket-verifications/**
     mini-program:
-      mock-enabled: ${MINI_PROGRAM_MOCK_ENABLED:false}
       wechat:
         active-app: ${WECHAT_MINI_ACTIVE_APP:}
         app-id: ${WECHAT_MINI_APP_ID:}

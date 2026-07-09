@@ -11,8 +11,6 @@ import com.example.hellokitty.promotion.repository.model.PromotionCouponClaimOpe
 import com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord;
 import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOperationRecord;
 import com.example.hellokitty.promotion.service.PromotionMockData;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -23,10 +21,8 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 本地 mock 数据仓库，用于没有数据库时跑通促销链路和单元测试。
+ * 单元测试用内存促销数据仓库。
  */
-@Repository
-@ConditionalOnProperty(prefix = "promotion", name = "mock-enabled", havingValue = "true")
 public class MockPromotionDataRepository implements PromotionDataRepository {
 
     private final PromotionMockData mockData;

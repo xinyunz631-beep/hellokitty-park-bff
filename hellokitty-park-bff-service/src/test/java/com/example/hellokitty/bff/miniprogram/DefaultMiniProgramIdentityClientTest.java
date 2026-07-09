@@ -293,7 +293,6 @@ class DefaultMiniProgramIdentityClientTest {
         wechat.setCode2SessionUrl(baseUrl + "/session");
         wechat.setStableAccessTokenUrl(baseUrl + "/stable_token");
         wechat.setPhoneNumberUrl(baseUrl + "/phone");
-        properties.getMiniProgram().setMockEnabled(false);
         return properties;
     }
 

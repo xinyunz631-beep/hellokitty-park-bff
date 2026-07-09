@@ -6,8 +6,6 @@ import com.example.hellokitty.promotion.domain.MemberCoupon;
 import com.example.hellokitty.promotion.domain.PromotionActivity;
 import com.example.hellokitty.promotion.domain.PromotionHolidayInfo;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
-import org.springframework.stereotype.Component;
-
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -17,9 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Mock 数据仓库，先让接口和测试闭环，后续替换为数据库查询。
+ * 单元测试用促销种子数据，生产环境使用 {@link com.example.hellokitty.promotion.repository.MybatisPromotionDataRepository}。
  */
-@Component
 public class PromotionMockData {
 
     private final List<PromotionActivity> activities = new ArrayList<>();
