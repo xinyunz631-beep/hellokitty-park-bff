@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.StringUtils;
@@ -24,7 +25,7 @@ import java.util.List;
  * 解析 Authorization Bearer JWT，建立 BFF 当前用户上下文。
  */
 @Component
-public class JwtAuthenticationFilter extends OncePerRequestFilter {
+public class JwtAuthenticationFilter extends OncePerRequestFilter implements Ordered {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -106,5 +107,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      */
     public Duration remainingTtl(AuthenticatedUser user) {
         return Duration.between(Instant.now(), user.expiresAt());
+    }
+
+    @Override
+    public int getOrder() {
+        return 30;
     }
 }
