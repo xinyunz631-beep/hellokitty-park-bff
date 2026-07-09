@@ -114,6 +114,12 @@ public class UnifiedOrderService {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
+    private static final Set<String> REFUNDABLE_ORDER_STATUSES = Set.of(
+            "PAID", "WAIT_USE", "FULFILLING", "FULFILLED", "PART_USED", "USED"
+    );
+
+    private static final Set<String> ADMIN_REFUNDABLE_ORDER_STATUSES = Set.of("COMPLETED");
+
     private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
 
     private static final List<String> ORDER_TAB_KEYS = List.of("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
@@ -847,7 +853,7 @@ public class UnifiedOrderService {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
-        if (!List.of("PAID", "WAIT_USE", "FULFILLING", "FULFILLED", "PART_USED", "USED").contains(row.orderStatus())) {
+        if (!isRefundableOrderStatus(row.orderStatus(), operatorType)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
         }
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
@@ -5662,6 +5668,15 @@ public class UnifiedOrderService {
 
     private boolean shouldBlockAnnualCardRefund(String operatorType) {
         return !"ADMIN".equalsIgnoreCase(firstNonBlank(operatorType, "USER"));
+    }
+
+    private boolean isRefundableOrderStatus(String orderStatus, String operatorType) {
+        if (REFUNDABLE_ORDER_STATUSES.contains(orderStatus)) {
+            return true;
+        }
+        String normalizedOperatorType = firstNonBlank(operatorType, "USER").toUpperCase(Locale.ROOT);
+        return ADMIN_REFUNDABLE_ORDER_STATUSES.contains(orderStatus)
+                && Set.of("ADMIN", "SYSTEM").contains(normalizedOperatorType);
     }
 
     private String refundOperatorType(String operatorType) {
