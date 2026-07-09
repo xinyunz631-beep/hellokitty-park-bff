@@ -1479,6 +1479,80 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldAllowCompletedMallOrderFromAdminAftersale() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 9, 18, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("COMPLETED", "FULFILLED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_9080050461",
+                "H5MALL_SKU_9080050461",
+                "熊本熊PU钥匙扣",
+                "mall",
+                "HKP",
+                8580L,
+                2,
+                17160L,
+                "{\"productCode\":\"H5MALL_CODE_9080050461\",\"skuId\":\"H5MALL_SKU_9080050461\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260709184000MALL01",
+                "refundStatus", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "MAL202606220001",
+                new OrderRefundRequest(null, List.of(), "后台售后审核退款"),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(payClient).refund(any());
+        verify(lifecycleMapper).updateStatus(
+                eq("MAL202606220001"),
+                eq(List.of("COMPLETED")),
+                eq("REFUNDED"),
+                eq(null),
+                eq("REFUNDED"),
+                eq(null)
+        );
+    }
+
+    @Test
+    void refundShouldRejectCompletedMallOrderForUserRequest() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 9, 18, 45, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("COMPLETED", "FULFILLED", "NONE", updatedAt);
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(row);
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                "MAL202606220001",
+                new OrderRefundRequest(null, List.of(), "用户直接退款")
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_REFUND_NOT_ALLOWED");
+
+        verify(lifecycleMapper, never()).findOrderItems(any(String.class));
+    }
+
+    @Test
     void statusSnapshotShouldSyncProcessingRefundWhenPayRefundSucceeded() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
