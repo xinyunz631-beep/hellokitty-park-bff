@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,7 +18,7 @@ import java.io.IOException;
  * 对高风险 BFF 接口进行请求签名校验。
  */
 @Component
-public class ApiSignatureFilter extends OncePerRequestFilter {
+public class ApiSignatureFilter extends OncePerRequestFilter implements Ordered {
 
     private final ApiSignatureService signatureService;
 
@@ -52,5 +53,10 @@ public class ApiSignatureFilter extends OncePerRequestFilter {
         } catch (BizException exception) {
             responseWriter.write(response, HttpStatus.UNAUTHORIZED, exception.code(), exception.getMessage());
         }
+    }
+
+    @Override
+    public int getOrder() {
+        return 40;
     }
 }

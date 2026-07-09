@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.StringUtils;
@@ -23,7 +24,7 @@ import java.util.List;
  * 商米核销应用 Bearer JWT 鉴权过滤器，校验 admin-config 签发的 accessToken。
  */
 @Component
-public class VerifierJwtAuthenticationFilter extends OncePerRequestFilter {
+public class VerifierJwtAuthenticationFilter extends OncePerRequestFilter implements Ordered {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -78,5 +79,10 @@ public class VerifierJwtAuthenticationFilter extends OncePerRequestFilter {
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    @Override
+    public int getOrder() {
+        return 20;
     }
 }

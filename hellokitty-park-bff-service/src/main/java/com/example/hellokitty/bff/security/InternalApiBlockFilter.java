@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
@@ -16,7 +17,7 @@ import java.util.List;
  * Blocks service-layer API paths from being used as front-facing BFF routes.
  */
 @Component
-public class InternalApiBlockFilter extends OncePerRequestFilter {
+public class InternalApiBlockFilter extends OncePerRequestFilter implements Ordered {
 
     private static final List<String> BLOCKED_PATHS = List.of(
             "/api/member/**",
@@ -48,5 +49,10 @@ public class InternalApiBlockFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    @Override
+    public int getOrder() {
+        return 10;
     }
 }
