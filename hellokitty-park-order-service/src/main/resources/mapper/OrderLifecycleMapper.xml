@@ -254,21 +254,33 @@
                       FROM park_order_item pending_review_item
                      WHERE pending_review_item.order_no = park_order.order_no
                 )
-                OR EXISTS (
-                    SELECT 1
-                      FROM park_order_item pending_review_item
-                     WHERE pending_review_item.order_no = park_order.order_no
-                       AND NOT EXISTS (
-                           SELECT 1
-                             FROM admin_order_review pending_review_record
-                            WHERE pending_review_record.deleted = FALSE
-                              AND pending_review_record.business_type = 'mall'
-                              AND pending_review_record.order_no = park_order.order_no
-                              AND pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)
-                              AND #{memberNo,jdbcType=VARCHAR} IS NOT NULL
-                              AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; ''
-                              AND pending_review_record.payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}
-                       )
+                OR (
+                    #{memberNo,jdbcType=VARCHAR} IS NOT NULL
+                    AND #{memberNo,jdbcType=VARCHAR} &lt;&gt; ''
+                    AND NOT EXISTS (
+                        SELECT 1
+                          FROM admin_order_review pending_review_record
+                         WHERE pending_review_record.deleted = FALSE
+                           AND pending_review_record.business_type = 'mall'
+                           AND pending_review_record.order_no = park_order.order_no
+                           AND pending_review_record.payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}
+                    )
+                )
+                OR (
+                    (#{memberNo,jdbcType=VARCHAR} IS NULL OR #{memberNo,jdbcType=VARCHAR} = '')
+                    AND EXISTS (
+                        SELECT 1
+                          FROM park_order_item pending_review_item
+                         WHERE pending_review_item.order_no = park_order.order_no
+                           AND NOT EXISTS (
+                               SELECT 1
+                                 FROM admin_order_review pending_review_record
+                                WHERE pending_review_record.deleted = FALSE
+                                  AND pending_review_record.business_type = 'mall'
+                                  AND pending_review_record.order_no = park_order.order_no
+                                  AND pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)
+                           )
+                    )
                 )
             )
         )

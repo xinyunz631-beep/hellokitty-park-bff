@@ -448,6 +448,15 @@ public class BffOrderController {
                     formatOrderListTime(timeWindow.startAt()),
                     formatOrderListTime(timeWindow.endAt())
             );
+            Set<String> reviewedMallItemKeys = loadReviewedMallItemKeys(user);
+            counts = adjustPendingReviewAggregateCounts(
+                    user,
+                    orderScope,
+                    normalizedSceneType,
+                    timeWindow,
+                    counts,
+                    reviewedMallItemKeys
+            );
             return ApiResponse.ok(new BffOrderPageResponse(
                     pageOrders,
                     pageOrders,
@@ -487,6 +496,15 @@ public class BffOrderController {
                     normalizedSceneType,
                     formatOrderListTime(timeWindow.startAt()),
                     formatOrderListTime(timeWindow.endAt())
+            );
+            Set<String> reviewedMallItemKeys = loadReviewedMallItemKeys(user);
+            counts = adjustPendingReviewAggregateCounts(
+                    user,
+                    orderScope,
+                    normalizedSceneType,
+                    timeWindow,
+                    counts,
+                    reviewedMallItemKeys
             );
             return ApiResponse.ok(bffStatusCounts(counts));
         } catch (FeignException exception) {
@@ -1013,6 +1031,10 @@ public class BffOrderController {
         if (orders == null || orders.stream().noneMatch(this::mallReviewCandidate)) {
             return Set.of();
         }
+        return loadReviewedMallItemKeys(user);
+    }
+
+    private Set<String> loadReviewedMallItemKeys(AuthenticatedUser user) {
         String memberNo = currentMemberNo(user);
         if (!StringUtils.hasText(memberNo)) {
             return Set.of();
@@ -1050,6 +1072,85 @@ public class BffOrderController {
             log.warn("bff.order.review.lookup-degraded memberNo={} message={}", memberNo, exception.getMessage());
             return Set.of();
         }
+    }
+
+    private OrderAggregateCountsView adjustPendingReviewAggregateCounts(
+            AuthenticatedUser user,
+            MemberOrderScope orderScope,
+            String sceneType,
+            OrderListTimeWindow timeWindow,
+            OrderAggregateCountsView counts,
+            Set<String> reviewedMallItemKeys
+    ) {
+        if (counts == null || counts.tabCounts() == null) {
+            return counts;
+        }
+        long pendingReview = counts.tabCounts().getOrDefault("pendingReview", 0L);
+        if (pendingReview <= 0) {
+            return counts;
+        }
+        long correctedPendingReview = countPendingMallReviewOrders(
+                user,
+                orderScope,
+                sceneType,
+                timeWindow,
+                reviewedMallItemKeys
+        );
+        if (correctedPendingReview == pendingReview) {
+            return counts;
+        }
+        Map<String, Long> tabCounts = new LinkedHashMap<>(counts.tabCounts());
+        tabCounts.put("pendingReview", correctedPendingReview);
+        List<OrderTabCountView> tabs = ORDER_TAB_KEYS.stream()
+                .map(key -> new OrderTabCountView(key, ORDER_TAB_TEXTS.get(key), tabCounts.getOrDefault(key, 0L)))
+                .toList();
+        return new OrderAggregateCountsView(
+                counts.total(),
+                counts.statusCounts(),
+                tabCounts,
+                counts.sceneCounts(),
+                tabs
+        );
+    }
+
+    private long countPendingMallReviewOrders(
+            AuthenticatedUser user,
+            MemberOrderScope orderScope,
+            String sceneType,
+            OrderListTimeWindow timeWindow,
+            Set<String> reviewedMallItemKeys
+    ) {
+        long total = 0L;
+        int page = 1;
+        int pageSize = 200;
+        String startAt = formatOrderListTime(timeWindow.startAt());
+        String endAt = formatOrderListTime(timeWindow.endAt());
+        while (page <= 50) {
+            ApiResponse<OrderPageResult<OrderView>> response = resolveOrderPage(
+                    user.externalUserId(),
+                    orderScope,
+                    sceneType,
+                    "pendingReview",
+                    startAt,
+                    endAt,
+                    page,
+                    pageSize
+            );
+            OrderPageResult<OrderView> result = response == null || !response.success() ? null : response.data();
+            List<BffOrderView> orders = BffOrderViews.orders(result == null || result.list() == null ? List.of() : result.list());
+            if (orders.isEmpty()) {
+                break;
+            }
+            total += orders.stream().filter(order -> hasPendingMallReview(order, reviewedMallItemKeys)).count();
+            if (orders.size() < pageSize) {
+                break;
+            }
+            if (result != null && result.total() > 0 && total >= result.total()) {
+                break;
+            }
+            page++;
+        }
+        return total;
     }
 
     private String currentMemberNo(AuthenticatedUser user) {

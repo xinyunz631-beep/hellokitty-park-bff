@@ -50,6 +50,8 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("<sql id=\"PendingMallReviewPredicate\">");
             assertThat(xml).contains("admin_order_review");
             assertThat(xml).contains("payload -&gt;&gt; 'memberNo' = #{memberNo,jdbcType=VARCHAR}");
+            assertThat(xml).contains("AND NOT EXISTS (");
+            assertThat(xml).doesNotContain("pending_review_record.item_id = COALESCE(NULLIF(pending_review_item.item_id, ''), pending_review_item.line_no)\n                              AND #{memberNo,jdbcType=VARCHAR} IS NOT NULL");
             assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
             assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
