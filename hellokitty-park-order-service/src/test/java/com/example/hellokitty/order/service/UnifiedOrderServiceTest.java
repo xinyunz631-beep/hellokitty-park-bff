@@ -2169,6 +2169,14 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 argThat(value -> value != null && value.contains("智游宝退票失败"))
         );
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                eq(List.of("WAIT_USE")),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
         verify(lifecycleMapper).updateFulfillmentFromCallback(
                 eq("FF-HKP-NIGHT-001"),
                 eq("REFUNDED"),

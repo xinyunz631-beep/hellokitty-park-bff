@@ -975,9 +975,7 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 List.of(row.orderStatus()),
                 refundStatus,
-                "TICKET".equals(row.sceneType())
-                        ? (thirdpartyCompensationRequired ? "REFUNDING" : "REFUNDED")
-                        : null,
+                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
                 refundStatus,
                 null
         );
