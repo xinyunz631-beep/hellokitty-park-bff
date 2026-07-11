@@ -59,3 +59,15 @@ Nacos Data ID `hellokitty-park-thirdparty-service.yaml` 新增：
 - `hellokitty-park-thirdparty-service`
 
 本记录只标记代码发布范围，不代表已触发 Jenkins 或已完成生产发布。
+
+## 2026-07-12 动态会员码长度收口
+
+- 动态会员码中的 UUID 改为无横杠格式，完整 `partyId` 从 54 字符缩短为 50 字符，保留完整 128 位 UUID 信息量。
+- 新码经旧 POS 转大写后不再发生截断；服务端继续兼容旧 54 字符完整码、旧 POS 截断后的 50 字符码和新的 50 字符紧凑码。
+- 小程序只需继续展示后端返回的 `qrContent`，接口路径、字段和 30 秒刷新频率不变。
+
+### 本次发布模块
+
+- `hellokitty-park-member-service`
+
+本记录只标记代码发布范围，不代表已触发 Jenkins 或已完成生产发布。

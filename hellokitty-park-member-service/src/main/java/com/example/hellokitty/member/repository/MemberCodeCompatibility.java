@@ -17,8 +17,13 @@ final class MemberCodeCompatibility {
 
     static final int LEGACY_POS_TOKEN_LENGTH = 50;
 
-    private static final Pattern FULL_TOKEN_PATTERN = Pattern.compile(
+    private static final Pattern DASHED_TOKEN_PATTERN = Pattern.compile(
             "^" + TOKEN_PREFIX + "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern COMPACT_TOKEN_PATTERN = Pattern.compile(
+            "^" + TOKEN_PREFIX + "([0-9a-f]{32})$",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -31,6 +36,9 @@ final class MemberCodeCompatibility {
     }
 
     static List<String> issuedAliases(String canonicalToken) {
+        if (!isStandardToken(canonicalToken)) {
+            throw new IllegalArgumentException("会员码不是标准动态令牌");
+        }
         return List.of(canonicalToken, legacyPosAlias(canonicalToken));
     }
 
@@ -38,9 +46,15 @@ final class MemberCodeCompatibility {
         Set<String> candidates = new LinkedHashSet<>();
         candidates.add(receivedToken);
 
-        Matcher fullMatcher = FULL_TOKEN_PATTERN.matcher(receivedToken);
-        if (fullMatcher.matches()) {
-            candidates.add(TOKEN_PREFIX + fullMatcher.group(1).toLowerCase(Locale.ROOT));
+        Matcher dashedMatcher = DASHED_TOKEN_PATTERN.matcher(receivedToken);
+        if (dashedMatcher.matches()) {
+            candidates.add(TOKEN_PREFIX + dashedMatcher.group(1).toLowerCase(Locale.ROOT));
+        }
+
+        Matcher compactMatcher = COMPACT_TOKEN_PATTERN.matcher(receivedToken);
+        if (compactMatcher.matches()) {
+            candidates.add(TOKEN_PREFIX + compactMatcher.group(1).toLowerCase(Locale.ROOT));
+            candidates.add(TOKEN_PREFIX + compactMatcher.group(1).toUpperCase(Locale.ROOT));
         }
 
         Matcher legacyMatcher = LEGACY_POS_TOKEN_PATTERN.matcher(receivedToken);
@@ -55,11 +69,22 @@ final class MemberCodeCompatibility {
     }
 
     static String legacyPosAlias(String canonicalToken) {
-        Matcher matcher = FULL_TOKEN_PATTERN.matcher(canonicalToken);
-        if (!matcher.matches()) {
+        Matcher dashedMatcher = DASHED_TOKEN_PATTERN.matcher(canonicalToken);
+        Matcher compactMatcher = COMPACT_TOKEN_PATTERN.matcher(canonicalToken);
+        String tokenBody;
+        if (dashedMatcher.matches()) {
+            tokenBody = dashedMatcher.group(1);
+        } else if (compactMatcher.matches()) {
+            tokenBody = compactMatcher.group(1);
+        } else {
             throw new IllegalArgumentException("会员码不是标准动态令牌");
         }
-        String upperToken = TOKEN_PREFIX + matcher.group(1).toUpperCase(Locale.ROOT);
+        String upperToken = TOKEN_PREFIX + tokenBody.toUpperCase(Locale.ROOT);
         return upperToken.substring(0, LEGACY_POS_TOKEN_LENGTH);
+    }
+
+    private static boolean isStandardToken(String token) {
+        return DASHED_TOKEN_PATTERN.matcher(token).matches()
+                || COMPACT_TOKEN_PATTERN.matcher(token).matches();
     }
 }
