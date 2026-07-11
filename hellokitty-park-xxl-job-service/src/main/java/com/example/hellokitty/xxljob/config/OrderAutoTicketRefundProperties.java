@@ -16,7 +16,7 @@ public class OrderAutoTicketRefundProperties {
 
     private Duration connectTimeout = Duration.ofSeconds(3);
 
-    private Duration readTimeout = Duration.ofSeconds(60);
+    private Duration readTimeout = Duration.ofMinutes(10);
 
     public String getOrderServiceBaseUrl() {
         return orderServiceBaseUrl;
