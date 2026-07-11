@@ -48,6 +48,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -1021,6 +1022,104 @@ class BffOrderControllerTest {
     }
 
     @Test
+    void ticketStatusSnapshotShouldSyncZhiyoubaoAndReturnLatestStatus() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-11T10:30:00Z")
+        );
+        OrderStatusSnapshotView waiting = ticketSnapshot("WAIT_USE", "WAIT_USE", 0);
+        OrderStatusSnapshotView used = ticketSnapshot("USED", "FULFILLED", 1);
+        when(orderClient.statusSnapshot("TKT2026071116131648385222B", "external-user-1"))
+                .thenReturn(ApiResponse.ok(waiting), ApiResponse.ok(used));
+        when(orderClient.syncZhiyoubaoStatus("TKT2026071116131648385222B"))
+                .thenReturn(ApiResponse.ok(Map.of("code", "0", "alreadyCheckNum", "1")));
+
+        ApiResponse<OrderStatusSnapshotView> response = controller.statusSnapshot(
+                user,
+                "TKT2026071116131648385222B"
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().orderStatus()).isEqualTo("USED");
+        assertThat(response.data().fulfillmentStatus()).isEqualTo("FULFILLED");
+        assertThat(response.data().ticketVouchersSummary()).singleElement()
+                .satisfies(ticket -> assertThat(ticket.usedNum()).isEqualTo(1));
+        verify(orderClient).syncZhiyoubaoStatus("TKT2026071116131648385222B");
+        verify(orderClient, times(2)).statusSnapshot("TKT2026071116131648385222B", "external-user-1");
+    }
+
+    @Test
+    void ticketDetailShouldSyncZhiyoubaoAndReturnLatestStatus() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-11T10:30:00Z")
+        );
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-07-11T16:13:16+08:00");
+        OrderView waiting = buildOrder(
+                "TKT2026071116131648385222B",
+                "TICKET",
+                "WAIT_USE",
+                createdAt,
+                createdAt.plusMinutes(1)
+        );
+        OrderView used = buildOrder(
+                "TKT2026071116131648385222B",
+                "TICKET",
+                "USED",
+                createdAt,
+                createdAt.plusMinutes(5)
+        );
+        when(orderClient.detailForScope(
+                "TKT2026071116131648385222B",
+                "external-user-1",
+                "",
+                "",
+                true
+        )).thenReturn(ApiResponse.ok(waiting), ApiResponse.ok(used));
+        when(orderClient.syncZhiyoubaoStatus("TKT2026071116131648385222B"))
+                .thenReturn(ApiResponse.ok(Map.of("code", "0", "alreadyCheckNum", "1")));
+
+        ApiResponse<BffOrderView> response = controller.detail(user, "TKT2026071116131648385222B");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().orderStatus()).isEqualTo("USED");
+        verify(orderClient).syncZhiyoubaoStatus("TKT2026071116131648385222B");
+        verify(orderClient, times(2)).detailForScope(
+                "TKT2026071116131648385222B",
+                "external-user-1",
+                "",
+                "",
+                true
+        );
+    }
+
+    @Test
     void detailShouldIncludeCouponFactsFromPromotionService() {
         OrderClient orderClient = mock(OrderClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
@@ -1196,6 +1295,35 @@ class BffOrderControllerTest {
 
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt);
+    }
+
+    private OrderStatusSnapshotView ticketSnapshot(
+            String orderStatus,
+            String fulfillmentStatus,
+            int usedNum
+    ) {
+        return new OrderStatusSnapshotView(
+                "TKT2026071116131648385222B",
+                "TICKET",
+                orderStatus,
+                "paid",
+                fulfillmentStatus,
+                "NONE",
+                "NONE",
+                "NONE",
+                "NONE",
+                "PAY2026071116131648385222B",
+                1L + usedNum,
+                OffsetDateTime.parse("2026-07-11T18:30:00+08:00").plusMinutes(usedNum),
+                1L + usedNum,
+                List.of(new OrderStatusSnapshotView.TicketVoucherSummary(
+                        "TKT2026071116131648385222B-1",
+                        "TKT2026071116131648385222B-1",
+                        fulfillmentStatus,
+                        usedNum,
+                        1
+                ))
+        );
     }
 
     private OrderView buildMallCompletedOrderWithItems(String orderNo, List<String> itemIds) {

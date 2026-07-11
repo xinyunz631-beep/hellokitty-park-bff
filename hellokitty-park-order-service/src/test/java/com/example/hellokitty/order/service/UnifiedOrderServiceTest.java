@@ -2083,7 +2083,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void refundShouldContinuePaymentAndRecordCompensationWhenZhiyoubaoRejectsReturn() {
+    void adminRefundShouldContinuePaymentAndRecordCompensationWhenZhiyoubaoAlreadyVerified() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
@@ -2129,13 +2129,6 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
                 .thenReturn(List.of(ticket));
         when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(queryResponse);
-        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
-                "returnTicket",
-                "6",
-                "失败: 没有足够的退票数量.",
-                "",
-                Map.of()
-        ));
         when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
                 "payRefundNo", "PFR20260711170000HKP001",
                 "status", "SUCCESS"
@@ -2145,7 +2138,9 @@ class UnifiedOrderServiceTest {
         OrderOperationResponse response = service.refund(
                 "external-user-1",
                 "TKT202606220001",
-                new OrderRefundRequest(null, List.of(), "后台审核退款")
+                new OrderRefundRequest(null, List.of(), "后台审核退款"),
+                "ADMIN",
+                "当前用户"
         );
 
         assertThat(response.status()).isEqualTo("REFUNDED");
@@ -2163,9 +2158,10 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any(String.class),
                 any(String.class),
-                argThat(value -> value != null && value.contains("没有足够的退票数量")),
+                argThat(value -> value != null && value.contains("已核销")),
                 any(OffsetDateTime.class)
         );
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
         verify(lifecycleMapper).updateRefund(
                 any(String.class),
                 eq("SUCCESS"),
@@ -2181,6 +2177,61 @@ class UnifiedOrderServiceTest {
                 argThat(value -> value != null && value.contains("智游宝退票失败"))
         );
         verify(lifecycleMapper, never()).updateTicketInstanceRefunded(any(String.class), any(String.class), any());
+    }
+
+    @Test
+    void userRefundShouldRejectWhenZhiyoubaoAlreadyVerified() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 11, 18, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-TICKET-NIGHT-001",
+                "TICKET",
+                "夜公园票",
+                "ticket",
+                "HKP",
+                18000L,
+                1,
+                18000L,
+                "{\"visitDate\":\"2026-07-11\",\"zhiyoubaoGoodsCode\":\"PST20150615012784\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow ticket = zhiyoubaoFulfillment(
+                "FF-HKP-NIGHT-USER-001",
+                "TKT202606220001-1",
+                "TKT202606220001",
+                1
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(ticket));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "QUERY_ORDER_RES",
+                "0",
+                "成功",
+                "<PWBResponse><quantity>1</quantity><alreadyCheckNum>1</alreadyCheckNum><returnNum>0</returnNum></PWBResponse>",
+                Map.of("quantity", "1", "alreadyCheckNum", "1", "returnNum", "0")
+        ));
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "小程序申请退款")
+        )).isInstanceOfSatisfying(BizException.class, exception -> {
+            assertThat(exception.code()).isEqualTo("ORDER_ZHIYOUBAO_ALREADY_VERIFIED");
+            assertThat(exception.getMessage()).contains("已核销").contains("不允许退款");
+        });
+
+        verify(payClient, never()).refund(any());
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(lifecycleMapper, never()).insertThirdPartyCompensation(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+        );
     }
 
     @Test
@@ -2221,6 +2272,13 @@ class UnifiedOrderServiceTest {
                 .thenReturn(List.of(firstTicket, secondTicket));
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
                 .thenReturn(List.of(firstTicket, secondTicket));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "QUERY_ORDER_RES",
+                "0",
+                "成功",
+                "<PWBResponse><quantity>2</quantity><alreadyCheckNum>0</alreadyCheckNum><returnNum>0</returnNum></PWBResponse>",
+                Map.of("quantity", "2", "alreadyCheckNum", "0", "returnNum", "0")
+        ));
         when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
                 "returnTicket",
                 "1015",

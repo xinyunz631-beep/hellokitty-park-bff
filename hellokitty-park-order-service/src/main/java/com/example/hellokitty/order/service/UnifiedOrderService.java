@@ -876,7 +876,12 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
         String refundNo = nextBusinessNo("RF");
-        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePayWithCompensation(row, items, refundNo);
+        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePayWithCompensation(
+                row,
+                items,
+                refundNo,
+                operatorType
+        );
         if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
             Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
             thirdpartyPayload = jsonPayload(
@@ -3228,7 +3233,15 @@ public class UnifiedOrderService {
         int totalQuantity = zhiyoubaoItems.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum();
         List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity);
         int expectedReturnNum = returnItems.stream().mapToInt(ZhiyoubaoReturnTicketItem::returnNum).sum();
-        if (zhiyoubaoReturnedEnough(row.orderNo(), expectedReturnNum)) {
+        ZhiyoubaoGatewayResponse orderDetail = queryZhiyoubaoOrderForRefund(row.orderNo());
+        int alreadyCheckNum = zhiyoubaoAlreadyCheckNum(orderDetail);
+        if (alreadyCheckNum > 0) {
+            throw new BizException(
+                    "ORDER_ZHIYOUBAO_ALREADY_VERIFIED",
+                    "智游宝门票已核销，不允许退款"
+            );
+        }
+        if (zhiyoubaoReturnedEnough(orderDetail, expectedReturnNum)) {
             return jsonPayload(
                     "vendor", "ZHIYOUBAO",
                     "success", true,
@@ -3271,12 +3284,13 @@ public class UnifiedOrderService {
     private Map<String, Object> refundZhiyoubaoBeforePayWithCompensation(
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
-            String refundNo
+            String refundNo,
+            String operatorType
     ) {
         try {
             return refundZhiyoubaoBeforePay(row, items, refundNo);
         } catch (RuntimeException exception) {
-            if (!"TICKET".equals(row.sceneType())) {
+            if (!"TICKET".equals(row.sceneType()) || !"ADMIN".equalsIgnoreCase(operatorType)) {
                 throw exception;
             }
             String errorMessage = firstNonBlank(exception.getMessage(), "智游宝退票失败");
@@ -3459,6 +3473,46 @@ public class UnifiedOrderService {
                     orderNo, exception.getMessage());
             return false;
         }
+    }
+
+    private ZhiyoubaoGatewayResponse queryZhiyoubaoOrderForRefund(String orderNo) {
+        ZhiyoubaoGatewayResponse response;
+        try {
+            response = thirdPartyService.queryZhiyoubaoOrder(orderNo);
+        } catch (RuntimeException exception) {
+            throw new BizException(
+                    "ORDER_ZHIYOUBAO_STATUS_QUERY_FAILED",
+                    "智游宝门票状态查询失败，请稍后重试"
+            );
+        }
+        if (response == null || !response.success()) {
+            throw new BizException(
+                    "ORDER_ZHIYOUBAO_STATUS_QUERY_FAILED",
+                    firstNonBlank(response == null ? null : response.description(), "智游宝门票状态查询失败，请稍后重试")
+            );
+        }
+        return response;
+    }
+
+    private int zhiyoubaoAlreadyCheckNum(ZhiyoubaoGatewayResponse response) {
+        Map<String, String> fields = response.fields() == null ? Map.of() : response.fields();
+        int fieldValue = parseNonNegativeInt(
+                firstField(fields, "alreadyCheckNum", "usedNum", "useNum", "checkedNum", "checkNum"),
+                0
+        );
+        return Math.max(fieldValue, sumXmlIntValues(response.rawXml(), "alreadyCheckNum"));
+    }
+
+    private boolean zhiyoubaoReturnedEnough(ZhiyoubaoGatewayResponse response, int expectedReturnNum) {
+        if (response == null || expectedReturnNum <= 0) {
+            return false;
+        }
+        Map<String, String> fields = response.fields() == null ? Map.of() : response.fields();
+        int fieldValue = parseNonNegativeInt(
+                firstField(fields, "returnNum", "retreatNum", "refundNum"),
+                0
+        );
+        return Math.max(fieldValue, sumXmlIntValues(response.rawXml(), "returnNum")) >= expectedReturnNum;
     }
 
     private int sumXmlIntValues(String xml, String tagName) {

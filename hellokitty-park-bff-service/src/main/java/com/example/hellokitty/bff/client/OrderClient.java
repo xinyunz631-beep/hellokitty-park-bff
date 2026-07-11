@@ -106,6 +106,14 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId
     );
 
+    /**
+     * 主动查询智游宝订单详情并同步本地核销状态。
+     */
+    @GetMapping("/thirdparty/zhiyoubao/orders/{orderCode}/check-status")
+    ApiResponse<Map<String, Object>> syncZhiyoubaoStatus(
+            @PathVariable("orderCode") String orderCode
+    );
+
     @GetMapping("/orders")
     ApiResponse<OrderPageResult<OrderView>> list(
             @RequestParam("userId") String userId,
