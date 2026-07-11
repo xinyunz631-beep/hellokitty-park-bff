@@ -224,6 +224,46 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
+    void memberCodeReverseMappingShouldRemainResolvableForThreeMinutes() throws Exception {
+        java.lang.reflect.Field field = CrmMemberRepository.class.getDeclaredField("MEMBER_CODE_RESOLVE_TTL");
+        field.setAccessible(true);
+
+        assertThat(field.get(null)).isEqualTo(Duration.ofMinutes(3));
+    }
+
+    @Test
+    void memberCodeReverseMappingShouldWriteCanonicalAndLegacyPosAliases() throws Exception {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        CrmMemberRepository repository = new CrmMemberRepository(
+                mock(JdbcTemplate.class),
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        String canonicalToken = "MEMBER_CODE_TOKEN:16135502-fae5-33e0-8a32-5cc826b61234";
+        String legacyPosToken = MemberCodeCompatibility.legacyPosAlias(canonicalToken);
+        CrmMemberCodeResolveView view = new CrmMemberCodeResolveView(
+                "MBR_1", "WECHAT", "wx-app", "openid-1", "测试用户",
+                "13800000000", "411***********2639", "L2", "高级会员"
+        );
+        Method method = CrmMemberRepository.class.getDeclaredMethod(
+                "writeMemberCodeReverseAliases", String.class, CrmMemberCodeResolveView.class
+        );
+        method.setAccessible(true);
+
+        method.invoke(repository, canonicalToken, view);
+
+        verify(valueOperations).set(
+                eq(CrmRedisKeys.memberCodeReverse(canonicalToken)), anyString(), eq(Duration.ofMinutes(3))
+        );
+        verify(valueOperations).set(
+                eq(CrmRedisKeys.memberCodeReverse(legacyPosToken)), anyString(), eq(Duration.ofMinutes(3))
+        );
+    }
+
+    @Test
     void addressCacheTtlShouldBeFiveMinutes() throws Exception {
         java.lang.reflect.Field field = CrmMemberRepository.class.getDeclaredField("ADDRESS_CACHE_TTL");
         field.setAccessible(true);

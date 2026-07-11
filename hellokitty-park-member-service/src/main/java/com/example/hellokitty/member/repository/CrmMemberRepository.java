@@ -70,7 +70,7 @@ public class CrmMemberRepository {
 
     private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
-    private static final String MEMBER_CODE_TOKEN_PREFIX = "MEMBER_CODE_TOKEN:";
+    private static final Duration MEMBER_CODE_RESOLVE_TTL = Duration.ofMinutes(3);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -782,7 +782,7 @@ public class CrmMemberRepository {
                 && expectedQrContent.equals(cached.get().qrContent())
                 && cached.get().updatedAt() != null
                 && !cached.get().updatedAt().isBefore(slotStart)) {
-            writeOne(CrmRedisKeys.memberCodeReverse(expectedQrContent), toResolveView(profile), ttl);
+            writeMemberCodeReverseAliases(expectedQrContent, toResolveView(profile));
             return cached.get();
         }
 
@@ -795,20 +795,22 @@ public class CrmMemberRepository {
                 slotStart
         );
         writeOne(redisKey, view, ttl);
-        writeOne(CrmRedisKeys.memberCodeReverse(expectedQrContent), toResolveView(profile), ttl);
+        writeMemberCodeReverseAliases(expectedQrContent, toResolveView(profile));
         return view;
     }
 
     public CrmMemberCodeResolveView resolveMemberCode(String qrContent) {
         String normalized = normalizeText(qrContent, "qrContent");
-        Optional<CrmMemberCodeResolveView> cached = readOne(
-                CrmRedisKeys.memberCodeReverse(normalized),
-                CrmMemberCodeResolveView.class
-        );
-        if (cached.isPresent()) {
-            return cached.get();
+        for (String candidate : MemberCodeCompatibility.lookupCandidates(normalized)) {
+            Optional<CrmMemberCodeResolveView> cached = readOne(
+                    CrmRedisKeys.memberCodeReverse(candidate),
+                    CrmMemberCodeResolveView.class
+            );
+            if (cached.isPresent()) {
+                return cached.get();
+            }
         }
-        if (normalized.startsWith(MEMBER_CODE_TOKEN_PREFIX)) {
+        if (MemberCodeCompatibility.isDynamicToken(normalized)) {
             throw new BizException("CRM_MEMBER_CODE_EXPIRED", "会员码已过期，请刷新会员码后重试");
         }
         CrmMemberProfileView profile = loadProfileByMemberNo(normalized)
@@ -1945,9 +1947,16 @@ public class CrmMemberRepository {
         return ttl.plusSeconds(1);
     }
 
+    private void writeMemberCodeReverseAliases(String canonicalToken, CrmMemberCodeResolveView view) {
+        for (String alias : MemberCodeCompatibility.issuedAliases(canonicalToken)) {
+            writeOne(CrmRedisKeys.memberCodeReverse(alias), view, MEMBER_CODE_RESOLVE_TTL);
+        }
+    }
+
     private String buildMemberCodeToken(String memberNo, OffsetDateTime slotStart) {
         String tokenSeed = memberNo + ":" + slotStart.toEpochSecond();
-        return MEMBER_CODE_TOKEN_PREFIX + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
+        return MemberCodeCompatibility.TOKEN_PREFIX
+                + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
     }
 
     private void evictFavorites(String memberNo) {

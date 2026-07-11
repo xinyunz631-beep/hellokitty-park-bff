@@ -60,6 +60,12 @@ function headersToObject(headers) {
   return result;
 }
 
+function responseCharset(headers) {
+  const contentType = String(headers.get("content-type") || "");
+  const match = contentType.match(/charset\s*=\s*([^;\s]+)/i);
+  return match ? match[1].replace(/["']/g, "") : "utf-8";
+}
+
 async function proxyPos(request, response) {
   let payload;
   try {
@@ -90,7 +96,8 @@ async function proxyPos(request, response) {
       headers,
       body: normalizeForm(payload.form).toString()
     });
-    const bodyText = await upstream.text();
+    const bodyBuffer = await upstream.arrayBuffer();
+    const bodyText = new TextDecoder(responseCharset(upstream.headers)).decode(bodyBuffer);
     let bodyJson;
     try {
       bodyJson = JSON.parse(bodyText);
