@@ -876,7 +876,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
         String refundNo = nextBusinessNo("RF");
-        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePay(row, items, refundNo);
+        Map<String, Object> thirdpartyPayload = refundZhiyoubaoBeforePayWithCompensation(row, items, refundNo);
         if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
             Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
             thirdpartyPayload = jsonPayload(
@@ -900,6 +900,8 @@ public class UnifiedOrderService {
         String payNo = required(row.payNo(), "payNo");
         Map<String, Object> payRefund = refundPayment(row, refundNo, payNo, refundAmount, reason(request.reason()));
         String refundStatus = refundAmount == row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
+        boolean thirdpartyCompensationRequired = thirdpartyRefundCompensationRequired(thirdpartyPayload);
+        String thirdpartyWarning = thirdpartyRefundWarning(thirdpartyPayload);
         Map<String, Object> completedPayload = jsonPayload(
                 "thirdparty", thirdpartyPayload,
                 "pay", payRefund
@@ -939,7 +941,14 @@ public class UnifiedOrderService {
                     "REFUND",
                     "REFUNDING",
                     payRefundFailed(payRefundStatus) ? "支付退款失败，需人工补偿" : "退款处理中",
-                    Map.of("refundNo", refundNo, "refundAmountCent", refundAmount, "payRefund", payRefund),
+                    refundOperationData(
+                            refundNo,
+                            refundAmount,
+                            payRefund,
+                            thirdpartyPayload,
+                            thirdpartyCompensationRequired,
+                            thirdpartyWarning
+                    ),
                     OffsetDateTime.now()
             );
         }
@@ -951,7 +960,7 @@ public class UnifiedOrderService {
                 "SUCCESS",
                 textOptional(payRefund, "payRefundNo").orElse(refundNo),
                 toJson(completedPayload),
-                null
+                thirdpartyWarning
         );
         lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("CONFIRMED"), "REFUNDED", reason(request.reason()));
         if ("TICKET".equals(row.sceneType())) {
@@ -961,7 +970,9 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 List.of(row.orderStatus()),
                 refundStatus,
-                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                "TICKET".equals(row.sceneType())
+                        ? (thirdpartyCompensationRequired ? "REFUNDING" : "REFUNDED")
+                        : null,
                 refundStatus,
                 null
         );
@@ -989,10 +1000,39 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 "REFUND",
                 refundStatus,
-                "退款已处理",
-                Map.of("refundNo", refundNo, "refundAmountCent", refundAmount, "payRefund", payRefund),
+                thirdpartyCompensationRequired ? "支付退款已处理，智游宝退票失败待人工处理" : "退款已处理",
+                refundOperationData(
+                        refundNo,
+                        refundAmount,
+                        payRefund,
+                        thirdpartyPayload,
+                        thirdpartyCompensationRequired,
+                        thirdpartyWarning
+                ),
                 OffsetDateTime.now()
         );
+    }
+
+    private Map<String, Object> refundOperationData(
+            String refundNo,
+            long refundAmount,
+            Map<String, Object> payRefund,
+            Map<String, Object> thirdpartyPayload,
+            boolean thirdpartyCompensationRequired,
+            String thirdpartyWarning
+    ) {
+        Map<String, Object> data = jsonPayload(
+                "refundNo", refundNo,
+                "refundAmountCent", refundAmount,
+                "payRefund", payRefund,
+                "thirdparty", thirdpartyPayload,
+                "thirdpartyCompensationRequired", thirdpartyCompensationRequired
+        );
+        if (StringUtils.hasText(thirdpartyWarning)) {
+            data.put("thirdpartyRefundWarning", thirdpartyWarning);
+            data.put("warnings", List.of(thirdpartyWarning));
+        }
+        return data;
     }
 
     private Map<String, Object> refundPayment(
@@ -1266,6 +1306,8 @@ public class UnifiedOrderService {
             Map<String, Object> thirdpartyPayload,
             boolean fullRefund
     ) {
+        boolean thirdpartyCompensationRequired = thirdpartyRefundCompensationRequired(thirdpartyPayload);
+        String thirdpartyWarning = thirdpartyRefundWarning(thirdpartyPayload);
         List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
                 row.orderNo(),
                 "TICKET",
@@ -1273,10 +1315,13 @@ public class UnifiedOrderService {
         );
         OffsetDateTime now = OffsetDateTime.now();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            boolean zhiyoubaoPendingCompensation = thirdpartyCompensationRequired
+                    && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor());
+            String fulfillmentStatus = zhiyoubaoPendingCompensation ? "REFUNDING" : "REFUNDED";
             Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(voucherPayload);
-            fields.put("status", "REFUNDED");
-            fields.put("ticketStatus", "REFUNDED");
+            fields.put("status", fulfillmentStatus);
+            fields.put("ticketStatus", fulfillmentStatus);
             if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 Object responseFields = thirdpartyPayload.get("fields");
                 if (responseFields instanceof Map<?, ?> responseFieldMap) {
@@ -1288,16 +1333,17 @@ public class UnifiedOrderService {
             }
             voucherPayload.put("fields", fields);
             voucherPayload.put("refund", thirdpartyPayload);
-            voucherPayload.put("ticketStatus", "REFUNDED");
+            voucherPayload.put("ticketStatus", fulfillmentStatus);
             lifecycleMapper.updateFulfillmentFromCallback(
                     fulfillment.fulfillmentNo(),
-                    "REFUNDED",
+                    fulfillmentStatus,
                     normalizeBlank(fulfillment.voucherCode()),
                     toJson(voucherPayload),
-                    null
+                    zhiyoubaoPendingCompensation ? thirdpartyWarning : null
             );
         }
-        if (fullRefund || useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo()))) {
+        if (!thirdpartyCompensationRequired
+                && (fullRefund || useLocalFastPassFulfillmentRows(lifecycleMapper.findOrderItems(row.orderNo())))) {
             for (OrderLifecycleMapper.TicketInstanceRow ticketInstance : lifecycleMapper.findTicketInstancesByOrderNo(row.orderNo())) {
                 if (ticketInstance.usedTimes() > 0 || "refunded".equalsIgnoreCase(firstNonBlank(ticketInstance.status()))) {
                     continue;
@@ -3209,6 +3255,98 @@ public class UnifiedOrderService {
                 "code", response.code(),
                 "description", response.description(),
                 "fields", response.fields() == null ? Map.of() : response.fields()
+        );
+    }
+
+    private Map<String, Object> refundZhiyoubaoBeforePayWithCompensation(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String refundNo
+    ) {
+        try {
+            return refundZhiyoubaoBeforePay(row, items, refundNo);
+        } catch (RuntimeException exception) {
+            if (!"TICKET".equals(row.sceneType())) {
+                throw exception;
+            }
+            String errorMessage = firstNonBlank(exception.getMessage(), "智游宝退票失败");
+            String errorCode = exception instanceof BizException bizException
+                    ? bizException.code()
+                    : exception.getClass().getSimpleName();
+            String warning = "智游宝退票失败，支付退款已继续；请人工处理智游宝退票";
+            Map<String, Object> requestPayload = jsonPayload(
+                    "orderNo", row.orderNo(),
+                    "refundNo", refundNo,
+                    "quantity", items.stream().mapToInt(OrderLifecycleMapper.OrderItemRow::quantity).sum()
+            );
+            Map<String, Object> responsePayload = jsonPayload(
+                    "vendor", "ZHIYOUBAO",
+                    "status", "REJECTED",
+                    "errorCode", errorCode,
+                    "error", errorMessage
+            );
+            recordThirdPartyCompensation(
+                    row,
+                    "ZHIYOUBAO",
+                    "zhiyoubao.returnTicket",
+                    refundNo,
+                    requestPayload,
+                    responsePayload,
+                    errorMessage
+            );
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_REFUND_COMPENSATION_REQUIRED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "SYSTEM",
+                    "order-service",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "operation", "zhiyoubao.returnTicket",
+                            "refundNo", refundNo,
+                            "errorCode", errorCode,
+                            "error", errorMessage,
+                            "warning", warning
+                    ))
+            );
+            log.error(
+                    "order.zhiyoubao.refund.compensation.required orderNo={} refundNo={} errorCode={} error={}",
+                    row.orderNo(),
+                    refundNo,
+                    errorCode,
+                    errorMessage,
+                    exception
+            );
+            return jsonPayload(
+                    "vendor", "ZHIYOUBAO",
+                    "status", "PENDING_COMPENSATION",
+                    "success", false,
+                    "refundNo", refundNo,
+                    "compensationRequired", true,
+                    "warning", warning,
+                    "errorCode", errorCode,
+                    "error", errorMessage
+            );
+        }
+    }
+
+    private boolean thirdpartyRefundCompensationRequired(Map<String, Object> thirdpartyPayload) {
+        return thirdpartyPayload != null
+                && (Boolean.TRUE.equals(thirdpartyPayload.get("compensationRequired"))
+                || "PENDING_COMPENSATION".equalsIgnoreCase(
+                        textOptional(thirdpartyPayload, "status").orElse("")
+                ));
+    }
+
+    private String thirdpartyRefundWarning(Map<String, Object> thirdpartyPayload) {
+        if (!thirdpartyRefundCompensationRequired(thirdpartyPayload)) {
+            return null;
+        }
+        return firstNonBlank(
+                textOptional(thirdpartyPayload, "warning").orElse(null),
+                textOptional(thirdpartyPayload, "error").orElse(null),
+                "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
         );
     }
 

@@ -15,6 +15,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.WorkbenchTodoR
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredExport;
+import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import feign.FeignException;
@@ -251,6 +252,61 @@ class OrderAdminRepositoryTest {
                 });
 
         verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void auditAftersalePersistsZhiyoubaoWarningWhenPaymentRefundContinues() {
+        AftersaleRow aftersale = aftersaleRow("{\"requestedAmount\":10000,\"requestedQuantity\":1}");
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersale, aftersale);
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "WAIT_USE",
+                "fulfilling",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "orderNo", "ORD-1",
+                        "operation", "REFUND",
+                        "status", "REFUNDED",
+                        "message", "支付退款已处理，智游宝退票失败待人工处理",
+                        "data", Map.of(
+                                "refundNo", "RF-HKP-001",
+                                "payRefund", Map.of(
+                                        "payRefundNo", "PFR-HKP-001",
+                                        "refundStatus", "SUCCESS"
+                                ),
+                                "thirdpartyCompensationRequired", true,
+                                "thirdpartyRefundWarning", "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
+                        )
+                )));
+        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq("当前用户"), any()))
+                .thenReturn(1);
+
+        repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 10000,
+                "approvedQuantity", 1,
+                "remark", "同意退款"
+        ));
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateAftersale(
+                eq("AS-1"),
+                eq("approved"),
+                payloadCaptor.capture(),
+                eq("当前用户"),
+                any()
+        );
+        assertThat(payloadCaptor.getValue())
+                .contains("\"thirdpartyCompensationRequired\":true")
+                .contains("\"thirdpartyRefundStatus\":\"pendingCompensation\"")
+                .contains("智游宝退票失败，支付退款已继续")
+                .contains("智游宝退票待人工处理")
+                .contains("PFR-HKP-001");
     }
 
     @Test

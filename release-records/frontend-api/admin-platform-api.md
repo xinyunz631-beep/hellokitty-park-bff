@@ -277,7 +277,7 @@
 | 订单风险 | GET | `/api/admin-config/orders/risks` | query `keyword?`, `businessType?`, `riskLevel?`, `riskStatus?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderRiskRecord>` | 查询前按明确时间窗把退款/售后风险候选同步入 `admin_order_risk`，再按风险关联订单时间或创建时间过滤 |
 | 订单风险 | PATCH | `/api/admin-config/orders/risks/{riskId}` | `riskStatus`, `handleRemark`, `operator?` | `OrderRiskRecord` | 更新 `admin_order_risk` 的处理状态、处理人和处理说明 |
 | 退款售后 | GET | `/api/admin-config/orders/aftersales` | query `keyword?`, `businessType?`, `aftersaleType?`, `aftersaleStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<AftersaleRecord>` | 分页查询售后记录，读取 `admin_order_aftersale` 并补充 `park_order_refund` 真实退款派生行，时间按售后/退款申请时间过滤 |
-| 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请；退款售后审核通过/完成时会触发订单退款链路 |
+| 退款售后 | PATCH | `/api/admin-config/orders/aftersales/{id}/audit` | `AftersaleAuditPayload` | `AftersaleRecord` | 审核退款、退货、换货和客诉申请；票务退款中智游宝退票失败不阻断支付退款，响应通过补偿警告字段提示人工处理 |
 | 物流处理 | GET | `/api/admin-config/orders/logistics` | query `keyword?`, `businessType?`, `statusText?`, `logisticsStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderLogisticsRecord>` | 分页查询物流处理记录，读取 `admin_order_logistics` 并补充商城 `park_order_fulfillment(MALL_DELIVERY)` 待发货派生行，时间按物流/履约更新时间过滤 |
 | 物流处理 | PATCH | `/api/admin-config/orders/logistics/{id}` | `OrderLogisticsPayload` | `OrderLogisticsRecord` | 更新承运商、运单号、物流状态和异常备注；处理派生商城履约行时会先物化为 `admin_order_logistics` |
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录，时间按评价创建时间过滤 |
@@ -308,7 +308,8 @@
 - 后台取消接口只处理未支付类订单，成功后写入 `park_order_status_event`；已支付、履约中或已完成订单返回 `ADMIN_ORDER_CANCEL_STATUS_INVALID`。
 - 人工退款接口只创建售后待审核单，`amountCent` 不能超过可退金额；真正退款由售后审核通过/完成触发订单退款链路推进。
 - `PATCH /orders/aftersales/{id}/audit` 当 `aftersaleType=refund` 且 `aftersaleStatus=approved/completed` 时，会调用订单服务统一退款接口，订单服务继续处理支付原路退款、票务退票、库存释放和 promotion 退款退券；审核响应会回填 `refundStatus/orderRefundStatus/backendRefundNo/refundNo/payRefundNo/orderRefundAmountCent/orderRefundResult` 等后端事实字段。
-- 前端仍可提交 `refundMethod/refundStatus` 作为审核表单字段，但服务端退款事实以订单服务返回为准；如果订单服务退款失败，审核接口返回 `ADMIN_ORDER_REFUND_FAILED`，不会只把售后单伪标为退款成功。
+- 票务退款不再依赖智游宝退票成功：智游宝失败时订单服务写入待补偿记录并继续支付退款；审核响应新增 `thirdpartyRefundStatus=pendingCompensation`、`thirdpartyCompensationRequired=true`、`thirdpartyRefundWarning`、`warnings[]`，`progress[]` 追加人工处理提示。智游宝履约保持 `REFUNDING`，不得伪标第三方退票成功。
+- 前端仍可提交 `refundMethod/refundStatus` 作为审核表单字段，但服务端退款事实以订单服务返回为准；支付退款或其它主链失败时审核接口返回 `ADMIN_ORDER_REFUND_FAILED`，不会只把售后单伪标为退款成功。
 - 风险列表读取 `admin_order_risk` 前会按 `startAt/endAt` 同步退款/售后风险候选；自动风险使用 `RISK-ORDER-{orderNo}` 幂等 upsert，已 `resolved/ignored` 的风险不会被自动重开。风险处理更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
 - 订单中心导出创建写入 `admin_order_export_task`，`exportType` 支持 `orders/reconciliation`；`filters_snapshot` 保存原始 nested `filters`，`columns_snapshot` 保存 `columns`，并按请求 `columns` 顺序生成 CSV/XLSX。导出文件首行输出中文表头，内部字段 key 仅用于取值，不直接展示给运营。
 - 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；商城物流待发货从 `park_order_fulfillment` 的 `MALL_DELIVERY` 派生，处理时物化到 `admin_order_logistics`；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性，并按住离日期区间交叉过滤。没有对应记录时返回 `PageResult(total=0,list=[])`。
