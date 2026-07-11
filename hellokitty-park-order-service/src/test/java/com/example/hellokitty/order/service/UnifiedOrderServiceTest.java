@@ -2171,7 +2171,7 @@ class UnifiedOrderServiceTest {
         );
         verify(lifecycleMapper).updateFulfillmentFromCallback(
                 eq("FF-HKP-NIGHT-001"),
-                eq("REFUNDING"),
+                eq("REFUNDED"),
                 any(String.class),
                 argThat(value -> value != null && value.contains("PENDING_COMPENSATION")),
                 argThat(value -> value != null && value.contains("智游宝退票失败"))
