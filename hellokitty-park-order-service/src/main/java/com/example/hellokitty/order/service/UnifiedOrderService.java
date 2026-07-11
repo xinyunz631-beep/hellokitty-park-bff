@@ -1322,7 +1322,7 @@ public class UnifiedOrderService {
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             boolean zhiyoubaoPendingCompensation = thirdpartyCompensationRequired
                     && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor());
-            String fulfillmentStatus = zhiyoubaoPendingCompensation ? "REFUNDING" : "REFUNDED";
+            String fulfillmentStatus = "REFUNDED";
             Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(voucherPayload);
             fields.put("status", fulfillmentStatus);
