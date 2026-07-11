@@ -185,8 +185,8 @@ INSERT INTO `xxl_job_info` (`id`, `job_group`, `job_desc`, `add_time`, `update_t
                             `executor_fail_retry_count`, `glue_type`, `glue_source`, `glue_remark`, `glue_updatetime`,
                             `child_jobid`)
 VALUES (3, 1, 'Sync Zhiyoubao ticket verification status', NOW(), NOW(), 'hellokitty', '',
-        'CRON', '0 0/5 * * * ?', 'DO_NOTHING', 'FIRST',
-        'zhiyoubaoStatusSyncJobHandler', 'limit=100', 'SERIAL_EXECUTION', 180, 0,
+        'CRON', '0 0 0 * * ?', 'DO_NOTHING', 'FIRST',
+        'zhiyoubaoStatusSyncJobHandler', 'limit=1000', 'SERIAL_EXECUTION', 3600, 0,
         'BEAN', '', 'Local Zhiyoubao ticket verification status sync job', NOW(), '')
 ON DUPLICATE KEY UPDATE
     `job_group` = VALUES(`job_group`),

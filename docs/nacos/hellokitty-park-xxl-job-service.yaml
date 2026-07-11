@@ -58,12 +58,12 @@ order:
   zhiyoubao-status-sync:
     # XXL-JOB Admin:
     # JobHandler = zhiyoubaoStatusSyncJobHandler
-    # Cron = 0 0/5 * * * ?
-    # 每 5 分钟主动查询智游宝订单详情，补偿回调遗漏的核销状态；补跑参数支持 limit=100。
+    # Cron = 0 0 0 * * ?
+    # 每天 00:00 统一查询智游宝订单详情，补偿回调遗漏的核销状态；补跑参数支持 limit=1000。
     order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
-    default-limit: ${ORDER_ZHIYOUBAO_STATUS_SYNC_LIMIT:100}
+    default-limit: ${ORDER_ZHIYOUBAO_STATUS_SYNC_LIMIT:1000}
     connect-timeout: ${ORDER_ZHIYOUBAO_STATUS_SYNC_CONNECT_TIMEOUT:3s}
-    read-timeout: ${ORDER_ZHIYOUBAO_STATUS_SYNC_READ_TIMEOUT:120s}
+    read-timeout: ${ORDER_ZHIYOUBAO_STATUS_SYNC_READ_TIMEOUT:30m}
   auto-ticket-refund:
     # XXL-JOB Admin:
     # JobHandler = ticketNoShowAutoRefundJobHandler

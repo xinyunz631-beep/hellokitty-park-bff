@@ -12,11 +12,11 @@ public class ZhiyoubaoStatusSyncProperties {
 
     private String orderServiceBaseUrl = "http://127.0.0.1:8081";
 
-    private int defaultLimit = 100;
+    private int defaultLimit = 1000;
 
     private Duration connectTimeout = Duration.ofSeconds(3);
 
-    private Duration readTimeout = Duration.ofSeconds(120);
+    private Duration readTimeout = Duration.ofMinutes(30);
 
     public String getOrderServiceBaseUrl() {
         return orderServiceBaseUrl;
