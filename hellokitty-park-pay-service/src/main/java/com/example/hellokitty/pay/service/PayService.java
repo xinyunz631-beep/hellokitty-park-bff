@@ -123,13 +123,34 @@ public class PayService {
         if (payment.getStatus() != PaymentStatus.PAID) {
             throw new BizException("PAY_REFUND_STATUS_INVALID", "只有已支付流水允许退款");
         }
-        long refundedAmount = paymentRefundMapper.selectList(new LambdaQueryWrapper<PaymentRefundRecord>()
+        List<PaymentRefundRecord> successfulRefunds = paymentRefundMapper.selectList(new LambdaQueryWrapper<PaymentRefundRecord>()
                         .eq(PaymentRefundRecord::getPayNo, request.payNo())
-                        .eq(PaymentRefundRecord::getRefundStatus, "SUCCESS"))
-                .stream()
+                        .eq(PaymentRefundRecord::getRefundStatus, "SUCCESS"));
+        long refundedAmount = successfulRefunds.stream()
                 .mapToLong(PaymentRefundRecord::getAmountCent)
                 .sum();
-        if (request.amountCent() <= 0 || refundedAmount + request.amountCent() > payment.getAmountCent()) {
+        if (request.amountCent() <= 0) {
+            throw new BizException("PAY_REFUND_AMOUNT_INVALID", "退款金额超过可退金额");
+        }
+        if (refundedAmount + request.amountCent() > payment.getAmountCent()) {
+            PaymentRefundRecord reusableRefund = reusableSuccessfulRefund(successfulRefunds, request);
+            if (reusableRefund != null) {
+                paymentOperationLogService.record(
+                        reusableRefund.getPayNo(),
+                        reusableRefund.getOrderNo(),
+                        reusableRefund.getChannel(),
+                        PaymentOperationType.REFUND,
+                        PaymentOperationStatus.IGNORED,
+                        PaymentStatus.PAID,
+                        reusableRefund.getPayRefundNo(),
+                        reusableRefund.getAmountCent(),
+                        toJson(refundRequestPayload(request)),
+                        toJson(refundResponsePayload(reusableRefund, true)),
+                        null,
+                        startedAtNanos
+                );
+                return toRefundResponse(reusableRefund, true);
+            }
             throw new BizException("PAY_REFUND_AMOUNT_INVALID", "退款金额超过可退金额");
         }
 
@@ -187,6 +208,18 @@ public class PayService {
                 refreshed.getRefundedAt(),
                 refundResponsePayload(refreshed, false, channelRefund)
         );
+    }
+
+    private PaymentRefundRecord reusableSuccessfulRefund(
+            List<PaymentRefundRecord> successfulRefunds,
+            RefundRequest request
+    ) {
+        return successfulRefunds.stream()
+                .filter(refund -> request.orderNo().equals(refund.getOrderNo()))
+                .filter(refund -> request.payNo().equals(refund.getPayNo()))
+                .filter(refund -> Long.valueOf(request.amountCent()).equals(refund.getAmountCent()))
+                .findFirst()
+                .orElse(null);
     }
 
     /**
