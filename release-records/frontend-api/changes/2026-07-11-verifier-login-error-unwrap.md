@@ -15,3 +15,8 @@
 - `hellokitty-park-bff-service`
 
 生产 `admin` 核销账号的密码和 `VERIFIER_OPERATOR` 角色属于运行数据校准，不写入代码或 APK。
+
+## 生产运行配置
+
+- `admin-config.env` 与 `bff.env` 必须配置相同的 `ADMIN_CONSOLE_JWT_SECRET`。
+- 否则登录接口虽然能返回 Token，后续核销和记录接口会返回 `VERIFIER_AUTH_TOKEN_INVALID`，提示“核销登录令牌签名不正确”。
