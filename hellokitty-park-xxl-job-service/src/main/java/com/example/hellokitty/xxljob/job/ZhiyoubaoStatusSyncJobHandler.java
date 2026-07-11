@@ -32,11 +32,11 @@ public class ZhiyoubaoStatusSyncJobHandler {
     }
 
     /**
-     * 每 5 分钟查询近期未完成智游宝票务订单，补偿回调遗漏的核销状态。
+     * 每天 00:00 统一查询近期未完成智游宝票务订单，补偿回调遗漏的核销状态。
      *
      * <p>XXL-JOB Admin 推荐配置：
      * JobHandler = zhiyoubaoStatusSyncJobHandler
-     * Cron = 0 0/5 * * * ?
+     * Cron = 0 0 0 * * ?
      * 路由策略 = 第一个
      * 阻塞处理 = 单机串行</p>
      */
