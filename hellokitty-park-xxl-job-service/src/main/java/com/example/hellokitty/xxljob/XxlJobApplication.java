@@ -4,7 +4,6 @@ import com.example.hellokitty.xxljob.config.HolidaySyncProperties;
 import com.example.hellokitty.xxljob.config.InventoryReplenishmentProperties;
 import com.example.hellokitty.xxljob.config.OrderAutoTicketRefundProperties;
 import com.example.hellokitty.xxljob.config.ShendaMallInventorySyncProperties;
-import com.example.hellokitty.xxljob.config.ZhiyoubaoStatusSyncProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -19,8 +18,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
         HolidaySyncProperties.class,
         InventoryReplenishmentProperties.class,
         OrderAutoTicketRefundProperties.class,
-        ShendaMallInventorySyncProperties.class,
-        ZhiyoubaoStatusSyncProperties.class
+        ShendaMallInventorySyncProperties.class
 })
 public class XxlJobApplication {
 

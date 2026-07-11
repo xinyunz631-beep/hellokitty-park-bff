@@ -179,27 +179,6 @@ ON DUPLICATE KEY UPDATE
     `executor_block_strategy` = VALUES(`executor_block_strategy`),
     `executor_timeout` = VALUES(`executor_timeout`);
 
-INSERT INTO `xxl_job_info` (`id`, `job_group`, `job_desc`, `add_time`, `update_time`, `author`, `alarm_email`,
-                            `schedule_type`, `schedule_conf`, `misfire_strategy`, `executor_route_strategy`,
-                            `executor_handler`, `executor_param`, `executor_block_strategy`, `executor_timeout`,
-                            `executor_fail_retry_count`, `glue_type`, `glue_source`, `glue_remark`, `glue_updatetime`,
-                            `child_jobid`)
-VALUES (3, 1, 'Sync Zhiyoubao ticket verification status', NOW(), NOW(), 'hellokitty', '',
-        'CRON', '0 0 0 * * ?', 'DO_NOTHING', 'FIRST',
-        'zhiyoubaoStatusSyncJobHandler', 'limit=1000', 'SERIAL_EXECUTION', 3600, 0,
-        'BEAN', '', 'Local Zhiyoubao ticket verification status sync job', NOW(), '')
-ON DUPLICATE KEY UPDATE
-    `job_group` = VALUES(`job_group`),
-    `job_desc` = VALUES(`job_desc`),
-    `update_time` = NOW(),
-    `schedule_type` = VALUES(`schedule_type`),
-    `schedule_conf` = VALUES(`schedule_conf`),
-    `executor_route_strategy` = VALUES(`executor_route_strategy`),
-    `executor_handler` = VALUES(`executor_handler`),
-    `executor_param` = VALUES(`executor_param`),
-    `executor_block_strategy` = VALUES(`executor_block_strategy`),
-    `executor_timeout` = VALUES(`executor_timeout`);
-
 INSERT INTO `xxl_job_user` (`id`, `username`, `password`, `role`, `permission`)
 VALUES (1, 'admin', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 1, NULL)
 ON DUPLICATE KEY UPDATE
