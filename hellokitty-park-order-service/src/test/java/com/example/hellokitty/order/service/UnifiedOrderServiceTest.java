@@ -3000,6 +3000,76 @@ class UnifiedOrderServiceTest {
         );
     }
 
+    @Test
+    void zhiyoubaoActiveSyncShouldUseOrderDetailAndMarkFullyCheckedOrderUsed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                thirdPartyService
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 11, 16, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF20260711161325642852222",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-1",
+                "TKT202606220001-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"usedNum\":\"0\"}}",
+                null
+        );
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "QUERY_ORDER_RES",
+                        "0",
+                        "成功",
+                        "",
+                        Map.of(
+                                "quantity", "1",
+                                "alreadyCheckNum", "1",
+                                "returnNum", "0",
+                                "orderCode", "20260711100002617952",
+                                "scenicThirdCode", "TKT202606220001-1",
+                                "linkMobile", "13800000000"
+                        )
+                ));
+        when(lifecycleMapper.findTicketFulfillmentForCallback(
+                "TKT202606220001",
+                "TKT202606220001-1",
+                "TKT202606220001-1"
+        )).thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of());
+
+        ZhiyoubaoGatewayResponse response = service.syncZhiyoubaoCheckStatus("TKT202606220001");
+
+        assertThat(response.success()).isTrue();
+        verify(thirdPartyService).queryZhiyoubaoOrder("TKT202606220001");
+        verify(thirdPartyService, never()).queryZhiyoubaoCheckStatus(any(String.class));
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF20260711161325642852222"),
+                eq("FULFILLED"),
+                eq("TKT202606220001-1"),
+                argThat(payload -> payload.contains("\"alreadyCheckNum\":\"1\"")
+                        && !payload.contains("13800000000")),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                eq(List.of("WAIT_USE")),
+                eq("USED"),
+                eq("FULFILLED"),
+                eq(null),
+                eq(null)
+        );
+    }
+
     private UnifiedOrderService service(OrderLifecycleMapper lifecycleMapper) {
         return service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderThirdPartyService.class));
     }

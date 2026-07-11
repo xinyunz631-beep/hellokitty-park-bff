@@ -3,6 +3,7 @@ package com.example.hellokitty.order.controller;
 import com.example.hellokitty.order.service.OrderService;
 import com.example.hellokitty.order.service.OrderAutoRefundService;
 import com.example.hellokitty.order.service.UnifiedOrderService;
+import com.example.hellokitty.order.service.ZhiyoubaoStatusSyncService;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.ModuleStatus;
@@ -22,6 +23,7 @@ import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderStatusCountsView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -53,14 +55,18 @@ public class OrderController {
 
     private final OrderAutoRefundService orderAutoRefundService;
 
+    private final ZhiyoubaoStatusSyncService zhiyoubaoStatusSyncService;
+
     public OrderController(
             OrderService orderService,
             UnifiedOrderService unifiedOrderService,
-            OrderAutoRefundService orderAutoRefundService
+            OrderAutoRefundService orderAutoRefundService,
+            ZhiyoubaoStatusSyncService zhiyoubaoStatusSyncService
     ) {
         this.orderService = orderService;
         this.unifiedOrderService = unifiedOrderService;
         this.orderAutoRefundService = orderAutoRefundService;
+        this.zhiyoubaoStatusSyncService = zhiyoubaoStatusSyncService;
     }
 
     @GetMapping("/status")
@@ -161,6 +167,18 @@ public class OrderController {
     ) {
         log.info("order.job.ticket.no-show-refunds targetDate={} limit={}", targetDate, limit);
         return ApiResponse.ok(orderAutoRefundService.autoRefundUnverifiedTickets(targetDate, limit));
+    }
+
+    /**
+     * 主动查询智游宝订单详情，补偿同步回调遗漏的核销状态。
+     */
+    @PostMapping("/jobs/tickets/zhiyoubao-status-sync")
+    @Operation(summary = "同步智游宝票务核销状态", description = "XXL-JOB 每 5 分钟查询近期未完成票务订单详情并同步本地核销状态。")
+    public ApiResponse<ZhiyoubaoStatusSyncResult> syncZhiyoubaoTicketStatus(
+            @RequestParam(defaultValue = "100") int limit
+    ) {
+        log.info("order.job.ticket.zhiyoubao-status-sync limit={}", limit);
+        return ApiResponse.ok(zhiyoubaoStatusSyncService.syncPendingOrders(limit));
     }
 
     @PostMapping("/orders/{orderNo}/confirm-receive")
