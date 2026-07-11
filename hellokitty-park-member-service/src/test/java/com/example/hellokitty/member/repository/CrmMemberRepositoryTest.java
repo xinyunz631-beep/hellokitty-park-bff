@@ -200,6 +200,8 @@ class CrmMemberRepositoryTest {
         assertThat(secondSlot).isEqualTo(OffsetDateTime.parse("2026-06-22T10:20:30+08:00"));
         assertThat(firstToken).startsWith("MEMBER_CODE_TOKEN:");
         assertThat(secondToken).startsWith("MEMBER_CODE_TOKEN:");
+        assertThat(firstToken).hasSize(50);
+        assertThat(firstToken.substring(MemberCodeCompatibility.TOKEN_PREFIX.length())).doesNotContain("-");
         assertThat(secondToken).isNotEqualTo(firstToken);
     }
 
@@ -242,7 +244,7 @@ class CrmMemberRepositoryTest {
                 redisTemplate,
                 JsonMapper.builder().findAndAddModules().build()
         );
-        String canonicalToken = "MEMBER_CODE_TOKEN:16135502-fae5-33e0-8a32-5cc826b61234";
+        String canonicalToken = "MEMBER_CODE_TOKEN:16135502fae533e08a325cc826b61234";
         String legacyPosToken = MemberCodeCompatibility.legacyPosAlias(canonicalToken);
         CrmMemberCodeResolveView view = new CrmMemberCodeResolveView(
                 "MBR_1", "WECHAT", "wx-app", "openid-1", "测试用户",

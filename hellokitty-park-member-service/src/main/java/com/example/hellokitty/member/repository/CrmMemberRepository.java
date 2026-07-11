@@ -1955,8 +1955,10 @@ public class CrmMemberRepository {
 
     private String buildMemberCodeToken(String memberNo, OffsetDateTime slotStart) {
         String tokenSeed = memberNo + ":" + slotStart.toEpochSecond();
-        return MemberCodeCompatibility.TOKEN_PREFIX
-                + UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8));
+        String compactUuid = UUID.nameUUIDFromBytes(tokenSeed.getBytes(StandardCharsets.UTF_8))
+                .toString()
+                .replace("-", "");
+        return MemberCodeCompatibility.TOKEN_PREFIX + compactUuid;
     }
 
     private void evictFavorites(String memberNo) {
