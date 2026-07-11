@@ -1374,21 +1374,31 @@ public class UnifiedOrderService {
     @Transactional
     public ZhiyoubaoGatewayResponse syncZhiyoubaoCheckStatus(String orderCode) {
         String queryOrderCode = required(orderCode, "orderCode");
-        ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoCheckStatus(queryOrderCode);
+        ZhiyoubaoGatewayResponse response = thirdPartyService.queryZhiyoubaoOrder(queryOrderCode);
         if (response == null || !response.success()) {
             return response;
         }
         Map<String, String> responseFields = response.fields() == null
                 ? Map.of()
                 : new LinkedHashMap<>(response.fields());
+        if (!responseFields.isEmpty()) {
+            responseFields.keySet().removeIf(key -> List.of(
+                    "linkName",
+                    "linkMobile",
+                    "certificateNo",
+                    "idCard",
+                    "mobile",
+                    "tel"
+            ).contains(key));
+        }
         int usedNum = parseNonNegativeInt(firstField(responseFields, "alreadyCheckNum", "usedNum", "useNum",
                 "checkedNum", "checkNum"), 0);
         int totalNum = parseNonNegativeInt(firstField(responseFields, "needCheckNum", "totalNum", "total",
                 "quantity", "totalQuantity"), 0);
         int returnNum = parseNonNegativeInt(firstField(responseFields, "returnNum", "retreatNum", "refundNum"), 0);
         String status = zhiyoubaoActiveQueryStatus(responseFields, usedNum, totalNum, returnNum);
-        String vendorOrderCode = firstField(responseFields, "orderCode", "subOrderCode", "ticketCode",
-                "voucherCode", "couponCode");
+        String vendorOrderCode = firstField(responseFields, "scenicThirdCode", "subOrderCode", "ticketCode",
+                "voucherCode", "couponCode", "orderCode");
         Map<String, String> callbackFields = new LinkedHashMap<>(responseFields);
         callbackFields.put("source", "ACTIVE_QUERY");
         callbackFields.put("orderCode", queryOrderCode);

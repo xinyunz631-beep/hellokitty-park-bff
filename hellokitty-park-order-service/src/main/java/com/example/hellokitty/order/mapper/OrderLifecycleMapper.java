@@ -156,6 +156,8 @@ public interface OrderLifecycleMapper {
             @Param("limit") int limit
     );
 
+    List<String> findZhiyoubaoStatusSyncCandidateOrderNos(@Param("limit") int limit);
+
     long countUserOrders(
             @Param("userId") String userId,
             @Param("sceneType") String sceneType,
