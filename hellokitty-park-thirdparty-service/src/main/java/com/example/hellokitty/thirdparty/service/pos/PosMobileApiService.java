@@ -60,6 +60,8 @@ public class PosMobileApiService {
 
     private final PosMobileRequestMapper requestMapper;
 
+    private final PosMemberClientExceptionTranslator memberExceptionTranslator;
+
     public PosMobileApiService(
             PosMobileApiProperties properties,
             PosMobileApiSessionRepository sessionRepository,
@@ -67,7 +69,8 @@ public class PosMobileApiService {
             PosMemberClient memberClient,
             PosPromotionClient promotionClient,
             ShendaMobileApiClient shendaMobileApiClient,
-            PosMobileRequestMapper requestMapper
+            PosMobileRequestMapper requestMapper,
+            PosMemberClientExceptionTranslator memberExceptionTranslator
     ) {
         this.properties = properties;
         this.sessionRepository = sessionRepository;
@@ -76,6 +79,7 @@ public class PosMobileApiService {
         this.promotionClient = promotionClient;
         this.shendaMobileApiClient = shendaMobileApiClient;
         this.requestMapper = requestMapper;
+        this.memberExceptionTranslator = memberExceptionTranslator;
     }
 
     public Map<String, Object> login(MultiValueMap<String, String> form) {
@@ -470,10 +474,14 @@ public class PosMobileApiService {
     }
 
     private CrmMemberCodeResolveView resolveMember(String partyId) {
-        return requireOk(
-                memberClient.resolveMemberCode(new CrmMemberCodeResolveRequest(requireText(partyId, "partyId 不能为空"))),
-                "POS_MEMBER_CODE_RESOLVE_FAILED"
-        );
+        try {
+            return requireOk(
+                    memberClient.resolveMemberCode(new CrmMemberCodeResolveRequest(requireText(partyId, "partyId 不能为空"))),
+                    "POS_MEMBER_CODE_RESOLVE_FAILED"
+            );
+        } catch (RuntimeException exception) {
+            throw memberExceptionTranslator.translate(exception);
+        }
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {

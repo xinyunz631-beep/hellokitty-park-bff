@@ -43,3 +43,19 @@ Nacos Data ID `hellokitty-park-thirdparty-service.yaml` 新增：
 - POS 试算：返回 `productAmount`、`favorable`、`amount`、`paymentMethodList`、`productPromoCodeList`、`productList`。
 - POS 确认：按 `billNum` 幂等核销优惠。
 - POS 退货：按 `orderId` 和 `productInfo` 试算/确认退货，确认时幂等调用 promotion 退券。
+
+## 2026-07-11 旧 POS 会员码兼容补充
+
+- POS 不改造：服务端同时接受完整动态会员码，以及旧 POS 转为大写并截断到 50 字符后的会员码。
+- 小程序展示码仍按 30 秒刷新；会员码反查映射延长为 3 分钟，减少扫码、收银和网络耗时导致的临界过期。
+- `thirdparty-service` 将 `member-service` 返回的会员码过期等业务错误还原为旧 POS 可识别的错误响应，不再暴露 Feign 调用异常。
+- `/mobileapi/control/*` 响应统一使用 `GB18030` 编码，兼容旧 Windows POS 的中文解析。
+- 本地网页模拟器支持一键模拟“转大写并截断 50 字符”的真实 POS 行为，并可正确解码 `GB18030` 响应。
+- 独立 Android 应用 `HKP POS模拟器` 支持扫码、登录、试算和确认下单；账号密码仅手工输入且不持久化，接口地址由构建参数注入。
+
+### 本次发布模块
+
+- `hellokitty-park-member-service`
+- `hellokitty-park-thirdparty-service`
+
+本记录只标记代码发布范围，不代表已触发 Jenkins 或已完成生产发布。

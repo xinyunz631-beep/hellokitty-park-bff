@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.math.BigDecimal;
@@ -250,7 +251,8 @@ class PosMobileApiServiceTest {
                 memberClient,
                 promotionClient,
                 shendaMobileApiClient,
-                new PosMobileRequestMapper()
+                new PosMobileRequestMapper(),
+                new PosMemberClientExceptionTranslator(JsonMapper.builder().findAndAddModules().build())
         );
     }
 

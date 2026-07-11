@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,10 +33,14 @@ public class PosMobileApiController {
 
     private final ThirdPartyApiCallLogRepository callLogRepository;
 
+    private final PosLegacyResponseEncoder responseEncoder;
+
     public PosMobileApiController(PosMobileApiService posMobileApiService,
-                                  ThirdPartyApiCallLogRepository callLogRepository) {
+                                  ThirdPartyApiCallLogRepository callLogRepository,
+                                  PosLegacyResponseEncoder responseEncoder) {
         this.posMobileApiService = posMobileApiService;
         this.callLogRepository = callLogRepository;
+        this.responseEncoder = responseEncoder;
     }
 
     /**
@@ -43,7 +48,7 @@ public class PosMobileApiController {
      */
     @PostMapping({"/mobileapi/control/login", "/control/mobileapi/login"})
     @Operation(summary = "POS 登录", description = "兼容旧 CRM mobileapi 登录协议，返回 externalLoginKey。")
-    public Map<String, Object> login(@RequestParam MultiValueMap<String, String> form) {
+    public ResponseEntity<byte[]> login(@RequestParam MultiValueMap<String, String> form) {
         return legacyCall("login", form, () -> posMobileApiService.login(form));
     }
 
@@ -52,7 +57,7 @@ public class PosMobileApiController {
      */
     @PostMapping({"/mobileapi/control/tryCalcOrder", "/control/mobileapi/tryCalcOrder"})
     @Operation(summary = "POS 订单试算", description = "兼容旧 CRM tryCalcOrder 表单协议。")
-    public Map<String, Object> tryCalcOrder(@RequestParam MultiValueMap<String, String> form) {
+    public ResponseEntity<byte[]> tryCalcOrder(@RequestParam MultiValueMap<String, String> form) {
         return legacyCall("tryCalcOrder", form, () -> posMobileApiService.tryCalcOrder(form));
     }
 
@@ -61,7 +66,7 @@ public class PosMobileApiController {
      */
     @PostMapping({"/mobileapi/control/confirmOrder", "/control/mobileapi/confirmOrder"})
     @Operation(summary = "POS 下单确认", description = "兼容旧 CRM confirmOrder 表单协议。")
-    public Map<String, Object> confirmOrder(@RequestParam MultiValueMap<String, String> form) {
+    public ResponseEntity<byte[]> confirmOrder(@RequestParam MultiValueMap<String, String> form) {
         return legacyCall("confirmOrder", form, () -> posMobileApiService.confirmOrder(form));
     }
 
@@ -70,7 +75,7 @@ public class PosMobileApiController {
      */
     @PostMapping({"/mobileapi/control/tryCalcReturnGoods", "/control/mobileapi/tryCalcReturnGoods"})
     @Operation(summary = "POS 退货试算", description = "兼容旧 CRM tryCalcReturnGoods 表单协议。")
-    public Map<String, Object> tryCalcReturnGoods(@RequestParam MultiValueMap<String, String> form) {
+    public ResponseEntity<byte[]> tryCalcReturnGoods(@RequestParam MultiValueMap<String, String> form) {
         return legacyCall("tryCalcReturnGoods", form, () -> posMobileApiService.tryCalcReturnGoods(form));
     }
 
@@ -79,11 +84,11 @@ public class PosMobileApiController {
      */
     @PostMapping({"/mobileapi/control/confirmReturnGoods", "/control/mobileapi/confirmReturnGoods"})
     @Operation(summary = "POS 退货确认", description = "兼容旧 CRM confirmReturnGoods 表单协议。")
-    public Map<String, Object> confirmReturnGoods(@RequestParam MultiValueMap<String, String> form) {
+    public ResponseEntity<byte[]> confirmReturnGoods(@RequestParam MultiValueMap<String, String> form) {
         return legacyCall("confirmReturnGoods", form, () -> posMobileApiService.confirmReturnGoods(form));
     }
 
-    private Map<String, Object> legacyCall(
+    private ResponseEntity<byte[]> legacyCall(
             String operation,
             MultiValueMap<String, String> form,
             Supplier<Map<String, Object>> supplier
@@ -95,19 +100,19 @@ public class PosMobileApiController {
             log.info("thirdparty.pos.mobileapi.call.success operation={} responseKeys={}",
                     operation, response.keySet());
             saveCallLog(operation, form, response, "SUCCESS", null, null, start);
-            return response;
+            return responseEncoder.encode(response);
         } catch (BizException exception) {
             log.warn("thirdparty.pos.mobileapi.call.failed operation={} code={} error={}",
                     operation, exception.code(), exception.getMessage());
             Map<String, Object> response = error(exception.getMessage());
             saveCallLog(operation, form, response, "FAILED", exception.code(), exception.getMessage(), start);
-            return response;
+            return responseEncoder.encode(response);
         } catch (RuntimeException exception) {
             log.error("thirdparty.pos.mobileapi.call.failed operation={} error={}",
                     operation, exception.getMessage(), exception);
             Map<String, Object> response = error("系统繁忙，请稍后重试");
             saveCallLog(operation, form, response, "FAILED", exception.getClass().getSimpleName(), exception.getMessage(), start);
-            return response;
+            return responseEncoder.encode(response);
         }
     }
 
