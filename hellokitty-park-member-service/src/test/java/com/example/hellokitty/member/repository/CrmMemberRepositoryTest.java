@@ -227,11 +227,11 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
-    void memberCodeReverseMappingShouldRemainResolvableForThreeMinutes() throws Exception {
+    void memberCodeReverseMappingShouldRemainResolvableForThirtyMinutes() throws Exception {
         java.lang.reflect.Field field = CrmMemberRepository.class.getDeclaredField("MEMBER_CODE_RESOLVE_TTL");
         field.setAccessible(true);
 
-        assertThat(field.get(null)).isEqualTo(Duration.ofMinutes(3));
+        assertThat(field.get(null)).isEqualTo(Duration.ofMinutes(30));
     }
 
     @Test
@@ -258,7 +258,7 @@ class CrmMemberRepositoryTest {
         method.invoke(repository, canonicalToken, view);
 
         verify(valueOperations).set(
-                eq(CrmRedisKeys.memberCodeReverse(canonicalToken)), anyString(), eq(Duration.ofMinutes(3))
+                eq(CrmRedisKeys.memberCodeReverse(canonicalToken)), anyString(), eq(Duration.ofMinutes(30))
         );
     }
 
