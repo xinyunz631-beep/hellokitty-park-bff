@@ -20,7 +20,10 @@ import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.member.service.MemberService;
+import com.example.hellokitty.member.service.PosKcoinService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -47,8 +50,11 @@ public class MemberController {
 
     private final MemberService memberService;
 
-    public MemberController(MemberService memberService) {
+    private final PosKcoinService posKcoinService;
+
+    public MemberController(MemberService memberService, PosKcoinService posKcoinService) {
         this.memberService = memberService;
+        this.posKcoinService = posKcoinService;
     }
 
     @GetMapping("/status")
@@ -242,5 +248,25 @@ public class MemberController {
     public ApiResponse<Map<String, Object>> kcoinExchange(@RequestBody Map<String, Object> request) {
         log.info("member.crm.kcoin.exchange itemNo={}", request == null ? null : request.get("itemNo"));
         return ApiResponse.ok(memberService.kcoinExchange(request));
+    }
+
+    @PostMapping("/crm/kcoin/pos/debit")
+    @Operation(summary = "POS K 币扣款", description = "按订单和交易号幂等执行真实 K 币扣款，金额单位为分。")
+    public ApiResponse<CrmPosKcoinTransactionView> debitPosKcoin(
+            @Valid @RequestBody CrmPosKcoinTransactionRequest request
+    ) {
+        log.info("member.crm.kcoin.pos.debit orderNo={} transactionNo={}",
+                request.orderNo(), request.transactionNo());
+        return ApiResponse.ok(posKcoinService.debit(request));
+    }
+
+    @PostMapping("/crm/kcoin/pos/refund")
+    @Operation(summary = "POS K 币退款", description = "按原订单净扣款上限幂等返还 K 币，金额单位为分。")
+    public ApiResponse<CrmPosKcoinTransactionView> refundPosKcoin(
+            @Valid @RequestBody CrmPosKcoinTransactionRequest request
+    ) {
+        log.info("member.crm.kcoin.pos.refund orderNo={} transactionNo={}",
+                request.orderNo(), request.transactionNo());
+        return ApiResponse.ok(posKcoinService.refund(request));
     }
 }

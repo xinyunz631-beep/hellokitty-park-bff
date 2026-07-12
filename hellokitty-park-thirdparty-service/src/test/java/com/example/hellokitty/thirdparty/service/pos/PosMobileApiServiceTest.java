@@ -3,6 +3,8 @@ package com.example.hellokitty.thirdparty.service.pos;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
@@ -82,6 +84,11 @@ class PosMobileApiServiceTest {
         assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("0.00");
         assertThat(response.get("paymentMethodList")).asList().hasSize(3);
         assertThat(response.get("productPromoCode")).asList().hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> partyMessage = (Map<String, Object>) response.get("partyMessage");
+        assertThat(partyMessage)
+                .containsEntry("partyId", "MBR_1")
+                .containsEntry("memberNo", "MBR_1");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
@@ -225,6 +232,50 @@ class PosMobileApiServiceTest {
             assertThat(pay.get("PayTypeCode")).isEqualTo("25");
             assertThat(pay.get("PaySum")).isEqualTo("50.00");
         });
+    }
+
+    @Test
+    void confirmOrderShouldDebitSelectedKcoinAmountInCent() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("HKPPOSKCO260712120000001")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 10000L)));
+        when(memberClient.debitPosKcoin(any(CrmPosKcoinTransactionRequest.class)))
+                .thenReturn(ApiResponse.ok(new CrmPosKcoinTransactionView(
+                        "POSPAY_HKPPOSKCO260712120000001_QUOTE-1",
+                        "HKPPOSKCO260712120000001",
+                        "DEBIT",
+                        1500L,
+                        10000L,
+                        8500L,
+                        false
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(quote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-KCOIN-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        PosMobileApiService service = service(sessionRepository, orderRepository, memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("storeType", "retail");
+        form.set("productStoreId", "001007");
+        form.add("cardCoin", "15.00");
+        form.add("billNum", "HKPPOSKCO260712120000001");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat((BigDecimal) response.get("cardCoin")).isEqualByComparingTo("15.00");
+        assertThat((BigDecimal) response.get("kcoinBalanceAfter")).isEqualByComparingTo("85.00");
+        ArgumentCaptor<CrmPosKcoinTransactionRequest> requestCaptor =
+                ArgumentCaptor.forClass(CrmPosKcoinTransactionRequest.class);
+        verify(memberClient).debitPosKcoin(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().amountCent()).isEqualTo(1500L);
+        assertThat(requestCaptor.getValue().orderNo()).isEqualTo("HKPPOSKCO260712120000001");
     }
 
     private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,

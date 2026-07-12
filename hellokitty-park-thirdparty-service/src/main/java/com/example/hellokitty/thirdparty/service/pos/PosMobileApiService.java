@@ -4,6 +4,8 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
@@ -142,6 +144,8 @@ public class PosMobileApiService {
     private Map<String, Object> confirmNewOrder(MultiValueMap<String, String> form, String orderId) {
         CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
         Map<String, Object> quote = quote(form, member);
+        Map<String, Object> posQuote = quoteResponse(form, member, quote);
+        long usedCardCoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
         String quoteSnapshotNo = requireText(text(quote.get("quoteSnapshotNo")), "促销试算快照为空");
         Map<String, Object> lock = requireOk(promotionClient.lock(Map.of(
                 "userId", member.externalUserId(),
@@ -149,21 +153,32 @@ public class PosMobileApiService {
                 "orderNo", orderId
         )), "POS_PROMOTION_LOCK_FAILED");
         String promotionSnapshotNo = requireText(text(lock.get("promotionSnapshotNo")), "促销锁定快照为空");
-        requireOk(promotionClient.confirm(Map.of(
-                "userId", member.externalUserId(),
-                "promotionSnapshotNo", promotionSnapshotNo,
-                "orderNo", orderId,
-                "payNo", orderId
-        )), "POS_PROMOTION_CONFIRM_FAILED");
+        CrmPosKcoinTransactionView kcoinDebit = null;
         try {
+            if (usedCardCoinCent > 0L) {
+                kcoinDebit = debitKcoin(member, orderId, quoteSnapshotNo, usedCardCoinCent);
+            }
+            requireOk(promotionClient.confirm(Map.of(
+                    "userId", member.externalUserId(),
+                    "promotionSnapshotNo", promotionSnapshotNo,
+                    "orderNo", orderId,
+                    "payNo", orderId
+            )), "POS_PROMOTION_CONFIRM_FAILED");
             uploadDiningCouponBillIfNecessary(form, member, quote, orderId);
         } catch (RuntimeException exception) {
             compensateDiningCouponAfterShendaFailure(member, quote, orderId, exception);
+            if (kcoinDebit != null) {
+                compensateKcoinAfterConfirmFailure(member, orderId, quoteSnapshotNo, usedCardCoinCent, exception);
+            }
             throw exception;
         }
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("_EVENT_MESSAGE_", "下单成功");
         response.put("orderId", orderId);
+        response.put("cardCoin", yuan(usedCardCoinCent));
+        if (kcoinDebit != null) {
+            response.put("kcoinBalanceAfter", yuan(kcoinDebit.afterBalanceCent()));
+        }
         orderRepository.saveOrder(new PosMobileOrderRecord(
                 orderId,
                 member.memberNo(),
@@ -174,7 +189,7 @@ public class PosMobileApiService {
                 quoteSnapshotNo,
                 promotionSnapshotNo,
                 first(form, "productInfo"),
-                quoteResponse(form, member, quote),
+                posQuote,
                 response
         ));
         log.info("thirdparty.pos.mobileapi.confirm-order.success orderId={}", orderId);
@@ -199,6 +214,15 @@ public class PosMobileApiService {
                 "POS_PROMOTION_REFUND_RETURN_FAILED"
         );
         applyRefundReturnResult(response, refundResult);
+        long returnedCardCoinCent = amountCentOrZero(response.get("cardCoin"));
+        if (returnedCardCoinCent > 0L) {
+            CrmPosKcoinTransactionView kcoinRefund = refundKcoin(
+                    order,
+                    returnId,
+                    returnedCardCoinCent
+            );
+            response.put("kcoinBalanceAfter", yuan(kcoinRefund.afterBalanceCent()));
+        }
         response.put("returnId", returnId);
         response.put("_EVENT_MESSAGE_", "退货成功！");
         orderRepository.saveReturn(returnId, orderId, requestHash, productInfo, response);
@@ -436,11 +460,13 @@ public class PosMobileApiService {
         boolean full = !originalByLine.isEmpty() && originalByLine.entrySet().stream()
                 .allMatch(entry -> returnedQuantityByLine.getOrDefault(entry.getKey(), 0)
                         >= intValue(entry.getValue().get("quantity"), 0));
-        long roundedCent = BigDecimal.valueOf(exactCent)
-                .movePointLeft(2)
-                .setScale(0, RoundingMode.DOWN)
-                .movePointRight(2)
-                .longValue();
+        long roundedCent = full
+                ? exactCent
+                : BigDecimal.valueOf(exactCent)
+                        .movePointLeft(2)
+                        .setScale(0, RoundingMode.DOWN)
+                        .movePointRight(2)
+                        .longValue();
         long returnedActCoinCent = proportionalAmountCent(
                 roundedCent,
                 amountCentOrZero(order.quoteResponse().get("yetActCoin")),
@@ -493,11 +519,62 @@ public class PosMobileApiService {
 
     private Map<String, Object> partyMessage(CrmMemberCodeResolveView member) {
         Map<String, Object> party = new LinkedHashMap<>();
+        party.put("partyId", member.memberNo());
+        party.put("memberNo", member.memberNo());
         party.put("partyIdNumber", maskIdCard(member.idCardNo()));
         party.put("partyName", member.memberName());
         party.put("contactNumber", maskPhone(member.phone()));
         return party;
     }
+
+    private CrmPosKcoinTransactionView debitKcoin(CrmMemberCodeResolveView member,
+                                                   String orderId,
+                                                   String quoteSnapshotNo,
+                                                   long amountCent) {
+        return requireOk(memberClient.debitPosKcoin(new CrmPosKcoinTransactionRequest(
+                memberIdentity(member),
+                orderId,
+                "POSPAY_" + orderId + "_" + quoteSnapshotNo,
+                amountCent
+        )), "POS_KCOIN_DEBIT_FAILED");
+    }
+
+    private CrmPosKcoinTransactionView refundKcoin(PosMobileOrderRecord order,
+                                                    String returnId,
+                                                    long amountCent) {
+        return requireOk(memberClient.refundPosKcoin(new CrmPosKcoinTransactionRequest(
+                memberIdentity(resolveMember(order.memberNo())),
+                order.orderId(),
+                "POSREF_" + returnId,
+                amountCent
+        )), "POS_KCOIN_REFUND_FAILED");
+    }
+
+    private void compensateKcoinAfterConfirmFailure(CrmMemberCodeResolveView member,
+                                                     String orderId,
+                                                     String quoteSnapshotNo,
+                                                     long amountCent,
+                                                     RuntimeException cause) {
+        if (amountCent <= 0L) {
+            return;
+        }
+        try {
+            requireOk(memberClient.refundPosKcoin(new CrmPosKcoinTransactionRequest(
+                    memberIdentity(member),
+                    orderId,
+                    "POSCOMP_" + orderId + "_" + quoteSnapshotNo,
+                    amountCent
+            )), "POS_KCOIN_COMPENSATE_FAILED");
+        } catch (RuntimeException compensationException) {
+            log.error("thirdparty.pos.mobileapi.kcoin.compensate.failed orderId={} amountCent={} cause={} error={}",
+                    orderId, amountCent, cause.getMessage(), compensationException.getMessage(), compensationException);
+        }
+    }
+
+    private CrmMemberIdentity memberIdentity(CrmMemberCodeResolveView member) {
+        return new CrmMemberIdentity(member.platform(), member.appId(), member.externalUserId());
+    }
+
 
     private List<Map<String, Object>> productList(List<PosMobileProductLine> lines, Map<String, Allocation> allocations) {
         return lines.stream()
