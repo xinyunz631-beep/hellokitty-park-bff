@@ -194,14 +194,15 @@ class CrmMemberRepositoryTest {
         OffsetDateTime secondSlot = (OffsetDateTime) slotMethod.invoke(repository, second);
 
         String firstToken = (String) tokenMethod.invoke(repository, "MBR_1", firstSlot);
+        String firstTokenAgain = (String) tokenMethod.invoke(repository, "MBR_1", firstSlot);
         String secondToken = (String) tokenMethod.invoke(repository, "MBR_1", secondSlot);
 
         assertThat(firstSlot).isEqualTo(OffsetDateTime.parse("2026-06-22T10:20:00+08:00"));
         assertThat(secondSlot).isEqualTo(OffsetDateTime.parse("2026-06-22T10:20:30+08:00"));
-        assertThat(firstToken).startsWith("MEMBER_CODE_TOKEN:");
-        assertThat(secondToken).startsWith("MEMBER_CODE_TOKEN:");
-        assertThat(firstToken).hasSize(50);
-        assertThat(firstToken.substring(MemberCodeCompatibility.TOKEN_PREFIX.length())).doesNotContain("-");
+        assertThat(firstToken).matches("H:[0-9A-Z]{10}");
+        assertThat(secondToken).matches("H:[0-9A-Z]{10}");
+        assertThat(firstToken).hasSize(12);
+        assertThat(firstTokenAgain).isEqualTo(firstToken);
         assertThat(secondToken).isNotEqualTo(firstToken);
     }
 
@@ -234,7 +235,7 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
-    void memberCodeReverseMappingShouldWriteCanonicalAndLegacyPosAliases() throws Exception {
+    void memberCodeReverseMappingShouldWriteShortToken() throws Exception {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
@@ -244,8 +245,7 @@ class CrmMemberRepositoryTest {
                 redisTemplate,
                 JsonMapper.builder().findAndAddModules().build()
         );
-        String canonicalToken = "MEMBER_CODE_TOKEN:16135502fae533e08a325cc826b61234";
-        String legacyPosToken = MemberCodeCompatibility.legacyPosAlias(canonicalToken);
+        String canonicalToken = "H:7K3M9P2X5Q";
         CrmMemberCodeResolveView view = new CrmMemberCodeResolveView(
                 "MBR_1", "WECHAT", "wx-app", "openid-1", "测试用户",
                 "13800000000", "411***********2639", "L2", "高级会员"
@@ -259,9 +259,6 @@ class CrmMemberRepositoryTest {
 
         verify(valueOperations).set(
                 eq(CrmRedisKeys.memberCodeReverse(canonicalToken)), anyString(), eq(Duration.ofMinutes(3))
-        );
-        verify(valueOperations).set(
-                eq(CrmRedisKeys.memberCodeReverse(legacyPosToken)), anyString(), eq(Duration.ofMinutes(3))
         );
     }
 
