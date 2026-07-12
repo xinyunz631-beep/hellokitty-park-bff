@@ -70,7 +70,9 @@ public class CrmMemberRepository {
 
     private static final Duration MEMBER_CODE_REFRESH_INTERVAL = Duration.ofSeconds(30);
 
-    private static final Duration MEMBER_CODE_RESOLVE_TTL = Duration.ofMinutes(3);
+    // 二维码仍每 30 秒轮换，但首次 POS 扫码允许在 30 分钟内反查。
+    // POS 解析成功后会改用稳定会员号完成后续试算、确认和退货，不再依赖动态码。
+    private static final Duration MEMBER_CODE_RESOLVE_TTL = Duration.ofMinutes(30);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
