@@ -357,6 +357,12 @@ public class PosMobileApiService {
             }
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
+        response.put("productPromoCodeList", normalizeCouponCodeProtocol(
+                order.quoteResponse().get("productPromoCodeList")
+        ));
+        response.put("productPromoCode", normalizeCouponCodeProtocol(
+                order.quoteResponse().get("productPromoCode")
+        ));
         List<Map<String, Object>> productList = new ArrayList<>();
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
             Map<String, Object> item = new LinkedHashMap<>(original);
@@ -386,6 +392,22 @@ public class PosMobileApiService {
                     order.orderId());
         }
         return prices;
+    }
+
+    /**
+     * 券优惠已包含在 amount/itemAmount 中，已选券只保留券码身份信息，避免 POS 再作为线上优惠支付一次。
+     */
+    private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value) {
+        List<Map<String, Object>> coupons = new ArrayList<>();
+        for (Map<String, Object> original : listValue(value)) {
+            Map<String, Object> coupon = new LinkedHashMap<>(original);
+            coupon.put("productPromoRuleId", "00001");
+            coupon.put("promoCodeType", 2);
+            coupon.remove("price");
+            coupon.put("value", yuan(0L));
+            coupons.add(coupon);
+        }
+        return coupons;
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
@@ -810,17 +832,16 @@ public class PosMobileApiService {
                 continue;
             }
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("productPromoRuleId", "");
+            item.put("productPromoRuleId", "00001");
             item.put("productPromoCodeId", text(coupon.get("couponNo")));
             item.put("description", text(coupon.get("couponName")));
             item.put("productPromoId", text(coupon.get("templateNo")));
             item.put("type", "discount");
             item.put("useTimeIn", Boolean.TRUE.equals(coupon.get("available")) ? "Y" : "N");
             item.put("productPromoName", text(coupon.get("couponName")));
-            item.put("promoCodeType", 1);
+            item.put("promoCodeType", 2);
             item.put("isOfflinePromo", "Y");
-            item.put("value", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
-            item.put("price", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
+            item.put("value", yuan(0L));
             item.put("tag", text(coupon.get("reason")));
             coupons.add(item);
         }
