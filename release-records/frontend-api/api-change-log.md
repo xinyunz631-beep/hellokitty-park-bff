@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-13 | [迁移会员首次绑定补发新人礼](changes/2026-07-13-bff-legacy-member-first-bind-new-user-gift.md) | 小程序、hkp-mp | 行为修复/无字段变更 | `/api/bff/auth/mini-program/phone/authorize`、内部新人礼触发接口 | 迁移会员首次授权手机号并自动绑定时，`registeredNow=true` 会真实触发新人礼；触发按活动和会员幂等，重复授权不会重复发券 | 生产会员 `LEGACY_LP00401884` 已补发 5 张券并完成双表核对；待发布 `bff` |
 | 2026-07-12 | [POS 首次扫码会员码兼容期延长至 30 分钟](changes/2026-07-12-pos-member-code-30m-resolve-window.md) | POS 模拟器、小程序 | 兼容期调整/无新增路径 | `/api/member/crm/member-code`、`/api/member/crm/member-code/resolve`、`/mobileapi/control/tryCalcOrder` | 二维码仍每 30 秒轮换；动态码反查兼容期由 3 分钟延长至 30 分钟，首次解析后后续交易改用稳定会员号 | `CrmMemberRepositoryTest` 16 个用例通过；仅需发布 `member` |
 | 2026-07-12 | [POS 稳定会员身份与 K 币真实扣退闭环](changes/2026-07-12-pos-stable-member-kcoin-payment-refund.md) | POS 模拟器、第三方 POS | 响应字段新增/真实扣退款/数据库迁移 | `tryCalcOrder`、`confirmOrder`、`confirmReturnGoods`、内部 POS K 币扣退接口 | 首次扫码后改用稳定 `partyMessage.partyId`，长交易不再受 H 动态码过期影响；K 币确认真实扣款并可随退货原路返还；整单退款精确到分 | 本地三模块编译和 POS/K 币定向测试通过；生产餐饮5元券深大上报成功并已退券；待发布 `admin-config,member,thirdparty` |
 | 2026-07-11 | [小程序智游宝退款校验与核销状态主动同步](changes/2026-07-11-mini-program-zhiyoubao-refund-status-sync.md) | 小程序、hkp-mp | 退款规则收紧/状态主动同步/错误码新增 | `/api/bff/orders/{orderNo}/refunds`、`/api/bff/orders/{orderNo}`、`/detail`、`/status-snapshot` | 小程序已核销智游宝票不允许退款；详情和状态轮询会主动同步智游宝核销结果为 `USED/FULFILLED`；后台审核退款继续不受智游宝结果阻断 | order 全类 52 个用例和 BFF 新增定向用例通过；BFF 全类仅剩 `origin/uat` 同样存在的待评价计数旧断言；发布 `order,bff` 后复验 |

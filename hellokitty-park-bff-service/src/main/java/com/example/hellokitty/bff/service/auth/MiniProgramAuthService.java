@@ -223,7 +223,7 @@ public class MiniProgramAuthService {
     ) {
         try {
             return registeredNow
-                    ? (legacyProfileAutoBound ? currentNewUserGift(profile) : triggerNewUserGift(profile))
+                    ? triggerNewUserGift(profile)
                     : currentNewUserGift(profile);
         } catch (RuntimeException exception) {
             log.warn(
