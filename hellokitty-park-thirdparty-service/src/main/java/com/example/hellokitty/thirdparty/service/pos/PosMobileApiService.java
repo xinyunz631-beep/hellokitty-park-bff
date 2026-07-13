@@ -356,15 +356,36 @@ public class PosMobileApiService {
                 response.put(field, yuan(-Math.abs(amountCentOrZero(response.get(field)))));
             }
         }
+        Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
         List<Map<String, Object>> productList = new ArrayList<>();
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
             Map<String, Object> item = new LinkedHashMap<>(original);
             item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
             item.put("itemAmount", yuan(-Math.abs(amountCentOrZero(original.get("itemAmount")))));
+            Long originalUnitPriceCent = originalUnitPriceByLine.get(text(original.get("shendaRowNo")));
+            if (originalUnitPriceCent != null) {
+                item.put("price", yuan(Math.abs(originalUnitPriceCent)));
+            }
             productList.add(item);
         }
         response.put("productList", productList);
         return response;
+    }
+
+    /**
+     * 历史订单的商品快照曾把折后单价写入 price，退款展示时从原始 productInfo 恢复商品原单价。
+     */
+    private Map<String, Long> originalUnitPriceByLine(PosMobileOrderRecord order) {
+        Map<String, Long> prices = new LinkedHashMap<>();
+        try {
+            for (PosMobileProductLine line : requestMapper.parseProductInfo(order.productInfo(), order.storeType())) {
+                prices.put(line.lineNo(), line.unitPriceCent());
+            }
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.price.skip orderId={} reason=invalid-original-product-info",
+                    order.orderId());
+        }
+        return prices;
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
@@ -752,9 +773,7 @@ public class PosMobileApiService {
                     item.put("productId", line.productId());
                     item.put("productFeatureList", List.of());
                     item.put("itemAmount", yuan(itemAmountCent));
-                    item.put("price", yuan(BigDecimal.valueOf(itemAmountCent)
-                            .divide(BigDecimal.valueOf(line.quantity()), 0, RoundingMode.HALF_UP)
-                            .longValue()));
+                    item.put("price", yuan(Math.abs(line.unitPriceCent())));
                     item.put("imageUrl", "");
                     item.put("isPromo", "N");
                     item.put("productName", allocation == null || !StringUtils.hasText(allocation.itemName())
