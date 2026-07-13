@@ -78,6 +78,25 @@ class OrderLifecycleMapperXmlTest {
     }
 
     @Test
+    void zhiyoubaoCallbackLookupShouldPreferChildIdentifiersOverMainOrderNumber() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int queryStart = xml.indexOf("<select id=\"findTicketFulfillmentForCallback\"");
+            int queryEnd = xml.indexOf("</select>", queryStart);
+
+            assertThat(queryStart).isGreaterThanOrEqualTo(0);
+            assertThat(queryEnd).isGreaterThan(queryStart);
+            String callbackQuery = xml.substring(queryStart, queryEnd);
+            assertThat(callbackQuery).contains("WHEN voucher_code = #{ticketCode}");
+            assertThat(callbackQuery).contains("THEN 0");
+            assertThat(callbackQuery).contains("WHEN order_no = #{orderCode} THEN 3");
+            assertThat(callbackQuery.indexOf("WHEN voucher_code = #{ticketCode}"))
+                    .isLessThan(callbackQuery.indexOf("WHEN order_no = #{orderCode} THEN 3"));
+        }
+    }
+
+    @Test
     void scopedOrderVisibilityShouldKeepSameOpenIdNonMemberOrdersWhenMemberLogsIn() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
             assertThat(stream).isNotNull();

@@ -1,10 +1,13 @@
 package com.example.hellokitty.xxljob.alert;
 
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncFailure;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
 import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncResult;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,5 +72,28 @@ class XxlJobExecutionSummariesTest {
         assertThat(summary).containsEntry("hotelInventoryUpdatedCount", 4);
         assertThat(summary).containsEntry("hotelInventoryInsertedCount", 5);
         assertThat(summary).containsEntry("batchNo", "HINV-AUTO-20260706004500000");
+    }
+
+    @Test
+    void zhiyoubaoStatusSyncShouldExposeCountsAndFailures() {
+        ZhiyoubaoStatusSyncResult result = new ZhiyoubaoStatusSyncResult(
+                2,
+                1,
+                1,
+                List.of("TKT2026071116131648385222B"),
+                List.of(new ZhiyoubaoStatusSyncFailure(
+                        "TKT202607111627217229J2229",
+                        "ORDER_ZHIYOUBAO_QUERY_FAILED",
+                        "智游宝查询失败"
+                ))
+        );
+
+        Map<String, Object> summary = XxlJobExecutionSummaries.zhiyoubaoStatusSync(result);
+
+        assertThat(summary).containsEntry("candidateCount", 2);
+        assertThat(summary).containsEntry("successCount", 1);
+        assertThat(summary).containsEntry("failedCount", 1);
+        assertThat(summary.get("syncedOrderNos")).isEqualTo(List.of("TKT2026071116131648385222B"));
+        assertThat(summary.get("failures").toString()).contains("TKT202607111627217229J2229");
     }
 }

@@ -50,7 +50,7 @@
 | `RABBITMQ_PASSWORD` | 使用 MQ 的服务（含 `thirdparty`） |
 | `REDIS_PASSWORD` | 使用 Redis 的服务 |
 | `BFF_JWT_SECRET` | `bff` |
-| `ADMIN_CONSOLE_JWT_SECRET` | `admin-config` |
+| `ADMIN_CONSOLE_JWT_SECRET` | `admin-config`、`bff`（核销登录 Token 验签必须一致） |
 | `HELLKITTY_ENFORCE_SECRETS` | 全部（生产应为 `true`） |
 
 ## 运维操作要点

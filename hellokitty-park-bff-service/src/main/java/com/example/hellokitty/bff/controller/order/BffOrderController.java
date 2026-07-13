@@ -361,13 +361,19 @@ public class BffOrderController {
         log.info("bff.order.detail orderNo={}", orderNo);
         try {
             MemberOrderScope orderScope = currentMemberOrderScope(user);
-            return mapOrderResponse(orderClient.detailForScope(
+            Supplier<ApiResponse<OrderView>> detailSupplier = () -> orderClient.detailForScope(
                     orderNo,
                     user.externalUserId(),
                     orderScope.memberNo(),
                     orderScope.memberPhone(),
                     orderScope.includeNonMemberOrders()
-            ), user.externalUserId());
+            );
+            ApiResponse<OrderView> response = refreshZhiyoubaoTicketOrder(
+                    orderNo,
+                    detailSupplier.get(),
+                    detailSupplier
+            );
+            return mapOrderResponse(response, user.externalUserId());
         } catch (FeignException exception) {
             return upstreamFailure(exception, "ORDER_DETAIL_FAILED", "订单详情查询失败");
         }
@@ -381,11 +387,13 @@ public class BffOrderController {
             @PathVariable String orderNo
     ) {
         log.info("bff.order.status.snapshot orderNo={}", orderNo);
-        return orderResponse(
-                () -> orderClient.statusSnapshot(orderNo, user.externalUserId()),
-                "ORDER_STATUS_SNAPSHOT_FAILED",
-                "订单状态快照查询失败"
-        );
+        try {
+            Supplier<ApiResponse<OrderStatusSnapshotView>> snapshotSupplier =
+                    () -> orderClient.statusSnapshot(orderNo, user.externalUserId());
+            return refreshZhiyoubaoTicketSnapshot(orderNo, snapshotSupplier.get(), snapshotSupplier);
+        } catch (FeignException exception) {
+            return upstreamFailure(exception, "ORDER_STATUS_SNAPSHOT_FAILED", "订单状态快照查询失败");
+        }
     }
 
     @GetMapping
@@ -690,6 +698,71 @@ public class BffOrderController {
                 response.message(),
                 BffOrderViews.order(response.data(), couponFacts)
         );
+    }
+
+    private ApiResponse<OrderView> refreshZhiyoubaoTicketOrder(
+            String orderNo,
+            ApiResponse<OrderView> response,
+            Supplier<ApiResponse<OrderView>> reload
+    ) {
+        OrderView order = response == null || !response.success() ? null : response.data();
+        if (order == null || !shouldSyncZhiyoubaoStatus(
+                order.sceneType(),
+                order.orderStatus(),
+                ""
+        )) {
+            return response;
+        }
+        return syncZhiyoubaoStatusAndReload(orderNo, response, reload);
+    }
+
+    private ApiResponse<OrderStatusSnapshotView> refreshZhiyoubaoTicketSnapshot(
+            String orderNo,
+            ApiResponse<OrderStatusSnapshotView> response,
+            Supplier<ApiResponse<OrderStatusSnapshotView>> reload
+    ) {
+        OrderStatusSnapshotView snapshot = response == null || !response.success() ? null : response.data();
+        if (snapshot == null || !shouldSyncZhiyoubaoStatus(
+                snapshot.sceneType(),
+                snapshot.orderStatus(),
+                snapshot.refundStatus()
+        )) {
+            return response;
+        }
+        return syncZhiyoubaoStatusAndReload(orderNo, response, reload);
+    }
+
+    private <T> ApiResponse<T> syncZhiyoubaoStatusAndReload(
+            String orderNo,
+            ApiResponse<T> original,
+            Supplier<ApiResponse<T>> reload
+    ) {
+        try {
+            ApiResponse<Map<String, Object>> syncResponse = orderClient.syncZhiyoubaoStatus(orderNo);
+            if (syncResponse == null || !syncResponse.success()) {
+                log.warn("bff.order.zhiyoubao.status-sync.failed orderNo={} code={} message={}",
+                        orderNo,
+                        syncResponse == null ? null : syncResponse.code(),
+                        syncResponse == null ? null : syncResponse.message());
+                return original;
+            }
+            ApiResponse<T> refreshed = reload.get();
+            return refreshed == null ? original : refreshed;
+        } catch (FeignException exception) {
+            log.warn("bff.order.zhiyoubao.status-sync.unavailable orderNo={} status={}",
+                    orderNo, exception.status());
+            return original;
+        }
+    }
+
+    private boolean shouldSyncZhiyoubaoStatus(String sceneType, String orderStatus, String refundStatus) {
+        if (!"TICKET".equalsIgnoreCase(firstText(sceneType))) {
+            return false;
+        }
+        String normalizedOrderStatus = firstText(orderStatus).toUpperCase(java.util.Locale.ROOT);
+        String normalizedRefundStatus = firstText(refundStatus).toUpperCase(java.util.Locale.ROOT);
+        return Set.of("PAID", "FULFILLING", "WAIT_USE", "PART_USED").contains(normalizedOrderStatus)
+                && !Set.of("REQUESTED", "PROCESSING", "PART_REFUNDED", "REFUNDED").contains(normalizedRefundStatus);
     }
 
     private PromotionOrderCouponFactsView loadOrderCouponFacts(String userId, OrderView order) {

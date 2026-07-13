@@ -324,6 +324,218 @@ class PromotionServiceTest {
     }
 
     @Test
+    void posZeroValueGiftCouponShouldRedeemOneTargetItemAtOriginalPrice() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(zeroValueGiftCoupon());
+        repository.activities = List.of(memberDiscountActivity());
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "openid-1",
+                "L1",
+                "POS",
+                List.of(
+                        new PromotionQuoteItem(
+                                "1",
+                                "10701039786",
+                                PromotionItemType.SKU,
+                                "KT城堡酒店公主系列20CM公仔",
+                                null,
+                                null,
+                                15900,
+                                1,
+                                Map.of()
+                        ),
+                        new PromotionQuoteItem(
+                                "2",
+                                "10906070700",
+                                PromotionItemType.SKU,
+                                "MM三丽鸥系列卡尼太空杯720ML",
+                                null,
+                                null,
+                                6900,
+                                1,
+                                Map.of()
+                        )
+                ),
+                0,
+                List.of("6260709277451645"),
+                Map.of("source", "POS_LEGACY_MOBILEAPI")
+        ));
+
+        assertThat(response.originalAmountCent()).isEqualTo(22800L);
+        assertThat(response.discountAmountCent()).isEqualTo(16038L);
+        assertThat(response.payableAmountCent()).isEqualTo(6762L);
+        assertThat(response.appliedDiscounts())
+                .extracting("discountCode", "discountAmountCent")
+                .containsExactly(
+                        tuple("ACT_MALL_MEMBER_L1_98", 456L),
+                        tuple("6260709277451645", 15582L)
+                );
+        assertThat(response.itemAllocations()).satisfiesExactly(
+                allocation -> {
+                    assertThat(allocation.originalAmountCent()).isEqualTo(15900L);
+                    assertThat(allocation.discountAmountCent()).isEqualTo(15900L);
+                    assertThat(allocation.payableAmountCent()).isZero();
+                },
+                allocation -> {
+                    assertThat(allocation.originalAmountCent()).isEqualTo(6900L);
+                    assertThat(allocation.discountAmountCent()).isEqualTo(138L);
+                    assertThat(allocation.payableAmountCent()).isEqualTo(6762L);
+                }
+        );
+
+        PromotionLockResponse lock = service.lock(new PromotionLockRequest(
+                "openid-1",
+                response.quoteSnapshotNo(),
+                "WXS_DN0001_20260713102823_GIFT"
+        ));
+        service.confirm(new PromotionConfirmRequest(
+                "openid-1",
+                lock.promotionSnapshotNo(),
+                "WXS_DN0001_20260713102823_GIFT",
+                "PAY_GIFT"
+        ));
+        assertThat(repository.lastLockedCouponNo).isEqualTo("6260709277451645");
+        assertThat(repository.lastUsedCouponNo).isEqualTo("6260709277451645");
+    }
+
+    @Test
+    void nonPosZeroValueGiftCouponShouldKeepConfiguredZeroDiscount() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(zeroValueGiftCoupon());
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.MALL,
+                "openid-1",
+                "L1",
+                "WECHAT",
+                List.of(new PromotionQuoteItem(
+                        "1",
+                        "10701039786",
+                        PromotionItemType.SKU,
+                        "KT城堡酒店公主系列20CM公仔",
+                        null,
+                        null,
+                        15900,
+                        1,
+                        Map.of()
+                )),
+                0,
+                List.of("6260709277451645"),
+                Map.of()
+        ));
+
+        assertThat(response.discountAmountCent()).isZero();
+        assertThat(response.payableAmountCent()).isEqualTo(15900L);
+    }
+
+    @Test
+    void posOrderScopedGiftAndOrdinaryZeroCouponShouldKeepConfiguredZeroDiscount() {
+        for (MemberCoupon coupon : List.of(
+                zeroValueCoupon("GIFT", "ORDER"),
+                zeroValueCoupon("AMOUNT", "ITEM")
+        )) {
+            TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+            repository.coupons = List.of(coupon);
+            PromotionService service = new PromotionService(
+                    new MockPromotionRuleEngine(),
+                    repository,
+                    new NoopPromotionHolidayCache(),
+                    new PromotionOptimizer(),
+                    new NoopPromotionSnapshotMapper(),
+                    new ObjectMapper()
+            );
+
+            PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                    PromotionSceneType.MALL,
+                    "openid-1",
+                    "L1",
+                    "POS",
+                    List.of(new PromotionQuoteItem(
+                            "1",
+                            "10701039786",
+                            PromotionItemType.SKU,
+                            "KT城堡酒店公主系列20CM公仔",
+                            null,
+                            null,
+                            15900,
+                            1,
+                            Map.of()
+                    )),
+                    0,
+                    List.of("6260709277451645"),
+                    Map.of()
+            ));
+
+            assertThat(response.discountAmountCent()).isZero();
+            assertThat(response.payableAmountCent()).isEqualTo(15900L);
+        }
+    }
+
+    @Test
+    void posGiftRedemptionShouldHonorStackAndMutualGroupConfiguration() {
+        for (MemberCoupon coupon : List.of(
+                zeroValueCoupon("GIFT", "ITEM", false, "NEW_USER_GIFT"),
+                zeroValueCoupon("GIFT", "ITEM", true, "MALL_MEMBER")
+        )) {
+            TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+            repository.coupons = List.of(coupon);
+            repository.activities = List.of(memberDiscountActivity());
+            PromotionService service = new PromotionService(
+                    new MockPromotionRuleEngine(),
+                    repository,
+                    new NoopPromotionHolidayCache(),
+                    new PromotionOptimizer(),
+                    new NoopPromotionSnapshotMapper(),
+                    new ObjectMapper()
+            );
+
+            PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                    PromotionSceneType.MALL,
+                    "openid-1",
+                    "L1",
+                    "POS",
+                    List.of(
+                            new PromotionQuoteItem(
+                                    "1", "10701039786", PromotionItemType.SKU, "兑换商品",
+                                    null, null, 15900, 1, Map.of()
+                            ),
+                            new PromotionQuoteItem(
+                                    "2", "10906070700", PromotionItemType.SKU, "普通商品",
+                                    null, null, 6900, 1, Map.of()
+                            )
+                    ),
+                    0,
+                    List.of("6260709277451645"),
+                    Map.of()
+            ));
+
+            assertThat(response.discountAmountCent()).isEqualTo(15900L);
+            assertThat(response.payableAmountCent()).isEqualTo(6900L);
+            assertThat(response.appliedDiscounts())
+                    .extracting("discountCode")
+                    .containsExactly("6260709277451645");
+        }
+    }
+
+    @Test
     void lockAndConfirmShouldMoveSnapshotToUsed() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
@@ -769,6 +981,70 @@ class PromotionServiceTest {
     }
 
     @Test
+    void posShendaGiftFullReturnShouldReturnManualReviewCouponImmediately() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("HKPPOSGIFT260713001", "TPL-POS-GIFT", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "HKP-USER-POS-GIFT",
+                "HKP-POS-GIFT-ORDER-001",
+                "HKP-POS-GIFT-RETURN-001",
+                List.of("HKPPOSGIFT260713001"),
+                0L,
+                "FULL",
+                "HKP-POS-GIFT-RETURN-IDEM-001",
+                "POS_SHENDA_GIFT_FULL_RETURN"
+        ));
+
+        assertThat(response.returnedCount()).isEqualTo(1);
+        assertThat(response.returnedCouponNos()).containsExactly("HKPPOSGIFT260713001");
+        assertThat(response.pendingReviewCount()).isZero();
+        assertThat(repository.lastRefundReturnedCouponNos).containsExactly("HKPPOSGIFT260713001");
+    }
+
+    @Test
+    void posShendaGiftPartialReturnShouldKeepManualReviewPolicy() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("HKPPOSGIFT260713002", "TPL-POS-GIFT", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "HKP-USER-POS-GIFT",
+                "HKP-POS-GIFT-ORDER-002",
+                "HKP-POS-GIFT-RETURN-002",
+                List.of("HKPPOSGIFT260713002"),
+                100L,
+                "PARTIAL",
+                "HKP-POS-GIFT-RETURN-IDEM-002",
+                "POS_SHENDA_GIFT_FULL_RETURN"
+        ));
+
+        assertThat(response.returnedCount()).isZero();
+        assertThat(response.pendingReviewCount()).isEqualTo(1);
+        assertThat(response.pendingReviewCouponNos()).containsExactly("HKPPOSGIFT260713002");
+        assertThat(repository.lastRefundReturnedCouponNos).isEmpty();
+    }
+
+    @Test
     void couponPackagesShouldReturnOwnedPackageInstances() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");
@@ -961,6 +1237,59 @@ class PromotionServiceTest {
         return record;
     }
 
+    private MemberCoupon zeroValueGiftCoupon() {
+        return zeroValueCoupon("GIFT", "ITEM");
+    }
+
+    private MemberCoupon zeroValueCoupon(String couponType, String targetScope) {
+        return zeroValueCoupon(couponType, targetScope, true, "NEW_USER_GIFT");
+    }
+
+    private MemberCoupon zeroValueCoupon(
+            String couponType,
+            String targetScope,
+            boolean stackable,
+            String mutualGroupCode
+    ) {
+        return new MemberCoupon(
+                "6260709277451645",
+                "5260701050000394",
+                "新人礼-小礼物",
+                "openid-1",
+                PromotionSceneType.MALL,
+                couponType,
+                0L,
+                0L,
+                mutualGroupCode,
+                targetScope,
+                List.of("10701039786"),
+                stackable,
+                true,
+                OffsetDateTime.now().plusDays(1),
+                CouponStatus.AVAILABLE
+        );
+    }
+
+    private PromotionActivity memberDiscountActivity() {
+        return new PromotionActivity(
+                "ACT_MALL_MEMBER_L1_98",
+                PromotionSceneType.MALL,
+                "初级会员购物9.8折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0L,
+                0L,
+                98,
+                0L,
+                "MALL_MEMBER",
+                true,
+                true,
+                false,
+                50
+        );
+    }
+
     private static class NoopPromotionSnapshotMapper implements PromotionSnapshotMapper {
 
         @Override
@@ -1019,6 +1348,7 @@ class PromotionServiceTest {
         private List<PromotionCouponTemplateRecord> claimableTemplates = List.of();
         private PromotionCouponTemplateRecord exchangeTemplate;
         private List<MemberCoupon> coupons = List.of();
+        private List<PromotionActivity> activities = List.of();
         private Map<LocalDate, PromotionHolidayInfo> holidays = Map.of();
         private List<PromotionCouponAssetRecord> usedCoupons = List.of();
         private List<String> lastRefundReturnedCouponNos = List.of();
@@ -1040,10 +1370,12 @@ class PromotionServiceTest {
         private String lastMarkedExchangeCode;
         private String lastMarkedExchangeUserId;
         private String lastMarkedExchangeCouponNo;
+        private String lastLockedCouponNo;
+        private String lastUsedCouponNo;
 
         @Override
         public List<PromotionActivity> findActivities(PromotionSceneType sceneType, OffsetDateTime bizTime, boolean holidayMode) {
-            return List.of();
+            return activities;
         }
 
         @Override
@@ -1206,10 +1538,12 @@ class PromotionServiceTest {
 
         @Override
         public void lockCoupon(String couponNo, String promotionSnapshotNo, String orderNo) {
+            lastLockedCouponNo = couponNo;
         }
 
         @Override
         public void useCoupon(String couponNo, String orderNo) {
+            lastUsedCouponNo = couponNo;
         }
 
         @Override

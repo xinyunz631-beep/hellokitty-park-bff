@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.member.mapper.PosKcoinMapper">
+
+    <resultMap id="MemberKcoinRowMap" type="com.example.hellokitty.member.mapper.PosKcoinMapper$MemberKcoinRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+            <arg column="card_coin_balance_cent" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TransactionRowMap" type="com.example.hellokitty.member.mapper.PosKcoinMapper$TransactionRow">
+        <constructor>
+            <arg column="transaction_no" javaType="java.lang.String"/>
+            <arg column="order_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="transaction_type" javaType="java.lang.String"/>
+            <arg column="amount_cent" javaType="_long"/>
+            <arg column="before_balance_cent" javaType="_long"/>
+            <arg column="after_balance_cent" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="OrderBalanceRowMap" type="com.example.hellokitty.member.mapper.PosKcoinMapper$OrderBalanceRow">
+        <constructor>
+            <arg column="debit_amount_cent" javaType="_long"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockMemberByIdentity" resultMap="MemberKcoinRowMap">
+        SELECT member_no,
+               platform,
+               app_id,
+               external_user_id,
+               COALESCE(card_coin_balance_cent, 0) AS card_coin_balance_cent
+          FROM crm_member_profile
+         WHERE platform = #{platform}
+           AND app_id = #{appId}
+           AND external_user_id = #{externalUserId}
+           AND deleted = FALSE
+         FOR UPDATE
+    </select>
+
+    <select id="findTransaction" resultMap="TransactionRowMap">
+        SELECT transaction_no,
+               order_no,
+               member_no,
+               transaction_type,
+               amount_cent,
+               before_balance_cent,
+               after_balance_cent,
+               created_at
+          FROM crm_member_kcoin_transaction
+         WHERE transaction_no = #{transactionNo}
+         LIMIT 1
+    </select>
+
+    <select id="sumOrderTransactions" resultMap="OrderBalanceRowMap">
+        SELECT COALESCE(SUM(amount_cent) FILTER (WHERE transaction_type = 'DEBIT'), 0) AS debit_amount_cent,
+               COALESCE(SUM(amount_cent) FILTER (WHERE transaction_type = 'REFUND'), 0) AS refund_amount_cent
+          FROM crm_member_kcoin_transaction
+         WHERE member_no = #{memberNo}
+           AND order_no = #{orderNo}
+    </select>
+
+    <insert id="insertTransaction">
+        INSERT INTO crm_member_kcoin_transaction (
+            transaction_no, order_no, member_no, transaction_type, amount_cent,
+            before_balance_cent, after_balance_cent, remark,
+            created_at, updated_at, version
+        ) VALUES (
+            #{transaction.transactionNo}, #{transaction.orderNo}, #{transaction.memberNo},
+            #{transaction.transactionType}, #{transaction.amountCent},
+            #{transaction.beforeBalanceCent}, #{transaction.afterBalanceCent}, #{transaction.remark},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
+        )
+        ON CONFLICT (transaction_no) DO NOTHING
+    </insert>
+
+    <update id="deductMemberKcoin">
+        UPDATE crm_member_profile
+           SET card_coin_balance_cent = COALESCE(card_coin_balance_cent, 0) - #{amountCent},
+               card_balance_cent = GREATEST(COALESCE(card_balance_cent, 0) - #{amountCent}, 0),
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+           AND COALESCE(card_coin_balance_cent, 0) &gt;= #{amountCent}
+    </update>
+
+    <update id="refundMemberKcoin">
+        UPDATE crm_member_profile
+           SET card_coin_balance_cent = COALESCE(card_coin_balance_cent, 0) + #{amountCent},
+               card_balance_cent = COALESCE(card_balance_cent, 0) + #{amountCent},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE member_no = #{memberNo}
+           AND deleted = FALSE
+    </update>
+</mapper>

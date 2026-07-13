@@ -373,7 +373,10 @@ public class OrderAdminRepository {
         }
         if (orderRefundResult != null) {
             payload.put("orderRefundResult", orderRefundResult);
-            Object details = orderRefundResult.get("details");
+            Object details = orderRefundResult.get("data");
+            if (!(details instanceof Map<?, ?>)) {
+                details = orderRefundResult.get("details");
+            }
             if (details instanceof Map<?, ?> detailMap) {
                 textOptional(detailMap, "refundNo").ifPresent(value -> {
                     payload.put("backendRefundNo", value);
@@ -384,6 +387,26 @@ public class OrderAdminRepository {
                 if (payRefund instanceof Map<?, ?> payRefundMap) {
                     textOptional(payRefundMap, "payRefundNo").ifPresent(value -> payload.put("payRefundNo", value));
                     textOptional(payRefundMap, "refundStatus").ifPresent(value -> payload.put("payRefundStatus", value));
+                }
+                String thirdpartyWarning = textOptional(detailMap, "thirdpartyRefundWarning").orElse(null);
+                boolean compensationRequired = Boolean.TRUE.equals(detailMap.get("thirdpartyCompensationRequired"));
+                if (compensationRequired || StringUtils.hasText(thirdpartyWarning)) {
+                    String warning = firstText(
+                            thirdpartyWarning,
+                            "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
+                    );
+                    payload.put("thirdpartyRefundStatus", "pendingCompensation");
+                    payload.put("thirdpartyCompensationRequired", true);
+                    payload.put("thirdpartyRefundWarning", warning);
+                    payload.put("warnings", List.of(warning));
+                    appendLog(
+                            payload,
+                            "progress",
+                            "智游宝退票待人工处理",
+                            "order-service",
+                            warning,
+                            OffsetDateTime.now(DEFAULT_ZONE)
+                    );
                 }
             }
         }

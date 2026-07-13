@@ -4,6 +4,8 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
@@ -14,6 +16,11 @@ import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
+import com.example.hellokitty.thirdparty.repository.PosShendaRefundStage;
+import com.example.hellokitty.thirdparty.repository.PosShendaRefundTask;
+import com.example.hellokitty.thirdparty.repository.PosShendaRefundTaskRepository;
+import com.example.hellokitty.thirdparty.repository.PosShendaRefundTaskStatus;
+import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,6 +40,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * POS 旧 CRM mobileapi 兼容服务。
@@ -46,11 +57,25 @@ public class PosMobileApiService {
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    private static final Pattern LEGACY_RETURN_BILL_PATTERN = Pattern.compile("^(.+)_([2-9]\\d*)$");
+
+    private static final String POS_SHENDA_GIFT_FULL_RETURN_REASON = "POS_SHENDA_GIFT_FULL_RETURN";
+
+    private static final String SHENDA_ORDER_UPLOAD_FAILED_REASON = "SHENDA_ORDER_UPLOAD_FAILED";
+
+    private static final List<String> INTERNAL_CONFIRM_RESPONSE_KEYS = List.of(
+            "shendaBillPayload",
+            "shendaGiftCouponNo",
+            "shendaGiftRefundTask"
+    );
+
     private final PosMobileApiProperties properties;
 
     private final PosMobileApiSessionRepository sessionRepository;
 
     private final PosMobileOrderRepository orderRepository;
+
+    private final PosShendaRefundTaskRepository shendaRefundTaskRepository;
 
     private final PosMemberClient memberClient;
 
@@ -58,24 +83,36 @@ public class PosMobileApiService {
 
     private final ShendaMobileApiClient shendaMobileApiClient;
 
+    private final ThirdPartyApiCallLogRepository callLogRepository;
+
     private final PosMobileRequestMapper requestMapper;
+
+    private final PosMemberClientExceptionTranslator memberExceptionTranslator;
+
+    private final String shendaRefundWorkerId = "thirdparty-" + UUID.randomUUID();
 
     public PosMobileApiService(
             PosMobileApiProperties properties,
             PosMobileApiSessionRepository sessionRepository,
             PosMobileOrderRepository orderRepository,
+            PosShendaRefundTaskRepository shendaRefundTaskRepository,
             PosMemberClient memberClient,
             PosPromotionClient promotionClient,
             ShendaMobileApiClient shendaMobileApiClient,
-            PosMobileRequestMapper requestMapper
+            ThirdPartyApiCallLogRepository callLogRepository,
+            PosMobileRequestMapper requestMapper,
+            PosMemberClientExceptionTranslator memberExceptionTranslator
     ) {
         this.properties = properties;
         this.sessionRepository = sessionRepository;
         this.orderRepository = orderRepository;
+        this.shendaRefundTaskRepository = shendaRefundTaskRepository;
         this.memberClient = memberClient;
         this.promotionClient = promotionClient;
         this.shendaMobileApiClient = shendaMobileApiClient;
+        this.callLogRepository = callLogRepository;
         this.requestMapper = requestMapper;
+        this.memberExceptionTranslator = memberExceptionTranslator;
     }
 
     public Map<String, Object> login(MultiValueMap<String, String> form) {
@@ -105,17 +142,40 @@ public class PosMobileApiService {
     public Map<String, Object> tryCalcOrder(MultiValueMap<String, String> form) {
         authenticate(form);
         CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
-        Map<String, Object> quote = quote(form, member);
-        return quoteResponse(form, member, quote);
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        if (lines.stream().allMatch(line -> line.quantity() < 0)) {
+            Optional<PosMobileOrderRecord> originalOrder = findLegacyReturnOrder(form, member, lines);
+            if (originalOrder.isPresent()) {
+                return legacyReturnQuoteResponse(originalOrder.get());
+            }
+        }
+        Map<String, Object> quote = quote(form, member, true);
+        return quoteResponse(form, member, quote, true);
     }
 
     public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
         authenticate(form);
         String orderId = requireText(first(form, "billNum"), "billNum 不能为空");
-        return orderRepository.findOrder(orderId)
+        Map<String, Object> existingResponse = orderRepository.findOrder(orderId)
                 .map(PosMobileOrderRecord::confirmResponse)
-                .filter(response -> !response.isEmpty())
-                .orElseGet(() -> confirmNewOrder(form, orderId));
+                .orElse(Map.of());
+        if (!existingResponse.isEmpty()) {
+            return publicConfirmResponse(existingResponse);
+        }
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        if (lines.stream().anyMatch(line -> line.quantity() < 0)) {
+            if (lines.stream().anyMatch(line -> line.quantity() > 0)) {
+                throw new BizException("POS_PRODUCT_INFO_INVALID", "退单商品数量必须全部小于 0");
+            }
+            return confirmLegacyReturn(form, orderId);
+        }
+        return confirmNewOrder(form, orderId);
     }
 
     public Map<String, Object> tryCalcReturnGoods(MultiValueMap<String, String> form) {
@@ -132,12 +192,14 @@ public class PosMobileApiService {
         String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
         String requestHash = PosMobileHash.sha256(orderId + "|" + productInfo);
         return orderRepository.findReturnResponse(requestHash)
-                .orElseGet(() -> confirmNewReturn(orderId, productInfo, requestHash));
+                .orElseGet(() -> confirmNewReturn(orderId, productInfo, requestHash, null));
     }
 
     private Map<String, Object> confirmNewOrder(MultiValueMap<String, String> form, String orderId) {
         CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
         Map<String, Object> quote = quote(form, member);
+        Map<String, Object> posQuote = quoteResponse(form, member, quote);
+        long usedCardCoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
         String quoteSnapshotNo = requireText(text(quote.get("quoteSnapshotNo")), "促销试算快照为空");
         Map<String, Object> lock = requireOk(promotionClient.lock(Map.of(
                 "userId", member.externalUserId(),
@@ -145,21 +207,38 @@ public class PosMobileApiService {
                 "orderNo", orderId
         )), "POS_PROMOTION_LOCK_FAILED");
         String promotionSnapshotNo = requireText(text(lock.get("promotionSnapshotNo")), "促销锁定快照为空");
-        requireOk(promotionClient.confirm(Map.of(
-                "userId", member.externalUserId(),
-                "promotionSnapshotNo", promotionSnapshotNo,
-                "orderNo", orderId,
-                "payNo", orderId
-        )), "POS_PROMOTION_CONFIRM_FAILED");
+        CrmPosKcoinTransactionView kcoinDebit = null;
+        PosShendaBillUpload shendaBillUpload = null;
         try {
-            uploadDiningCouponBillIfNecessary(form, member, quote, orderId);
+            if (usedCardCoinCent > 0L) {
+                kcoinDebit = debitKcoin(member, orderId, quoteSnapshotNo, usedCardCoinCent);
+            }
+            requireOk(promotionClient.confirm(Map.of(
+                    "userId", member.externalUserId(),
+                    "promotionSnapshotNo", promotionSnapshotNo,
+                    "orderNo", orderId,
+                    "payNo", orderId
+            )), "POS_PROMOTION_CONFIRM_FAILED");
+            shendaBillUpload = uploadPosRedemptionCouponBillIfNecessary(form, member, quote, orderId);
         } catch (RuntimeException exception) {
-            compensateDiningCouponAfterShendaFailure(member, quote, orderId, exception);
+            compensatePosRedemptionCouponAfterShendaFailure(member, quote, orderId, exception);
+            if (kcoinDebit != null) {
+                compensateKcoinAfterConfirmFailure(member, orderId, quoteSnapshotNo, usedCardCoinCent, exception);
+            }
             throw exception;
         }
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("_EVENT_MESSAGE_", "下单成功");
         response.put("orderId", orderId);
+        response.put("cardCoin", yuan(usedCardCoinCent));
+        if (shendaBillUpload != null) {
+            response.put("shendaBillUploaded", true);
+            response.put("shendaBillPayload", shendaBillPayload(shendaBillUpload.request()));
+            response.put("shendaGiftCouponNo", shendaBillUpload.couponNo());
+        }
+        if (kcoinDebit != null) {
+            response.put("kcoinBalanceAfter", yuan(kcoinDebit.afterBalanceCent()));
+        }
         orderRepository.saveOrder(new PosMobileOrderRecord(
                 orderId,
                 member.memberNo(),
@@ -170,70 +249,316 @@ public class PosMobileApiService {
                 quoteSnapshotNo,
                 promotionSnapshotNo,
                 first(form, "productInfo"),
-                quoteResponse(form, member, quote),
+                posQuote,
                 response
         ));
         log.info("thirdparty.pos.mobileapi.confirm-order.success orderId={}", orderId);
-        return response;
+        return publicConfirmResponse(response);
     }
 
-    private Map<String, Object> confirmNewReturn(String orderId, String productInfo, String requestHash) {
+    private Map<String, Object> confirmNewReturn(String orderId,
+                                                  String productInfo,
+                                                  String requestHash,
+                                                  String sourceReturnBillNo) {
         PosMobileOrderRecord order = orderRepository.findOrder(orderId)
                 .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
         Map<String, Object> response = returnQuoteResponse(order, productInfo);
-        String returnId = "RET" + System.currentTimeMillis();
+        boolean fullReturn = "Y".equals(response.get("isFull"));
+        String operationHash = fullReturn ? fullReturnOperationHash(orderId) : requestHash;
+        if (!operationHash.equals(requestHash)) {
+            Optional<Map<String, Object>> canonicalReturn = orderRepository.findReturnResponse(operationHash);
+            if (canonicalReturn.isPresent()) {
+                return canonicalReturn.get();
+            }
+        }
+        if (fullReturn) {
+            Optional<Map<String, Object>> completedReturn = orderRepository.findFullReturnResponse(orderId);
+            if (completedReturn.isPresent()) {
+                log.info("thirdparty.pos.mobileapi.return.skip orderId={} reason=full-return-exists", orderId);
+                return completedReturn.get();
+            }
+        }
+        String returnId = stableReturnId(operationHash);
+        Optional<ShendaBillUploadRequest> originalShendaBill = fullReturn
+                ? originalShendaBill(order)
+                : Optional.empty();
+        if (originalShendaBill.isPresent()) {
+            PosShendaRefundTask task = prepareShendaRefundTask(
+                    order,
+                    originalShendaBill.get(),
+                    sourceReturnBillNo,
+                    operationHash,
+                    returnId,
+                    productInfo,
+                    response,
+                    shendaGiftCouponNos(order)
+            );
+            PosShendaRefundTask claimedTask = shendaRefundTaskRepository.claimByOrderId(
+                    orderId,
+                    shendaRefundWorkerId,
+                    properties.getShendaRefundRetryLeaseDuration()
+            ).orElseThrow(() -> unavailableShendaRefundTask(task));
+            return resumeClaimedShendaGiftRefund(claimedTask);
+        }
+        if (StringUtils.hasText(sourceReturnBillNo)) {
+            response.put("sourceReturnBillNo", sourceReturnBillNo);
+        }
         Map<String, Object> refundRequest = new LinkedHashMap<>();
         refundRequest.put("userId", order.userId());
         refundRequest.put("orderNo", orderId);
         refundRequest.put("refundNo", returnId);
         refundRequest.put("refundAmountCent", amountCent(response.get("nowReturnAmount")));
-        refundRequest.put("refundType", "Y".equals(response.get("isFull")) ? "FULL" : "PARTIAL");
-        refundRequest.put("idempotencyKey", requestHash);
+        refundRequest.put("refundType", fullReturn ? "FULL" : "PARTIAL");
+        refundRequest.put("idempotencyKey", operationHash);
         refundRequest.put("reason", "POS 退货");
         Map<String, Object> refundResult = requireOk(
                 promotionClient.refundReturnCoupons(refundRequest),
                 "POS_PROMOTION_REFUND_RETURN_FAILED"
         );
         applyRefundReturnResult(response, refundResult);
+        long returnedCardCoinCent = amountCentOrZero(response.get("cardCoin"));
+        if (returnedCardCoinCent > 0L) {
+            CrmPosKcoinTransactionView kcoinRefund = refundKcoin(
+                    order,
+                    returnId,
+                    returnedCardCoinCent
+            );
+            response.put("kcoinBalanceAfter", yuan(kcoinRefund.afterBalanceCent()));
+        }
         response.put("returnId", returnId);
         response.put("_EVENT_MESSAGE_", "退货成功！");
-        orderRepository.saveReturn(returnId, orderId, requestHash, productInfo, response);
+        orderRepository.saveReturn(returnId, orderId, operationHash, productInfo, response);
         log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={}", orderId, returnId);
         return response;
     }
 
+    /**
+     * 老 POS 不调用 confirmReturnGoods，而是用新流水号继续调用 confirmOrder，
+     * 并以负数量表示对同一笔原单做退货。
+     */
+    private Map<String, Object> confirmLegacyReturn(MultiValueMap<String, String> form, String returnBillNo) {
+        String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
+        CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                productInfo,
+                first(form, "storeType")
+        );
+        String originalOrderId = legacyOriginalOrderId(form, returnBillNo, member, lines);
+        String requestHash = PosMobileHash.sha256(
+                "legacy-confirm-order|" + returnBillNo + "|" + originalOrderId + "|" + productInfo
+        );
+        return orderRepository.findReturnResponse(requestHash)
+                .orElseGet(() -> confirmNewReturn(originalOrderId, productInfo, requestHash, returnBillNo));
+    }
+
+    private String legacyOriginalOrderId(MultiValueMap<String, String> form,
+                                         String returnBillNo,
+                                         CrmMemberCodeResolveView member,
+                                         List<PosMobileProductLine> lines) {
+        String explicitOrderId = firstNonBlank(
+                first(form, "orderId"),
+                first(form, "originalOrderId"),
+                first(form, "sourceOrderId")
+        );
+        if (StringUtils.hasText(explicitOrderId)) {
+            return explicitOrderId;
+        }
+        Optional<PosMobileOrderRecord> originalOrder = findLegacyReturnOrder(form, member, lines);
+        if (originalOrder.isPresent()) {
+            return originalOrder.get().orderId();
+        }
+        Matcher matcher = LEGACY_RETURN_BILL_PATTERN.matcher(returnBillNo);
+        if (matcher.matches()) {
+            return matcher.group(1) + "_1";
+        }
+        throw new BizException("POS_ORIGINAL_ORDER_ID_REQUIRED", "旧 POS 退单无法识别原订单号");
+    }
+
+    private Optional<PosMobileOrderRecord> findLegacyReturnOrder(MultiValueMap<String, String> form,
+                                                                  CrmMemberCodeResolveView member,
+                                                                  List<PosMobileProductLine> returnLines) {
+        return orderRepository.findRecentUnreturnedOrders(
+                        member.externalUserId(),
+                        defaultText(first(form, "productStoreId")),
+                        defaultText(first(form, "storeType"))
+                ).stream()
+                .filter(order -> matchesLegacyReturnProducts(order, returnLines))
+                .findFirst();
+    }
+
+    private boolean matchesLegacyReturnProducts(PosMobileOrderRecord order,
+                                                List<PosMobileProductLine> returnLines) {
+        List<PosMobileProductLine> originalLines;
+        try {
+            originalLines = requestMapper.parseProductInfo(order.productInfo(), order.storeType());
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.match.skip orderId={} reason=invalid-original-product-info",
+                    order.orderId());
+            return false;
+        }
+        Map<String, Integer> originalQuantities = productQuantities(originalLines, false);
+        Map<String, Integer> returnQuantities = productQuantities(returnLines, true);
+        return returnQuantities.entrySet().stream()
+                .allMatch(entry -> originalQuantities.getOrDefault(entry.getKey(), 0) >= entry.getValue());
+    }
+
+    private Map<String, Integer> productQuantities(List<PosMobileProductLine> lines, boolean absoluteQuantity) {
+        Map<String, Integer> quantities = new LinkedHashMap<>();
+        for (PosMobileProductLine line : lines) {
+            int quantity = absoluteQuantity && line.quantity() < 0
+                    ? Math.negateExact(line.quantity())
+                    : line.quantity();
+            String key = normalizeShendaGoodsCode(line.productId()) + "|" + line.unitPriceCent();
+            quantities.merge(key, quantity, Math::addExact);
+        }
+        return quantities;
+    }
+
+    private Map<String, Object> legacyReturnQuoteResponse(PosMobileOrderRecord order) {
+        Map<String, Object> response = new LinkedHashMap<>(order.quoteResponse());
+        long legacyActualPaidCent = legacyDuplicateCouponActualPaidCent(order);
+        for (String field : List.of(
+                "productAmount",
+                "favorable",
+                "amount",
+                "yetActCoin",
+                "yetCardCoin",
+                "KCoinOffsetAmount",
+                "actCoin",
+                "cardCoin"
+        )) {
+            if (response.containsKey(field)) {
+                response.put(field, yuan(-Math.abs(amountCentOrZero(response.get(field)))));
+            }
+        }
+        if (legacyActualPaidCent >= 0L) {
+            long productAmountCent = Math.abs(amountCentOrZero(order.quoteResponse().get("productAmount")));
+            response.put("favorable", yuan(-Math.max(0L, productAmountCent - legacyActualPaidCent)));
+            response.put("amount", yuan(-legacyActualPaidCent));
+        }
+        Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
+        response.put("productPromoCodeList", normalizeCouponCodeProtocol(
+                order.quoteResponse().get("productPromoCodeList")
+        ));
+        response.put("productPromoCode", normalizeCouponCodeProtocol(
+                order.quoteResponse().get("productPromoCode")
+        ));
+        List<Map<String, Object>> productList = new ArrayList<>();
+        for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
+            Map<String, Object> item = new LinkedHashMap<>(original);
+            item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
+            item.put("itemAmount", yuan(-Math.abs(amountCentOrZero(original.get("itemAmount")))));
+            Long originalUnitPriceCent = originalUnitPriceByLine.get(text(original.get("shendaRowNo")));
+            if (originalUnitPriceCent != null) {
+                item.put("price", yuan(Math.abs(originalUnitPriceCent)));
+            }
+            productList.add(item);
+        }
+        if (legacyActualPaidCent >= 0L) {
+            redistributeAmounts(productList, "itemAmount", legacyActualPaidCent, true);
+            log.info("thirdparty.pos.mobileapi.return.legacy-duplicate-coupon orderId={} actualPaidCent={}",
+                    order.orderId(), legacyActualPaidCent);
+        }
+        response.put("productList", productList);
+        return response;
+    }
+
+    /**
+     * 历史订单的商品快照曾把折后单价写入 price，退款展示时从原始 productInfo 恢复商品原单价。
+     */
+    private Map<String, Long> originalUnitPriceByLine(PosMobileOrderRecord order) {
+        Map<String, Long> prices = new LinkedHashMap<>();
+        try {
+            for (PosMobileProductLine line : requestMapper.parseProductInfo(order.productInfo(), order.storeType())) {
+                prices.put(line.lineNo(), line.unitPriceCent());
+            }
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.price.skip orderId={} reason=invalid-original-product-info",
+                    order.orderId());
+        }
+        return prices;
+    }
+
+    /**
+     * 券优惠已包含在 amount/itemAmount 中，已选券只保留券码身份信息，避免 POS 再作为线上优惠支付一次。
+     */
+    private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value) {
+        List<Map<String, Object>> coupons = new ArrayList<>();
+        for (Map<String, Object> original : listValue(value)) {
+            Map<String, Object> coupon = new LinkedHashMap<>(original);
+            coupon.put("productPromoRuleId", "00001");
+            coupon.put("promoCodeType", 2);
+            coupon.remove("price");
+            coupon.put("value", yuan(0L));
+            coupons.add(coupon);
+        }
+        return coupons;
+    }
+
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
+        return quote(form, member, false);
+    }
+
+    private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member,
+                                      boolean normalizeReturnQuantity) {
         return requireOk(
-                promotionClient.quote(requestMapper.toQuotePayload(form, member)),
+                promotionClient.quote(normalizeReturnQuantity
+                        ? requestMapper.toTryCalcQuotePayload(form, member)
+                        : requestMapper.toQuotePayload(form, member)),
                 "POS_PROMOTION_QUOTE_FAILED"
         );
     }
 
-    private void uploadDiningCouponBillIfNecessary(MultiValueMap<String, String> form,
-                                                    CrmMemberCodeResolveView member,
-                                                    Map<String, Object> quote,
-                                                    String orderId) {
-        if (!isDiningStore(first(form, "storeType"))) {
-            return;
-        }
-        Map<String, Object> coupon = selectedDiningCoupon(quote);
+    private PosShendaBillUpload uploadPosRedemptionCouponBillIfNecessary(
+            MultiValueMap<String, String> form,
+            CrmMemberCodeResolveView member,
+            Map<String, Object> quote,
+            String orderId
+    ) {
+        Map<String, Object> coupon = selectedPosRedemptionCoupon(quote);
         if (coupon == null) {
-            return;
+            return null;
         }
-        String goodsCode = normalizeShendaGoodsCode(firstTargetId(coupon));
-        long amountCent = couponAmountCent(coupon);
+        PosMobileProductLine productLine = redemptionProductLine(form, coupon);
+        String goodsCode = productLine == null ? "" : normalizeShendaGoodsCode(productLine.productId());
+        long amountCent = productLine == null ? 0L : productLine.unitPriceCent();
         if (!StringUtils.hasText(goodsCode) || amountCent <= 0L) {
-            log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-goods-or-amount",
+            log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-product-or-original-price",
                     orderId, member.memberNo(), text(coupon.get("couponNo")));
-            return;
+            return null;
         }
         ShendaBillUploadRequest request = shendaBillRequest(form, orderId, goodsCode, amountCent);
         ShendaMobileApiResponse response = shendaMobileApiClient.uploadBill(request);
-        if (!shendaAccepted(response)) {
-            throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(response));
+        if (shendaAccepted(response)) {
+            log.info("thirdparty.pos.mobileapi.shenda.upload.success orderId={} billNo={} couponNo={} goodsCode={} amountCent={}",
+                    orderId, request.billNo(), text(coupon.get("couponNo")), goodsCode, amountCent);
+            return new PosShendaBillUpload(request, text(coupon.get("couponNo")));
         }
-        log.info("thirdparty.pos.mobileapi.shenda.upload.success orderId={} couponNo={} goodsCode={} amountCent={}",
-                orderId, text(coupon.get("couponNo")), goodsCode, amountCent);
+        if (shendaDuplicate(response)) {
+            Optional<ShendaBillUploadRequest> existingBill = callLogRepository
+                    .findSuccessfulShendaBillPayload(orderId)
+                    .flatMap(this::shendaBillFromPayload)
+                    .filter(savedBill -> orderId.equals(savedBill.billNo()) && positivePosGiftBill(savedBill));
+            if (existingBill.isPresent()) {
+                log.info("thirdparty.pos.mobileapi.shenda.upload.skip orderId={} billNo={} reason=local-success-log",
+                        orderId, orderId);
+                return new PosShendaBillUpload(existingBill.get(), text(coupon.get("couponNo")));
+            }
+            String fallbackBillNo = stableShendaSaleBillNo(orderId);
+            ShendaBillUploadRequest fallbackRequest = shendaBillRequest(form, fallbackBillNo, goodsCode, amountCent);
+            ShendaMobileApiResponse fallbackResponse = shendaMobileApiClient.uploadBill(fallbackRequest);
+            if (shendaAccepted(fallbackResponse)) {
+                log.warn("thirdparty.pos.mobileapi.shenda.upload.fallback-success orderId={} originalBillNo={} fallbackBillNo={}",
+                        orderId, orderId, fallbackBillNo);
+                return new PosShendaBillUpload(fallbackRequest, text(coupon.get("couponNo")));
+            }
+            throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(fallbackResponse));
+        }
+        throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(response));
+    }
+
+    private String stableShendaSaleBillNo(String orderId) {
+        return "POSP" + PosMobileHash.sha256(orderId).substring(0, 28).toUpperCase(Locale.ROOT);
     }
 
     private ShendaBillUploadRequest shendaBillRequest(MultiValueMap<String, String> form,
@@ -277,38 +602,471 @@ public class PosMobileApiService {
         );
     }
 
-    private Map<String, Object> selectedDiningCoupon(Map<String, Object> quote) {
-        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
-            if (!Boolean.TRUE.equals(coupon.get("selected"))) {
-                continue;
+    private Map<String, Object> shendaBillPayload(ShendaBillUploadRequest request) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("timeStamp", request.timeStamp());
+        payload.put("billNo", request.billNo());
+        payload.put("tradeDate", request.tradeDate());
+        payload.put("locationCode", request.locationCode());
+        payload.put("storageCode", request.storageCode());
+        payload.put("GoodsInfo", request.goodsInfo());
+        payload.put("PayInfo", request.payInfo());
+        return payload;
+    }
+
+    private Optional<ShendaBillUploadRequest> originalShendaBill(PosMobileOrderRecord order) {
+        Map<String, Object> confirmResponse = order.confirmResponse();
+        if (booleanValue(confirmResponse.get("shendaBillUploaded"))) {
+            Optional<ShendaBillUploadRequest> saved = shendaBillFromPayload(
+                    mapValue(confirmResponse.get("shendaBillPayload"))
+            ).filter(this::positivePosGiftBill);
+            if (saved.isPresent()) {
+                return saved;
             }
-            if ("DINING".equalsIgnoreCase(text(coupon.get("sceneType"))) || StringUtils.hasText(firstTargetId(coupon))) {
+            log.warn("thirdparty.pos.mobileapi.shenda.snapshot.invalid orderId={}", order.orderId());
+        }
+        Optional<Map<String, Object>> historicalPayload =
+                callLogRepository.findSuccessfulShendaBillPayload(order.orderId());
+        if (historicalPayload.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<ShendaBillUploadRequest> historicalBill = historicalPayload
+                .flatMap(this::shendaBillFromPayload)
+                .filter(this::positivePosGiftBill);
+        if (historicalBill.isEmpty()) {
+            throw new BizException("POS_SHENDA_ORDER_LOG_INVALID", "POS 深大原单成功日志缺少有效正单快照");
+        }
+        return historicalBill;
+    }
+
+    private PosShendaRefundTask prepareShendaRefundTask(PosMobileOrderRecord order,
+                                                        ShendaBillUploadRequest originalBill,
+                                                        String sourceReturnBillNo,
+                                                        String requestHash,
+                                                        String returnId,
+                                                        String productInfo,
+                                                        Map<String, Object> returnResponse,
+                                                        List<String> couponNos) {
+        String refundBillNo = stableShendaRefundBillNo(originalBill.billNo());
+        ShendaBillUploadRequest candidateRefundBill = shendaRefundBillRequest(originalBill, refundBillNo);
+        String payloadHash = shendaRefundPayloadHash(candidateRefundBill);
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put(PosShendaRefundTask.CONTEXT_PRODUCT_INFO, productInfo);
+        context.put(PosShendaRefundTask.CONTEXT_RETURN_RESPONSE, returnResponse);
+        context.put(PosShendaRefundTask.CONTEXT_COUPON_NOS, couponNos);
+        context.put(PosShendaRefundTask.CONTEXT_SOURCE_RETURN_BILL_NO, defaultText(sourceReturnBillNo));
+        PosShendaRefundTask task = shendaRefundTaskRepository.prepare(new PosShendaRefundTask.Draft(
+                order.orderId(),
+                originalBill.billNo(),
+                refundBillNo,
+                requestHash,
+                returnId,
+                payloadHash,
+                context,
+                shendaBillPayload(candidateRefundBill),
+                properties.getShendaRefundRetryMaxAttempts()
+        )).task();
+        ShendaBillUploadRequest persistedRefundBill = shendaBillFromPayload(task.requestPayload()
+        ).orElseThrow(() -> new BizException(
+                "POS_SHENDA_REFUND_TASK_INVALID",
+                "POS 深大退单任务缺少有效请求快照"
+        ));
+        String actualPayloadHash = shendaRefundPayloadHash(persistedRefundBill);
+        if (!originalBill.billNo().equals(task.originalBillNo())
+                || !refundBillNo.equals(task.refundBillNo())
+                || !requestHash.equals(task.canonicalRequestHash())
+                || !returnId.equals(task.returnId())
+                || !payloadHash.equals(task.payloadHash())
+                || !task.payloadHash().equals(actualPayloadHash)
+                || !negativePosGiftBill(persistedRefundBill)) {
+            throw new BizException("POS_SHENDA_REFUND_TASK_CONFLICT", "POS 深大退单任务与原单不一致");
+        }
+        return task;
+    }
+
+    public void retryPendingShendaGiftRefunds() {
+        if (!properties.isShendaRefundRetryEnabled()) {
+            return;
+        }
+        List<PosShendaRefundTask> tasks = shendaRefundTaskRepository.claimDue(
+                shendaRefundWorkerId,
+                properties.getShendaRefundRetryBatchSize(),
+                properties.getShendaRefundRetryLeaseDuration()
+        );
+        for (PosShendaRefundTask task : tasks) {
+            try {
+                resumeClaimedShendaGiftRefund(task);
+            } catch (RuntimeException exception) {
+                log.warn("thirdparty.pos.shenda.refund.compensation.retry-failed orderId={} refundBillNo={} error={}",
+                        task.orderId(), task.refundBillNo(), exception.getMessage());
+            }
+        }
+    }
+
+    private Map<String, Object> resumeClaimedShendaGiftRefund(PosShendaRefundTask claimedTask) {
+        PosShendaRefundTask task = shendaRefundTaskRepository.renewLease(
+                claimedTask.orderId(),
+                claimedTask.leaseToken(),
+                properties.getShendaRefundRetryLeaseDuration()
+        ).orElseThrow(() -> new BizException(
+                "POS_SHENDA_REFUND_LEASE_LOST",
+                "POS 深大退单任务执行权已转移，请稍后重试"
+        ));
+        try {
+            if (task.stage().rank() < PosShendaRefundStage.SHENDA_CONFIRMED.rank()) {
+                uploadShendaRefundBill(task);
+                task = advanceClaimedShendaRefundTask(task, PosShendaRefundStage.SHENDA_CONFIRMED);
+            }
+            PosMobileOrderRecord order = orderRepository.findOrder(task.orderId())
+                    .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
+            Map<String, Object> response = new LinkedHashMap<>(mapValue(
+                    task.contextPayload().get(PosShendaRefundTask.CONTEXT_RETURN_RESPONSE)
+            ));
+            List<String> couponNos = stringListValue(
+                    task.contextPayload().get(PosShendaRefundTask.CONTEXT_COUPON_NOS)
+            );
+            if (couponNos.isEmpty()) {
+                throw new BizException("POS_SHENDA_REFUND_COUPON_MISSING", "POS 深大退单任务缺少礼品券号");
+            }
+            Map<String, Object> refundResult;
+            if (task.stage().rank() >= PosShendaRefundStage.COUPON_RETURNED.rank()) {
+                refundResult = returnedCouponResult(couponNos);
+            } else {
+                Map<String, Object> refundRequest = new LinkedHashMap<>();
+                refundRequest.put("userId", order.userId());
+                refundRequest.put("orderNo", task.orderId());
+                refundRequest.put("refundNo", task.returnId());
+                refundRequest.put("refundAmountCent", amountCent(response.get("nowReturnAmount")));
+                refundRequest.put("refundType", "FULL");
+                refundRequest.put("idempotencyKey", task.canonicalRequestHash());
+                refundRequest.put("couponNos", couponNos);
+                refundRequest.put("reason", POS_SHENDA_GIFT_FULL_RETURN_REASON);
+                refundResult = requireOk(
+                        promotionClient.refundReturnCoupons(refundRequest),
+                        "POS_PROMOTION_REFUND_RETURN_FAILED"
+                );
+                List<String> returnedCouponNos = stringListValue(refundResult.get("returnedCouponNos"));
+                if (!returnedCouponNos.containsAll(couponNos)) {
+                    throw new BizException(
+                            "POS_SHENDA_GIFT_COUPON_RETURN_FAILED",
+                            "POS 深大兑换退单已确认，但礼品券未全部退回"
+                    );
+                }
+                task = advanceClaimedShendaRefundTask(task, PosShendaRefundStage.COUPON_RETURNED);
+            }
+            applyRefundReturnResult(response, refundResult);
+            response.put("shendaRefundBillUploaded", true);
+            response.put("shendaRefundBillNo", task.refundBillNo());
+            String sourceReturnBillNo = text(
+                    task.contextPayload().get(PosShendaRefundTask.CONTEXT_SOURCE_RETURN_BILL_NO)
+            );
+            if (StringUtils.hasText(sourceReturnBillNo)) {
+                response.put("sourceReturnBillNo", sourceReturnBillNo);
+            }
+            long returnedCardCoinCent = amountCentOrZero(response.get("cardCoin"));
+            if (returnedCardCoinCent > 0L) {
+                CrmPosKcoinTransactionView kcoinRefund = refundKcoin(
+                        order,
+                        task.returnId(),
+                        returnedCardCoinCent
+                );
+                response.put("kcoinBalanceAfter", yuan(kcoinRefund.afterBalanceCent()));
+            }
+            response.put("returnId", task.returnId());
+            response.put("_EVENT_MESSAGE_", "退货成功！");
+            shendaRefundTaskRepository.saveReturnAndComplete(
+                    task.orderId(),
+                    task.leaseToken(),
+                    response
+            );
+            log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={} recovery=true",
+                    task.orderId(), task.returnId());
+            return response;
+        } catch (RuntimeException exception) {
+            Optional<PosShendaRefundTask> failedTask = shendaRefundTaskRepository.recordFailureAndRelease(
+                    task.orderId(),
+                    task.leaseToken(),
+                    exception instanceof BizException bizException
+                            ? bizException.code()
+                            : exception.getClass().getSimpleName(),
+                    exception.getMessage(),
+                    properties.getShendaRefundRetryInitialBackoff(),
+                    properties.getShendaRefundRetryMaxBackoff()
+            );
+            if (failedTask.isEmpty()) {
+                log.error("thirdparty.pos.shenda.refund.compensation.failure-not-recorded orderId={} "
+                                + "refundBillNo={} error={}",
+                        task.orderId(), task.refundBillNo(), exception.getMessage());
+            }
+            throw exception;
+        }
+    }
+
+    private PosShendaRefundTask advanceClaimedShendaRefundTask(PosShendaRefundTask task,
+                                                               PosShendaRefundStage targetStage) {
+        return shendaRefundTaskRepository.advanceStage(
+                task.orderId(),
+                task.leaseToken(),
+                targetStage
+        ).orElseThrow(() -> new BizException(
+                "POS_SHENDA_REFUND_LEASE_LOST",
+                "POS 深大退单任务状态未推进，请稍后重试"
+        ));
+    }
+
+    private Map<String, Object> returnedCouponResult(List<String> couponNos) {
+        return Map.of(
+                "returnedCount", couponNos.size(),
+                "returnedCouponNos", couponNos,
+                "pendingReviewCount", 0,
+                "pendingReviewCouponNos", List.of(),
+                "notReturnedCount", 0,
+                "notReturnedCouponNos", List.of()
+        );
+    }
+
+    private BizException unavailableShendaRefundTask(PosShendaRefundTask task) {
+        if (task.taskStatus() == PosShendaRefundTaskStatus.FAILED) {
+            return new BizException(
+                    "POS_SHENDA_REFUND_MANUAL_REQUIRED",
+                    "POS 深大退单自动重试已达上限，请人工核对后重开任务"
+            );
+        }
+        return new BizException(
+                "POS_SHENDA_REFUND_PROCESSING",
+                "POS 深大退单正在处理或等待重试，请稍后查询"
+        );
+    }
+
+    private void uploadShendaRefundBill(PosShendaRefundTask task) {
+        ShendaBillUploadRequest refundBill = shendaBillFromPayload(task.requestPayload())
+                .orElseThrow(() -> new BizException(
+                        "POS_SHENDA_REFUND_TASK_INVALID",
+                        "POS 深大退单任务缺少有效请求快照"
+                ));
+        if (!task.payloadHash().equals(shendaRefundPayloadHash(refundBill))
+                || !negativePosGiftBill(refundBill)) {
+            throw new BizException("POS_SHENDA_REFUND_TASK_CONFLICT", "POS 深大退单任务请求快照不一致");
+        }
+        String refundBillNo = refundBill.billNo();
+        Optional<Map<String, Object>> successfulPayload =
+                callLogRepository.findSuccessfulShendaBillPayload(refundBillNo);
+        if (successfulPayload.isPresent()) {
+            boolean successfulRefund = successfulPayload
+                    .flatMap(this::shendaBillFromPayload)
+                    .filter(request -> task.payloadHash().equals(shendaRefundPayloadHash(request)))
+                    .filter(this::negativePosGiftBill)
+                    .isPresent();
+            if (!successfulRefund) {
+                throw new BizException("POS_SHENDA_REFUND_LOG_INVALID", "POS 深大退单成功日志与退款结构不一致");
+            }
+            log.info("thirdparty.pos.mobileapi.shenda.refund.skip billNo={} reason=local-success-log",
+                    refundBillNo);
+            return;
+        }
+        ShendaMobileApiResponse response = shendaMobileApiClient.uploadBill(refundBill);
+        if (shendaAccepted(response)) {
+            log.info("thirdparty.pos.mobileapi.shenda.refund.success refundBillNo={}", refundBillNo);
+            return;
+        }
+        if (shendaDuplicate(response)) {
+            log.warn("thirdparty.pos.mobileapi.shenda.refund.duplicate.accepted billNo={} reason=durable-task-match",
+                    refundBillNo);
+            return;
+        }
+        String errorMessage = shendaErrorMessage(response);
+        throw new BizException("POS_SHENDA_REFUND_BILL_UPLOAD_FAILED", errorMessage);
+    }
+
+    private boolean shendaDuplicate(ShendaMobileApiResponse response) {
+        if (response == null || shendaAccepted(response)) {
+            return false;
+        }
+        String message = shendaErrorMessage(response);
+        return message.contains("单号") && (message.contains("已存在") || message.contains("重复"));
+    }
+
+    private String shendaRefundPayloadHash(ShendaBillUploadRequest request) {
+        StringBuilder canonical = new StringBuilder();
+        canonical.append(defaultText(request.billNo())).append('|')
+                .append(defaultText(request.locationCode())).append('|')
+                .append(defaultText(request.storageCode()));
+        for (Map<String, Object> goods : request.goodsInfo()) {
+            canonical.append("|G:")
+                    .append(text(goods.get("goodscode"))).append(':')
+                    .append(intValue(goods.get("GoodsCount"), 0)).append(':')
+                    .append(amountCentOrZero(goods.get("sellprice"))).append(':')
+                    .append(amountCentOrZero(goods.get("rebate"))).append(':')
+                    .append(amountCentOrZero(goods.get("PaySum")));
+        }
+        for (Map<String, Object> pay : request.payInfo()) {
+            canonical.append("|P:")
+                    .append(text(pay.get("PayTypeCode"))).append(':')
+                    .append(amountCentOrZero(pay.get("PaySum")));
+        }
+        return PosMobileHash.sha256(canonical.toString());
+    }
+
+    private ShendaBillUploadRequest shendaRefundBillRequest(ShendaBillUploadRequest originalBill,
+                                                            String refundBillNo) {
+        String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
+        List<Map<String, Object>> goodsInfo = originalBill.goodsInfo().stream()
+                .map(this::negativeShendaGoods)
+                .toList();
+        long originalPayCent = originalBill.payInfo().stream()
+                .mapToLong(pay -> Math.abs(amountCentOrZero(pay.get("PaySum"))))
+                .sum();
+        Map<String, Object> pay = new LinkedHashMap<>();
+        pay.put("PayTypeCode", "25");
+        pay.put("PaySum", yuan(-originalPayCent).toPlainString());
+        return new ShendaBillUploadRequest(
+                timestamp,
+                refundBillNo,
+                timestamp,
+                originalBill.locationCode(),
+                originalBill.storageCode(),
+                goodsInfo,
+                List.of(pay)
+        );
+    }
+
+    private Map<String, Object> negativeShendaGoods(Map<String, Object> original) {
+        Map<String, Object> goods = new LinkedHashMap<>();
+        goods.put("goodscode", text(original.get("goodscode")));
+        goods.put("GoodsCount", -Math.abs(intValue(original.get("GoodsCount"), 0)));
+        goods.put("sellprice", yuan(Math.abs(amountCentOrZero(original.get("sellprice")))).toPlainString());
+        goods.put("rebate", "0.00");
+        goods.put("PaySum", yuan(-Math.abs(amountCentOrZero(original.get("PaySum")))).toPlainString());
+        return goods;
+    }
+
+    private Optional<ShendaBillUploadRequest> shendaBillFromPayload(Map<String, Object> payload) {
+        if (payload.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Map<String, Object>> goodsInfo = listValue(firstNonNull(
+                payload.get("GoodsInfo"),
+                payload.get("goodsInfo")
+        ));
+        List<Map<String, Object>> payInfo = listValue(firstNonNull(
+                payload.get("PayInfo"),
+                payload.get("payInfo")
+        ));
+        String billNo = text(payload.get("billNo"));
+        if (!StringUtils.hasText(billNo) || goodsInfo.isEmpty() || payInfo.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new ShendaBillUploadRequest(
+                text(payload.get("timeStamp")),
+                billNo,
+                text(payload.get("tradeDate")),
+                text(payload.get("locationCode")),
+                text(payload.get("storageCode")),
+                goodsInfo,
+                payInfo
+        ));
+    }
+
+    private boolean positivePosGiftBill(ShendaBillUploadRequest request) {
+        return request.goodsInfo().size() == 1
+                && request.payInfo().size() == 1
+                && request.goodsInfo().stream().allMatch(goods ->
+                        intValue(goods.get("GoodsCount"), 0) > 0
+                                && amountCentOrZero(goods.get("sellprice")) > 0L
+                                && amountCentOrZero(goods.get("rebate")) == 0L
+                                && amountCentOrZero(goods.get("PaySum")) > 0L
+                ) && request.payInfo().stream().allMatch(pay ->
+                        "25".equals(text(pay.get("PayTypeCode")))
+                                && amountCentOrZero(pay.get("PaySum")) > 0L
+                );
+    }
+
+    private boolean negativePosGiftBill(ShendaBillUploadRequest request) {
+        return request.goodsInfo().size() == 1
+                && request.payInfo().size() == 1
+                && request.goodsInfo().stream().allMatch(goods ->
+                        intValue(goods.get("GoodsCount"), 0) < 0
+                                && amountCentOrZero(goods.get("sellprice")) > 0L
+                                && amountCentOrZero(goods.get("rebate")) == 0L
+                                && amountCentOrZero(goods.get("PaySum")) < 0L
+                ) && request.payInfo().stream().allMatch(pay ->
+                        "25".equals(text(pay.get("PayTypeCode")))
+                                && amountCentOrZero(pay.get("PaySum")) < 0L
+                );
+    }
+
+    private List<String> shendaGiftCouponNos(PosMobileOrderRecord order) {
+        String savedCouponNo = text(order.confirmResponse().get("shendaGiftCouponNo"));
+        if (StringUtils.hasText(savedCouponNo)) {
+            return List.of(savedCouponNo);
+        }
+        List<String> selectedCouponNos = selectedOrderCouponNos(order);
+        if (selectedCouponNos.size() == 1) {
+            return selectedCouponNos;
+        }
+        if (selectedCouponNos.isEmpty()) {
+            throw new BizException("POS_SHENDA_REFUND_COUPON_MISSING", "POS 深大兑换原单缺少已核销礼品券号");
+        }
+        throw new BizException("POS_SHENDA_REFUND_COUPON_AMBIGUOUS", "POS 深大兑换原单无法唯一识别礼品券号");
+    }
+
+    private List<String> selectedOrderCouponNos(PosMobileOrderRecord order) {
+        LinkedHashSet<String> couponNos = new LinkedHashSet<>();
+        for (Map<String, Object> coupon : listValue(order.quoteResponse().get("productPromoCode"))) {
+            String couponNo = text(coupon.get("productPromoCodeId"));
+            if (StringUtils.hasText(couponNo)) {
+                couponNos.add(couponNo);
+            }
+        }
+        return List.copyOf(couponNos);
+    }
+
+    private String stableShendaRefundBillNo(String originalShendaBillNo) {
+        String billHash = PosMobileHash.sha256(originalShendaBillNo);
+        return "POSR" + billHash.substring(0, Math.min(28, billHash.length())).toUpperCase(Locale.ROOT);
+    }
+
+    private String stableReturnId(String requestHash) {
+        return "RET" + requestHash.substring(0, Math.min(24, requestHash.length())).toUpperCase(Locale.ROOT);
+    }
+
+    private String fullReturnOperationHash(String orderId) {
+        return PosMobileHash.sha256("pos-full-return|" + orderId);
+    }
+
+    private Map<String, Object> selectedPosRedemptionCoupon(Map<String, Object> quote) {
+        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
+            if (Boolean.TRUE.equals(coupon.get("selected"))
+                    && "GIFT".equalsIgnoreCase(text(coupon.get("couponType")))) {
                 return coupon;
             }
         }
         return null;
     }
 
-    private String firstTargetId(Map<String, Object> coupon) {
-        return stringListValue(firstNonNull(
+    private PosMobileProductLine redemptionProductLine(MultiValueMap<String, String> form,
+                                                        Map<String, Object> coupon) {
+        List<PosMobileProductLine> lines = requestMapper.parseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        List<String> targetIds = stringListValue(firstNonNull(
                 coupon.get("targetIds"),
                 coupon.get("applicableObjectIds"),
                 coupon.get("applicableProductIds"),
                 coupon.get("productIds")
-        )).stream().findFirst().orElse("");
+        ));
+        return lines.stream()
+                .filter(line -> targetIds.stream().map(this::normalizeShendaGoodsCode)
+                        .anyMatch(targetId -> targetId.equals(normalizeShendaGoodsCode(line.productId()))))
+                .findFirst()
+                .orElseGet(() -> lines.stream().findFirst().orElse(null));
     }
 
-    private long couponAmountCent(Map<String, Object> coupon) {
-        return longValue(
-                firstNonNull(coupon.get("discountAmountCent"), coupon.get("couponAmountCent")),
-                longValue(coupon.get("discountAmount"), 0L)
-        );
-    }
-
-    private void compensateDiningCouponAfterShendaFailure(CrmMemberCodeResolveView member,
-                                                          Map<String, Object> quote,
-                                                          String orderId,
-                                                          RuntimeException cause) {
+    private void compensatePosRedemptionCouponAfterShendaFailure(CrmMemberCodeResolveView member,
+                                                                 Map<String, Object> quote,
+                                                                 String orderId,
+                                                                 RuntimeException cause) {
         List<String> couponNos = selectedCouponNos(quote);
         if (couponNos.isEmpty()) {
             return;
@@ -321,7 +1079,7 @@ public class PosMobileApiService {
         refundRequest.put("refundAmountCent", quote == null ? 0L : longValue(quote.get("discountAmountCent"), 0L));
         refundRequest.put("refundType", "FULL");
         refundRequest.put("idempotencyKey", orderId + "-shenda-failed");
-        refundRequest.put("reason", "POS 餐饮券深大上报失败自动退券");
+        refundRequest.put("reason", SHENDA_ORDER_UPLOAD_FAILED_REASON);
         try {
             ApiResponse<Map<String, Object>> response = promotionClient.refundReturnCoupons(refundRequest);
             if (response == null || !response.success()) {
@@ -347,12 +1105,28 @@ public class PosMobileApiService {
     private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
                                               CrmMemberCodeResolveView member,
                                               Map<String, Object> quote) {
-        List<PosMobileProductLine> lines = requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
+        return quoteResponse(form, member, quote, false);
+    }
+
+    private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
+                                              CrmMemberCodeResolveView member,
+                                              Map<String, Object> quote,
+                                              boolean preserveReturnSign) {
+        List<PosMobileProductLine> lines = preserveReturnSign
+                ? requestMapper.parseTryCalcResponseProductInfo(first(form, "productInfo"), first(form, "storeType"))
+                : requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
+        boolean returnCalculation = lines.stream().anyMatch(line -> line.quantity() < 0);
         Map<String, Allocation> allocations = allocations(quote);
         Map<String, Object> response = new LinkedHashMap<>();
-        long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));
-        long discountAmountCent = longValue(quote.get("discountAmountCent"), 0L);
-        long payableAmountCent = longValue(quote.get("payableAmountCent"), Math.max(0, productAmountCent - discountAmountCent));
+        long productAmountCent = Math.abs(longValue(
+                quote.get("originalAmountCent"),
+                Math.abs(sumOriginalAmount(lines))
+        ));
+        long discountAmountCent = Math.abs(longValue(quote.get("discountAmountCent"), 0L));
+        long payableAmountCent = Math.abs(longValue(
+                quote.get("payableAmountCent"),
+                Math.max(0, productAmountCent - discountAmountCent)
+        ));
         Map<String, Object> balance = kcoinBalance(member);
         long availableCardCoinCent = availableCardCoinCent(balance);
         long availableActCoinCent = availableActivityCoinCent(balance);
@@ -367,13 +1141,13 @@ public class PosMobileApiService {
         );
         long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
         response.put("cors.isCorsRequest", false);
-        response.put("favorable", yuan(discountAmountCent));
+        response.put("favorable", yuan(signedAmount(discountAmountCent, returnCalculation)));
         response.put("checkOutPaymentId", paymentMethodId(usedActCoinCent, usedCardCoinCent));
         response.put("availActCoin", yuan(availableActCoinCent));
         response.put("availCardCoin", yuan(availableCardCoinCent));
-        response.put("yetActCoin", yuan(usedActCoinCent));
-        response.put("yetCardCoin", yuan(usedCardCoinCent));
-        response.put("amount", yuan(cashPayableAmountCent));
+        response.put("yetActCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
+        response.put("yetCardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
+        response.put("amount", yuan(signedAmount(cashPayableAmountCent, returnCalculation)));
         response.put("paymentMethodList", paymentMethodList());
         response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
         response.put("productPromoCodeList", couponList(quote, false));
@@ -381,10 +1155,10 @@ public class PosMobileApiService {
         response.put("partyMessage", partyMessage(member));
         response.put("productPromoCode", couponList(quote, true));
         response.put("canUseKCoin", yuan(usableCardCoinCent));
-        response.put("productAmount", yuan(productAmountCent));
-        response.put("KCoinOffsetAmount", yuan(usedCardCoinCent));
-        response.put("actCoin", yuan(usedActCoinCent));
-        response.put("cardCoin", yuan(usedCardCoinCent));
+        response.put("productAmount", yuan(signedAmount(productAmountCent, returnCalculation)));
+        response.put("KCoinOffsetAmount", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
+        response.put("actCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
+        response.put("cardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("productList", productList(lines, allocations));
         return response;
     }
@@ -432,11 +1206,20 @@ public class PosMobileApiService {
         boolean full = !originalByLine.isEmpty() && originalByLine.entrySet().stream()
                 .allMatch(entry -> returnedQuantityByLine.getOrDefault(entry.getKey(), 0)
                         >= intValue(entry.getValue().get("quantity"), 0));
-        long roundedCent = BigDecimal.valueOf(exactCent)
-                .movePointLeft(2)
-                .setScale(0, RoundingMode.DOWN)
-                .movePointRight(2)
-                .longValue();
+        long roundedCent = full
+                ? exactCent
+                : BigDecimal.valueOf(exactCent)
+                        .movePointLeft(2)
+                        .setScale(0, RoundingMode.DOWN)
+                        .movePointRight(2)
+                        .longValue();
+        long legacyActualPaidCent = legacyDuplicateCouponActualPaidCent(order);
+        if (full && legacyActualPaidCent >= 0L) {
+            roundedCent = legacyActualPaidCent;
+            redistributeAmounts(refundList, "amount", roundedCent, false);
+            log.info("thirdparty.pos.mobileapi.return.legacy-duplicate-coupon orderId={} actualPaidCent={}",
+                    order.orderId(), roundedCent);
+        }
         long returnedActCoinCent = proportionalAmountCent(
                 roundedCent,
                 amountCentOrZero(order.quoteResponse().get("yetActCoin")),
@@ -461,6 +1244,58 @@ public class PosMobileApiService {
         return response;
     }
 
+    /**
+     * 2026-07-13 之前的 POS 返回同时在 amount 中计入券优惠、又在 productPromoCode.price 中返回券金额，
+     * 旧 POS 会再次扣减并向下抹到整元。仅识别带该旧快照痕迹且未使用卡币/活动币的订单。
+     */
+    private long legacyDuplicateCouponActualPaidCent(PosMobileOrderRecord order) {
+        Map<String, Object> quoteResponse = order.quoteResponse();
+        if (amountCentOrZero(quoteResponse.get("yetActCoin")) != 0L
+                || amountCentOrZero(quoteResponse.get("yetCardCoin")) != 0L) {
+            return -1L;
+        }
+        long duplicateCouponCent = listValue(quoteResponse.get("productPromoCode")).stream()
+                .mapToLong(coupon -> Math.max(0L, amountCentOrZero(coupon.get("price"))))
+                .sum();
+        if (duplicateCouponCent <= 0L) {
+            return -1L;
+        }
+        if (!quoteResponse.containsKey("amount")) {
+            return -1L;
+        }
+        long quotedPayableCent = Math.abs(amountCentOrZero(quoteResponse.get("amount")));
+        return Math.max(0L, quotedPayableCent - duplicateCouponCent) / 100L * 100L;
+    }
+
+    private void redistributeAmounts(
+            List<Map<String, Object>> items,
+            String amountField,
+            long totalCent,
+            boolean negative
+    ) {
+        if (items.isEmpty()) {
+            return;
+        }
+        long totalWeight = items.stream()
+                .mapToLong(item -> Math.abs(amountCentOrZero(item.get(amountField))))
+                .sum();
+        long allocatedCent = 0L;
+        for (int index = 0; index < items.size(); index++) {
+            Map<String, Object> item = items.get(index);
+            long amountCent;
+            if (index == items.size() - 1) {
+                amountCent = totalCent - allocatedCent;
+            } else if (totalWeight > 0L) {
+                long weight = Math.abs(amountCentOrZero(item.get(amountField)));
+                amountCent = totalCent * weight / totalWeight;
+            } else {
+                amountCent = 0L;
+            }
+            allocatedCent += amountCent;
+            item.put(amountField, yuan(negative ? -amountCent : amountCent));
+        }
+    }
+
     private void authenticate(MultiValueMap<String, String> form) {
         ensureEnabled();
         String externalLoginKey = requireText(first(form, "externalLoginKey"), "externalLoginKey 不能为空");
@@ -470,10 +1305,14 @@ public class PosMobileApiService {
     }
 
     private CrmMemberCodeResolveView resolveMember(String partyId) {
-        return requireOk(
-                memberClient.resolveMemberCode(new CrmMemberCodeResolveRequest(requireText(partyId, "partyId 不能为空"))),
-                "POS_MEMBER_CODE_RESOLVE_FAILED"
-        );
+        try {
+            return requireOk(
+                    memberClient.resolveMemberCode(new CrmMemberCodeResolveRequest(requireText(partyId, "partyId 不能为空"))),
+                    "POS_MEMBER_CODE_RESOLVE_FAILED"
+            );
+        } catch (RuntimeException exception) {
+            throw memberExceptionTranslator.translate(exception);
+        }
     }
 
     private <T> T requireOk(ApiResponse<T> response, String code) {
@@ -485,17 +1324,73 @@ public class PosMobileApiService {
 
     private Map<String, Object> partyMessage(CrmMemberCodeResolveView member) {
         Map<String, Object> party = new LinkedHashMap<>();
+        party.put("partyId", member.memberNo());
+        party.put("memberNo", member.memberNo());
         party.put("partyIdNumber", maskIdCard(member.idCardNo()));
         party.put("partyName", member.memberName());
         party.put("contactNumber", maskPhone(member.phone()));
         return party;
     }
 
+    private CrmPosKcoinTransactionView debitKcoin(CrmMemberCodeResolveView member,
+                                                   String orderId,
+                                                   String quoteSnapshotNo,
+                                                   long amountCent) {
+        return requireOk(memberClient.debitPosKcoin(new CrmPosKcoinTransactionRequest(
+                memberIdentity(member),
+                orderId,
+                "POSPAY_" + orderId + "_" + quoteSnapshotNo,
+                amountCent
+        )), "POS_KCOIN_DEBIT_FAILED");
+    }
+
+    private CrmPosKcoinTransactionView refundKcoin(PosMobileOrderRecord order,
+                                                    String returnId,
+                                                    long amountCent) {
+        return requireOk(memberClient.refundPosKcoin(new CrmPosKcoinTransactionRequest(
+                memberIdentity(resolveMember(order.memberNo())),
+                order.orderId(),
+                "POSREF_" + returnId,
+                amountCent
+        )), "POS_KCOIN_REFUND_FAILED");
+    }
+
+    private void compensateKcoinAfterConfirmFailure(CrmMemberCodeResolveView member,
+                                                     String orderId,
+                                                     String quoteSnapshotNo,
+                                                     long amountCent,
+                                                     RuntimeException cause) {
+        if (amountCent <= 0L) {
+            return;
+        }
+        try {
+            requireOk(memberClient.refundPosKcoin(new CrmPosKcoinTransactionRequest(
+                    memberIdentity(member),
+                    orderId,
+                    "POSCOMP_" + orderId + "_" + quoteSnapshotNo,
+                    amountCent
+            )), "POS_KCOIN_COMPENSATE_FAILED");
+        } catch (RuntimeException compensationException) {
+            log.error("thirdparty.pos.mobileapi.kcoin.compensate.failed orderId={} amountCent={} cause={} error={}",
+                    orderId, amountCent, cause.getMessage(), compensationException.getMessage(), compensationException);
+        }
+    }
+
+    private CrmMemberIdentity memberIdentity(CrmMemberCodeResolveView member) {
+        return new CrmMemberIdentity(member.platform(), member.appId(), member.externalUserId());
+    }
+
+
     private List<Map<String, Object>> productList(List<PosMobileProductLine> lines, Map<String, Allocation> allocations) {
         return lines.stream()
                 .map(line -> {
                     Allocation allocation = allocations.get(line.lineNo());
-                    long itemAmountCent = allocation == null ? line.amountCent() : allocation.payableAmountCent();
+                    long originalItemAmountCent = allocation == null
+                            ? line.amountCent()
+                            : allocation.payableAmountCent();
+                    long itemAmountCent = line.quantity() < 0
+                            ? -Math.abs(originalItemAmountCent)
+                            : Math.abs(originalItemAmountCent);
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("shendaRowNo", line.lineNo());
                     item.put("quantity", line.quantity());
@@ -503,9 +1398,7 @@ public class PosMobileApiService {
                     item.put("productId", line.productId());
                     item.put("productFeatureList", List.of());
                     item.put("itemAmount", yuan(itemAmountCent));
-                    item.put("price", yuan(BigDecimal.valueOf(itemAmountCent)
-                            .divide(BigDecimal.valueOf(line.quantity()), 0, RoundingMode.HALF_UP)
-                            .longValue()));
+                    item.put("price", yuan(Math.abs(line.unitPriceCent())));
                     item.put("imageUrl", "");
                     item.put("isPromo", "N");
                     item.put("productName", allocation == null || !StringUtils.hasText(allocation.itemName())
@@ -514,6 +1407,10 @@ public class PosMobileApiService {
                     return item;
                 })
                 .toList();
+    }
+
+    private long signedAmount(long amountCent, boolean returnCalculation) {
+        return returnCalculation ? -Math.abs(amountCent) : Math.abs(amountCent);
     }
 
     private Map<String, Allocation> allocations(Map<String, Object> quote) {
@@ -538,17 +1435,16 @@ public class PosMobileApiService {
                 continue;
             }
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("productPromoRuleId", "");
+            item.put("productPromoRuleId", "00001");
             item.put("productPromoCodeId", text(coupon.get("couponNo")));
             item.put("description", text(coupon.get("couponName")));
             item.put("productPromoId", text(coupon.get("templateNo")));
             item.put("type", "discount");
             item.put("useTimeIn", Boolean.TRUE.equals(coupon.get("available")) ? "Y" : "N");
             item.put("productPromoName", text(coupon.get("couponName")));
-            item.put("promoCodeType", 1);
+            item.put("promoCodeType", 2);
             item.put("isOfflinePromo", "Y");
-            item.put("value", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
-            item.put("price", yuan(longValue(coupon.get("discountAmountCent"), longValue(coupon.get("discountAmount"), 0L))));
+            item.put("value", yuan(0L));
             item.put("tag", text(coupon.get("reason")));
             coupons.add(item);
         }
@@ -571,7 +1467,7 @@ public class PosMobileApiService {
         return List.of(
                 Map.of("description", "活动币支付", "paymentMethodTypeId", "ACTCOIN_PAY"),
                 Map.of("description", "卡币支付", "paymentMethodTypeId", "CARDCOIN_PAY"),
-                Map.of("description", "线下支付", "paymentMethodTypeId", "EXT_OFFLINE")
+                Map.of("description", "现金", "paymentMethodTypeId", "CASH")
         );
     }
 
@@ -583,7 +1479,7 @@ public class PosMobileApiService {
         if ("CARDCOIN_PAY".equals(paymentMethodId)) {
             return Map.of("paymentMethodId", paymentMethodId, "description", "卡币支付");
         }
-        return Map.of("paymentMethodId", paymentMethodId, "description", "线下支付");
+        return Map.of("paymentMethodId", paymentMethodId, "description", "现金");
     }
 
     private String paymentMethodId(long usedActCoinCent, long usedCardCoinCent) {
@@ -593,7 +1489,7 @@ public class PosMobileApiService {
         if (usedCardCoinCent > 0L) {
             return "CARDCOIN_PAY";
         }
-        return "EXT_OFFLINE";
+        return "CASH";
     }
 
     private long availableCardCoinCent(Map<String, Object> balance) {
@@ -704,12 +1600,12 @@ public class PosMobileApiService {
             if (parts.length < 2) {
                 throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细格式错误");
             }
-            String lineNo = parts.length >= 3 && StringUtils.hasText(parts[2])
-                    ? parts[2].trim()
-                    : String.valueOf(lines.size() + 1);
+            int rawQuantity = parseReturnQuantity(parts[1]);
+            int quantity = rawQuantity < 0 ? Math.negateExact(rawQuantity) : rawQuantity;
+            String lineNo = returnLineNo(parts, rawQuantity, lines.size() + 1);
             lines.add(new ReturnLine(
                     requireText(parts[0], "退货商品 ID 不能为空"),
-                    intValue(parts[1], 0),
+                    quantity,
                     lineNo
             ));
         }
@@ -717,6 +1613,29 @@ public class PosMobileApiService {
             throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细不能为空");
         }
         return lines;
+    }
+
+    private int parseReturnQuantity(String value) {
+        try {
+            int quantity = new BigDecimal(requireText(value, "退货数量不能为空")).intValueExact();
+            if (quantity == 0 || quantity == Integer.MIN_VALUE) {
+                throw new ArithmeticException("return quantity must not be zero");
+            }
+            return quantity;
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货数量格式错误");
+        }
+    }
+
+    private String returnLineNo(String[] parts, int rawQuantity, int defaultLineNo) {
+        if (rawQuantity < 0) {
+            return parts.length >= 4 && StringUtils.hasText(parts[3])
+                    ? parts[3].trim()
+                    : String.valueOf(defaultLineNo);
+        }
+        return parts.length >= 3 && StringUtils.hasText(parts[2])
+                ? parts[2].trim()
+                : String.valueOf(defaultLineNo);
     }
 
     private long sumOriginalAmount(List<PosMobileProductLine> lines) {
@@ -736,6 +1655,12 @@ public class PosMobileApiService {
         byte[] bytes = new byte[16];
         SECURE_RANDOM.nextBytes(bytes);
         return "EL" + HexFormat.of().formatHex(bytes);
+    }
+
+    private Map<String, Object> publicConfirmResponse(Map<String, Object> persistedResponse) {
+        Map<String, Object> response = new LinkedHashMap<>(persistedResponse);
+        INTERNAL_CONFIRM_RESPONSE_KEYS.forEach(response::remove);
+        return response;
     }
 
     private String first(MultiValueMap<String, String> form, String key) {
@@ -805,6 +1730,21 @@ public class PosMobileApiService {
         }
     }
 
+    private boolean booleanValue(Object value) {
+        return value instanceof Boolean bool
+                ? bool
+                : "true".equalsIgnoreCase(text(value));
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        map.forEach((key, item) -> result.put(String.valueOf(key), item));
+        return result;
+    }
+
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> listValue(Object value) {
         if (value instanceof List<?> list) {
@@ -853,10 +1793,6 @@ public class PosMobileApiService {
         return new ArrayList<>(values);
     }
 
-    private boolean isDiningStore(String storeType) {
-        return "dinRoom".equalsIgnoreCase(defaultText(storeType));
-    }
-
     private String firstNonBlank(String... values) {
         if (values == null) {
             return "";
@@ -898,11 +1834,13 @@ public class PosMobileApiService {
         if (response.errorMessage().filter(StringUtils::hasText).isPresent()) {
             return false;
         }
-        return response.text("success")
-                .map(value -> !"false".equalsIgnoreCase(value))
-                .orElseGet(() -> response.text("errCode")
-                        .map(value -> List.of("0", "0000", "SUCCESS").contains(value.toUpperCase(Locale.ROOT)))
-                        .orElse(true));
+        if (response.text("success").map("false"::equalsIgnoreCase).orElse(false)) {
+            return false;
+        }
+        return response.text("errCode")
+                .or(() -> response.text("code"))
+                .map(value -> List.of("0", "0000", "SUCCESS").contains(value.toUpperCase(Locale.ROOT)))
+                .orElse(false);
     }
 
     private String shendaErrorMessage(ShendaMobileApiResponse response) {
@@ -940,4 +1878,8 @@ public class PosMobileApiService {
 
     private record ReturnLine(String productId, int quantity, String lineNo) {
     }
+
+    private record PosShendaBillUpload(ShendaBillUploadRequest request, String couponNo) {
+    }
+
 }

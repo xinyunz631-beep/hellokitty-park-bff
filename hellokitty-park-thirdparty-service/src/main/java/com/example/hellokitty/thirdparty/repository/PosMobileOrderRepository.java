@@ -5,6 +5,9 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -40,21 +43,43 @@ public class PosMobileOrderRepository {
                     if (!rs.next()) {
                         return Optional.empty();
                     }
-                    return Optional.of(new PosMobileOrderRecord(
-                            rs.getString("order_id"),
-                            rs.getString("member_no"),
-                            rs.getString("user_id"),
-                            rs.getString("party_id"),
-                            rs.getString("product_store_id"),
-                            rs.getString("store_type"),
-                            rs.getString("quote_snapshot_no"),
-                            rs.getString("promotion_snapshot_no"),
-                            rs.getString("product_info"),
-                            readMap(rs.getString("quote_response")),
-                            readMap(rs.getString("confirm_response"))
-                    ));
+                    return Optional.of(readOrder(rs));
                 },
                 orderId
+        );
+    }
+
+    /**
+     * 查询同一会员、门店和业务场景最近尚未整单退货的 POS 原单，供旧 POS 负数量退款匹配。
+     */
+    public List<PosMobileOrderRecord> findRecentUnreturnedOrders(String userId,
+                                                                 String productStoreId,
+                                                                 String storeType) {
+        return jdbcTemplate.query(
+                """
+                        SELECT o.order_id, o.member_no, o.user_id, o.party_id,
+                               o.product_store_id, o.store_type,
+                               o.quote_snapshot_no, o.promotion_snapshot_no, o.product_info,
+                               o.quote_response::text AS quote_response,
+                               o.confirm_response::text AS confirm_response
+                          FROM thirdparty_pos_mobile_order o
+                         WHERE o.user_id = ?
+                           AND o.product_store_id = ?
+                           AND o.store_type = ?
+                           AND o.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                           AND NOT EXISTS (
+                               SELECT 1
+                                 FROM thirdparty_pos_mobile_return r
+                                WHERE r.order_id = o.order_id
+                                  AND COALESCE(r.response_payload ->> 'isFull', 'N') = 'Y'
+                           )
+                         ORDER BY o.created_at DESC
+                         LIMIT 20
+                        """,
+                (rs, rowNum) -> readOrder(rs),
+                userId,
+                productStoreId,
+                storeType
         );
     }
 
@@ -91,6 +116,29 @@ public class PosMobileOrderRepository {
                 record.productInfo(),
                 writeMap(record.quoteResponse()),
                 writeMap(record.confirmResponse())
+        );
+    }
+
+    /**
+     * 跨旧 confirmOrder 与 confirmReturnGoods 两个入口复用已完成的整单退货结果。
+     */
+    public Optional<Map<String, Object>> findFullReturnResponse(String orderId) {
+        return jdbcTemplate.query(
+                """
+                        SELECT response_payload::text AS response_payload
+                          FROM thirdparty_pos_mobile_return
+                         WHERE order_id = ?
+                           AND COALESCE(response_payload ->> 'isFull', 'N') = 'Y'
+                         ORDER BY created_at DESC
+                         LIMIT 1
+                        """,
+                rs -> {
+                    if (!rs.next()) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(readMap(rs.getString("response_payload")));
+                },
+                orderId
         );
     }
 
@@ -131,6 +179,22 @@ public class PosMobileOrderRepository {
         );
     }
 
+    private PosMobileOrderRecord readOrder(ResultSet rs) throws SQLException {
+        return new PosMobileOrderRecord(
+                rs.getString("order_id"),
+                rs.getString("member_no"),
+                rs.getString("user_id"),
+                rs.getString("party_id"),
+                rs.getString("product_store_id"),
+                rs.getString("store_type"),
+                rs.getString("quote_snapshot_no"),
+                rs.getString("promotion_snapshot_no"),
+                rs.getString("product_info"),
+                readMap(rs.getString("quote_response")),
+                readMap(rs.getString("confirm_response"))
+        );
+    }
+
     private Map<String, Object> readMap(String value) {
         try {
             return objectMapper.readValue(value, MAP_TYPE);
@@ -146,4 +210,5 @@ public class PosMobileOrderRepository {
             throw new IllegalStateException("POS mobileapi JSON 写入失败", exception);
         }
     }
+
 }

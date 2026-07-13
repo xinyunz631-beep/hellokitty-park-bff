@@ -53,9 +53,24 @@ public class BffVerifierAuthController {
         log.info("bff.verifier.auth.login username={}", request.username());
         try {
             return adminConfigClient.verifierLogin(request);
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "BFF_VERIFIER_LOGIN_FAILED", "核销登录服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            return upstreamFailure(feignException, "BFF_VERIFIER_LOGIN_FAILED", "核销登录服务暂不可用");
         }
+    }
+
+    private FeignException findFeignException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof FeignException feignException) {
+                return feignException;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {

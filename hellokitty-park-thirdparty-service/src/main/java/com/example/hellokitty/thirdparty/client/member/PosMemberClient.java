@@ -4,6 +4,8 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
+import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,4 +29,20 @@ public interface PosMemberClient {
      */
     @PostMapping("/crm/kcoin/balance")
     ApiResponse<Map<String, Object>> kcoinBalance(@RequestBody CrmMemberIdentity identity);
+
+    /**
+     * 按 POS 订单真实扣减会员 K 币，交易号用于幂等。
+     */
+    @PostMapping("/crm/kcoin/pos/debit")
+    ApiResponse<CrmPosKcoinTransactionView> debitPosKcoin(
+            @RequestBody CrmPosKcoinTransactionRequest request
+    );
+
+    /**
+     * 按 POS 原订单净扣款上限返还会员 K 币，交易号用于幂等。
+     */
+    @PostMapping("/crm/kcoin/pos/refund")
+    ApiResponse<CrmPosKcoinTransactionView> refundPosKcoin(
+            @RequestBody CrmPosKcoinTransactionRequest request
+    );
 }

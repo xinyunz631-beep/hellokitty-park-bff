@@ -392,7 +392,11 @@
             <div class="field full">
               <label for="partyId">partyId 会员码 / 会员号</label>
               <input id="partyId" autocomplete="off">
-              <div class="hint">实时 MEMBER_CODE_TOKEN:* 只有短时有效；联调排查可直接填 member_no 或老会员号。</div>
+              <label style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
+                <input id="simulateLegacyPosMemberCode" type="checkbox" checked style="width: auto;">
+                模拟真实 POS：动态码转大写并截为 50 字符
+              </label>
+              <div class="hint">二维码仍每 30 秒轮换，服务端反解保留 3 分钟；联调排查也可直接填 member_no 或老会员号。</div>
             </div>
             <div class="field">
               <label for="productStoreId">productStoreId 门店</label>
@@ -526,10 +530,10 @@
       traceId: "",
       requestMode: "proxy",
       proxyPath: "http://127.0.0.1:18080/proxy/pos",
-      username: "system",
-      password: "choicelean",
+      username: "",
+      password: "",
       externalLoginKey: "",
-      partyId: "MBRFTN3QFJGXCKJ5TMC5",
+      partyId: "",
       productStoreId: "001",
       storeType: "dinRoom",
       productInfo: "20100066527,2,50.00,1@@20300015905,1,18.00,2@@",
@@ -654,10 +658,18 @@
       };
     }
 
+    function partyIdForRequest() {
+      const raw = $("partyId").value.trim();
+      if (!$("simulateLegacyPosMemberCode").checked || !raw.toUpperCase().startsWith("MEMBER_CODE_TOKEN:")) {
+        return raw;
+      }
+      return raw.toUpperCase().slice(0, 50);
+    }
+
     function orderForm(extra = {}) {
       return {
         ...commonAuthForm(),
-        partyId: $("partyId").value.trim(),
+        partyId: partyIdForRequest(),
         productInfo: $("productInfo").value.trim(),
         productStoreId: $("productStoreId").value.trim(),
         storeType: $("storeType").value,
@@ -720,7 +732,7 @@
       }
       Object.entries(form).forEach(([key, value]) => {
         if (value !== undefined && value !== null && String(value) !== "") {
-          const displayValue = options.maskSensitive && key.toLowerCase().includes("password") ? "***" : value;
+          const displayValue = options.maskSensitive && isSensitiveFormKey(key) ? "***" : value;
           lines.push("  --data-urlencode " + shellQuote(key + "=" + displayValue));
         }
       });
@@ -754,8 +766,7 @@
         const parsed = response.payload;
         entry.httpStatus = response.httpStatus;
         entry.elapsedMs = elapsedMs;
-        entry.response = parsed;
-        entry.rawResponse = response.raw;
+        entry.response = sanitizeForDisplay(parsed);
         entry.ok = response.ok && !isLegacyError(parsed);
         if (response.proxyStatus) entry.proxyStatus = response.proxyStatus;
         addResult(entry);
@@ -859,10 +870,19 @@
     function sanitizeForDisplay(form) {
       const result = {};
       Object.entries(form).forEach(([key, value]) => {
-        const lower = key.toLowerCase();
-        result[key] = lower.includes("password") ? "***" : value;
+        result[key] = isSensitiveFormKey(key) && value
+          ? "*** (" + String(value).length + " chars)"
+          : value;
       });
       return result;
+    }
+
+    function isSensitiveFormKey(key) {
+      const lower = String(key || "").toLowerCase();
+      return lower.includes("password")
+        || lower.includes("token")
+        || lower.includes("key")
+        || lower.includes("partyid");
     }
 
     function addResult(entry) {
@@ -1117,7 +1137,9 @@
     $("diningMemberDiscountTestBtn").addEventListener("click", runDiningMemberDiscountTest);
     $("clearLogBtn").addEventListener("click", clearResults);
     $("copyLogBtn").addEventListener("click", () => copyText(allLogText()).catch(() => undefined));
-    $("copyLoginCurlBtn").addEventListener("click", () => copyText(curlFor("login")).catch(() => undefined));
+    $("copyLoginCurlBtn").addEventListener("click", () => copyText(
+      curlFor("login", formFor("login"), { maskSensitive: true })
+    ).catch(() => undefined));
 
     applySample();
   </script>

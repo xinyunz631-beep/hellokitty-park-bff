@@ -27,6 +27,7 @@ import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
 import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnResponse;
 import com.example.hellokitty.promotion.dto.PromotionCouponTemplateView;
 import com.example.hellokitty.promotion.dto.PromotionCouponView;
+import com.example.hellokitty.promotion.dto.PromotionItemAllocation;
 import com.example.hellokitty.promotion.dto.PromotionLockRequest;
 import com.example.hellokitty.promotion.dto.PromotionLockResponse;
 import com.example.hellokitty.promotion.dto.PromotionMemberCouponPackageView;
@@ -84,6 +85,11 @@ public class PromotionService {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
+    private static final Set<String> FORCE_REFUND_RETURN_REASONS = Set.of(
+            "SHENDA_ORDER_UPLOAD_FAILED",
+            "POS_SHENDA_GIFT_FULL_RETURN"
+    );
+
     private enum RefundReturnPolicy {
         RETURN_ON_FULL_REFUND,
         NO_RETURN_AFTER_REDEEM,
@@ -96,6 +102,9 @@ public class PromotionService {
             List<PromotionCouponAssetRecord> pendingReviewCoupons,
             List<PromotionCouponAssetRecord> notReturnedCoupons
     ) {
+    }
+
+    private record PosGiftRedemption(MemberCoupon coupon, PromotionQuoteItem item) {
     }
 
     private final PromotionRuleEngine ruleEngine;
@@ -174,14 +183,23 @@ public class PromotionService {
                         targetIds
                 )
                 : List.of();
+        PosGiftRedemption posGiftRedemption = memberCheckout
+                ? posGiftRedemption(request, availableCoupons)
+                : null;
         List<PromotionCandidate> couponCandidates = memberCheckout
-                ? toCouponCandidates(request, availableCoupons)
+                ? toCouponCandidates(request, availableCoupons, posGiftRedemption)
                 : List.of();
 
         List<PromotionCandidate> candidates = new ArrayList<>(automaticCandidates);
         candidates.addAll(couponCandidates);
+        if (posGiftRedemption != null) {
+            candidates = compatibleWithPosGift(candidates, posGiftRedemption.coupon());
+        }
 
         PromotionPlan plan = optimizer.optimize(request, candidates);
+        if (posGiftRedemption != null) {
+            plan = applyPosGiftRedemption(plan, posGiftRedemption);
+        }
         String quoteSnapshotNo = nextNo("QUOTE");
         PromotionQuoteResponse response = new PromotionQuoteResponse(
                 request.sceneType(),
@@ -988,9 +1006,19 @@ public class PromotionService {
     }
 
     private boolean shouldForceReturnCoupons(PromotionCouponRefundReturnRequest request) {
-        return request != null
-                && StringUtils.hasText(request.reason())
-                && "SHENDA_ORDER_UPLOAD_FAILED".equalsIgnoreCase(request.reason().trim());
+        if (request == null || !StringUtils.hasText(request.reason())) {
+            return false;
+        }
+        String reason = request.reason().trim().toUpperCase(Locale.ROOT);
+        if (!FORCE_REFUND_RETURN_REASONS.contains(reason)) {
+            return false;
+        }
+        if ("POS_SHENDA_GIFT_FULL_RETURN".equals(reason)) {
+            return !isPartialRefund(request.refundType())
+                    && request.couponNos() != null
+                    && !request.couponNos().isEmpty();
+        }
+        return true;
     }
 
     private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {
@@ -1490,7 +1518,11 @@ public class PromotionService {
         return value == null ? 0 : value;
     }
 
-    private List<PromotionCandidate> toCouponCandidates(PromotionQuoteRequest request, List<MemberCoupon> availableCoupons) {
+    private List<PromotionCandidate> toCouponCandidates(
+            PromotionQuoteRequest request,
+            List<MemberCoupon> availableCoupons,
+            PosGiftRedemption posGiftRedemption
+    ) {
         List<String> selectedCouponNos = CollectionUtils.isEmpty(request.selectedCouponNos())
                 ? List.of()
                 : request.selectedCouponNos();
@@ -1502,6 +1534,8 @@ public class PromotionService {
         }
         return availableCoupons.stream()
                 .filter(coupon -> selectedCouponNos.contains(coupon.getCouponNo()))
+                .filter(coupon -> posGiftRedemption == null
+                        || !coupon.getCouponNo().equals(posGiftRedemption.coupon().getCouponNo()))
                 .map(coupon -> new PromotionCandidate(
                         coupon.getCouponNo(),
                         coupon.getCouponName(),
@@ -1517,6 +1551,122 @@ public class PromotionService {
                         List.of()
                 ))
                 .toList();
+    }
+
+    /**
+     * 旧 POS 的礼品兑换券以 0 元券面额表示“兑换一件目标商品”，不能按 0 元优惠处理。
+     * 仅 POS 唯一已选、目标为单件商品的 0 元 GIFT 券启用该语义；其他券保持原规则。
+     */
+    private PosGiftRedemption posGiftRedemption(
+            PromotionQuoteRequest request,
+            List<MemberCoupon> availableCoupons
+    ) {
+        if (!"POS".equalsIgnoreCase(firstNonBlank(request.channel(), ""))
+                || request.selectedCouponNos() == null
+                || request.selectedCouponNos().size() != 1) {
+            return null;
+        }
+        String selectedCouponNo = request.selectedCouponNos().getFirst();
+        MemberCoupon coupon = availableCoupons.stream()
+                .filter(item -> item.getCouponNo().equals(selectedCouponNo))
+                .findFirst()
+                .orElse(null);
+        if (coupon == null
+                || !"GIFT".equalsIgnoreCase(firstNonBlank(coupon.getCouponType(), ""))
+                || coupon.getDiscountAmountCent() != 0L
+                || !"ITEM".equalsIgnoreCase(firstNonBlank(coupon.getTargetScope(), ""))) {
+            return null;
+        }
+        Set<String> targetIds = coupon.getTargetIds().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (targetIds.isEmpty()) {
+            return null;
+        }
+        List<PromotionQuoteItem> giftItems = request.items().stream()
+                .filter(item -> targetIds.contains(item.itemId()))
+                .toList();
+        if (giftItems.isEmpty()) {
+            throw new BizException(
+                        "PROMOTION_GIFT_TARGET_NOT_FOUND",
+                        "礼品兑换券未匹配到目标商品"
+            );
+        }
+        PromotionQuoteItem giftItem = giftItems.stream()
+                .filter(item -> item.quantity() == 1)
+                .findFirst()
+                .orElseThrow(() -> new BizException(
+                        "PROMOTION_GIFT_QUANTITY_INVALID",
+                        "礼品兑换券目标商品数量必须为1"
+                ));
+        return new PosGiftRedemption(coupon, giftItem);
+    }
+
+    private List<PromotionCandidate> compatibleWithPosGift(
+            List<PromotionCandidate> candidates,
+            MemberCoupon coupon
+    ) {
+        if (!coupon.isStackable()) {
+            return List.of();
+        }
+        String mutualGroupCode = firstNonBlank(coupon.getMutualGroupCode(), "");
+        return candidates.stream()
+                .filter(PromotionCandidate::stackable)
+                .filter(candidate -> mutualGroupCode.isBlank()
+                        || !mutualGroupCode.equals(candidate.mutualGroupCode()))
+                .toList();
+    }
+
+    private PromotionPlan applyPosGiftRedemption(PromotionPlan plan, PosGiftRedemption redemption) {
+        PromotionItemAllocation target = plan.itemAllocations().stream()
+                .filter(item -> item.lineNo().equals(redemption.item().lineNo()))
+                .findFirst()
+                .orElseThrow(() -> new BizException(
+                        "PROMOTION_GIFT_TARGET_NOT_FOUND",
+                        "礼品兑换券未匹配到优惠分摊商品"
+                ));
+        long giftDiscountCent = target.payableAmountCent();
+        List<PromotionItemAllocation> allocations = plan.itemAllocations().stream()
+                .map(item -> item.lineNo().equals(target.lineNo())
+                        ? redeemedAllocation(item, redemption.coupon().getCouponNo())
+                        : item)
+                .toList();
+        List<PromotionDiscountLine> discounts = new ArrayList<>(plan.appliedDiscounts());
+        discounts.add(new PromotionDiscountLine(
+                redemption.coupon().getCouponNo(),
+                redemption.coupon().getCouponName(),
+                "COUPON_GIFT",
+                redemption.coupon().getCouponNo(),
+                giftDiscountCent,
+                List.of(target.lineNo())
+        ));
+        return new PromotionPlan(
+                plan.originalAmountCent(),
+                plan.freightAmountCent(),
+                plan.discountAmountCent() + giftDiscountCent,
+                plan.freightDiscountCent(),
+                Math.max(0L, plan.payableAmountCent() - giftDiscountCent),
+                List.copyOf(discounts),
+                allocations,
+                plan.mutualExclusionMessages()
+        );
+    }
+
+    private PromotionItemAllocation redeemedAllocation(PromotionItemAllocation item, String couponNo) {
+        List<String> discountCodes = new ArrayList<>(item.discountCodes());
+        if (!discountCodes.contains(couponNo)) {
+            discountCodes.add(couponNo);
+        }
+        return new PromotionItemAllocation(
+                item.lineNo(),
+                item.itemId(),
+                item.itemName(),
+                item.originalAmountCent(),
+                item.originalAmountCent(),
+                0L,
+                List.copyOf(discountCodes)
+        );
     }
 
     private boolean memberCheckout(PromotionQuoteRequest request) {

@@ -716,6 +716,31 @@
          LIMIT #{limit}
     </select>
 
+    <select id="findZhiyoubaoStatusSyncCandidateOrderNos" resultType="java.lang.String">
+        SELECT f.order_no
+          FROM park_order_fulfillment f
+          JOIN park_order o ON o.order_no = f.order_no
+         WHERE f.scene_type = 'TICKET'
+           AND f.vendor = 'ZHIYOUBAO'
+           AND f.fulfillment_status IN ('SUCCESS', 'WAIT_USE', 'PART_USED')
+           AND f.updated_at &lt;= CURRENT_TIMESTAMP - INTERVAL '4 minutes'
+           AND o.deleted = FALSE
+           AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED')
+           AND COALESCE(o.refund_status, 'NONE') = 'NONE'
+           AND EXISTS (
+               SELECT 1
+                FROM park_order_item i
+                WHERE i.order_no = o.order_no
+                  AND CASE
+                      WHEN i.attributes -&gt;&gt; 'visitDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                      THEN (i.attributes -&gt;&gt; 'visitDate')::date
+                  END BETWEEN CURRENT_DATE - 2 AND CURRENT_DATE
+           )
+         GROUP BY f.order_no
+         ORDER BY MIN(f.updated_at) ASC, f.order_no ASC
+         LIMIT #{limit}
+    </select>
+
     <select id="findOrderItems" resultMap="OrderItemRowMap">
         SELECT line_no, item_id, item_type, item_name, category_id, brand_id,
                unit_price_cent, quantity, amount_cent, attributes::text AS attributes
@@ -973,7 +998,35 @@
                OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
              </if>
            </trim>
-         ORDER BY updated_at DESC, id DESC
+         ORDER BY CASE
+           <if test="ticketCode != null and ticketCode != ''">
+             WHEN voucher_code = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'ticketCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'voucherCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'couponCode' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,ticketCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,voucherCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
+             THEN 0
+           </if>
+           <if test="subOrderCode != null and subOrderCode != ''">
+             WHEN line_no = #{subOrderCode}
+               OR vendor_order_no = #{subOrderCode}
+               OR voucher_payload -&gt;&gt; 'subOrderCode' = #{subOrderCode}
+               OR voucher_payload #&gt;&gt; '{fields,subOrderCode}' = #{subOrderCode}
+             THEN 1
+           </if>
+           <if test="orderCode != null and orderCode != ''">
+             WHEN vendor_order_no = #{orderCode}
+               OR voucher_payload -&gt;&gt; 'orderCode' = #{orderCode}
+               OR voucher_payload #&gt;&gt; '{fields,orderCode}' = #{orderCode}
+             THEN 2
+             WHEN order_no = #{orderCode} THEN 3
+           </if>
+           ELSE 4
+         END,
+         updated_at DESC,
+         id DESC
          LIMIT 1
     </select>
 

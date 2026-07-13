@@ -2,6 +2,8 @@ package com.example.hellokitty.xxljob.alert;
 
 import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncFailure;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseResult;
@@ -91,6 +93,16 @@ public final class XxlJobExecutionSummaries {
         return summary;
     }
 
+    public static Map<String, Object> zhiyoubaoStatusSync(ZhiyoubaoStatusSyncResult result) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("candidateCount", result.candidateCount());
+        summary.put("successCount", result.successCount());
+        summary.put("failedCount", result.failedCount());
+        summary.put("syncedOrderNos", limit(result.syncedOrderNos(), 10));
+        summary.put("failures", limitZhiyoubaoFailures(result.failures(), 5));
+        return summary;
+    }
+
     private static List<String> limit(List<String> values, int limit) {
         if (values == null || values.isEmpty()) {
             return List.of();
@@ -119,6 +131,25 @@ public final class XxlJobExecutionSummaries {
     }
 
     private static List<Map<String, Object>> limitFailures(List<OrderAutoRefundFailure> failures, int limit) {
+        if (failures == null || failures.isEmpty()) {
+            return List.of();
+        }
+        return failures.stream()
+                .limit(limit)
+                .map(failure -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("orderNo", failure.orderNo());
+                    item.put("code", failure.code());
+                    item.put("message", failure.message());
+                    return item;
+                })
+                .toList();
+    }
+
+    private static List<Map<String, Object>> limitZhiyoubaoFailures(
+            List<ZhiyoubaoStatusSyncFailure> failures,
+            int limit
+    ) {
         if (failures == null || failures.isEmpty()) {
             return List.of();
         }

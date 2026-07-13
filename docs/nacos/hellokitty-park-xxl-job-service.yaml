@@ -59,8 +59,8 @@ order:
     # XXL-JOB Admin:
     # JobHandler = ticketNoShowAutoRefundJobHandler
     # Cron = 0 0 2 * * ?
-    # 默认退款上一自然日未核销门票/快速通；补跑参数支持 targetDate=yyyy-MM-dd,limit=200。
+    # 默认退款上一自然日未核销门票/快速通；智游宝票退款前会先查询核销状态，已核销不退款；补跑参数支持 targetDate=yyyy-MM-dd,limit=200。
     order-service-base-url: ${ORDER_SERVICE_BASE_URL:http://127.0.0.1:8081}
     default-limit: ${ORDER_AUTO_TICKET_REFUND_LIMIT:200}
     connect-timeout: ${ORDER_AUTO_TICKET_REFUND_CONNECT_TIMEOUT:3s}
-    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:60s}
+    read-timeout: ${ORDER_AUTO_TICKET_REFUND_READ_TIMEOUT:10m}
