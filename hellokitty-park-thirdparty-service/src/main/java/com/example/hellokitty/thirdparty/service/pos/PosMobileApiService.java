@@ -342,6 +342,7 @@ public class PosMobileApiService {
 
     private Map<String, Object> legacyReturnQuoteResponse(PosMobileOrderRecord order) {
         Map<String, Object> response = new LinkedHashMap<>(order.quoteResponse());
+        long legacyActualPaidCent = legacyDuplicateCouponActualPaidCent(order);
         for (String field : List.of(
                 "productAmount",
                 "favorable",
@@ -355,6 +356,11 @@ public class PosMobileApiService {
             if (response.containsKey(field)) {
                 response.put(field, yuan(-Math.abs(amountCentOrZero(response.get(field)))));
             }
+        }
+        if (legacyActualPaidCent >= 0L) {
+            long productAmountCent = Math.abs(amountCentOrZero(order.quoteResponse().get("productAmount")));
+            response.put("favorable", yuan(-Math.max(0L, productAmountCent - legacyActualPaidCent)));
+            response.put("amount", yuan(-legacyActualPaidCent));
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
         response.put("productPromoCodeList", normalizeCouponCodeProtocol(
@@ -373,6 +379,11 @@ public class PosMobileApiService {
                 item.put("price", yuan(Math.abs(originalUnitPriceCent)));
             }
             productList.add(item);
+        }
+        if (legacyActualPaidCent >= 0L) {
+            redistributeAmounts(productList, "itemAmount", legacyActualPaidCent, true);
+            log.info("thirdparty.pos.mobileapi.return.legacy-duplicate-coupon orderId={} actualPaidCent={}",
+                    order.orderId(), legacyActualPaidCent);
         }
         response.put("productList", productList);
         return response;
@@ -669,6 +680,13 @@ public class PosMobileApiService {
                         .setScale(0, RoundingMode.DOWN)
                         .movePointRight(2)
                         .longValue();
+        long legacyActualPaidCent = legacyDuplicateCouponActualPaidCent(order);
+        if (full && legacyActualPaidCent >= 0L) {
+            roundedCent = legacyActualPaidCent;
+            redistributeAmounts(refundList, "amount", roundedCent, false);
+            log.info("thirdparty.pos.mobileapi.return.legacy-duplicate-coupon orderId={} actualPaidCent={}",
+                    order.orderId(), roundedCent);
+        }
         long returnedActCoinCent = proportionalAmountCent(
                 roundedCent,
                 amountCentOrZero(order.quoteResponse().get("yetActCoin")),
@@ -691,6 +709,58 @@ public class PosMobileApiService {
         response.put("cardCoin", yuan(returnedCardCoinCent));
         response.put("isFull", full ? "Y" : "N");
         return response;
+    }
+
+    /**
+     * 2026-07-13 之前的 POS 返回同时在 amount 中计入券优惠、又在 productPromoCode.price 中返回券金额，
+     * 旧 POS 会再次扣减并向下抹到整元。仅识别带该旧快照痕迹且未使用卡币/活动币的订单。
+     */
+    private long legacyDuplicateCouponActualPaidCent(PosMobileOrderRecord order) {
+        Map<String, Object> quoteResponse = order.quoteResponse();
+        if (amountCentOrZero(quoteResponse.get("yetActCoin")) != 0L
+                || amountCentOrZero(quoteResponse.get("yetCardCoin")) != 0L) {
+            return -1L;
+        }
+        long duplicateCouponCent = listValue(quoteResponse.get("productPromoCode")).stream()
+                .mapToLong(coupon -> Math.max(0L, amountCentOrZero(coupon.get("price"))))
+                .sum();
+        if (duplicateCouponCent <= 0L) {
+            return -1L;
+        }
+        if (!quoteResponse.containsKey("amount")) {
+            return -1L;
+        }
+        long quotedPayableCent = Math.abs(amountCentOrZero(quoteResponse.get("amount")));
+        return Math.max(0L, quotedPayableCent - duplicateCouponCent) / 100L * 100L;
+    }
+
+    private void redistributeAmounts(
+            List<Map<String, Object>> items,
+            String amountField,
+            long totalCent,
+            boolean negative
+    ) {
+        if (items.isEmpty()) {
+            return;
+        }
+        long totalWeight = items.stream()
+                .mapToLong(item -> Math.abs(amountCentOrZero(item.get(amountField))))
+                .sum();
+        long allocatedCent = 0L;
+        for (int index = 0; index < items.size(); index++) {
+            Map<String, Object> item = items.get(index);
+            long amountCent;
+            if (index == items.size() - 1) {
+                amountCent = totalCent - allocatedCent;
+            } else if (totalWeight > 0L) {
+                long weight = Math.abs(amountCentOrZero(item.get(amountField)));
+                amountCent = totalCent * weight / totalWeight;
+            } else {
+                amountCent = 0L;
+            }
+            allocatedCent += amountCent;
+            item.put(amountField, yuan(negative ? -amountCent : amountCent));
+        }
     }
 
     private void authenticate(MultiValueMap<String, String> form) {
