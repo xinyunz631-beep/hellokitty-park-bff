@@ -40,6 +40,36 @@ public class PosMobileApiProperties {
      */
     private String shendaStorageCode = "";
 
+    /**
+     * 是否定时续跑 POS 深大礼品券退单任务。
+     */
+    private boolean shendaRefundRetryEnabled = true;
+
+    /**
+     * 单次扫描任务数。
+     */
+    private int shendaRefundRetryBatchSize = 20;
+
+    /**
+     * 双实例任务执行租约。
+     */
+    private Duration shendaRefundRetryLeaseDuration = Duration.ofMinutes(2);
+
+    /**
+     * 自动重试上限。
+     */
+    private int shendaRefundRetryMaxAttempts = 8;
+
+    /**
+     * 首次失败后的重试间隔。
+     */
+    private Duration shendaRefundRetryInitialBackoff = Duration.ofMinutes(1);
+
+    /**
+     * 指数退避最大间隔。
+     */
+    private Duration shendaRefundRetryMaxBackoff = Duration.ofHours(1);
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -86,5 +116,53 @@ public class PosMobileApiProperties {
 
     public void setShendaStorageCode(String shendaStorageCode) {
         this.shendaStorageCode = shendaStorageCode;
+    }
+
+    public boolean isShendaRefundRetryEnabled() {
+        return shendaRefundRetryEnabled;
+    }
+
+    public void setShendaRefundRetryEnabled(boolean shendaRefundRetryEnabled) {
+        this.shendaRefundRetryEnabled = shendaRefundRetryEnabled;
+    }
+
+    public int getShendaRefundRetryBatchSize() {
+        return shendaRefundRetryBatchSize;
+    }
+
+    public void setShendaRefundRetryBatchSize(int shendaRefundRetryBatchSize) {
+        this.shendaRefundRetryBatchSize = shendaRefundRetryBatchSize;
+    }
+
+    public Duration getShendaRefundRetryLeaseDuration() {
+        return shendaRefundRetryLeaseDuration;
+    }
+
+    public void setShendaRefundRetryLeaseDuration(Duration shendaRefundRetryLeaseDuration) {
+        this.shendaRefundRetryLeaseDuration = shendaRefundRetryLeaseDuration;
+    }
+
+    public int getShendaRefundRetryMaxAttempts() {
+        return shendaRefundRetryMaxAttempts;
+    }
+
+    public void setShendaRefundRetryMaxAttempts(int shendaRefundRetryMaxAttempts) {
+        this.shendaRefundRetryMaxAttempts = shendaRefundRetryMaxAttempts;
+    }
+
+    public Duration getShendaRefundRetryInitialBackoff() {
+        return shendaRefundRetryInitialBackoff;
+    }
+
+    public void setShendaRefundRetryInitialBackoff(Duration shendaRefundRetryInitialBackoff) {
+        this.shendaRefundRetryInitialBackoff = shendaRefundRetryInitialBackoff;
+    }
+
+    public Duration getShendaRefundRetryMaxBackoff() {
+        return shendaRefundRetryMaxBackoff;
+    }
+
+    public void setShendaRefundRetryMaxBackoff(Duration shendaRefundRetryMaxBackoff) {
+        this.shendaRefundRetryMaxBackoff = shendaRefundRetryMaxBackoff;
     }
 }
