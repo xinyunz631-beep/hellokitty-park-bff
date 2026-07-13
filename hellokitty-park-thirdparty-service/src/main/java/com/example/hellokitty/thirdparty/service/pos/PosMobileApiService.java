@@ -672,7 +672,7 @@ public class PosMobileApiService {
         return List.of(
                 Map.of("description", "活动币支付", "paymentMethodTypeId", "ACTCOIN_PAY"),
                 Map.of("description", "卡币支付", "paymentMethodTypeId", "CARDCOIN_PAY"),
-                Map.of("description", "线下支付", "paymentMethodTypeId", "EXT_OFFLINE")
+                Map.of("description", "现金", "paymentMethodTypeId", "CASH")
         );
     }
 
@@ -684,7 +684,7 @@ public class PosMobileApiService {
         if ("CARDCOIN_PAY".equals(paymentMethodId)) {
             return Map.of("paymentMethodId", paymentMethodId, "description", "卡币支付");
         }
-        return Map.of("paymentMethodId", paymentMethodId, "description", "线下支付");
+        return Map.of("paymentMethodId", paymentMethodId, "description", "现金");
     }
 
     private String paymentMethodId(long usedActCoinCent, long usedCardCoinCent) {
@@ -694,7 +694,7 @@ public class PosMobileApiService {
         if (usedCardCoinCent > 0L) {
             return "CARDCOIN_PAY";
         }
-        return "EXT_OFFLINE";
+        return "CASH";
     }
 
     private long availableCardCoinCent(Map<String, Object> balance) {
