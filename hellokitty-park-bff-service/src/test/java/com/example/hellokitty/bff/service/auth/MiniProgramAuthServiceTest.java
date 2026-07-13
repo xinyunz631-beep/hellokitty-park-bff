@@ -181,7 +181,7 @@ class MiniProgramAuthServiceTest {
     }
 
     @Test
-    void authorizePhoneShouldTriggerNewUserGiftWhenLegacyProfileIsAutoBound() {
+    void authorizePhoneShouldNotTriggerNewUserGiftWhenLegacyProfileIsAutoBound() {
         MiniProgramIdentityClient identityClient = mock(MiniProgramIdentityClient.class);
         MemberClient memberClient = mock(MemberClient.class);
         PromotionClient promotionClient = mock(PromotionClient.class);
@@ -203,7 +203,6 @@ class MiniProgramAuthServiceTest {
         );
         CrmMemberProfileView emptyProfile = profile("MBR_HKP_TEMP_001", null);
         CrmMemberProfileView legacyProfile = profile("LEGACY_HKP_MEMBER_001", "15618789180");
-        Map<String, Object> newUserGift = Map.of("couponCount", 5);
         when(memberClient.findProfile(any(CrmMemberIdentity.class))).thenReturn(ApiResponse.ok(null));
         when(memberClient.profile(any(CrmMemberIdentity.class))).thenReturn(ApiResponse.ok(emptyProfile));
         when(identityClient.getPhoneNumber(
@@ -218,20 +217,45 @@ class MiniProgramAuthServiceTest {
                 "86"
         ));
         when(memberClient.updateProfile(any(CrmMemberProfileSaveRequest.class))).thenReturn(ApiResponse.ok(legacyProfile));
-        when(promotionClient.triggerNewUserGift(anyMap())).thenReturn(ApiResponse.ok(newUserGift));
 
         MiniProgramPhoneAuthorizeResponse response = service.authorizePhone(
                 user,
                 new MiniProgramPhoneAuthorizeRequest("hkp-phone-code", null, null, null, null)
         );
 
-        assertThat(response.registeredNow()).isTrue();
-        assertThat(response.newUserGift()).containsEntry("couponCount", 5);
+        assertThat(response.registeredNow()).isFalse();
+        assertThat(response.newUserGift()).isNull();
         verify(memberClient).profile(any(CrmMemberIdentity.class));
-        verify(promotionClient).triggerNewUserGift(argThat(payload ->
-                "LEGACY_HKP_MEMBER_001".equals(payload.get("memberNo"))
-                        && "register".equals(payload.get("triggerScene"))
-        ));
+        verify(promotionClient, never()).triggerNewUserGift(anyMap());
+        verify(promotionClient, never()).currentNewUserGift(any(String.class));
+    }
+
+    @Test
+    void currentNewUserGiftShouldSkipLegacyMember() {
+        MemberClient memberClient = mock(MemberClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        MiniProgramAuthService service = new MiniProgramAuthService(
+                mock(MiniProgramIdentityClient.class),
+                mock(JwtTokenService.class),
+                mock(AuthTokenStore.class),
+                memberClient,
+                promotionClient,
+                new MiniProgramSecurityProperties()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "hkp-session-legacy-gift",
+                MiniProgramPlatform.WECHAT,
+                "hkp-openid-legacy-gift",
+                "wx-hkp-app",
+                "hkp-token-legacy-gift",
+                Instant.now().plusSeconds(1800)
+        );
+        when(memberClient.findProfile(any(CrmMemberIdentity.class)))
+                .thenReturn(ApiResponse.ok(profile("LEGACY_HKP_MEMBER_001", "15618789180")));
+
+        Map<String, Object> gift = service.currentNewUserGift(user);
+
+        assertThat(gift).isNull();
         verify(promotionClient, never()).currentNewUserGift(any(String.class));
     }
 

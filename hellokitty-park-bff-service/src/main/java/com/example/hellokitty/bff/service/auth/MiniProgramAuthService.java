@@ -47,6 +47,8 @@ public class MiniProgramAuthService {
 
     private static final String TOKEN_TYPE = "Bearer";
 
+    private static final String LEGACY_MEMBER_PREFIX = "LEGACY_";
+
     private final MiniProgramIdentityClient identityClient;
 
     private final JwtTokenService jwtTokenService;
@@ -201,8 +203,8 @@ public class MiniProgramAuthService {
         tokenStore.clearMemberLoggedOut(user.platform().name(), user.appId(), user.externalUserId());
         boolean phoneWasUnbound = beforeProfile == null || !StringUtils.hasText(beforeProfile.phone());
         boolean memberSwitched = isMemberProfileSwitched(beforeProfile, profile);
-        boolean registeredNow = phoneWasUnbound || memberSwitched;
-        boolean legacyProfileAutoBound = phoneWasUnbound && memberSwitched;
+        boolean legacyProfileAutoBound = phoneWasUnbound && memberSwitched && isLegacyMemberProfile(profile);
+        boolean registeredNow = (phoneWasUnbound || memberSwitched) && !legacyProfileAutoBound;
         Map<String, Object> newUserGift = phoneAuthorizeNewUserGift(profile, registeredNow, legacyProfileAutoBound);
         return new MiniProgramPhoneAuthorizeResponse(
                 phoneNumber.platform(),
@@ -221,6 +223,9 @@ public class MiniProgramAuthService {
             boolean registeredNow,
             boolean legacyProfileAutoBound
     ) {
+        if (legacyProfileAutoBound) {
+            return null;
+        }
         try {
             return registeredNow
                     ? triggerNewUserGift(profile)
@@ -257,6 +262,12 @@ public class MiniProgramAuthService {
                 && StringUtils.hasText(beforeProfile.memberNo())
                 && StringUtils.hasText(profile.memberNo())
                 && !beforeProfile.memberNo().equals(profile.memberNo());
+    }
+
+    private boolean isLegacyMemberProfile(CrmMemberProfileView profile) {
+        return profile != null
+                && StringUtils.hasText(profile.memberNo())
+                && profile.memberNo().startsWith(LEGACY_MEMBER_PREFIX);
     }
 
     public Map<String, Object> currentNewUserGift(AuthenticatedUser user) {
@@ -380,7 +391,7 @@ public class MiniProgramAuthService {
     }
 
     private Map<String, Object> currentNewUserGift(CrmMemberProfileView profile) {
-        if (profile == null || !StringUtils.hasText(profile.memberNo())) {
+        if (profile == null || !StringUtils.hasText(profile.memberNo()) || isLegacyMemberProfile(profile)) {
             return null;
         }
         ApiResponse<Map<String, Object>> response = promotionClient.currentNewUserGift(profile.memberNo());
