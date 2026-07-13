@@ -355,6 +355,52 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void confirmOrderShouldUploadZeroValueGiftCouponWithProductOriginalPriceToShenda() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("WXS_DN0001_20260713102823_1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(zeroValueGiftCouponQuote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-GIFT-ZERO-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient);
+        MultiValueMap<String, String> form = orderForm("6260704000001973");
+        form.set("productInfo", "10701049157,1,79.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+        form.add("billNum", "WXS_DN0001_20260713102823_1");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
+        ShendaBillUploadRequest request = requestCaptor.getValue();
+        assertThat(request.billNo()).isEqualTo("WXS_DN0001_20260713102823_1");
+        assertThat(request.locationCode()).isEqualTo("001007");
+        assertThat(request.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("10701049157");
+            assertThat(goods.get("GoodsCount")).isEqualTo(1);
+            assertThat(goods.get("sellprice")).isEqualTo("79.00");
+            assertThat(goods.get("PaySum")).isEqualTo("79.00");
+        });
+        assertThat(request.payInfo()).singleElement().satisfies(pay ->
+                assertThat(pay.get("PaySum")).isEqualTo("79.00"));
+    }
+
+    @Test
     void confirmOrderShouldDebitSelectedKcoinAmountInCent() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -534,6 +580,48 @@ class PosMobileApiServiceTest {
                         "discountAmountCent", 5000L,
                         "couponNo", "675M9FKD"
                 ))
+        );
+    }
+
+    private Map<String, Object> zeroValueGiftCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-GIFT-ZERO-1",
+                "originalAmountCent", 7900L,
+                "discountAmountCent", 158L,
+                "payableAmountCent", 7742L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemId", "10701049157",
+                        "itemName", "零售兑换商品",
+                        "originalAmountCent", 7900L,
+                        "discountAmountCent", 158L,
+                        "payableAmountCent", 7742L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "6260704000001973",
+                        "templateNo", "5260701050000394",
+                        "couponName", "新人礼-小礼物",
+                        "sceneType", "ALL",
+                        "couponType", "GIFT",
+                        "targetScope", "ORDER",
+                        "targetIds", List.of(),
+                        "discountAmountCent", 0L,
+                        "available", true,
+                        "selected", true
+                )),
+                "appliedDiscounts", List.of(
+                        Map.of(
+                                "discountCode", "ACT_MALL_MEMBER_L1_98",
+                                "discountName", "初级会员购物9.8折",
+                                "discountAmountCent", 158L
+                        ),
+                        Map.of(
+                                "discountCode", "6260704000001973",
+                                "discountName", "新人礼-小礼物",
+                                "discountAmountCent", 0L,
+                                "couponNo", "6260704000001973"
+                        )
+                )
         );
     }
 

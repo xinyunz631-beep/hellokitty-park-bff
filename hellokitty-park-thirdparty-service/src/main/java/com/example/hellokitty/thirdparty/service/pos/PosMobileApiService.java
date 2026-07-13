@@ -181,9 +181,9 @@ public class PosMobileApiService {
                     "orderNo", orderId,
                     "payNo", orderId
             )), "POS_PROMOTION_CONFIRM_FAILED");
-            uploadDiningCouponBillIfNecessary(form, member, quote, orderId);
+            uploadPosRedemptionCouponBillIfNecessary(form, member, quote, orderId);
         } catch (RuntimeException exception) {
-            compensateDiningCouponAfterShendaFailure(member, quote, orderId, exception);
+            compensatePosRedemptionCouponAfterShendaFailure(member, quote, orderId, exception);
             if (kcoinDebit != null) {
                 compensateKcoinAfterConfirmFailure(member, orderId, quoteSnapshotNo, usedCardCoinCent, exception);
             }
@@ -291,21 +291,19 @@ public class PosMobileApiService {
         );
     }
 
-    private void uploadDiningCouponBillIfNecessary(MultiValueMap<String, String> form,
-                                                    CrmMemberCodeResolveView member,
-                                                    Map<String, Object> quote,
-                                                    String orderId) {
-        if (!isDiningStore(first(form, "storeType"))) {
-            return;
-        }
-        Map<String, Object> coupon = selectedDiningCoupon(quote);
+    private void uploadPosRedemptionCouponBillIfNecessary(MultiValueMap<String, String> form,
+                                                           CrmMemberCodeResolveView member,
+                                                           Map<String, Object> quote,
+                                                           String orderId) {
+        Map<String, Object> coupon = selectedPosRedemptionCoupon(quote);
         if (coupon == null) {
             return;
         }
-        String goodsCode = normalizeShendaGoodsCode(firstTargetId(coupon));
-        long amountCent = couponAmountCent(coupon);
+        PosMobileProductLine productLine = redemptionProductLine(form, coupon);
+        String goodsCode = productLine == null ? "" : normalizeShendaGoodsCode(productLine.productId());
+        long amountCent = productLine == null ? 0L : productLine.unitPriceCent();
         if (!StringUtils.hasText(goodsCode) || amountCent <= 0L) {
-            log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-goods-or-amount",
+            log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-product-or-original-price",
                     orderId, member.memberNo(), text(coupon.get("couponNo")));
             return;
         }
@@ -359,38 +357,39 @@ public class PosMobileApiService {
         );
     }
 
-    private Map<String, Object> selectedDiningCoupon(Map<String, Object> quote) {
+    private Map<String, Object> selectedPosRedemptionCoupon(Map<String, Object> quote) {
         for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
-            if (!Boolean.TRUE.equals(coupon.get("selected"))) {
-                continue;
-            }
-            if ("DINING".equalsIgnoreCase(text(coupon.get("sceneType"))) || StringUtils.hasText(firstTargetId(coupon))) {
+            if (Boolean.TRUE.equals(coupon.get("selected"))
+                    && "GIFT".equalsIgnoreCase(text(coupon.get("couponType")))) {
                 return coupon;
             }
         }
         return null;
     }
 
-    private String firstTargetId(Map<String, Object> coupon) {
-        return stringListValue(firstNonNull(
+    private PosMobileProductLine redemptionProductLine(MultiValueMap<String, String> form,
+                                                        Map<String, Object> coupon) {
+        List<PosMobileProductLine> lines = requestMapper.parseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        List<String> targetIds = stringListValue(firstNonNull(
                 coupon.get("targetIds"),
                 coupon.get("applicableObjectIds"),
                 coupon.get("applicableProductIds"),
                 coupon.get("productIds")
-        )).stream().findFirst().orElse("");
+        ));
+        return lines.stream()
+                .filter(line -> targetIds.stream().map(this::normalizeShendaGoodsCode)
+                        .anyMatch(targetId -> targetId.equals(normalizeShendaGoodsCode(line.productId()))))
+                .findFirst()
+                .orElseGet(() -> lines.stream().findFirst().orElse(null));
     }
 
-    private long couponAmountCent(Map<String, Object> coupon) {
-        return longValue(
-                firstNonNull(coupon.get("discountAmountCent"), coupon.get("couponAmountCent")),
-                longValue(coupon.get("discountAmount"), 0L)
-        );
-    }
-
-    private void compensateDiningCouponAfterShendaFailure(CrmMemberCodeResolveView member,
-                                                          Map<String, Object> quote,
-                                                          String orderId,
-                                                          RuntimeException cause) {
+    private void compensatePosRedemptionCouponAfterShendaFailure(CrmMemberCodeResolveView member,
+                                                                 Map<String, Object> quote,
+                                                                 String orderId,
+                                                                 RuntimeException cause) {
         List<String> couponNos = selectedCouponNos(quote);
         if (couponNos.isEmpty()) {
             return;
@@ -403,7 +402,7 @@ public class PosMobileApiService {
         refundRequest.put("refundAmountCent", quote == null ? 0L : longValue(quote.get("discountAmountCent"), 0L));
         refundRequest.put("refundType", "FULL");
         refundRequest.put("idempotencyKey", orderId + "-shenda-failed");
-        refundRequest.put("reason", "POS 餐饮券深大上报失败自动退券");
+        refundRequest.put("reason", "POS 兑换券深大上报失败自动退券");
         try {
             ApiResponse<Map<String, Object>> response = promotionClient.refundReturnCoupons(refundRequest);
             if (response == null || !response.success()) {
@@ -1038,10 +1037,6 @@ public class PosMobileApiService {
             }
         }
         return new ArrayList<>(values);
-    }
-
-    private boolean isDiningStore(String storeType) {
-        return "dinRoom".equalsIgnoreCase(defaultText(storeType));
     }
 
     private String firstNonBlank(String... values) {
