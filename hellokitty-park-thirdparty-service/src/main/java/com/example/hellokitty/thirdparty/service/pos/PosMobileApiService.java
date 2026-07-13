@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -115,6 +116,16 @@ public class PosMobileApiService {
     public Map<String, Object> tryCalcOrder(MultiValueMap<String, String> form) {
         authenticate(form);
         CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        if (lines.stream().allMatch(line -> line.quantity() < 0)) {
+            Optional<PosMobileOrderRecord> originalOrder = findLegacyReturnOrder(form, member, lines);
+            if (originalOrder.isPresent()) {
+                return legacyReturnQuoteResponse(originalOrder.get());
+            }
+        }
         Map<String, Object> quote = quote(form, member, true);
         return quoteResponse(form, member, quote, true);
     }
@@ -253,7 +264,12 @@ public class PosMobileApiService {
      */
     private Map<String, Object> confirmLegacyReturn(MultiValueMap<String, String> form, String returnBillNo) {
         String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
-        String originalOrderId = legacyOriginalOrderId(form, returnBillNo);
+        CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                productInfo,
+                first(form, "storeType")
+        );
+        String originalOrderId = legacyOriginalOrderId(form, returnBillNo, member, lines);
         String requestHash = PosMobileHash.sha256(
                 "legacy-confirm-order|" + returnBillNo + "|" + originalOrderId + "|" + productInfo
         );
@@ -261,7 +277,10 @@ public class PosMobileApiService {
                 .orElseGet(() -> confirmNewReturn(originalOrderId, productInfo, requestHash));
     }
 
-    private String legacyOriginalOrderId(MultiValueMap<String, String> form, String returnBillNo) {
+    private String legacyOriginalOrderId(MultiValueMap<String, String> form,
+                                         String returnBillNo,
+                                         CrmMemberCodeResolveView member,
+                                         List<PosMobileProductLine> lines) {
         String explicitOrderId = firstNonBlank(
                 first(form, "orderId"),
                 first(form, "originalOrderId"),
@@ -270,11 +289,82 @@ public class PosMobileApiService {
         if (StringUtils.hasText(explicitOrderId)) {
             return explicitOrderId;
         }
+        Optional<PosMobileOrderRecord> originalOrder = findLegacyReturnOrder(form, member, lines);
+        if (originalOrder.isPresent()) {
+            return originalOrder.get().orderId();
+        }
         Matcher matcher = LEGACY_RETURN_BILL_PATTERN.matcher(returnBillNo);
         if (matcher.matches()) {
             return matcher.group(1) + "_1";
         }
         throw new BizException("POS_ORIGINAL_ORDER_ID_REQUIRED", "旧 POS 退单无法识别原订单号");
+    }
+
+    private Optional<PosMobileOrderRecord> findLegacyReturnOrder(MultiValueMap<String, String> form,
+                                                                  CrmMemberCodeResolveView member,
+                                                                  List<PosMobileProductLine> returnLines) {
+        return orderRepository.findRecentUnreturnedOrders(
+                        member.externalUserId(),
+                        defaultText(first(form, "productStoreId")),
+                        defaultText(first(form, "storeType"))
+                ).stream()
+                .filter(order -> matchesLegacyReturnProducts(order, returnLines))
+                .findFirst();
+    }
+
+    private boolean matchesLegacyReturnProducts(PosMobileOrderRecord order,
+                                                List<PosMobileProductLine> returnLines) {
+        List<PosMobileProductLine> originalLines;
+        try {
+            originalLines = requestMapper.parseProductInfo(order.productInfo(), order.storeType());
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.match.skip orderId={} reason=invalid-original-product-info",
+                    order.orderId());
+            return false;
+        }
+        Map<String, Integer> originalQuantities = productQuantities(originalLines, false);
+        Map<String, Integer> returnQuantities = productQuantities(returnLines, true);
+        return returnQuantities.entrySet().stream()
+                .allMatch(entry -> originalQuantities.getOrDefault(entry.getKey(), 0) >= entry.getValue());
+    }
+
+    private Map<String, Integer> productQuantities(List<PosMobileProductLine> lines, boolean absoluteQuantity) {
+        Map<String, Integer> quantities = new LinkedHashMap<>();
+        for (PosMobileProductLine line : lines) {
+            int quantity = absoluteQuantity && line.quantity() < 0
+                    ? Math.negateExact(line.quantity())
+                    : line.quantity();
+            String key = normalizeShendaGoodsCode(line.productId()) + "|" + line.unitPriceCent();
+            quantities.merge(key, quantity, Math::addExact);
+        }
+        return quantities;
+    }
+
+    private Map<String, Object> legacyReturnQuoteResponse(PosMobileOrderRecord order) {
+        Map<String, Object> response = new LinkedHashMap<>(order.quoteResponse());
+        for (String field : List.of(
+                "productAmount",
+                "favorable",
+                "amount",
+                "yetActCoin",
+                "yetCardCoin",
+                "KCoinOffsetAmount",
+                "actCoin",
+                "cardCoin"
+        )) {
+            if (response.containsKey(field)) {
+                response.put(field, yuan(-Math.abs(amountCentOrZero(response.get(field)))));
+            }
+        }
+        List<Map<String, Object>> productList = new ArrayList<>();
+        for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
+            Map<String, Object> item = new LinkedHashMap<>(original);
+            item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
+            item.put("itemAmount", yuan(-Math.abs(amountCentOrZero(original.get("itemAmount")))));
+            productList.add(item);
+        }
+        response.put("productList", productList);
+        return response;
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
