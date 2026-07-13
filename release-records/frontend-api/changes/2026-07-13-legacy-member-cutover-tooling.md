@@ -13,6 +13,7 @@
    - 一次生成会员画像、K币余额、历史订单导入产物。
    - 校验会员引用、消费金额、错误级问题和全部产物 SHA-256。
 3. `run_legacy_member_cutover.py`
+   - `freeze/unfreeze`：通过数据库角色只读默认值和连接重建冻结/恢复生产写入，并保留维护状态文件。
    - `inventory`：盘点订单、券、快速通和会员业务表。
    - `backup`：生成生产全库 custom dump，并校验写入冻结和 dump TOC。
    - `cleanup`：校验备份及确认口令后，在单事务内清理业务数据。
@@ -25,3 +26,4 @@
 - 保留：券模板、三方券模板、券包、促销活动和规则、会员等级/权益/成长方案、后台账号与权限。
 - 清理必须先执行 `backup`；数据库在备份前后或备份后发生写入时，工具会阻止后续清理。
 - `backup` 会校验 PostgreSQL 服务端和 `pg_dump/pg_restore` 主版本；支持通过 `HKP_PG_DUMP/HKP_PG_RESTORE` 指定客户端，并自动发现 Homebrew `libpq`。
+- `backup` 仅允许在 `freeze` 已生效时执行；`cleanup/import` 只在自己的维护会话中显式开启写入。

@@ -18,6 +18,8 @@ import sys
 
 CLEANUP_CONFIRMATION = "HKP_DELETE_ALL_ORDERS_COUPONS_MEMBERS"
 IMPORT_CONFIRMATION = "HKP_IMPORT_VALIDATED_LEGACY_DATA"
+FREEZE_CONFIRMATION = "HKP_FREEZE_PRODUCTION_WRITES"
+UNFREEZE_CONFIRMATION = "HKP_RESTORE_PRODUCTION_WRITES"
 PG_VERSION_RE = re.compile(r"(\d+)(?:\.\d+)?")
 
 TABLE_GROUPS = {
@@ -91,12 +93,15 @@ def all_tables() -> list[str]:
     return list(dict.fromkeys(table for tables in TABLE_GROUPS.values() for table in tables))
 
 
-def db_env() -> dict[str, str]:
+def db_env(*, write: bool = False) -> dict[str, str]:
     env = os.environ.copy()
     env.setdefault("PGHOST", "127.0.0.1")
     env.setdefault("PGPORT", "15432")
     env.setdefault("PGUSER", "hellokitty")
     env.setdefault("PGDATABASE", "hellokitty_park")
+    if write:
+        options = env.get("PGOPTIONS", "").strip()
+        env["PGOPTIONS"] = (options + " -c default_transaction_read_only=off").strip()
     return env
 
 
@@ -110,27 +115,138 @@ def connection_args() -> list[str]:
     ]
 
 
-def run(command: list[str], *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
+def run(
+        command: list[str],
+        *,
+        cwd: Path | None = None,
+        capture: bool = False,
+        write: bool = False,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=cwd,
-        env=db_env(),
+        env=db_env(write=write),
         check=True,
         text=True,
         stdout=subprocess.PIPE if capture else None,
     )
 
 
-def psql(sql: str, *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
+def psql(
+        sql: str,
+        *,
+        cwd: Path | None = None,
+        capture: bool = False,
+        write: bool = False,
+) -> subprocess.CompletedProcess[str]:
     return run([
         "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off", "-c", sql,
-    ], cwd=cwd, capture=capture)
+    ], cwd=cwd, capture=capture, write=write)
 
 
 def psql_file(path: Path) -> None:
     run([
-        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off", "-f", path.name,
-    ], cwd=path.parent)
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off",
+        "-f", path.name,
+    ], cwd=path.parent, write=True)
+
+
+def psql_scalar(sql: str, *, write: bool = False) -> str:
+    result = run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-At", "-c", sql,
+    ], capture=True, write=write)
+    return (result.stdout or "").strip()
+
+
+def role_default_read_only() -> str:
+    return psql_scalar(
+        "SELECT COALESCE((SELECT split_part(setting, '=', 2) "
+        "FROM unnest(rolconfig) AS setting "
+        "WHERE setting LIKE 'default_transaction_read_only=%'), 'off') "
+        "FROM pg_roles WHERE rolname = current_user"
+    )
+
+
+def terminate_other_database_sessions() -> int:
+    value = psql_scalar(
+        "SELECT COUNT(*) FROM ("
+        "SELECT pg_terminate_backend(pid) AS terminated "
+        "FROM pg_stat_activity "
+        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        ") t WHERE terminated",
+        write=True,
+    )
+    return int(value)
+
+
+def freeze_writes(state_file: Path, confirmation: str) -> None:
+    if confirmation != FREEZE_CONFIRMATION:
+        raise SystemExit(f"freeze requires --confirm {FREEZE_CONFIRMATION}")
+    if state_file.exists():
+        raise SystemExit(f"freeze state file already exists: {state_file}")
+    other_roles = int(psql_scalar(
+        "SELECT COUNT(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename <> current_user"
+    ))
+    if other_roles:
+        raise SystemExit(f"write freeze blocked: {other_roles} connections use another database role")
+    initial_setting = role_default_read_only()
+    try:
+        psql("ALTER ROLE CURRENT_USER SET default_transaction_read_only = on", write=True)
+        terminated = terminate_other_database_sessions()
+        if psql_scalar("SHOW default_transaction_read_only") != "on":
+            raise SystemExit("write freeze verification failed")
+    except BaseException:
+        restore_sql = (
+            "ALTER ROLE CURRENT_USER SET default_transaction_read_only = on"
+            if initial_setting == "on"
+            else "ALTER ROLE CURRENT_USER RESET default_transaction_read_only"
+        )
+        psql(restore_sql, write=True)
+        terminate_other_database_sessions()
+        raise
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state = {
+        "status": "frozen",
+        "frozen_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+        "database": db_env()["PGDATABASE"],
+        "role": db_env()["PGUSER"],
+        "initial_default_transaction_read_only": initial_setting,
+        "terminated_connections": terminated,
+    }
+    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def unfreeze_writes(state_file: Path, confirmation: str) -> None:
+    if confirmation != UNFREEZE_CONFIRMATION:
+        raise SystemExit(f"unfreeze requires --confirm {UNFREEZE_CONFIRMATION}")
+    if not state_file.is_file():
+        raise SystemExit(f"freeze state file not found: {state_file}")
+    state = load_json(state_file)
+    if state.get("status") != "frozen":
+        raise SystemExit(f"database is not marked frozen in {state_file}")
+    initial_setting = state.get("initial_default_transaction_read_only", "off")
+    if initial_setting == "on":
+        psql("ALTER ROLE CURRENT_USER SET default_transaction_read_only = on", write=True)
+    else:
+        psql("ALTER ROLE CURRENT_USER RESET default_transaction_read_only", write=True)
+    terminated = terminate_other_database_sessions()
+    expected = "on" if initial_setting == "on" else "off"
+    if psql_scalar("SHOW default_transaction_read_only") != expected:
+        raise SystemExit("write unfreeze verification failed")
+    state.update({
+        "status": "restored",
+        "restored_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+        "restore_terminated_connections": terminated,
+    })
+    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def require_write_freeze() -> None:
+    if psql_scalar("SHOW default_transaction_read_only") != "on":
+        raise SystemExit("database writes are not frozen; run freeze before backup")
 
 
 def command_version(command: str) -> tuple[int, str] | None:
@@ -229,6 +345,7 @@ def load_json(path: Path) -> dict:
 
 
 def backup(output_dir: Path) -> None:
+    require_write_freeze()
     pg_dump_bin, pg_restore_bin, pg_dump_version = compatible_pg_tools()
     output_dir.mkdir(parents=True, exist_ok=False)
     before_counts = inventory()
@@ -299,7 +416,7 @@ TRUNCATE TABLE
     {table_sql}
 RESTART IDENTITY;
 COMMIT;"""
-    psql(sql)
+    psql(sql, write=True)
     after_counts = inventory()
     non_zero = {table: count for table, count in after_counts.items() if count != 0}
     write_counts(backup_dir / "inventory_after_cleanup.csv", after_counts)
@@ -429,6 +546,14 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    freeze_parser = subparsers.add_parser("freeze")
+    freeze_parser.add_argument("--state-file", required=True, type=Path)
+    freeze_parser.add_argument("--confirm", required=True)
+
+    unfreeze_parser = subparsers.add_parser("unfreeze")
+    unfreeze_parser.add_argument("--state-file", required=True, type=Path)
+    unfreeze_parser.add_argument("--confirm", required=True)
+
     inventory_parser = subparsers.add_parser("inventory")
     inventory_parser.add_argument("--out", type=Path)
 
@@ -447,7 +572,11 @@ def main(argv: list[str]) -> int:
     verify_parser.add_argument("--artifacts", required=True, type=Path)
 
     args = parser.parse_args(argv)
-    if args.command == "inventory":
+    if args.command == "freeze":
+        freeze_writes(args.state_file, args.confirm)
+    elif args.command == "unfreeze":
+        unfreeze_writes(args.state_file, args.confirm)
+    elif args.command == "inventory":
         counts = inventory()
         if args.out:
             write_counts(args.out, counts)
