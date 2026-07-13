@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Back up, clean, import, and verify HelloKitty legacy-member cutovers."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+CLEANUP_CONFIRMATION = "HKP_DELETE_ALL_ORDERS_COUPONS_MEMBERS"
+IMPORT_CONFIRMATION = "HKP_IMPORT_VALIDATED_LEGACY_DATA"
+
+TABLE_GROUPS = {
+    "orders": [
+        "admin_order_aftersale",
+        "admin_order_export_task",
+        "admin_order_logistics",
+        "admin_order_remark",
+        "admin_order_review",
+        "admin_order_risk",
+        "pay_payment_operation_log",
+        "pay_payment_refund_record",
+        "pay_payment_record",
+        "park_order_fulfillment",
+        "park_order_inventory_lock",
+        "park_order_item",
+        "park_order_refund",
+        "park_order_status_event",
+        "park_order_thirdparty_compensation",
+        "thirdparty_pos_shenda_refund_task",
+        "thirdparty_pos_mobile_return",
+        "thirdparty_pos_mobile_order",
+        "park_order",
+    ],
+    "coupon_operations": [
+        "admin_coupon_verification",
+        "admin_marketing_coupon_export_task",
+        "admin_marketing_coupon_code",
+        "admin_marketing_coupon_batch",
+        "admin_third_party_coupon_export_task",
+        "admin_third_party_coupon_upload_record",
+        "admin_third_party_coupon_code",
+        "admin_third_party_coupon_batch",
+        "crm_coupon_issue_flow_log",
+        "crm_coupon_issue_recipient",
+        "crm_coupon_issue_shard",
+        "crm_coupon_issue_task",
+        "crm_member_coupon_instance",
+        "promotion_budget_log",
+        "promotion_coupon_claim_operation",
+        "promotion_coupon_exchange_code",
+        "promotion_member_coupon",
+        "promotion_refund_return_operation",
+        "promotion_snapshot_detail",
+        "promotion_snapshot",
+    ],
+    "fast_pass": [
+        "admin_ticket_instance_operation_log",
+        "admin_ticket_instance",
+    ],
+    "members": [
+        "admin_marketing_new_user_gift_record",
+        "admin_member_code_writeoff",
+        "admin_member_export_task",
+        "admin_member_growth_record",
+        "admin_member_import_task",
+        "admin_member_profile_operation_log",
+        "crm_legacy_member_bind",
+        "crm_member_address",
+        "crm_member_favorite_product",
+        "crm_member_kcoin_transaction",
+        "crm_member_phone_dedup_audit",
+        "crm_member_stat",
+        "member_annual_card",
+        "crm_member_profile",
+    ],
+}
+
+
+def all_tables() -> list[str]:
+    return list(dict.fromkeys(table for tables in TABLE_GROUPS.values() for table in tables))
+
+
+def db_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env.setdefault("PGHOST", "127.0.0.1")
+    env.setdefault("PGPORT", "15432")
+    env.setdefault("PGUSER", "hellokitty")
+    env.setdefault("PGDATABASE", "hellokitty_park")
+    return env
+
+
+def connection_args() -> list[str]:
+    env = db_env()
+    return [
+        "-h", env["PGHOST"],
+        "-p", env["PGPORT"],
+        "-U", env["PGUSER"],
+        "-d", env["PGDATABASE"],
+    ]
+
+
+def run(command: list[str], *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        cwd=cwd,
+        env=db_env(),
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+    )
+
+
+def psql(sql: str, *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
+    return run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off", "-c", sql,
+    ], cwd=cwd, capture=capture)
+
+
+def psql_file(path: Path) -> None:
+    run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off", "-f", path.name,
+    ], cwd=path.parent)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def inventory() -> dict[str, int]:
+    query = " UNION ALL ".join(
+        f"SELECT '{table}' AS table_name, COUNT(*)::bigint AS row_count FROM public.{table}"
+        for table in all_tables()
+    ) + " ORDER BY table_name"
+    result = run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-c", query,
+    ], capture=True)
+    counts: dict[str, int] = {}
+    for line in (result.stdout or "").splitlines():
+        table_name, row_count = line.split("\t", 1)
+        counts[table_name] = int(row_count)
+    if set(counts) != set(all_tables()):
+        missing = sorted(set(all_tables()) - set(counts))
+        raise SystemExit(f"inventory is incomplete; missing tables: {missing}")
+    return counts
+
+
+def write_counts(path: Path, counts: dict[str, int]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as target:
+        writer = csv.writer(target)
+        writer.writerow(["group", "table_name", "row_count"])
+        table_groups = {table: group for group, tables in TABLE_GROUPS.items() for table in tables}
+        for table_name, row_count in sorted(counts.items()):
+            writer.writerow([table_groups[table_name], table_name, row_count])
+
+
+def load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def backup(output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=False)
+    before_counts = inventory()
+    dump_path = output_dir / "hellokitty_park_before.dump"
+    run([
+        "pg_dump", *connection_args(), "--format=custom", "--no-owner", "--no-privileges", "--file", str(dump_path),
+    ])
+    run(["pg_restore", "--list", str(dump_path)], capture=True)
+    after_counts = inventory()
+    if before_counts != after_counts:
+        write_counts(output_dir / "inventory_before_dump.csv", before_counts)
+        write_counts(output_dir / "inventory_after_dump.csv", after_counts)
+        raise SystemExit("database changed during backup; freeze writes and create a new backup")
+    write_counts(output_dir / "inventory_before.csv", after_counts)
+    manifest = {
+        "created_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+        "database": db_env()["PGDATABASE"],
+        "host": db_env()["PGHOST"],
+        "port": db_env()["PGPORT"],
+        "dump": str(dump_path),
+        "dump_size": dump_path.stat().st_size,
+        "dump_sha256": sha256(dump_path),
+        "table_groups": TABLE_GROUPS,
+        "inventory": after_counts,
+    }
+    (output_dir / "backup_manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps({
+        "backup_dir": str(output_dir),
+        "dump_size": manifest["dump_size"],
+        "dump_sha256": manifest["dump_sha256"],
+        "rows": sum(after_counts.values()),
+    }, ensure_ascii=False, indent=2))
+
+
+def require_valid_backup(backup_dir: Path) -> dict:
+    manifest_path = backup_dir / "backup_manifest.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"backup manifest not found: {manifest_path}")
+    manifest = load_json(manifest_path)
+    dump_path = Path(manifest["dump"])
+    if not dump_path.is_file() or dump_path.stat().st_size == 0:
+        raise SystemExit(f"backup dump is missing or empty: {dump_path}")
+    if sha256(dump_path) != manifest["dump_sha256"]:
+        raise SystemExit("backup dump checksum mismatch")
+    run(["pg_restore", "--list", str(dump_path)], capture=True)
+    return manifest
+
+
+def cleanup(backup_dir: Path, confirmation: str) -> None:
+    if confirmation != CLEANUP_CONFIRMATION:
+        raise SystemExit(f"cleanup requires --confirm {CLEANUP_CONFIRMATION}")
+    manifest = require_valid_backup(backup_dir)
+    current_counts = inventory()
+    if current_counts != manifest["inventory"]:
+        write_counts(backup_dir / "inventory_cleanup_blocked.csv", current_counts)
+        raise SystemExit("database changed after backup; create a fresh backup before cleanup")
+
+    table_sql = ",\n    ".join(f"public.{table}" for table in all_tables())
+    sql = f"""BEGIN;
+SET LOCAL lock_timeout = '10s';
+SET LOCAL statement_timeout = '0';
+TRUNCATE TABLE
+    {table_sql}
+RESTART IDENTITY;
+COMMIT;"""
+    psql(sql)
+    after_counts = inventory()
+    non_zero = {table: count for table, count in after_counts.items() if count != 0}
+    write_counts(backup_dir / "inventory_after_cleanup.csv", after_counts)
+    if non_zero:
+        raise SystemExit(f"cleanup verification failed: {non_zero}")
+    print(json.dumps({"cleanup": "complete", "tables": len(after_counts), "remaining_rows": 0}, ensure_ascii=False))
+
+
+def validate_artifacts(artifact_dir: Path) -> tuple[dict, dict]:
+    manifest_path = artifact_dir / "cutover_manifest.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"cutover manifest not found: {manifest_path}")
+    manifest = load_json(manifest_path)
+    for relative_path, metadata in manifest["outputs"].items():
+        path = artifact_dir / relative_path
+        if not path.is_file() or path.stat().st_size != metadata["size"] or sha256(path) != metadata["sha256"]:
+            raise SystemExit(f"artifact checksum mismatch: {relative_path}")
+    if manifest["member_issue_severities"].get("ERROR", 0):
+        raise SystemExit("member artifacts contain ERROR validation issues")
+    if manifest["order_issue_severities"].get("ERROR", 0):
+        raise SystemExit("order artifacts contain ERROR validation issues")
+    return manifest["member_summary"], manifest["order_summary"]
+
+
+def verification_query() -> str:
+    return " UNION ALL ".join([
+        "SELECT 'crm_member_profile', COUNT(*)::bigint FROM crm_member_profile",
+        "SELECT 'crm_member_stat', COUNT(*)::bigint FROM crm_member_stat",
+        "SELECT 'crm_legacy_member_bind', COUNT(*)::bigint FROM crm_legacy_member_bind",
+        "SELECT 'admin_member_growth_record', COUNT(*)::bigint FROM admin_member_growth_record",
+        "SELECT 'park_order', COUNT(*)::bigint FROM park_order",
+        "SELECT 'park_order_item', COUNT(*)::bigint FROM park_order_item",
+        "SELECT 'park_order_status_event', COUNT(*)::bigint FROM park_order_status_event",
+        "SELECT 'points_balance', COALESCE(SUM(points_balance), 0)::bigint FROM crm_member_profile",
+        "SELECT 'order_count', COALESCE(SUM(order_count), 0)::bigint FROM crm_member_profile",
+        "SELECT 'paid_amount_cent', COALESCE(SUM(paid_amount_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'principal_balance_cent', COALESCE(SUM(principal_balance_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'gift_balance_cent', COALESCE(SUM(gift_balance_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'card_balance_cent', COALESCE(SUM(card_balance_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'frozen_balance_cent', COALESCE(SUM(frozen_balance_cent), 0)::bigint FROM crm_member_profile",
+    ]) + " ORDER BY 1"
+
+
+def read_verification() -> dict[str, int]:
+    result = run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-c", verification_query(),
+    ], capture=True)
+    values: dict[str, int] = {}
+    for line in (result.stdout or "").splitlines():
+        name, value = line.split("\t", 1)
+        values[name] = int(value)
+    return values
+
+
+def expected_verification(member_summary: dict, order_summary: dict) -> dict[str, int]:
+    profile = member_summary["profile_asset_summary"]
+    return {
+        "crm_member_profile": member_summary["counts"]["crm_member_profile"],
+        "crm_member_stat": member_summary["counts"]["crm_member_stat"],
+        "crm_legacy_member_bind": member_summary["counts"]["crm_legacy_member_bind"],
+        "admin_member_growth_record": member_summary["counts"]["admin_member_growth_record"],
+        "park_order": order_summary["counts"]["legacy_consumption_orders"],
+        "park_order_item": order_summary["orders"]["positive_item_rows"],
+        "park_order_status_event": order_summary["counts"]["legacy_consumption_orders"],
+        "points_balance": profile["points_balance"],
+        "order_count": profile["order_count"],
+        "paid_amount_cent": profile["paid_amount_cent"],
+        "principal_balance_cent": profile["principal_balance_cent"],
+        "gift_balance_cent": profile["gift_balance_cent"],
+        "card_balance_cent": profile["card_balance_cent"],
+        "frozen_balance_cent": profile["frozen_balance_cent"],
+    }
+
+
+def verify(artifact_dir: Path) -> None:
+    member_summary, order_summary = validate_artifacts(artifact_dir)
+    actual = read_verification()
+    expected = expected_verification(member_summary, order_summary)
+    mismatches = {
+        key: {"expected": expected[key], "actual": actual.get(key)}
+        for key in expected
+        if actual.get(key) != expected[key]
+    }
+    operational_counts = inventory()
+    allowed_non_zero = {
+        "admin_member_growth_record",
+        "crm_legacy_member_bind",
+        "crm_member_stat",
+        "crm_member_profile",
+        "park_order",
+        "park_order_item",
+        "park_order_status_event",
+    }
+    residuals = {
+        table: count for table, count in operational_counts.items()
+        if table not in allowed_non_zero and count != 0
+    }
+    report = {
+        "verified_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+        "expected": expected,
+        "actual": actual,
+        "mismatches": mismatches,
+        "unexpected_operational_rows": residuals,
+    }
+    (artifact_dir / "database_verification.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    if mismatches or residuals:
+        raise SystemExit(json.dumps({"mismatches": mismatches, "residuals": residuals}, ensure_ascii=False))
+    print(json.dumps({"verification": "passed", "actual": actual}, ensure_ascii=False, indent=2))
+
+
+def import_artifacts(artifact_dir: Path, confirmation: str) -> None:
+    if confirmation != IMPORT_CONFIRMATION:
+        raise SystemExit(f"import requires --confirm {IMPORT_CONFIRMATION}")
+    validate_artifacts(artifact_dir)
+    residuals = {table: count for table, count in inventory().items() if count != 0}
+    if residuals:
+        raise SystemExit(f"database is not clean; import blocked: {residuals}")
+    psql_file(artifact_dir / "load_import.sql")
+    psql_file(artifact_dir / "orders" / "load_import.sql")
+    verify(artifact_dir)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    inventory_parser = subparsers.add_parser("inventory")
+    inventory_parser.add_argument("--out", type=Path)
+
+    backup_parser = subparsers.add_parser("backup")
+    backup_parser.add_argument("--out", required=True, type=Path)
+
+    cleanup_parser = subparsers.add_parser("cleanup")
+    cleanup_parser.add_argument("--backup-dir", required=True, type=Path)
+    cleanup_parser.add_argument("--confirm", required=True)
+
+    import_parser = subparsers.add_parser("import")
+    import_parser.add_argument("--artifacts", required=True, type=Path)
+    import_parser.add_argument("--confirm", required=True)
+
+    verify_parser = subparsers.add_parser("verify")
+    verify_parser.add_argument("--artifacts", required=True, type=Path)
+
+    args = parser.parse_args(argv)
+    if args.command == "inventory":
+        counts = inventory()
+        if args.out:
+            write_counts(args.out, counts)
+        print(json.dumps(counts, ensure_ascii=False, indent=2))
+    elif args.command == "backup":
+        backup(args.out)
+    elif args.command == "cleanup":
+        cleanup(args.backup_dir, args.confirm)
+    elif args.command == "import":
+        import_artifacts(args.artifacts, args.confirm)
+    elif args.command == "verify":
+        verify(args.artifacts)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
