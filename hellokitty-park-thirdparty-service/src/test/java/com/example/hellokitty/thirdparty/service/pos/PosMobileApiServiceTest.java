@@ -106,6 +106,7 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("shendaRowNo")).isEqualTo("1");
+            assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("50.00");
             assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00");
         });
     }
@@ -151,7 +152,7 @@ class PosMobileApiServiceTest {
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("quantity")).isEqualTo(-1);
             assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-77.42");
-            assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("77.42");
+            assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
         });
     }
 
@@ -190,6 +191,7 @@ class PosMobileApiServiceTest {
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("quantity")).isEqualTo(-1);
             assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-150.82");
+            assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("159.00");
         });
         verifyNoInteractions(promotionClient);
     }
