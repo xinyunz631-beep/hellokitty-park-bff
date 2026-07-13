@@ -82,7 +82,19 @@ class PosMobileApiServiceTest {
         assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("5.00");
         assertThat((BigDecimal) response.get("canUseKCoin")).isEqualByComparingTo("40.00");
         assertThat((BigDecimal) response.get("yetCardCoin")).isEqualByComparingTo("0.00");
-        assertThat(response.get("paymentMethodList")).asList().hasSize(3);
+        assertThat(response.get("checkOutPaymentId")).isEqualTo("CASH");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
+        assertThat(paymentMethod)
+                .containsEntry("paymentMethodId", "CASH")
+                .containsEntry("description", "现金");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> paymentMethodList = (List<Map<String, Object>>) response.get("paymentMethodList");
+        assertThat(paymentMethodList)
+                .hasSize(3)
+                .anySatisfy(method -> assertThat(method)
+                        .containsEntry("paymentMethodTypeId", "CASH")
+                        .containsEntry("description", "现金"));
         assertThat(response.get("productPromoCode")).asList().hasSize(1);
         @SuppressWarnings("unchecked")
         Map<String, Object> partyMessage = (Map<String, Object>) response.get("partyMessage");
