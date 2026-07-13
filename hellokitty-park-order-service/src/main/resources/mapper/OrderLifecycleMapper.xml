@@ -998,7 +998,35 @@
                OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
              </if>
            </trim>
-         ORDER BY updated_at DESC, id DESC
+         ORDER BY CASE
+           <if test="ticketCode != null and ticketCode != ''">
+             WHEN voucher_code = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'ticketCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'voucherCode' = #{ticketCode}
+               OR voucher_payload -&gt;&gt; 'couponCode' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,ticketCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,voucherCode}' = #{ticketCode}
+               OR voucher_payload #&gt;&gt; '{fields,couponCode}' = #{ticketCode}
+             THEN 0
+           </if>
+           <if test="subOrderCode != null and subOrderCode != ''">
+             WHEN line_no = #{subOrderCode}
+               OR vendor_order_no = #{subOrderCode}
+               OR voucher_payload -&gt;&gt; 'subOrderCode' = #{subOrderCode}
+               OR voucher_payload #&gt;&gt; '{fields,subOrderCode}' = #{subOrderCode}
+             THEN 1
+           </if>
+           <if test="orderCode != null and orderCode != ''">
+             WHEN vendor_order_no = #{orderCode}
+               OR voucher_payload -&gt;&gt; 'orderCode' = #{orderCode}
+               OR voucher_payload #&gt;&gt; '{fields,orderCode}' = #{orderCode}
+             THEN 2
+             WHEN order_no = #{orderCode} THEN 3
+           </if>
+           ELSE 4
+         END,
+         updated_at DESC,
+         id DESC
          LIMIT 1
     </select>
 

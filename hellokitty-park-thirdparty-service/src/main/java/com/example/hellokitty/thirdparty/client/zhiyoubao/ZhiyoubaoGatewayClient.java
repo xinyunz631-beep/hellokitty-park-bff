@@ -39,6 +39,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -140,7 +141,7 @@ public class ZhiyoubaoGatewayClient {
                     });
             ZhiyoubaoGatewayResponse response = parseResponse(responseBody);
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
-            Map<String, Object> responsePayload = sanitizeFields(response.fields());
+            Map<String, Object> responsePayload = sanitizeResponse(response);
             String redactedResponseBody = redactXml(response.rawXml());
             callLogRepository.save(new ThirdPartyApiCallLogRecord(
                     "ZHIYOUBAO",
@@ -203,7 +204,24 @@ public class ZhiyoubaoGatewayClient {
 
     private Map<String, Object> sanitizeFields(Map<String, String> fields) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        fields.forEach((key, value) -> payload.put(key, sensitiveField(key) ? "***" : value));
+        if (fields != null) {
+            fields.forEach((key, value) -> payload.put(key, sensitiveField(key) ? "***" : value));
+        }
+        return payload;
+    }
+
+    private Map<String, Object> sanitizeResponse(ZhiyoubaoGatewayResponse response) {
+        Map<String, Object> payload = sanitizeFields(response.fields());
+        if (!response.ticketOrdersOrEmpty().isEmpty()) {
+            payload.put("ticketOrders", response.ticketOrdersOrEmpty().stream()
+                    .map(this::sanitizeFields)
+                    .toList());
+        }
+        if (!response.scenicOrdersOrEmpty().isEmpty()) {
+            payload.put("scenicOrders", response.scenicOrdersOrEmpty().stream()
+                    .map(this::sanitizeFields)
+                    .toList());
+        }
         return payload;
     }
 
@@ -443,7 +461,7 @@ public class ZhiyoubaoGatewayClient {
         );
     }
 
-    private ZhiyoubaoGatewayResponse parseResponse(String responseBody) {
+    ZhiyoubaoGatewayResponse parseResponse(String responseBody) {
         if (!StringUtils.hasText(responseBody)) {
             throw new BizException("ZHIYOUBAO_EMPTY_RESPONSE", "智游宝接口返回为空");
         }
@@ -456,12 +474,16 @@ public class ZhiyoubaoGatewayClient {
             Element root = document.getDocumentElement();
             Map<String, String> fields = new LinkedHashMap<>();
             collectLeafFields(root, fields);
+            List<Map<String, String>> ticketOrders = collectRepeatedLeafFields(document, "ticketOrder");
+            List<Map<String, String>> scenicOrders = collectRepeatedLeafFields(document, "scenicOrder");
             return new ZhiyoubaoGatewayResponse(
                     fields.getOrDefault("transactionName", ""),
                     fields.getOrDefault("code", ""),
                     fields.getOrDefault("description", ""),
                     responseBody,
-                    fields
+                    fields,
+                    ticketOrders,
+                    scenicOrders
             );
         } catch (Exception exception) {
             throw new BizException("ZHIYOUBAO_RESPONSE_INVALID", "智游宝接口返回 XML 格式不正确");
@@ -510,6 +532,16 @@ public class ZhiyoubaoGatewayClient {
         for (int index = 0; index < node.getChildNodes().getLength(); index++) {
             collectLeafFields(node.getChildNodes().item(index), fields);
         }
+    }
+
+    private List<Map<String, String>> collectRepeatedLeafFields(Document document, String elementName) {
+        List<Map<String, String>> groups = new ArrayList<>();
+        for (int index = 0; index < document.getElementsByTagName(elementName).getLength(); index++) {
+            Map<String, String> fields = new LinkedHashMap<>();
+            collectLeafFields(document.getElementsByTagName(elementName).item(index), fields);
+            groups.add(fields);
+        }
+        return groups;
     }
 
     private boolean leaf(Node node) {
