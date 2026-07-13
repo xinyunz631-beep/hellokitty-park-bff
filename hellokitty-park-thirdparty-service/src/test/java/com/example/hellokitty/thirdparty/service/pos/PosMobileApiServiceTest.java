@@ -244,6 +244,69 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void confirmOrderShouldRouteLegacyNegativeQuantityToOriginalOrderReturn() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        when(orderRepository.findOrder("WXS_DN0001_20260713102823_1"))
+                .thenReturn(Optional.of(new PosMobileOrderRecord(
+                        "WXS_DN0001_20260713102823_1",
+                        "MBR_1",
+                        "openid-1",
+                        "MEMBER_CODE_TOKEN:abc",
+                        "001007",
+                        "retail",
+                        "QUOTE-1",
+                        "PROMO-1",
+                        "10701049157,1,79.00",
+                        Map.of("productList", List.of(Map.of(
+                                "shendaRowNo", "1",
+                                "productId", "10701049157",
+                                "quantity", 1,
+                                "itemAmount", "77.42"
+                        ))),
+                        Map.of("_EVENT_MESSAGE_", "下单成功")
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 0,
+                "pendingReviewCount", 1,
+                "pendingReviewCouponNos", List.of("6260704000001973"),
+                "notReturnedCount", 0
+        )));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                mock(PosMemberClient.class), promotionClient);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("billNum", "WXS_DN0001_20260713102823_2");
+        form.add("productInfo", "10701049157,-1,79.00");
+        form.add("productStoreId", "001007");
+        form.add("storeType", "retail");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("退货成功！");
+        assertThat(response.get("orderId")).isEqualTo("WXS_DN0001_20260713102823_1");
+        assertThat((BigDecimal) response.get("nowReturnAmount")).isEqualByComparingTo("77.42");
+        assertThat(response.get("isFull")).isEqualTo("Y");
+        assertThat(response.get("couponReturnStatus")).isEqualTo("pendingReview");
+        ArgumentCaptor<Map<String, Object>> refundRequestCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient).refundReturnCoupons(refundRequestCaptor.capture());
+        assertThat(refundRequestCaptor.getValue())
+                .containsEntry("orderNo", "WXS_DN0001_20260713102823_1")
+                .containsEntry("refundAmountCent", 7742L)
+                .containsEntry("refundType", "FULL");
+        verify(orderRepository).saveReturn(
+                anyString(),
+                eq("WXS_DN0001_20260713102823_1"),
+                anyString(),
+                eq("10701049157,-1,79.00"),
+                any()
+        );
+    }
+
+    @Test
     void confirmOrderShouldUploadSelectedDiningCouponApplicableProductToShenda() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);

@@ -35,6 +35,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * POS 旧 CRM mobileapi 兼容服务。
@@ -47,6 +49,8 @@ public class PosMobileApiService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final DateTimeFormatter SHENDA_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    private static final Pattern LEGACY_RETURN_BILL_PATTERN = Pattern.compile("^(.+)_([2-9]\\d*)$");
 
     private final PosMobileApiProperties properties;
 
@@ -118,10 +122,23 @@ public class PosMobileApiService {
     public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
         authenticate(form);
         String orderId = requireText(first(form, "billNum"), "billNum 不能为空");
-        return orderRepository.findOrder(orderId)
+        Map<String, Object> existingResponse = orderRepository.findOrder(orderId)
                 .map(PosMobileOrderRecord::confirmResponse)
-                .filter(response -> !response.isEmpty())
-                .orElseGet(() -> confirmNewOrder(form, orderId));
+                .orElse(Map.of());
+        if (!existingResponse.isEmpty()) {
+            return existingResponse;
+        }
+        List<PosMobileProductLine> lines = requestMapper.parseTryCalcResponseProductInfo(
+                first(form, "productInfo"),
+                first(form, "storeType")
+        );
+        if (lines.stream().anyMatch(line -> line.quantity() < 0)) {
+            if (lines.stream().anyMatch(line -> line.quantity() > 0)) {
+                throw new BizException("POS_PRODUCT_INFO_INVALID", "退单商品数量必须全部小于 0");
+            }
+            return confirmLegacyReturn(form, orderId);
+        }
+        return confirmNewOrder(form, orderId);
     }
 
     public Map<String, Object> tryCalcReturnGoods(MultiValueMap<String, String> form) {
@@ -228,6 +245,36 @@ public class PosMobileApiService {
         orderRepository.saveReturn(returnId, orderId, requestHash, productInfo, response);
         log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={}", orderId, returnId);
         return response;
+    }
+
+    /**
+     * 老 POS 不调用 confirmReturnGoods，而是用新流水号继续调用 confirmOrder，
+     * 并以负数量表示对同一笔原单做退货。
+     */
+    private Map<String, Object> confirmLegacyReturn(MultiValueMap<String, String> form, String returnBillNo) {
+        String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
+        String originalOrderId = legacyOriginalOrderId(form, returnBillNo);
+        String requestHash = PosMobileHash.sha256(
+                "legacy-confirm-order|" + returnBillNo + "|" + originalOrderId + "|" + productInfo
+        );
+        return orderRepository.findReturnResponse(requestHash)
+                .orElseGet(() -> confirmNewReturn(originalOrderId, productInfo, requestHash));
+    }
+
+    private String legacyOriginalOrderId(MultiValueMap<String, String> form, String returnBillNo) {
+        String explicitOrderId = firstNonBlank(
+                first(form, "orderId"),
+                first(form, "originalOrderId"),
+                first(form, "sourceOrderId")
+        );
+        if (StringUtils.hasText(explicitOrderId)) {
+            return explicitOrderId;
+        }
+        Matcher matcher = LEGACY_RETURN_BILL_PATTERN.matcher(returnBillNo);
+        if (matcher.matches()) {
+            return matcher.group(1) + "_1";
+        }
+        throw new BizException("POS_ORIGINAL_ORDER_ID_REQUIRED", "旧 POS 退单无法识别原订单号");
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
@@ -821,12 +868,12 @@ public class PosMobileApiService {
             if (parts.length < 2) {
                 throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细格式错误");
             }
-            String lineNo = parts.length >= 3 && StringUtils.hasText(parts[2])
-                    ? parts[2].trim()
-                    : String.valueOf(lines.size() + 1);
+            int rawQuantity = parseReturnQuantity(parts[1]);
+            int quantity = rawQuantity < 0 ? Math.negateExact(rawQuantity) : rawQuantity;
+            String lineNo = returnLineNo(parts, rawQuantity, lines.size() + 1);
             lines.add(new ReturnLine(
                     requireText(parts[0], "退货商品 ID 不能为空"),
-                    intValue(parts[1], 0),
+                    quantity,
                     lineNo
             ));
         }
@@ -834,6 +881,29 @@ public class PosMobileApiService {
             throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货 productInfo 明细不能为空");
         }
         return lines;
+    }
+
+    private int parseReturnQuantity(String value) {
+        try {
+            int quantity = new BigDecimal(requireText(value, "退货数量不能为空")).intValueExact();
+            if (quantity == 0 || quantity == Integer.MIN_VALUE) {
+                throw new ArithmeticException("return quantity must not be zero");
+            }
+            return quantity;
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new BizException("POS_RETURN_PRODUCT_INFO_INVALID", "退货数量格式错误");
+        }
+    }
+
+    private String returnLineNo(String[] parts, int rawQuantity, int defaultLineNo) {
+        if (rawQuantity < 0) {
+            return parts.length >= 4 && StringUtils.hasText(parts[3])
+                    ? parts[3].trim()
+                    : String.valueOf(defaultLineNo);
+        }
+        return parts.length >= 3 && StringUtils.hasText(parts[2])
+                ? parts[2].trim()
+                : String.valueOf(defaultLineNo);
     }
 
     private long sumOriginalAmount(List<PosMobileProductLine> lines) {
