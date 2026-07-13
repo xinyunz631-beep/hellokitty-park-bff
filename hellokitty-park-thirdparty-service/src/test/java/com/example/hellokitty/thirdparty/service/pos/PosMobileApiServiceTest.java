@@ -29,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -917,6 +918,68 @@ class PosMobileApiServiceTest {
         });
         assertThat(request.payInfo()).singleElement().satisfies(pay ->
                 assertThat(pay.get("PaySum")).isEqualTo("79.00"));
+    }
+
+    @Test
+    void confirmOrderShouldFallbackShendaSaleBillNoWhenPosBillNoWasOccupied() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("WXS_DN0001_20260713102823_13")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 1000000L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(zeroValueGiftCouponQuote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-GIFT-ZERO-13")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of(
+                        "errCode", "1",
+                        "msg", "单号：WXS_DN0001_20260713102823_13 已存在,请勿重复上送"
+                )))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
+        when(callLogRepository.findSuccessfulShendaBillPayload("WXS_DN0001_20260713102823_13"))
+                .thenReturn(Optional.empty());
+        PosMobileApiService service = service(sessionRepository, orderRepository, statefulShendaTaskRepository(
+                PosShendaRefundStage.PENDING), memberClient, promotionClient, shendaMobileApiClient, callLogRepository);
+        MultiValueMap<String, String> form = orderForm("6260704000001973");
+        form.set("productInfo", "10701049157,1,79.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+        form.add("billNum", "WXS_DN0001_20260713102823_13");
+        form.add("cardCoin", "10000.00");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
+        verify(memberClient, never()).debitPosKcoin(any(CrmPosKcoinTransactionRequest.class));
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient, org.mockito.Mockito.times(2)).uploadBill(requestCaptor.capture());
+        assertThat(requestCaptor.getAllValues().get(0).billNo()).isEqualTo("WXS_DN0001_20260713102823_13");
+        String fallbackBillNo = "POSP"
+                + PosMobileHash.sha256("WXS_DN0001_20260713102823_13").substring(0, 28).toUpperCase(Locale.ROOT);
+        ShendaBillUploadRequest fallbackRequest = requestCaptor.getAllValues().get(1);
+        assertThat(fallbackRequest.billNo()).isEqualTo(fallbackBillNo);
+        assertThat(fallbackRequest.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("10701049157");
+            assertThat(goods.get("GoodsCount")).isEqualTo(1);
+            assertThat(goods.get("sellprice")).isEqualTo("79.00");
+            assertThat(goods.get("PaySum")).isEqualTo("79.00");
+        });
+        ArgumentCaptor<PosMobileOrderRecord> savedOrderCaptor =
+                ArgumentCaptor.forClass(PosMobileOrderRecord.class);
+        verify(orderRepository).saveOrder(savedOrderCaptor.capture());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> savedPayload =
+                (Map<String, Object>) savedOrderCaptor.getValue().confirmResponse().get("shendaBillPayload");
+        assertThat(savedPayload.get("billNo")).isEqualTo(fallbackBillNo);
     }
 
     @Test
