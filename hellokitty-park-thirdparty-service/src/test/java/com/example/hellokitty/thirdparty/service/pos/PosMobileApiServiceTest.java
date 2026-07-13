@@ -98,6 +98,47 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void tryCalcOrderShouldNormalizeLegacyReturnQuantityForMemberBenefits() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "availableCardCoinCent", 0L,
+                        "availableActivityCoinCent", 0L
+                )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any()))
+                .thenReturn(ApiResponse.ok(retailMemberQuote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("productInfo", "10701049157,-1,79.00");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        ArgumentCaptor<Map<String, Object>> quoteRequestCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient).quote(quoteRequestCaptor.capture());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) quoteRequestCaptor.getValue().get("items");
+        assertThat(items).singleElement().satisfies(item -> {
+            assertThat(item.get("itemId")).isEqualTo("10701049157");
+            assertThat(item.get("quantity")).isEqualTo(1);
+            assertThat(item.get("unitPriceCent")).isEqualTo(7900L);
+        });
+        assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("79.00");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("1.58");
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("77.42");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat(item.get("quantity")).isEqualTo(1));
+    }
+
+    @Test
     void tryCalcOrderShouldApplySelectedCardCoinAmount() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -357,6 +398,28 @@ class PosMobileApiServiceTest {
                         "discountCode", "10580",
                         "discountName", "冰激凌促销",
                         "discountAmountCent", 5000L
+                ))
+        );
+    }
+
+    private Map<String, Object> retailMemberQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "HKP-POS-RETURN-QUOTE-1",
+                "originalAmountCent", 7900L,
+                "discountAmountCent", 158L,
+                "payableAmountCent", 7742L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemName", "会员零售商品",
+                        "originalAmountCent", 7900L,
+                        "discountAmountCent", 158L,
+                        "payableAmountCent", 7742L
+                )),
+                "availableCoupons", List.of(),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "ACT_MALL_MEMBER_L1_98",
+                        "discountName", "初级会员购物9.8折",
+                        "discountAmountCent", 158L
                 ))
         );
     }

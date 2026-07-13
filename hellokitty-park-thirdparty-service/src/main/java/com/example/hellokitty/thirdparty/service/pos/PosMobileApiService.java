@@ -111,8 +111,8 @@ public class PosMobileApiService {
     public Map<String, Object> tryCalcOrder(MultiValueMap<String, String> form) {
         authenticate(form);
         CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
-        Map<String, Object> quote = quote(form, member);
-        return quoteResponse(form, member, quote);
+        Map<String, Object> quote = quote(form, member, true);
+        return quoteResponse(form, member, quote, true);
     }
 
     public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
@@ -231,8 +231,15 @@ public class PosMobileApiService {
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
+        return quote(form, member, false);
+    }
+
+    private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member,
+                                      boolean normalizeReturnQuantity) {
         return requireOk(
-                promotionClient.quote(requestMapper.toQuotePayload(form, member)),
+                promotionClient.quote(normalizeReturnQuantity
+                        ? requestMapper.toTryCalcQuotePayload(form, member)
+                        : requestMapper.toQuotePayload(form, member)),
                 "POS_PROMOTION_QUOTE_FAILED"
         );
     }
@@ -375,7 +382,16 @@ public class PosMobileApiService {
     private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
                                               CrmMemberCodeResolveView member,
                                               Map<String, Object> quote) {
-        List<PosMobileProductLine> lines = requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
+        return quoteResponse(form, member, quote, false);
+    }
+
+    private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
+                                              CrmMemberCodeResolveView member,
+                                              Map<String, Object> quote,
+                                              boolean normalizeReturnQuantity) {
+        List<PosMobileProductLine> lines = normalizeReturnQuantity
+                ? requestMapper.parseTryCalcProductInfo(first(form, "productInfo"), first(form, "storeType"))
+                : requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
         Map<String, Allocation> allocations = allocations(quote);
         Map<String, Object> response = new LinkedHashMap<>();
         long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));

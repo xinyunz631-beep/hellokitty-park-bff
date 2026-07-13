@@ -22,12 +22,30 @@ public class PosMobileRequestMapper {
     private static final String SOURCE = "POS_LEGACY_MOBILEAPI";
 
     public Map<String, Object> toQuotePayload(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
+        return toQuotePayload(form, member, false);
+    }
+
+    /**
+     * 旧 POS 在退单界面仍调用 tryCalcOrder，并用负数量表示退货；会员权益试算按绝对数量计算。
+     */
+    public Map<String, Object> toTryCalcQuotePayload(MultiValueMap<String, String> form,
+                                                     CrmMemberCodeResolveView member) {
+        return toQuotePayload(form, member, true);
+    }
+
+    private Map<String, Object> toQuotePayload(MultiValueMap<String, String> form,
+                                               CrmMemberCodeResolveView member,
+                                               boolean normalizeReturnQuantity) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sceneType", sceneType(formValue(form, "storeType")));
         payload.put("userId", requireText(member.externalUserId(), "会员 externalUserId 为空"));
         payload.put("memberLevel", member.levelCode());
         payload.put("channel", "POS");
-        payload.put("items", parseItems(formValue(form, "productInfo"), formValue(form, "storeType")));
+        payload.put("items", parseItems(
+                formValue(form, "productInfo"),
+                formValue(form, "storeType"),
+                normalizeReturnQuantity
+        ));
         payload.put("freightAmountCent", 0L);
         payload.put("selectedCouponNos", selectedCouponNos(formValue(form, "productPromoCodeId")));
         payload.put("context", context(form));
@@ -35,11 +53,19 @@ public class PosMobileRequestMapper {
     }
 
     public List<PosMobileProductLine> parseProductInfo(String productInfo, String storeType) {
-        return parseLines(productInfo, storeType);
+        return parseLines(productInfo, storeType, false);
     }
 
-    private List<Map<String, Object>> parseItems(String productInfo, String storeType) {
-        return parseLines(productInfo, storeType).stream()
+    /**
+     * 解析 tryCalcOrder 商品行，兼容旧 POS 退单负数量，但不改变正式下单的正数量约束。
+     */
+    public List<PosMobileProductLine> parseTryCalcProductInfo(String productInfo, String storeType) {
+        return parseLines(productInfo, storeType, true);
+    }
+
+    private List<Map<String, Object>> parseItems(String productInfo, String storeType,
+                                                 boolean normalizeReturnQuantity) {
+        return parseLines(productInfo, storeType, normalizeReturnQuantity).stream()
                 .map(line -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("lineNo", line.lineNo());
@@ -59,7 +85,8 @@ public class PosMobileRequestMapper {
                 .toList();
     }
 
-    private List<PosMobileProductLine> parseLines(String productInfo, String storeType) {
+    private List<PosMobileProductLine> parseLines(String productInfo, String storeType,
+                                                  boolean normalizeReturnQuantity) {
         String text = requireText(productInfo, "productInfo 不能为空");
         List<PosMobileProductLine> lines = new ArrayList<>();
         for (String rawLine : text.split("@@")) {
@@ -71,7 +98,7 @@ public class PosMobileRequestMapper {
                 throw new BizException("POS_PRODUCT_INFO_INVALID", "productInfo 明细格式错误");
             }
             String productId = requireText(parts[0], "productInfo 商品 ID 不能为空");
-            int quantity = parseQuantity(parts[1]);
+            int quantity = parseQuantity(parts[1], normalizeReturnQuantity);
             long unitPriceCent = parseAmountCent(parts[2]);
             String lineNo = parts.length >= 4 && StringUtils.hasText(parts[3])
                     ? parts[3].trim()
@@ -128,9 +155,12 @@ public class PosMobileRequestMapper {
         return StringUtils.hasText(value) ? value.trim() : fallback;
     }
 
-    private int parseQuantity(String value) {
+    private int parseQuantity(String value, boolean normalizeReturnQuantity) {
         try {
             int quantity = new BigDecimal(requireText(value, "productInfo 数量不能为空")).intValueExact();
+            if (quantity < 0 && normalizeReturnQuantity) {
+                quantity = Math.negateExact(quantity);
+            }
             if (quantity <= 0) {
                 throw new ArithmeticException("quantity must be positive");
             }

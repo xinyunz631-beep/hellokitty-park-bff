@@ -1,6 +1,7 @@
 package com.example.hellokitty.thirdparty.service.pos;
 
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
+import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PosMobileRequestMapperTest {
 
@@ -61,5 +63,31 @@ class PosMobileRequestMapperTest {
                 .containsEntry("storeId", "001")
                 .containsEntry("storeType", "dinRoom")
                 .containsEntry("source", "POS_LEGACY_MOBILEAPI");
+    }
+
+    @Test
+    void tryCalcProductInfoShouldNormalizeLegacyReturnQuantity() {
+        PosMobileRequestMapper mapper = new PosMobileRequestMapper();
+
+        List<PosMobileProductLine> lines = mapper.parseTryCalcProductInfo(
+                "10701049157,-1,79.00",
+                "retail"
+        );
+
+        assertThat(lines).singleElement().satisfies(line -> {
+            assertThat(line.productId()).isEqualTo("10701049157");
+            assertThat(line.quantity()).isEqualTo(1);
+            assertThat(line.unitPriceCent()).isEqualTo(7900L);
+            assertThat(line.itemType()).isEqualTo("SKU");
+        });
+    }
+
+    @Test
+    void orderProductInfoShouldStillRejectNegativeQuantity() {
+        PosMobileRequestMapper mapper = new PosMobileRequestMapper();
+
+        assertThatThrownBy(() -> mapper.parseProductInfo("10701049157,-1,79.00", "retail"))
+                .isInstanceOf(BizException.class)
+                .hasMessage("productInfo 数量格式错误");
     }
 }
