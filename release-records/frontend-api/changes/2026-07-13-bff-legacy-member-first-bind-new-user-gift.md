@@ -1,4 +1,6 @@
-# 迁移会员首次绑定补发新人礼
+# 迁移会员首次绑定补发新人礼（已撤销）
+
+> 2026-07-14 已确认该规则不符合业务：迁移老会员不属于新会员，不应领取新人礼。当前正确行为见 [迁移老会员排除新人礼](2026-07-14-bff-legacy-member-skip-new-user-gift.md)。
 
 ## 背景
 
@@ -21,6 +23,6 @@
 
 ## 发布与验证
 
-- 待发布模块：`hellokitty-park-bff-service`。
+- 本记录描述的行为已撤销，不应继续发布或作为迁移验收依据。
 - 定向测试：`MiniProgramAuthServiceTest#authorizePhoneShouldTriggerNewUserGiftWhenLegacyProfileIsAutoBound`。
 - 前端无需修改路径、参数或响应结构。

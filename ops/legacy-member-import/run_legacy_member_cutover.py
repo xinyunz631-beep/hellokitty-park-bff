@@ -564,7 +564,7 @@ def verify(artifact_dir: Path) -> None:
     print(json.dumps({"verification": "passed", "actual": actual}, ensure_ascii=False, indent=2))
 
 
-def verify_new_user_gift(member_no: str, out: Path | None) -> None:
+def verify_legacy_member_binding(member_no: str, out: Path | None) -> None:
     if not MEMBER_NO_RE.fullmatch(member_no):
         raise SystemExit("invalid --member-no")
     sql = f"""
@@ -610,22 +610,14 @@ WITH selected_member AS (
      WHERE o.deleted = FALSE
        AND o.app_id = 'LEGACY_IMPORT'
        AND o.context_payload ->> 'legacyImported' = 'true'
-), gift AS (
-    SELECT record_id, activity_id, trigger_scene, issue_status, popup_status, coupon_nos
+), wrong_gift_records AS (
+    SELECT coupon_nos
       FROM admin_marketing_new_user_gift_record
      WHERE member_no = '{member_no}'
        AND deleted = FALSE
-     ORDER BY created_at DESC, id DESC
-     LIMIT 1
-), activity AS (
-    SELECT publish_status, status, payload
-      FROM admin_marketing_new_user_gift_activity
-     WHERE record_id = (SELECT activity_id FROM gift)
-       AND deleted = FALSE
-     LIMIT 1
-), coupon_numbers AS (
-    SELECT jsonb_array_elements_text(COALESCE(coupon_nos, '[]'::jsonb)) AS coupon_no
-      FROM gift
+), wrong_gift_coupon_numbers AS (
+    SELECT DISTINCT jsonb_array_elements_text(COALESCE(coupon_nos, '[]'::jsonb)) AS coupon_no
+      FROM wrong_gift_records
 )
 SELECT jsonb_build_object(
     'memberNo', '{member_no}',
@@ -661,46 +653,24 @@ SELECT jsonb_build_object(
            AND NULLIF(selected_phone, '') IS NOT NULL
            AND contact_phone = selected_phone
     ),
-    'giftRecordId', (SELECT record_id FROM gift),
-    'triggerScene', (SELECT trigger_scene FROM gift),
-    'issueStatus', (SELECT issue_status FROM gift),
-    'popupStatus', (SELECT popup_status FROM gift),
-    'activityPublished', COALESCE((
-        SELECT publish_status = 'published' AND status IN ('running', 'scheduled')
-          FROM activity
-    ), FALSE),
-    'configuredCouponCount', COALESCE((
-        SELECT SUM(COALESCE(NULLIF(item ->> 'sendNumber', '')::bigint, 1))
-          FROM activity a
-         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(a.payload -> 'giftItems', '[]'::jsonb)) item
-    ), 0),
-    'giftCouponCount', COALESCE((SELECT COUNT(*) FROM coupon_numbers), 0),
-    'crmCouponCount', (
+    'newUserGiftRecordCount', (SELECT COUNT(*) FROM wrong_gift_records),
+    'newUserGiftCrmCouponCount', (
         SELECT COUNT(*)
           FROM crm_member_coupon_instance c
          WHERE c.member_no = '{member_no}'
            AND c.deleted = FALSE
-           AND c.coupon_instance_no IN (SELECT coupon_no FROM coupon_numbers)
+           AND c.coupon_instance_no IN (SELECT coupon_no FROM wrong_gift_coupon_numbers)
     ),
-    'crmAvailableCouponCount', (
-        SELECT COUNT(*)
-          FROM crm_member_coupon_instance c
-         WHERE c.member_no = '{member_no}'
-           AND c.deleted = FALSE
-           AND c.coupon_status = 'AVAILABLE'
-           AND c.coupon_instance_no IN (SELECT coupon_no FROM coupon_numbers)
-    ),
-    'promotionCouponCount', (
+    'newUserGiftPromotionCouponCount', (
         SELECT COUNT(*)
           FROM promotion_member_coupon c
          WHERE c.user_id = (SELECT external_user_id FROM selected_member)
-           AND c.coupon_no IN (SELECT coupon_no FROM coupon_numbers)
+           AND c.coupon_no IN (SELECT coupon_no FROM wrong_gift_coupon_numbers)
     )
 )
 """
     raw = psql_scalar(sql)
     report = json.loads(raw)
-    expected = int(report.get("configuredCouponCount") or 0)
     checks = {
         "profileExists": report.get("profileExists") is True,
         "legacySource": report.get("legacySource") is True,
@@ -716,14 +686,9 @@ SELECT jsonb_build_object(
         "legacyVisibleCompletedOrderCount": (
             report.get("legacyVisibleCompletedOrderCount") == report.get("legacyCompletedOrderCount")
         ),
-        "activityPublished": report.get("activityPublished") is True,
-        "triggerScene": report.get("triggerScene") == "register",
-        "issueStatus": report.get("issueStatus") == "success",
-        "configuredCouponCount": expected > 0,
-        "giftCouponCount": report.get("giftCouponCount") == expected,
-        "crmCouponCount": report.get("crmCouponCount") == expected,
-        "crmAvailableCouponCount": report.get("crmAvailableCouponCount") == expected,
-        "promotionCouponCount": report.get("promotionCouponCount") == expected,
+        "newUserGiftRecordCount": report.get("newUserGiftRecordCount") == 0,
+        "newUserGiftCrmCouponCount": report.get("newUserGiftCrmCouponCount") == 0,
+        "newUserGiftPromotionCouponCount": report.get("newUserGiftPromotionCouponCount") == 0,
     }
     report["verifiedAt"] = dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
     report["checks"] = checks
@@ -733,7 +698,7 @@ SELECT jsonb_build_object(
         out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report["verification"] != "passed":
-        raise SystemExit("legacy member new-user-gift verification failed")
+        raise SystemExit("legacy member binding verification failed")
 
 
 def import_artifacts(artifact_dir: Path, confirmation: str) -> None:
@@ -777,9 +742,9 @@ def main(argv: list[str]) -> int:
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--artifacts", required=True, type=Path)
 
-    gift_parser = subparsers.add_parser("verify-new-user-gift")
-    gift_parser.add_argument("--member-no", required=True)
-    gift_parser.add_argument("--out", type=Path)
+    binding_parser = subparsers.add_parser("verify-legacy-member-binding")
+    binding_parser.add_argument("--member-no", required=True)
+    binding_parser.add_argument("--out", type=Path)
 
     args = parser.parse_args(argv)
     if args.command == "freeze":
@@ -799,8 +764,8 @@ def main(argv: list[str]) -> int:
         import_artifacts(args.artifacts, args.confirm)
     elif args.command == "verify":
         verify(args.artifacts)
-    elif args.command == "verify-new-user-gift":
-        verify_new_user_gift(args.member_no, args.out)
+    elif args.command == "verify-legacy-member-binding":
+        verify_legacy_member_binding(args.member_no, args.out)
     return 0
 
 
