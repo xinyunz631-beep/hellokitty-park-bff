@@ -33,6 +33,15 @@ hellokitty:
       shenda-location-code: ${POS_MOBILE_API_SHENDA_LOCATION_CODE:001045}
       # POS 餐饮兑换券上报深大时使用；请求里有 shendaStorageCode/storageCode/warehouseId 时优先用请求值。
       shenda-storage-code: ${POS_MOBILE_API_SHENDA_STORAGE_CODE:001041}
+      # POS 礼品券退单失败后由双实例安全的数据库任务续跑，不依赖 POS 再次发起退款。
+      shenda-refund-retry-enabled: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_ENABLED:true}
+      shenda-refund-retry-initial-delay-ms: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_INITIAL_DELAY_MS:30000}
+      shenda-refund-retry-fixed-delay-ms: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_FIXED_DELAY_MS:30000}
+      shenda-refund-retry-batch-size: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_BATCH_SIZE:20}
+      shenda-refund-retry-lease-duration: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_LEASE_DURATION:2m}
+      shenda-refund-retry-max-attempts: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_MAX_ATTEMPTS:8}
+      shenda-refund-retry-initial-backoff: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_INITIAL_BACKOFF:1m}
+      shenda-refund-retry-max-backoff: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_MAX_BACKOFF:1h}
     shenda:
       enabled: true
       # 深大不再用于票务订单；仅保留商城、酒店、CRM 券等非票务定稿/上报能力。

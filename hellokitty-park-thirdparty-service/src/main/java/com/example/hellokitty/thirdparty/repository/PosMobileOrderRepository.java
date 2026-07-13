@@ -119,6 +119,29 @@ public class PosMobileOrderRepository {
         );
     }
 
+    /**
+     * 跨旧 confirmOrder 与 confirmReturnGoods 两个入口复用已完成的整单退货结果。
+     */
+    public Optional<Map<String, Object>> findFullReturnResponse(String orderId) {
+        return jdbcTemplate.query(
+                """
+                        SELECT response_payload::text AS response_payload
+                          FROM thirdparty_pos_mobile_return
+                         WHERE order_id = ?
+                           AND COALESCE(response_payload ->> 'isFull', 'N') = 'Y'
+                         ORDER BY created_at DESC
+                         LIMIT 1
+                        """,
+                rs -> {
+                    if (!rs.next()) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(readMap(rs.getString("response_payload")));
+                },
+                orderId
+        );
+    }
+
     public Optional<Map<String, Object>> findReturnResponse(String requestHash) {
         return jdbcTemplate.query(
                 """
@@ -187,4 +210,5 @@ public class PosMobileOrderRepository {
             throw new IllegalStateException("POS mobileapi JSON 写入失败", exception);
         }
     }
+
 }

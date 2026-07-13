@@ -981,6 +981,70 @@ class PromotionServiceTest {
     }
 
     @Test
+    void posShendaGiftFullReturnShouldReturnManualReviewCouponImmediately() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("HKPPOSGIFT260713001", "TPL-POS-GIFT", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "HKP-USER-POS-GIFT",
+                "HKP-POS-GIFT-ORDER-001",
+                "HKP-POS-GIFT-RETURN-001",
+                List.of("HKPPOSGIFT260713001"),
+                0L,
+                "FULL",
+                "HKP-POS-GIFT-RETURN-IDEM-001",
+                "POS_SHENDA_GIFT_FULL_RETURN"
+        ));
+
+        assertThat(response.returnedCount()).isEqualTo(1);
+        assertThat(response.returnedCouponNos()).containsExactly("HKPPOSGIFT260713001");
+        assertThat(response.pendingReviewCount()).isZero();
+        assertThat(repository.lastRefundReturnedCouponNos).containsExactly("HKPPOSGIFT260713001");
+    }
+
+    @Test
+    void posShendaGiftPartialReturnShouldKeepManualReviewPolicy() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("HKPPOSGIFT260713002", "TPL-POS-GIFT", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "HKP-USER-POS-GIFT",
+                "HKP-POS-GIFT-ORDER-002",
+                "HKP-POS-GIFT-RETURN-002",
+                List.of("HKPPOSGIFT260713002"),
+                100L,
+                "PARTIAL",
+                "HKP-POS-GIFT-RETURN-IDEM-002",
+                "POS_SHENDA_GIFT_FULL_RETURN"
+        ));
+
+        assertThat(response.returnedCount()).isZero();
+        assertThat(response.pendingReviewCount()).isEqualTo(1);
+        assertThat(response.pendingReviewCouponNos()).containsExactly("HKPPOSGIFT260713002");
+        assertThat(repository.lastRefundReturnedCouponNos).isEmpty();
+    }
+
+    @Test
     void couponPackagesShouldReturnOwnedPackageInstances() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");

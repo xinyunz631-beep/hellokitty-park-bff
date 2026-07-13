@@ -85,6 +85,11 @@ public class PromotionService {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
+    private static final Set<String> FORCE_REFUND_RETURN_REASONS = Set.of(
+            "SHENDA_ORDER_UPLOAD_FAILED",
+            "POS_SHENDA_GIFT_FULL_RETURN"
+    );
+
     private enum RefundReturnPolicy {
         RETURN_ON_FULL_REFUND,
         NO_RETURN_AFTER_REDEEM,
@@ -1001,9 +1006,19 @@ public class PromotionService {
     }
 
     private boolean shouldForceReturnCoupons(PromotionCouponRefundReturnRequest request) {
-        return request != null
-                && StringUtils.hasText(request.reason())
-                && "SHENDA_ORDER_UPLOAD_FAILED".equalsIgnoreCase(request.reason().trim());
+        if (request == null || !StringUtils.hasText(request.reason())) {
+            return false;
+        }
+        String reason = request.reason().trim().toUpperCase(Locale.ROOT);
+        if (!FORCE_REFUND_RETURN_REASONS.contains(reason)) {
+            return false;
+        }
+        if ("POS_SHENDA_GIFT_FULL_RETURN".equals(reason)) {
+            return !isPartialRefund(request.refundType())
+                    && request.couponNos() != null
+                    && !request.couponNos().isEmpty();
+        }
+        return true;
     }
 
     private RefundReturnPolicy normalizeRefundReturnPolicy(String value) {
