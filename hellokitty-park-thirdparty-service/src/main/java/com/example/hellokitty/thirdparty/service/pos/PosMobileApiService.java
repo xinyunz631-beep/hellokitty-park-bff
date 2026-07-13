@@ -388,15 +388,22 @@ public class PosMobileApiService {
     private Map<String, Object> quoteResponse(MultiValueMap<String, String> form,
                                               CrmMemberCodeResolveView member,
                                               Map<String, Object> quote,
-                                              boolean normalizeReturnQuantity) {
-        List<PosMobileProductLine> lines = normalizeReturnQuantity
-                ? requestMapper.parseTryCalcProductInfo(first(form, "productInfo"), first(form, "storeType"))
+                                              boolean preserveReturnSign) {
+        List<PosMobileProductLine> lines = preserveReturnSign
+                ? requestMapper.parseTryCalcResponseProductInfo(first(form, "productInfo"), first(form, "storeType"))
                 : requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
+        boolean returnCalculation = lines.stream().anyMatch(line -> line.quantity() < 0);
         Map<String, Allocation> allocations = allocations(quote);
         Map<String, Object> response = new LinkedHashMap<>();
-        long productAmountCent = longValue(quote.get("originalAmountCent"), sumOriginalAmount(lines));
-        long discountAmountCent = longValue(quote.get("discountAmountCent"), 0L);
-        long payableAmountCent = longValue(quote.get("payableAmountCent"), Math.max(0, productAmountCent - discountAmountCent));
+        long productAmountCent = Math.abs(longValue(
+                quote.get("originalAmountCent"),
+                Math.abs(sumOriginalAmount(lines))
+        ));
+        long discountAmountCent = Math.abs(longValue(quote.get("discountAmountCent"), 0L));
+        long payableAmountCent = Math.abs(longValue(
+                quote.get("payableAmountCent"),
+                Math.max(0, productAmountCent - discountAmountCent)
+        ));
         Map<String, Object> balance = kcoinBalance(member);
         long availableCardCoinCent = availableCardCoinCent(balance);
         long availableActCoinCent = availableActivityCoinCent(balance);
@@ -411,13 +418,13 @@ public class PosMobileApiService {
         );
         long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
         response.put("cors.isCorsRequest", false);
-        response.put("favorable", yuan(discountAmountCent));
+        response.put("favorable", yuan(signedAmount(discountAmountCent, returnCalculation)));
         response.put("checkOutPaymentId", paymentMethodId(usedActCoinCent, usedCardCoinCent));
         response.put("availActCoin", yuan(availableActCoinCent));
         response.put("availCardCoin", yuan(availableCardCoinCent));
-        response.put("yetActCoin", yuan(usedActCoinCent));
-        response.put("yetCardCoin", yuan(usedCardCoinCent));
-        response.put("amount", yuan(cashPayableAmountCent));
+        response.put("yetActCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
+        response.put("yetCardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
+        response.put("amount", yuan(signedAmount(cashPayableAmountCent, returnCalculation)));
         response.put("paymentMethodList", paymentMethodList());
         response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
         response.put("productPromoCodeList", couponList(quote, false));
@@ -425,10 +432,10 @@ public class PosMobileApiService {
         response.put("partyMessage", partyMessage(member));
         response.put("productPromoCode", couponList(quote, true));
         response.put("canUseKCoin", yuan(usableCardCoinCent));
-        response.put("productAmount", yuan(productAmountCent));
-        response.put("KCoinOffsetAmount", yuan(usedCardCoinCent));
-        response.put("actCoin", yuan(usedActCoinCent));
-        response.put("cardCoin", yuan(usedCardCoinCent));
+        response.put("productAmount", yuan(signedAmount(productAmountCent, returnCalculation)));
+        response.put("KCoinOffsetAmount", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
+        response.put("actCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
+        response.put("cardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("productList", productList(lines, allocations));
         return response;
     }
@@ -596,7 +603,12 @@ public class PosMobileApiService {
         return lines.stream()
                 .map(line -> {
                     Allocation allocation = allocations.get(line.lineNo());
-                    long itemAmountCent = allocation == null ? line.amountCent() : allocation.payableAmountCent();
+                    long originalItemAmountCent = allocation == null
+                            ? line.amountCent()
+                            : allocation.payableAmountCent();
+                    long itemAmountCent = line.quantity() < 0
+                            ? -Math.abs(originalItemAmountCent)
+                            : Math.abs(originalItemAmountCent);
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("shendaRowNo", line.lineNo());
                     item.put("quantity", line.quantity());
@@ -615,6 +627,10 @@ public class PosMobileApiService {
                     return item;
                 })
                 .toList();
+    }
+
+    private long signedAmount(long amountCent, boolean returnCalculation) {
+        return returnCalculation ? -Math.abs(amountCent) : Math.abs(amountCent);
     }
 
     private Map<String, Allocation> allocations(Map<String, Object> quote) {

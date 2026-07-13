@@ -83,6 +83,23 @@ class PosMobileRequestMapperTest {
     }
 
     @Test
+    void tryCalcResponseProductInfoShouldPreserveLegacyReturnQuantity() {
+        PosMobileRequestMapper mapper = new PosMobileRequestMapper();
+
+        List<PosMobileProductLine> lines = mapper.parseTryCalcResponseProductInfo(
+                "10701049157,-1,79.00",
+                "retail"
+        );
+
+        assertThat(lines).singleElement().satisfies(line -> {
+            assertThat(line.productId()).isEqualTo("10701049157");
+            assertThat(line.quantity()).isEqualTo(-1);
+            assertThat(line.unitPriceCent()).isEqualTo(7900L);
+            assertThat(line.itemType()).isEqualTo("SKU");
+        });
+    }
+
+    @Test
     void orderProductInfoShouldStillRejectNegativeQuantity() {
         PosMobileRequestMapper mapper = new PosMobileRequestMapper();
 

@@ -53,19 +53,29 @@ public class PosMobileRequestMapper {
     }
 
     public List<PosMobileProductLine> parseProductInfo(String productInfo, String storeType) {
-        return parseLines(productInfo, storeType, false);
+        return parseLines(productInfo, storeType, QuantityMode.POSITIVE_ONLY);
     }
 
     /**
      * 解析 tryCalcOrder 商品行，兼容旧 POS 退单负数量，但不改变正式下单的正数量约束。
      */
     public List<PosMobileProductLine> parseTryCalcProductInfo(String productInfo, String storeType) {
-        return parseLines(productInfo, storeType, true);
+        return parseLines(productInfo, storeType, QuantityMode.ABSOLUTE);
+    }
+
+    /**
+     * 解析 tryCalcOrder 返回给 POS 的商品行，保留退单负数量以便 POS 生成负应收。
+     */
+    public List<PosMobileProductLine> parseTryCalcResponseProductInfo(String productInfo, String storeType) {
+        return parseLines(productInfo, storeType, QuantityMode.SIGNED);
     }
 
     private List<Map<String, Object>> parseItems(String productInfo, String storeType,
                                                  boolean normalizeReturnQuantity) {
-        return parseLines(productInfo, storeType, normalizeReturnQuantity).stream()
+        QuantityMode quantityMode = normalizeReturnQuantity
+                ? QuantityMode.ABSOLUTE
+                : QuantityMode.POSITIVE_ONLY;
+        return parseLines(productInfo, storeType, quantityMode).stream()
                 .map(line -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("lineNo", line.lineNo());
@@ -86,7 +96,7 @@ public class PosMobileRequestMapper {
     }
 
     private List<PosMobileProductLine> parseLines(String productInfo, String storeType,
-                                                  boolean normalizeReturnQuantity) {
+                                                  QuantityMode quantityMode) {
         String text = requireText(productInfo, "productInfo 不能为空");
         List<PosMobileProductLine> lines = new ArrayList<>();
         for (String rawLine : text.split("@@")) {
@@ -98,7 +108,7 @@ public class PosMobileRequestMapper {
                 throw new BizException("POS_PRODUCT_INFO_INVALID", "productInfo 明细格式错误");
             }
             String productId = requireText(parts[0], "productInfo 商品 ID 不能为空");
-            int quantity = parseQuantity(parts[1], normalizeReturnQuantity);
+            int quantity = parseQuantity(parts[1], quantityMode);
             long unitPriceCent = parseAmountCent(parts[2]);
             String lineNo = parts.length >= 4 && StringUtils.hasText(parts[3])
                     ? parts[3].trim()
@@ -155,13 +165,13 @@ public class PosMobileRequestMapper {
         return StringUtils.hasText(value) ? value.trim() : fallback;
     }
 
-    private int parseQuantity(String value, boolean normalizeReturnQuantity) {
+    private int parseQuantity(String value, QuantityMode quantityMode) {
         try {
             int quantity = new BigDecimal(requireText(value, "productInfo 数量不能为空")).intValueExact();
-            if (quantity < 0 && normalizeReturnQuantity) {
+            if (quantity < 0 && quantityMode == QuantityMode.ABSOLUTE) {
                 quantity = Math.negateExact(quantity);
             }
-            if (quantity <= 0) {
+            if (quantity == 0 || (quantity < 0 && quantityMode == QuantityMode.POSITIVE_ONLY)) {
                 throw new ArithmeticException("quantity must be positive");
             }
             return quantity;
@@ -179,5 +189,11 @@ public class PosMobileRequestMapper {
         } catch (ArithmeticException exception) {
             throw new BizException("POS_PRODUCT_INFO_INVALID", "productInfo 单价格式错误");
         }
+    }
+
+    private enum QuantityMode {
+        POSITIVE_ONLY,
+        ABSOLUTE,
+        SIGNED
     }
 }
