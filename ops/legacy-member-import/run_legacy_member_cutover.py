@@ -21,6 +21,7 @@ IMPORT_CONFIRMATION = "HKP_IMPORT_VALIDATED_LEGACY_DATA"
 FREEZE_CONFIRMATION = "HKP_FREEZE_PRODUCTION_WRITES"
 UNFREEZE_CONFIRMATION = "HKP_RESTORE_PRODUCTION_WRITES"
 PG_VERSION_RE = re.compile(r"(\d+)(?:\.\d+)?")
+MEMBER_NO_RE = re.compile(r"^[A-Za-z0-9_-]{1,96}$")
 
 TABLE_GROUPS = {
     "orders": [
@@ -438,7 +439,40 @@ def validate_artifacts(artifact_dir: Path) -> tuple[dict, dict]:
         raise SystemExit("member artifacts contain ERROR validation issues")
     if manifest["order_issue_severities"].get("ERROR", 0):
         raise SystemExit("order artifacts contain ERROR validation issues")
+    validate_kcoin_mapping(manifest["member_summary"])
     return manifest["member_summary"], manifest["order_summary"]
+
+
+def validate_kcoin_mapping(member_summary: dict) -> None:
+    accounts = member_summary["accounts"]
+    if accounts.get("source_layout") != "kcoin_account_export":
+        return
+    profile = member_summary["profile_asset_summary"]
+    type_counts = accounts.get("type_counts", {})
+    amount_totals = accounts.get("amount_totals", {})
+    card_rows = int(type_counts.get("卡币账户", 0))
+    card_available_cent = int(amount_totals.get("卡币账户|有效", {}).get("available_balance_cent", 0))
+    card_frozen_cent = int(amount_totals.get("卡币账户|冻结", {}).get("available_balance_cent", 0))
+    expected_excluded_types = {
+        account_type: count
+        for account_type, count in type_counts.items()
+        if account_type != "卡币账户"
+    }
+    checks = {
+        "card_account_rows_present": card_rows > 0,
+        "imported_rows_are_card_only": accounts.get("imported_rows") == card_rows,
+        "account_detail_rows_are_card_only": member_summary["counts"].get("legacy_account_detail") == card_rows,
+        "excluded_rows_match": accounts.get("excluded_rows") == accounts.get("total_rows", 0) - card_rows,
+        "excluded_types_match": accounts.get("excluded_type_counts", {}) == expected_excluded_types,
+        "principal_balance_is_zero": profile.get("principal_balance_cent") == 0,
+        "activity_coin_balance_is_zero": profile.get("gift_balance_cent") == 0,
+        "other_balance_is_zero": profile.get("other_balance_cent") == 0,
+        "card_coin_amount_matches": profile.get("card_coin_balance_cent") == card_available_cent,
+        "card_balance_matches": profile.get("card_balance_cent") == card_available_cent,
+        "frozen_card_coin_matches": profile.get("frozen_balance_cent") == card_frozen_cent,
+    }
+    if not all(checks.values()):
+        raise SystemExit("K-coin artifact mapping validation failed: " + json.dumps(checks, ensure_ascii=False))
 
 
 def verification_query() -> str:
@@ -530,6 +564,107 @@ def verify(artifact_dir: Path) -> None:
     print(json.dumps({"verification": "passed", "actual": actual}, ensure_ascii=False, indent=2))
 
 
+def verify_new_user_gift(member_no: str, out: Path | None) -> None:
+    if not MEMBER_NO_RE.fullmatch(member_no):
+        raise SystemExit("invalid --member-no")
+    sql = f"""
+WITH selected_member AS (
+    SELECT member_no, app_id, external_user_id, source_channel
+      FROM crm_member_profile
+     WHERE member_no = '{member_no}'
+       AND deleted = FALSE
+     LIMIT 1
+), gift AS (
+    SELECT record_id, activity_id, trigger_scene, issue_status, popup_status, coupon_nos
+      FROM admin_marketing_new_user_gift_record
+     WHERE member_no = '{member_no}'
+       AND deleted = FALSE
+     ORDER BY created_at DESC, id DESC
+     LIMIT 1
+), activity AS (
+    SELECT publish_status, status, payload
+      FROM admin_marketing_new_user_gift_activity
+     WHERE record_id = (SELECT activity_id FROM gift)
+       AND deleted = FALSE
+     LIMIT 1
+), coupon_numbers AS (
+    SELECT jsonb_array_elements_text(COALESCE(coupon_nos, '[]'::jsonb)) AS coupon_no
+      FROM gift
+)
+SELECT jsonb_build_object(
+    'memberNo', '{member_no}',
+    'profileExists', EXISTS (SELECT 1 FROM selected_member),
+    'legacySource', COALESCE((SELECT source_channel = 'legacyImport' FROM selected_member), FALSE),
+    'miniProgramBound', COALESCE((
+        SELECT app_id <> 'LEGACY_IMPORT'
+           AND external_user_id IS NOT NULL
+           AND external_user_id NOT LIKE 'LEGACY:%'
+          FROM selected_member
+    ), FALSE),
+    'giftRecordId', (SELECT record_id FROM gift),
+    'triggerScene', (SELECT trigger_scene FROM gift),
+    'issueStatus', (SELECT issue_status FROM gift),
+    'popupStatus', (SELECT popup_status FROM gift),
+    'activityPublished', COALESCE((
+        SELECT publish_status = 'published' AND status IN ('running', 'scheduled')
+          FROM activity
+    ), FALSE),
+    'configuredCouponCount', COALESCE((
+        SELECT SUM(COALESCE(NULLIF(item ->> 'sendNumber', '')::bigint, 1))
+          FROM activity a
+         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(a.payload -> 'giftItems', '[]'::jsonb)) item
+    ), 0),
+    'giftCouponCount', COALESCE((SELECT COUNT(*) FROM coupon_numbers), 0),
+    'crmCouponCount', (
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = '{member_no}'
+           AND c.deleted = FALSE
+           AND c.coupon_instance_no IN (SELECT coupon_no FROM coupon_numbers)
+    ),
+    'crmAvailableCouponCount', (
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+         WHERE c.member_no = '{member_no}'
+           AND c.deleted = FALSE
+           AND c.coupon_status = 'AVAILABLE'
+           AND c.coupon_instance_no IN (SELECT coupon_no FROM coupon_numbers)
+    ),
+    'promotionCouponCount', (
+        SELECT COUNT(*)
+          FROM promotion_member_coupon c
+         WHERE c.user_id = (SELECT external_user_id FROM selected_member)
+           AND c.coupon_no IN (SELECT coupon_no FROM coupon_numbers)
+    )
+)
+"""
+    raw = psql_scalar(sql)
+    report = json.loads(raw)
+    expected = int(report.get("configuredCouponCount") or 0)
+    checks = {
+        "profileExists": report.get("profileExists") is True,
+        "legacySource": report.get("legacySource") is True,
+        "miniProgramBound": report.get("miniProgramBound") is True,
+        "activityPublished": report.get("activityPublished") is True,
+        "triggerScene": report.get("triggerScene") == "register",
+        "issueStatus": report.get("issueStatus") == "success",
+        "configuredCouponCount": expected > 0,
+        "giftCouponCount": report.get("giftCouponCount") == expected,
+        "crmCouponCount": report.get("crmCouponCount") == expected,
+        "crmAvailableCouponCount": report.get("crmAvailableCouponCount") == expected,
+        "promotionCouponCount": report.get("promotionCouponCount") == expected,
+    }
+    report["verifiedAt"] = dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
+    report["checks"] = checks
+    report["verification"] = "passed" if all(checks.values()) else "failed"
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if report["verification"] != "passed":
+        raise SystemExit("legacy member new-user-gift verification failed")
+
+
 def import_artifacts(artifact_dir: Path, confirmation: str) -> None:
     if confirmation != IMPORT_CONFIRMATION:
         raise SystemExit(f"import requires --confirm {IMPORT_CONFIRMATION}")
@@ -571,6 +706,10 @@ def main(argv: list[str]) -> int:
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--artifacts", required=True, type=Path)
 
+    gift_parser = subparsers.add_parser("verify-new-user-gift")
+    gift_parser.add_argument("--member-no", required=True)
+    gift_parser.add_argument("--out", type=Path)
+
     args = parser.parse_args(argv)
     if args.command == "freeze":
         freeze_writes(args.state_file, args.confirm)
@@ -589,6 +728,8 @@ def main(argv: list[str]) -> int:
         import_artifacts(args.artifacts, args.confirm)
     elif args.command == "verify":
         verify(args.artifacts)
+    elif args.command == "verify-new-user-gift":
+        verify_new_user_gift(args.member_no, args.out)
     return 0
 
 
