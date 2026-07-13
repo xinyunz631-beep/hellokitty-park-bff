@@ -983,6 +983,72 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void legacyGiftReturnShouldUseFallbackShendaSaleBillNoForRefund() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        String originalOrderNo = "WXS_DN0001_20260713102823_13";
+        String fallbackBillNo = "POSP"
+                + PosMobileHash.sha256(originalOrderNo).substring(0, 28).toUpperCase(Locale.ROOT);
+        PosMobileOrderRecord originalOrder = shendaGiftOrderRecord(originalOrderNo, true, fallbackBillNo);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("WXS_DN0001_20260713102823_14")).thenReturn(Optional.empty());
+        when(orderRepository.findRecentUnreturnedOrders("openid-1", "001007", "retail"))
+                .thenReturn(List.of(originalOrder));
+        when(orderRepository.findOrder(originalOrderNo)).thenReturn(Optional.of(originalOrder));
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("HKPPOSGIFT260713011"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        ShendaMobileApiClient shendaClient = mock(ShendaMobileApiClient.class);
+        when(shendaClient.uploadBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
+        String expectedRefundBillNo = shendaRefundBillNo(fallbackBillNo);
+        when(callLogRepository.findSuccessfulShendaBillPayload(expectedRefundBillNo))
+                .thenReturn(Optional.empty());
+        PosShendaRefundTaskRepository taskRepository =
+                statefulShendaTaskRepository(PosShendaRefundStage.PENDING);
+        PosMobileApiService service = service(sessionRepository, orderRepository, taskRepository,
+                memberClient, promotionClient, shendaClient, callLogRepository);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("partyId", "MEMBER_CODE_TOKEN:abc");
+        form.add("billNum", "WXS_DN0001_20260713102823_14");
+        form.add("productInfo", "10701039786,-1,159.00");
+        form.add("productStoreId", "001007");
+        form.add("storeType", "retail");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("shendaRefundBillUploaded")).isEqualTo(true);
+        assertThat(response.get("shendaRefundBillNo")).isEqualTo(expectedRefundBillNo);
+        assertThat(response.get("sourceReturnBillNo")).isEqualTo("WXS_DN0001_20260713102823_14");
+        ArgumentCaptor<ShendaBillUploadRequest> shendaCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaClient).uploadBill(shendaCaptor.capture());
+        ShendaBillUploadRequest refundBill = shendaCaptor.getValue();
+        assertThat(refundBill.billNo()).isEqualTo(expectedRefundBillNo);
+        assertThat(refundBill.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("10701039786");
+            assertThat(goods.get("GoodsCount")).isEqualTo(-1);
+            assertThat(goods.get("sellprice")).isEqualTo("159.00");
+            assertThat(goods.get("PaySum")).isEqualTo("-159.00");
+        });
+        ArgumentCaptor<Map<String, Object>> refundCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient).refundReturnCoupons(refundCaptor.capture());
+        assertThat(refundCaptor.getValue())
+                .containsEntry("couponNos", List.of("HKPPOSGIFT260713011"))
+                .containsEntry("refundType", "FULL");
+        verify(taskRepository).saveReturnAndComplete(eq(originalOrderNo), anyString(), any());
+    }
+
+    @Test
     void tryCalcOrderShouldFullyRedeemPosZeroValueGiftCoupon() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -1536,6 +1602,10 @@ class PosMobileApiServiceTest {
     }
 
     private PosMobileOrderRecord shendaGiftOrderRecord(String orderId, boolean savedSnapshot) {
+        return shendaGiftOrderRecord(orderId, savedSnapshot, orderId);
+    }
+
+    private PosMobileOrderRecord shendaGiftOrderRecord(String orderId, boolean savedSnapshot, String shendaBillNo) {
         Map<String, Object> quoteResponse = Map.of(
                 "productAmount", new BigDecimal("159.00"),
                 "favorable", new BigDecimal("159.00"),
@@ -1562,7 +1632,7 @@ class PosMobileApiServiceTest {
         confirmResponse.put("orderId", orderId);
         if (savedSnapshot) {
             confirmResponse.put("shendaBillUploaded", true);
-            confirmResponse.put("shendaBillPayload", shendaBillPayload(orderId, 1, "159.00"));
+            confirmResponse.put("shendaBillPayload", shendaBillPayload(shendaBillNo, 1, "159.00"));
             confirmResponse.put("shendaGiftCouponNo", "HKPPOSGIFT260713011");
         }
         return new PosMobileOrderRecord(

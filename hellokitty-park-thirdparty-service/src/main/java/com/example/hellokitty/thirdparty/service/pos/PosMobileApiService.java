@@ -619,7 +619,7 @@ public class PosMobileApiService {
         if (booleanValue(confirmResponse.get("shendaBillUploaded"))) {
             Optional<ShendaBillUploadRequest> saved = shendaBillFromPayload(
                     mapValue(confirmResponse.get("shendaBillPayload"))
-            ).filter(request -> order.orderId().equals(request.billNo()) && positivePosGiftBill(request));
+            ).filter(this::positivePosGiftBill);
             if (saved.isPresent()) {
                 return saved;
             }
@@ -632,7 +632,7 @@ public class PosMobileApiService {
         }
         Optional<ShendaBillUploadRequest> historicalBill = historicalPayload
                 .flatMap(this::shendaBillFromPayload)
-                .filter(request -> order.orderId().equals(request.billNo()) && positivePosGiftBill(request));
+                .filter(this::positivePosGiftBill);
         if (historicalBill.isEmpty()) {
             throw new BizException("POS_SHENDA_ORDER_LOG_INVALID", "POS 深大原单成功日志缺少有效正单快照");
         }
