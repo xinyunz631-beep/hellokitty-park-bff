@@ -529,12 +529,36 @@ public class PosMobileApiService {
         }
         ShendaBillUploadRequest request = shendaBillRequest(form, orderId, goodsCode, amountCent);
         ShendaMobileApiResponse response = shendaMobileApiClient.uploadBill(request);
-        if (!shendaAccepted(response)) {
-            throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(response));
+        if (shendaAccepted(response)) {
+            log.info("thirdparty.pos.mobileapi.shenda.upload.success orderId={} billNo={} couponNo={} goodsCode={} amountCent={}",
+                    orderId, request.billNo(), text(coupon.get("couponNo")), goodsCode, amountCent);
+            return new PosShendaBillUpload(request, text(coupon.get("couponNo")));
         }
-        log.info("thirdparty.pos.mobileapi.shenda.upload.success orderId={} couponNo={} goodsCode={} amountCent={}",
-                orderId, text(coupon.get("couponNo")), goodsCode, amountCent);
-        return new PosShendaBillUpload(request, text(coupon.get("couponNo")));
+        if (shendaDuplicate(response)) {
+            Optional<ShendaBillUploadRequest> existingBill = callLogRepository
+                    .findSuccessfulShendaBillPayload(orderId)
+                    .flatMap(this::shendaBillFromPayload)
+                    .filter(savedBill -> orderId.equals(savedBill.billNo()) && positivePosGiftBill(savedBill));
+            if (existingBill.isPresent()) {
+                log.info("thirdparty.pos.mobileapi.shenda.upload.skip orderId={} billNo={} reason=local-success-log",
+                        orderId, orderId);
+                return new PosShendaBillUpload(existingBill.get(), text(coupon.get("couponNo")));
+            }
+            String fallbackBillNo = stableShendaSaleBillNo(orderId);
+            ShendaBillUploadRequest fallbackRequest = shendaBillRequest(form, fallbackBillNo, goodsCode, amountCent);
+            ShendaMobileApiResponse fallbackResponse = shendaMobileApiClient.uploadBill(fallbackRequest);
+            if (shendaAccepted(fallbackResponse)) {
+                log.warn("thirdparty.pos.mobileapi.shenda.upload.fallback-success orderId={} originalBillNo={} fallbackBillNo={}",
+                        orderId, orderId, fallbackBillNo);
+                return new PosShendaBillUpload(fallbackRequest, text(coupon.get("couponNo")));
+            }
+            throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(fallbackResponse));
+        }
+        throw new BizException("POS_SHENDA_BILL_UPLOAD_FAILED", shendaErrorMessage(response));
+    }
+
+    private String stableShendaSaleBillNo(String orderId) {
+        return "POSP" + PosMobileHash.sha256(orderId).substring(0, 28).toUpperCase(Locale.ROOT);
     }
 
     private ShendaBillUploadRequest shendaBillRequest(MultiValueMap<String, String> form,
