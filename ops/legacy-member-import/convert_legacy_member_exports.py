@@ -328,11 +328,13 @@ def load_members(path: Path, issues: list[dict]) -> dict[str, dict]:
         name = text(row, 1)
         nickname = text(row, 2)
         gender_raw = text(row, 3)
-        phone = text(row, 5)
-        if phone and not valid_phone(phone):
-            issues.append({"source": "members", "row": row_no, "severity": "WARN", "code": "PHONE_INVALID", "message": f"{old_no}:{phone}"})
+        raw_phone = text(row, 5)
+        phone = raw_phone if valid_phone(raw_phone) else ""
+        if raw_phone and not phone:
+            issues.append({"source": "members", "row": row_no, "severity": "WARN", "code": "PHONE_INVALID", "message": f"{old_no}:{raw_phone}"})
         if phone and phone in phone_seen:
             issues.append({"source": "members", "row": row_no, "severity": "WARN", "code": "PHONE_DUPLICATE", "message": f"{phone}: first={phone_seen[phone]}, current={old_no}"})
+            phone = ""
         elif phone:
             phone_seen[phone] = old_no
         points = parse_decimal(text(row, 7))
