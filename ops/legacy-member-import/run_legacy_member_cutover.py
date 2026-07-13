@@ -569,11 +569,47 @@ def verify_new_user_gift(member_no: str, out: Path | None) -> None:
         raise SystemExit("invalid --member-no")
     sql = f"""
 WITH selected_member AS (
-    SELECT member_no, app_id, external_user_id, source_channel
+    SELECT member_no,
+           app_id,
+           external_user_id,
+           source_channel,
+           phone,
+           primary_card_no
       FROM crm_member_profile
      WHERE member_no = '{member_no}'
        AND deleted = FALSE
      LIMIT 1
+), matching_profiles AS (
+    SELECT COUNT(DISTINCT p.member_no) AS profile_count
+      FROM crm_member_profile p
+      JOIN selected_member selected
+        ON p.phone = selected.phone
+       AND NULLIF(selected.phone, '') IS NOT NULL
+     WHERE p.deleted = FALSE
+), bound_identity_profiles AS (
+    SELECT COUNT(DISTINCT p.member_no) AS profile_count
+      FROM crm_member_profile p
+      JOIN selected_member selected
+        ON p.app_id = selected.app_id
+       AND p.external_user_id = selected.external_user_id
+     WHERE p.deleted = FALSE
+), legacy_bind AS (
+    SELECT COUNT(*) AS bind_count
+      FROM crm_legacy_member_bind b
+      JOIN selected_member selected
+        ON b.member_no = selected.member_no
+       AND b.phone = selected.phone
+       AND b.legacy_member_no = selected.primary_card_no
+     WHERE b.bind_status = 'BOUND'
+), legacy_orders AS (
+    SELECT o.*,
+           selected.phone AS selected_phone
+      FROM park_order o
+      JOIN selected_member selected
+        ON o.context_payload ->> 'legacyMemberNo' = selected.primary_card_no
+     WHERE o.deleted = FALSE
+       AND o.app_id = 'LEGACY_IMPORT'
+       AND o.context_payload ->> 'legacyImported' = 'true'
 ), gift AS (
     SELECT record_id, activity_id, trigger_scene, issue_status, popup_status, coupon_nos
       FROM admin_marketing_new_user_gift_record
@@ -595,12 +631,36 @@ SELECT jsonb_build_object(
     'memberNo', '{member_no}',
     'profileExists', EXISTS (SELECT 1 FROM selected_member),
     'legacySource', COALESCE((SELECT source_channel = 'legacyImport' FROM selected_member), FALSE),
+    'phonePresent', COALESCE((SELECT NULLIF(phone, '') IS NOT NULL FROM selected_member), FALSE),
+    'primaryCardPresent', COALESCE((SELECT NULLIF(primary_card_no, '') IS NOT NULL FROM selected_member), FALSE),
     'miniProgramBound', COALESCE((
         SELECT app_id <> 'LEGACY_IMPORT'
            AND external_user_id IS NOT NULL
            AND external_user_id NOT LIKE 'LEGACY:%'
           FROM selected_member
     ), FALSE),
+    'activePhoneProfileCount', COALESCE((SELECT profile_count FROM matching_profiles), 0),
+    'boundIdentityProfileCount', COALESCE((SELECT profile_count FROM bound_identity_profiles), 0),
+    'legacyBindCount', COALESCE((SELECT bind_count FROM legacy_bind), 0),
+    'legacyOrderCount', (SELECT COUNT(*) FROM legacy_orders),
+    'legacyPhoneScopedOrderCount', (
+        SELECT COUNT(*)
+          FROM legacy_orders
+         WHERE NULLIF(selected_phone, '') IS NOT NULL
+           AND contact_phone = selected_phone
+    ),
+    'legacyCompletedOrderCount', (
+        SELECT COUNT(*)
+          FROM legacy_orders
+         WHERE order_status IN ('FULFILLED', 'USED', 'COMPLETED')
+    ),
+    'legacyVisibleCompletedOrderCount', (
+        SELECT COUNT(*)
+          FROM legacy_orders
+         WHERE order_status IN ('FULFILLED', 'USED', 'COMPLETED')
+           AND NULLIF(selected_phone, '') IS NOT NULL
+           AND contact_phone = selected_phone
+    ),
     'giftRecordId', (SELECT record_id FROM gift),
     'triggerScene', (SELECT trigger_scene FROM gift),
     'issueStatus', (SELECT issue_status FROM gift),
@@ -644,7 +704,18 @@ SELECT jsonb_build_object(
     checks = {
         "profileExists": report.get("profileExists") is True,
         "legacySource": report.get("legacySource") is True,
+        "phonePresent": report.get("phonePresent") is True,
+        "primaryCardPresent": report.get("primaryCardPresent") is True,
         "miniProgramBound": report.get("miniProgramBound") is True,
+        "activePhoneProfileCount": report.get("activePhoneProfileCount") == 1,
+        "boundIdentityProfileCount": report.get("boundIdentityProfileCount") == 1,
+        "legacyBindCount": report.get("legacyBindCount") == 1,
+        "legacyOrderCount": (report.get("legacyOrderCount") or 0) > 0,
+        "legacyPhoneScopedOrderCount": report.get("legacyPhoneScopedOrderCount") == report.get("legacyOrderCount"),
+        "legacyCompletedOrderCount": (report.get("legacyCompletedOrderCount") or 0) > 0,
+        "legacyVisibleCompletedOrderCount": (
+            report.get("legacyVisibleCompletedOrderCount") == report.get("legacyCompletedOrderCount")
+        ),
         "activityPublished": report.get("activityPublished") is True,
         "triggerScene": report.get("triggerScene") == "register",
         "issueStatus": report.get("issueStatus") == "success",
