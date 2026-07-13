@@ -10,12 +10,15 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
 
 CLEANUP_CONFIRMATION = "HKP_DELETE_ALL_ORDERS_COUPONS_MEMBERS"
 IMPORT_CONFIRMATION = "HKP_IMPORT_VALIDATED_LEGACY_DATA"
+PG_VERSION_RE = re.compile(r"(\d+)(?:\.\d+)?")
 
 TABLE_GROUPS = {
     "orders": [
@@ -130,6 +133,62 @@ def psql_file(path: Path) -> None:
     ], cwd=path.parent)
 
 
+def command_version(command: str) -> tuple[int, str] | None:
+    try:
+        result = subprocess.run(
+            [command, "--version"],
+            check=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    output = (result.stdout or "").strip()
+    match = PG_VERSION_RE.search(output)
+    return (int(match.group(1)), output) if match else None
+
+
+def server_major_version() -> int:
+    result = run([
+        "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-At", "-c", "SHOW server_version_num",
+    ], capture=True)
+    version_num = (result.stdout or "").strip()
+    if not version_num.isdigit():
+        raise SystemExit(f"cannot determine PostgreSQL server version: {version_num!r}")
+    return int(version_num) // 10000
+
+
+def compatible_pg_tools() -> tuple[str, str, str]:
+    server_major = server_major_version()
+    configured_dump = os.environ.get("HKP_PG_DUMP", "").strip()
+    configured_restore = os.environ.get("HKP_PG_RESTORE", "").strip()
+    candidates = [
+        configured_dump,
+        "/opt/homebrew/opt/libpq/bin/pg_dump",
+        "/usr/local/opt/libpq/bin/pg_dump",
+        shutil.which("pg_dump") or "",
+    ]
+    checked: list[str] = []
+    for candidate in dict.fromkeys(item for item in candidates if item):
+        version = command_version(candidate)
+        if version is None:
+            continue
+        client_major, version_text = version
+        checked.append(version_text)
+        if client_major < server_major:
+            continue
+        restore_candidate = configured_restore or str(Path(candidate).with_name("pg_restore"))
+        if command_version(restore_candidate) is None:
+            continue
+        return candidate, restore_candidate, version_text
+    detail = "; ".join(checked) if checked else "no pg_dump found"
+    raise SystemExit(
+        f"PostgreSQL {server_major} compatible pg_dump/pg_restore not found ({detail}); "
+        "install Homebrew libpq or set HKP_PG_DUMP and HKP_PG_RESTORE"
+    )
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -170,13 +229,14 @@ def load_json(path: Path) -> dict:
 
 
 def backup(output_dir: Path) -> None:
+    pg_dump_bin, pg_restore_bin, pg_dump_version = compatible_pg_tools()
     output_dir.mkdir(parents=True, exist_ok=False)
     before_counts = inventory()
     dump_path = output_dir / "hellokitty_park_before.dump"
     run([
-        "pg_dump", *connection_args(), "--format=custom", "--no-owner", "--no-privileges", "--file", str(dump_path),
+        pg_dump_bin, *connection_args(), "--format=custom", "--no-owner", "--no-privileges", "--file", str(dump_path),
     ])
-    run(["pg_restore", "--list", str(dump_path)], capture=True)
+    run([pg_restore_bin, "--list", str(dump_path)], capture=True)
     after_counts = inventory()
     if before_counts != after_counts:
         write_counts(output_dir / "inventory_before_dump.csv", before_counts)
@@ -191,6 +251,7 @@ def backup(output_dir: Path) -> None:
         "dump": str(dump_path),
         "dump_size": dump_path.stat().st_size,
         "dump_sha256": sha256(dump_path),
+        "pg_dump_version": pg_dump_version,
         "table_groups": TABLE_GROUPS,
         "inventory": after_counts,
     }
@@ -216,7 +277,8 @@ def require_valid_backup(backup_dir: Path) -> dict:
         raise SystemExit(f"backup dump is missing or empty: {dump_path}")
     if sha256(dump_path) != manifest["dump_sha256"]:
         raise SystemExit("backup dump checksum mismatch")
-    run(["pg_restore", "--list", str(dump_path)], capture=True)
+    _, pg_restore_bin, _ = compatible_pg_tools()
+    run([pg_restore_bin, "--list", str(dump_path)], capture=True)
     return manifest
 
 
