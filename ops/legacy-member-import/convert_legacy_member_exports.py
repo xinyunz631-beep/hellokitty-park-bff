@@ -58,6 +58,7 @@ LEVEL_MAP = {"初级会员": "L1", "中级会员": "L2", "高级会员": "L3"}
 GENDER_MAP = {"M": "MALE", "男": "MALE", "F": "FEMALE", "女": "FEMALE"}
 MOBILE_RE = re.compile(r"^1\d{10}$")
 CELL_CONTROL_RE = re.compile(r"[\r\n\t]+")
+KCOIN_IMPORTED_ACCOUNT_TYPE = "卡币账户"
 
 PROFILE_COLUMNS = [
     "member_no",
@@ -413,6 +414,8 @@ def apply_accounts(path: Path, members: dict[str, dict], issues: list[dict]) -> 
     type_counts: dict[str, int] = {}
     status_counts: dict[str, int] = {}
     amount_totals: dict[str, dict] = {}
+    imported_rows = 0
+    excluded_type_counts: dict[str, int] = {}
     detail_rows: list[dict] = []
     for row_no, row in enumerate(rows, start=2):
         total_rows += 1
@@ -430,6 +433,10 @@ def apply_accounts(path: Path, members: dict[str, dict], issues: list[dict]) -> 
         amount_total["count"] += 1
         amount_total["actual_balance_cent"] += actual_cent
         amount_total["available_balance_cent"] += available_cent
+        if layout_name == "kcoin_account_export" and account_type != KCOIN_IMPORTED_ACCOUNT_TYPE:
+            excluded_type_counts[account_type] = excluded_type_counts.get(account_type, 0) + 1
+            continue
+        imported_rows += 1
         detail_rows.append({
             "legacy_member_no": old_no,
             "member_no": member_no(old_no) if old_no in members else "",
@@ -465,6 +472,9 @@ def apply_accounts(path: Path, members: dict[str, dict], issues: list[dict]) -> 
     return {
         "source_layout": layout_name,
         "total_rows": total_rows,
+        "imported_rows": imported_rows,
+        "excluded_rows": total_rows - imported_rows,
+        "excluded_type_counts": excluded_type_counts,
         "missing_member_refs": missing_refs,
         "type_counts": type_counts,
         "status_counts": status_counts,
@@ -807,6 +817,9 @@ def main(argv: list[str]) -> int:
     md.append(f"- 订单会员缺失引用: {order_summary['missing_member_refs']}")
     md.extend(["", "## 账户汇总"])
     md.append(f"- 原始账户行数: {account_summary['total_rows']}")
+    md.append(f"- 实际导入账户行数: {account_summary['imported_rows']}")
+    md.append(f"- 排除账户行数: {account_summary['excluded_rows']}")
+    md.append(f"- 排除账户类型: `{json_text(account_summary['excluded_type_counts'])}`")
     md.append(f"- 账户会员缺失引用: {account_summary['missing_member_refs']}")
     md.append(f"- 账户类型: `{json_text(account_summary['type_counts'])}`")
     md.append(f"- 账户状态: `{json_text(account_summary['status_counts'])}`")
