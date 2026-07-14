@@ -499,6 +499,29 @@
                     ELSE 'ticket'
                 END = #{businessType}
         </if>
+        <if test="productType != null">
+            AND o.scene_type = 'TICKET'
+            AND EXISTS (
+                SELECT 1
+                  FROM park_order_item oi
+                 WHERE oi.order_no = o.order_no
+                   AND (
+                       LOWER(BTRIM(COALESCE(oi.attributes -&gt;&gt; 'productType', ''))) = LOWER(#{productType})
+                       <if test="productType == 'fastPass'">
+                           OR LOWER(BTRIM(COALESCE(oi.attributes -&gt;&gt; 'productType', ''))) IN ('fastpass', 'fast_pass', 'fast-pass')
+                           OR LOWER(BTRIM(COALESCE(oi.category_id, ''))) IN ('fastpass', 'fast_pass', 'fast-pass')
+                           OR LOWER(BTRIM(COALESCE(oi.attributes -&gt;&gt; 'categorySection', ''))) IN ('fastpass', 'fast_pass', 'fast-pass')
+                           OR COALESCE(oi.attributes -&gt;&gt; 'fulfillmentType', '') = 'LOCAL_FAST_PASS_VOUCHER'
+                           OR EXISTS (
+                               SELECT 1
+                                 FROM park_order_fulfillment f
+                                WHERE f.order_no = o.order_no
+                                  AND f.fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER'
+                           )
+                       </if>
+                   )
+            )
+        </if>
         <if test="businessTypes != null">
             <choose>
                 <when test="businessTypes.size() == 0">

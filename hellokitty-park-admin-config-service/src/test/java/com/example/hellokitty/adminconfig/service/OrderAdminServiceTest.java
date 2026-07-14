@@ -19,6 +19,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -51,15 +52,17 @@ class OrderAdminServiceTest {
                 isNull(),
                 isNull(),
                 isNull(),
+                isNull(),
                 eq(1),
                 eq(20),
                 eq(List.of("mall"))
         )).thenReturn(emptyOrderPageResult());
 
-        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
+                isNull(),
                 isNull(),
                 isNull(),
                 isNull(),
@@ -84,17 +87,19 @@ class OrderAdminServiceTest {
                 isNull(),
                 isNull(),
                 isNull(),
+                isNull(),
                 eq(1),
                 eq(20),
                 eq(List.of())
         )).thenReturn(emptyOrderPageResult());
 
-        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, "mall", null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, "mall", null, null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
                 isNull(),
                 eq("mall"),
+                isNull(),
                 isNull(),
                 isNull(),
                 isNull(),
@@ -115,15 +120,17 @@ class OrderAdminServiceTest {
                 isNull(),
                 isNull(),
                 isNull(),
+                isNull(),
                 eq(1),
                 eq(20),
                 isNull()
         )).thenReturn(emptyOrderPageResult());
 
-        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, 1, 20);
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(user, null, null, null, null, null, null, null, 1, 20);
 
         assertThat(response.total()).isZero();
         verify(orderAdminRepository).orders(
+                isNull(),
                 isNull(),
                 isNull(),
                 isNull(),
@@ -134,6 +141,52 @@ class OrderAdminServiceTest {
                 eq(20),
                 isNull()
         );
+    }
+
+    @Test
+    void ordersForwardsProductType() {
+        AdminConsoleUser user = user("HKP_ACC_ADMIN_UAT", true);
+        when(orderAdminRepository.orders(
+                isNull(),
+                isNull(),
+                eq("fastPass"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(1),
+                eq(20),
+                isNull()
+        )).thenReturn(emptyOrderPageResult());
+
+        AdminOrderPageResult<Map<String, Object>> response = service.orders(
+                user, null, null, "fastPass", null, null, null, null, 1, 20
+        );
+
+        assertThat(response.total()).isZero();
+        verify(orderAdminRepository).orders(
+                isNull(),
+                isNull(),
+                eq("fastPass"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(1),
+                eq(20),
+                isNull()
+        );
+    }
+
+    @Test
+    void orderDetailExportForwardsRoleLimitedBusinessTypes() {
+        AdminConsoleUser user = user("HKP_ACC_MALL_UAT", false);
+        when(adminAccessRepository.findAccountSession("HKP_ACC_MALL_UAT"))
+                .thenReturn(session("HKP_ACC_MALL_UAT", "MALL_OPERATOR"));
+
+        service.createReconciliationExport(user, Map.of("exportType", "orders"));
+
+        verify(orderAdminRepository).createReconciliationExport(anyMap(), eq(List.of("mall")));
     }
 
     @Test
