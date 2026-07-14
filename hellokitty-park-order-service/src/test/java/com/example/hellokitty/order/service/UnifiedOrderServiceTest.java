@@ -995,9 +995,120 @@ class UnifiedOrderServiceTest {
                 .singleElement()
                 .satisfies(voucher -> {
                     assertThat(voucher.get("ticketCode")).isEqualTo("TK202606250001");
+                    assertThat(voucher.get("qrCodePayload")).isEqualTo("TK202606250001");
                     assertThat(voucher.get("codeImage")).isEqualTo("");
                 });
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
+    void detailShouldExposeOnlyZhiyoubaoReturnedImageWithoutSubOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 13, 1, 48, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-NO-SUB-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "TKT202606220001",
+                """
+                        {"ticketCode":"TKT202606220001","voucherCode":"TKT202606220001","qrCodePayload":"TKT202606220001","fields":{"orderCode":"TKT202606220001","ticketCode":"TKT202606220001","voucherCode":"TKT202606220001","qrCodePayload":"TKT202606220001","qrCodeUrl":"https://invalid.example/qr","codeImage":"LOCAL_GENERATED_IMAGE","assistCheckNo":"LOCAL_CHECK_CODE","img":"/9j/QUJDRA=="}}
+                        """,
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(zhiyoubaoTicketItem()));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> {
+                    assertThat(voucher.get("ticketCode")).isEqualTo("");
+                    assertThat(voucher.get("voucherCode")).isEqualTo("");
+                    assertThat(voucher.get("qrCodePayload")).isEqualTo("");
+                    assertThat(voucher.get("qrCodeUrl")).isEqualTo("");
+                    assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/QUJDRA==");
+                    assertThat(voucher.get("qrImage")).isEqualTo("data:image/jpeg;base64,/9j/QUJDRA==");
+                    @SuppressWarnings("unchecked")
+                    Map<String, String> rawFields = (Map<String, String>) voucher.get("rawFields");
+                    assertThat(rawFields.get("img")).isEqualTo("/9j/QUJDRA==");
+                    assertThat(rawFields)
+                            .doesNotContainKeys(
+                                    "ticketCode",
+                                    "voucherCode",
+                                    "qrCodePayload",
+                                    "qrCodeUrl",
+                                    "codeImage",
+                                    "assistCheckNo"
+                            );
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
+    void detailShouldQueryZhiyoubaoImageByParentOrderForChildFulfillment() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 13, 3, 49, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        String childOrderCode = "TKT202606220001-LINE-1-1";
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-CHILD-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                childOrderCode,
+                childOrderCode,
+                """
+                        {"ticketCode":"TKT202606220001-LINE-1-1","voucherCode":"TKT202606220001-LINE-1-1","qrCodePayload":"TKT202606220001-LINE-1-1","fields":{"orderCode":"TKT202606220001","subOrderCode":"TKT202606220001-LINE-1-1","ticketCode":"TKT202606220001-LINE-1-1","voucherCode":"TKT202606220001-LINE-1-1","qrCodePayload":"TKT202606220001-LINE-1-1","codeImage":"LOCAL_GENERATED_IMAGE"}}
+                        """,
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(zhiyoubaoTicketItem()));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+        when(thirdPartyService.queryZhiyoubaoCodeImage("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "sendCodeImg",
+                        "0",
+                        "success",
+                        "",
+                        Map.of("img", "/9j/RUZHSA==")
+                ));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> {
+                    assertThat(voucher.get("ticketCode")).isEqualTo("");
+                    assertThat(voucher.get("voucherCode")).isEqualTo("");
+                    assertThat(voucher.get("qrCodePayload")).isEqualTo("");
+                    assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RUZHSA==");
+                    assertThat(voucher.get("qrImage")).isEqualTo("data:image/jpeg;base64,/9j/RUZHSA==");
+                    @SuppressWarnings("unchecked")
+                    Map<String, String> rawFields = (Map<String, String>) voucher.get("rawFields");
+                    assertThat(rawFields.get("img")).isEqualTo("/9j/RUZHSA==");
+                    assertThat(rawFields)
+                            .doesNotContainKeys("ticketCode", "voucherCode", "qrCodePayload", "codeImage");
+                });
+        verify(thirdPartyService).queryZhiyoubaoCodeImage("TKT202606220001");
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(childOrderCode);
     }
 
     @Test
@@ -3677,6 +3788,21 @@ class UnifiedOrderServiceTest {
                         """.formatted(parentOrderCode == null ? "" : parentOrderCode,
                         subOrderCode, subOrderCode, subOrderCode, ticketIndex),
                 null
+        );
+    }
+
+    private OrderLifecycleMapper.OrderItemRow zhiyoubaoTicketItem() {
+        return new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11156",
+                "TICKET",
+                "双日票",
+                "ticket",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"visitDate\":\"2026-07-14\",\"productType\":\"ticket\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
         );
     }
 
