@@ -1,9 +1,11 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
@@ -123,6 +125,270 @@ class OrderAdminRepositoryTest {
         assertThat(response.get("memberPhone")).isEqualTo("153****5126");
         assertThat(response.get("contactName")).isEqualTo("张信云");
         assertThat(response.get("contactPhone")).isEqualTo("134****6732");
+    }
+
+    @Test
+    void orderMasksTicketIdentityAndAllNestedContextSensitiveValues() throws Exception {
+        String mainlandId = "33010619900101123x";
+        String legacyId = "330106900101123";
+        String passport = "P12345678";
+        String attributes = """
+                {
+                  "skuName": "亲子票 13800138000",
+                  "giftText": "备注 330106900101123",
+                  "cardNo": "33010619900101123x",
+                  "travelers": [{
+                    "travelerPhone": "13900139000",
+                    "cardNo": "P12345678",
+                    "holder": {"holderPhone": "7654321", "certificateNo": "G87654321"}
+                  }],
+                  "serialized": "{\\\"holderPhone\\\":\\\"13700137000\\\",\\\"holderIdCard\\\":\\\"320106199202022222\\\"}"
+                }
+                """;
+        when(mapper.findOrderByIdentity("TKT-HKP-001")).thenReturn(ticketOrderRow(
+                "TKT-HKP-001",
+                "{}",
+                "15366055126",
+                "13451896732",
+                "联系 13600136000 / 330106900101123"
+        ));
+        when(mapper.findOrderItems("TKT-HKP-001")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-001",
+                "票名 13500135000",
+                attributes
+        )));
+
+        Map<String, Object> response = repository.order("TKT-HKP-001");
+        String serialized = new ObjectMapper().writeValueAsString(response);
+
+        assertThat(response.get("memberPhone")).isEqualTo("153****5126");
+        assertThat(response.get("contactPhone")).isEqualTo("134****6732");
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("330***********123X");
+        assertThat(serialized)
+                .doesNotContain(mainlandId, mainlandId.toUpperCase(), legacyId, passport)
+                .doesNotContain("13800138000", "13900139000", "7654321", "13700137000")
+                .doesNotContain("13600136000", "13500135000", "320106199202022222")
+                .contains("153****5126", "134****6732", "7*****1", "P1*****78");
+    }
+
+    @Test
+    void revealSensitiveInfoReturnsOnlyRequestedRawValue() {
+        when(mapper.findOrderByIdentity("TKT-HKP-002")).thenReturn(ticketOrderRow(
+                "TKT-HKP-002",
+                "{}",
+                "15366055126",
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-002")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-002",
+                "标准票",
+                "{\"cardNo\":\"33010619900101123X\"}"
+        )));
+
+        OrderSensitiveInfoRevealView memberPhone = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "memberPhone"
+        );
+        OrderSensitiveInfoRevealView contactPhone = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "contactPhone"
+        );
+        OrderSensitiveInfoRevealView ticketIdCard = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "ticketIdCard"
+        );
+
+        assertThat(memberPhone).isEqualTo(new OrderSensitiveInfoRevealView("memberPhone", "15366055126"));
+        assertThat(contactPhone).isEqualTo(new OrderSensitiveInfoRevealView("contactPhone", "13451896732"));
+        assertThat(ticketIdCard).isEqualTo(new OrderSensitiveInfoRevealView("ticketIdCard", "33010619900101123X"));
+    }
+
+    @Test
+    void revealTicketIdCardUsesFirstTravelerIdToken() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003",
+                "标准票",
+                "{\"travelerIds\":\"33010619900101123X,320106199202022222\"}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void revealTicketIdCardReadsTravelersCardNo() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003A")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003A",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003A")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003A",
+                "标准票",
+                "{\"travelers\":[{\"name\":\"张三\",\"cardNo\":\"P12345678\"}]}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003A",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("P12345678");
+    }
+
+    @Test
+    void revealTicketIdCardPrefersOrderContextCardNo() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003B")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003B",
+                "{\"cardNo\":\"33010619900101123X\"}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003B")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003B",
+                "标准票",
+                "{\"cardNo\":\"320106199202022222\"}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003B",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void revealTicketIdCardExtractsSingleTokenFromTravelerSummary() {
+        when(mapper.findOrderByIdentity("TKT-HKP-004")).thenReturn(ticketOrderRow(
+                "TKT-HKP-004",
+                "{\"travelerSummary\":\"张三/13800138000/33010619900101123X/成人\"}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-004")).thenReturn(List.of());
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-004",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void orderUsesAnnualCardIdentityBeforeMemberProfileAndMasksIt() {
+        when(mapper.findOrderByIdentity("TKT-HKP-005")).thenReturn(ticketOrderRow(
+                "TKT-HKP-005",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-005")).thenReturn(List.of());
+        when(mapper.findOrderAnnualCardIdCard("TKT-HKP-005")).thenReturn("P12345678");
+        when(mapper.findOrderMemberIdCard("TKT-HKP-005")).thenReturn("330106900101123");
+
+        Map<String, Object> response = repository.order("TKT-HKP-005");
+
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("P1*****78");
+        verify(mapper, never()).findOrderMemberIdCard("TKT-HKP-005");
+    }
+
+    @Test
+    void revealTicketIdCardIgnoresUnrelatedNestedIdentityFields() {
+        when(mapper.findOrderByIdentity("TKT-HKP-005A")).thenReturn(ticketOrderRow(
+                "TKT-HKP-005A",
+                "{\"payer\":{\"idNo\":\"33010619900101123X\"}}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-005A")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-005A",
+                "标准票",
+                "{\"invoice\":{\"certificateNo\":\"320106199202022222\"},"
+                        + "\"travelers\":[{\"name\":\"张三\",\"payer\":{\"idNo\":\"310106199303033333\"}}]}"
+        )));
+        when(mapper.findOrderAnnualCardIdCard("TKT-HKP-005A")).thenReturn("P12345678");
+        when(mapper.findOrderMemberIdCard("TKT-HKP-005A")).thenReturn("330106900101123");
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-005A",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("P12345678");
+        verify(mapper, never()).findOrderMemberIdCard("TKT-HKP-005A");
+    }
+
+    @Test
+    void orderMasksLegacyMemberProfileIdentityFallback() {
+        when(mapper.findOrderByIdentity("TKT-HKP-006")).thenReturn(ticketOrderRow(
+                "TKT-HKP-006",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-006")).thenReturn(List.of());
+        when(mapper.findOrderMemberIdCard("TKT-HKP-006")).thenReturn("330106900101123");
+
+        Map<String, Object> response = repository.order("TKT-HKP-006");
+
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("330********1123");
+    }
+
+    @Test
+    void orderRejectsRoleScopeOutsideOrderBusinessType() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.order("ORD-1", List.of("ticket")))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+    }
+
+    @Test
+    void revealSensitiveInfoRejectsNonTicketOrder() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.revealSensitiveInfo("ORD-1", "memberPhone"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
     }
 
     @Test
@@ -986,6 +1252,70 @@ class OrderAdminRepositoryTest {
                 now,
                 now.minusHours(23),
                 null
+        );
+    }
+
+    private OrderRow ticketOrderRow(
+            String orderNo,
+            String contextPayload,
+            String memberPhone,
+            String contactPhone,
+            String remark
+    ) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-14T10:00:00+08:00");
+        return new OrderRow(
+                "TICKET-1",
+                orderNo,
+                "member-openid-ticket-001",
+                "TICKET",
+                "ticket",
+                "PAID",
+                "paid",
+                "paid",
+                "pendingVerification",
+                "WECHAT",
+                "PAY-TICKET-1",
+                "NONE",
+                0L,
+                null,
+                null,
+                "WECHAT",
+                "miniProgram",
+                10000L,
+                0L,
+                0L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                contextPayload,
+                "MBR-TICKET-001",
+                "票务会员",
+                memberPhone,
+                "购票联系人",
+                contactPhone,
+                remark,
+                now.minusHours(1),
+                now,
+                now.minusMinutes(50),
+                null
+        );
+    }
+
+    private OrderItemRow ticketItem(String itemId, String itemName, String attributes) {
+        return new OrderItemRow(
+                itemId,
+                "1",
+                "TICKET-SKU-001",
+                "ticket",
+                itemName,
+                "TICKET-CATEGORY",
+                "HKP",
+                10000L,
+                1,
+                10000L,
+                attributes
         );
     }
 

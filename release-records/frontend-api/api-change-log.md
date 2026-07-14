@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-14 | [管理端票务订单敏感信息按需查看](changes/2026-07-14-admin-order-sensitive-info-reveal.md) | 后端管理平台、hkp-admin | 响应字段新增/新增敏感读取接口/权限与审计收口 | `GET /api/admin-config/orders/{id}`、`POST /api/admin-config/orders/{id}/sensitive-info/{field}/reveal` | 普通详情手机号和票务身份证默认脱敏且 `contextFields` 不泄漏 PII；有权限的票务账号点击“小眼睛”后按单字段读取明文，前端禁日志并在关详情或切单时清状态 | 待后端与 hkp-admin 定向验证；发布 `admin-config,hkp-admin` 后按无权限、票务数据域、非票务拒绝、审计无明文和 `no-store` 场景复验 |
 | 2026-07-14 | [迁移老会员排除新人礼](changes/2026-07-14-bff-legacy-member-skip-new-user-gift.md) | 小程序、hkp-mp | 行为修复/无字段变更 | `/api/bff/auth/mini-program/phone/authorize`、`/api/bff/auth/mini-program/new-user-gift` | `LEGACY_` 老会员首次绑定返回 `registeredNow=false`，不触发也不展示新人礼；普通新会员逻辑不变 | BFF 定向回归测试；发布 `bff` 后用迁移老会员复验 |
 | 2026-07-13 | [迁移会员首次绑定补发新人礼（已撤销）](changes/2026-07-13-bff-legacy-member-first-bind-new-user-gift.md) | 小程序、hkp-mp | 已撤销行为 | `/api/bff/auth/mini-program/phone/authorize`、内部新人礼触发接口 | 原规则错误地将迁移老会员视为新会员，已由 2026-07-14 修复撤销 | 不得继续发布或作为迁移验收依据 |
 | 2026-07-12 | [POS 首次扫码会员码兼容期延长至 30 分钟](changes/2026-07-12-pos-member-code-30m-resolve-window.md) | POS 模拟器、小程序 | 兼容期调整/无新增路径 | `/api/member/crm/member-code`、`/api/member/crm/member-code/resolve`、`/mobileapi/control/tryCalcOrder` | 二维码仍每 30 秒轮换；动态码反查兼容期由 3 分钟延长至 30 分钟，首次解析后后续交易改用稳定会员号 | `CrmMemberRepositoryTest` 16 个用例通过；仅需发布 `member` |

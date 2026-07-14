@@ -48,6 +48,10 @@ public interface OrderAdminMapper {
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
 
+    String findOrderAnnualCardIdCard(@Param("orderNo") String orderNo);
+
+    String findOrderMemberIdCard(@Param("orderNo") String orderNo);
+
     long countAftersales(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
