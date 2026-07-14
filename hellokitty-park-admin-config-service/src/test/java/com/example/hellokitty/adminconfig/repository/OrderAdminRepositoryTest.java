@@ -442,7 +442,7 @@ class OrderAdminRepositoryTest {
     @Test
     void ordersAcceptsEverySupportedProductType() {
         for (String productType : List.of(
-                "singleDay", "sameDay", "annualPass", "monthPass", "activityPass",
+                "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
                 "multiUseCard", "fastPass", "combo", "night", "channel"
         )) {
             repository.orders(null, null, productType, null, null, null, null, 1, 20);

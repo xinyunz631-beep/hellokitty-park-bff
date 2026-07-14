@@ -264,7 +264,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `productType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单；`productType` 是票务商品类型筛选，`fastPass` 精确筛选包含快速通明细的票务订单；不传 `startAt/endAt` 默认最近 7 天，最大跨度 31 天，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
+| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `productType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单；`productType` 是票务商品类型筛选，`fastPass` 精确筛选包含快速通明细的票务订单，`doubleDay` 精确筛选订单项快照为双日票的订单；不传 `startAt/endAt` 默认最近 7 天，最大跨度 31 天，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
 | 订单详情 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord`，新增 `ticketIdCardMasked?` | 查询订单详情；`memberPhone/contactPhone` 默认脱敏，票务身份证只返回脱敏字段，`items[].contextFields` 不回传手机号、身份证或证件号明文 |
 | 订单敏感信息 | POST | `/api/admin-config/orders/{id}/sensitive-info/{field}/reveal` | path `id=orderNo/dbId`，`field=memberPhone/contactPhone/ticketIdCard`；无请求体 | `{ field, value }`，响应头 `Cache-Control: no-store` | 仅对当前账号有权访问的票务订单按单字段返回明文；禁止批量读取和预取 |
 | 订单工作台 | GET | `/api/admin-config/orders/workbench` | query `startAt?`, `endAt?`, `businessType?`, `channel?` | `summary`、`todoItems[]` | 聚合待支付、售后、履约、评价、风险待办和收退款汇总 |
@@ -301,8 +301,9 @@
 字段和行为：
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
-- 订单列表 `productType` 支持 `singleDay/sameDay/annualPass/monthPass/activityPass/multiUseCard/fastPass/combo/night/channel`；不传、空值或 `all` 保持原查询。非法值返回 `ADMIN_ORDER_PRODUCT_TYPE_INVALID`。
+- 订单列表 `productType` 支持 `singleDay/sameDay/doubleDay/annualPass/monthPass/activityPass/multiUseCard/fastPass/combo/night/channel`；不传、空值或 `all` 保持原查询。非法值返回 `ADMIN_ORDER_PRODUCT_TYPE_INVALID`。
 - `productType=fastPass` 只按订单明细快照中的 `productType/categorySection/fulfillmentType/categoryId` 和本地快速通履约事实精确识别，不按商品名称或编码前缀模糊猜测；多明细订单任一明细命中即返回一次。列表总数、顶部汇总和 `exportType=orders` 导出复用同一筛选口径。
+- `productType=doubleDay` 只按 `park_order_item.attributes.productType` 下单快照精确识别，不按商品标题、商品编码或当前商品主数据重新归类历史订单。
 - 普通订单详情只提供脱敏展示值：`memberPhone/contactPhone` 默认脱敏，票务订单可选返回 `ticketIdCardMasked`；`items[].contextFields` 必须过滤或脱敏 `travelerPhone/travelerIdCard/holderPhone/holderIdCard/certificateNo` 等涉敏属性，不得把手机号、身份证或其它证件号明文透传给前端。
 - `POST /api/admin-config/orders/{id}/sensitive-info/{field}/reveal` 只接受 `memberPhone/contactPhone/ticketIdCard` 三个字段枚举且无请求体；`SUPER_ADMIN` 可使用，非 `SUPER_ADMIN` 必须具备已启用的 `TICKET_OPERATOR` 角色，并同时具备普通订单读取权限 `API_ADMIN_ORDER_READ`、按钮权限 `ORDER_SENSITIVE_VIEW` 与敏感接口权限 `API_ADMIN_ORDER_SENSITIVE_READ`，且只能访问其票务数据域。非票务订单、越权订单或无权限字段不得返回明文。
 - 敏感信息读取的成功和拒绝结果都必须写安全审计，但审计记录、应用日志、访问日志和 trace 上下文均不得包含 `value` 明文；响应必须带 `Cache-Control: no-store`。
@@ -456,7 +457,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `categorySection?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、当日票、年卡、套票、渠道票、快速通；`productType=sameDay` 可筛当日票，`categorySection=fastPass` 可直接筛快速通分区 |
+| 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `categorySection?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、当日票、双日票、年卡、套票、渠道票、快速通；`productType=sameDay` 可筛当日票，`productType=doubleDay` 可筛双日票，`categorySection=fastPass` 可直接筛快速通分区 |
 | 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、每日售卖时间、入园时间、加购和审计记录 |
 | 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
 | 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
@@ -487,7 +488,7 @@
 - 已发布票务商品不允许通过 `PUT /ticket/products/{id}` 修改商品正文，返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；价格库存仍通过 `/ticket/inventory/**` 维护。
 - `skuRules` 对齐前端 `TicketSkuRule`：包含 `variantCode/name/audience/basePrice/marketPrice/minQuantity/maxQuantity/travelerSlotMode/travelerRoles/requiredFields/mobileRequired/certificateRequired/qualificationRule/verificationMethod/zhiyoubaoGoodsCode/offlineIdentityRequired/refundRule`。`zhiyoubaoGoodsCode` 是普通智游宝门票的真实商品编码，普通 `TICKET_VOUCHER` 门票出票会作为智游宝 `<goodsCode>` 使用；年卡 `annualPass/annualCard` 和快速通 `fastPass` 不要求填写。普通智游宝门票未配置时小程序创建票务订单返回 `ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING`。
 - `publishStatus` 支持 `draft`、`pendingReview`、`published`、`offline`、`archived`。
-- `productType` 支持 `singleDay`、`sameDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`、`fastPass`；`sameDay` 展示为“当日票”，用于和非当天普通门票区分；`fastPass` 展示为“快速通”，用于景区项目游玩快速通。
+- `productType` 支持 `singleDay`、`sameDay`、`doubleDay`、`annualPass`、`combo`、`night`、`channel`、`monthPass`、`activityPass`、`multiUseCard`、`fastPass`；`sameDay` 展示为“当日票”，`doubleDay` 展示为“双日票”并采用短信凭证交付，`fastPass` 展示为“快速通”。双日票强制使用 `TICKET_VOUCHER`，配置成其它履约类型返回 `ADMIN_TICKET_DOUBLE_DAY_FULFILLMENT_INVALID`，提交审核/发布前仍必须为每个 SKU 配好智游宝商品编码。当日双日票继续通过 `badgeText=当日票` 保留只在当天展示的语义，二维码隐藏只认订单项的 `productType=doubleDay` 快照。
 - `fulfillmentType` 支持 `TICKET_VOUCHER`、`LOCAL_FAST_PASS_VOUCHER`、`ANNUAL_CARD_ASSET`。年卡商品默认 `ANNUAL_CARD_ASSET`，快速通默认 `LOCAL_FAST_PASS_VOUCHER`，普通门票默认 `TICKET_VOUCHER`；年卡 `cardRule` 至少包含 `activationRequired/activationMode/validityStartMode/validDays/validMonths/entryMethods/physicalCardSupported/faceActivationRequired`。
 - `TicketInventoryDayView.id` 为库存日历编辑 ID，前端 PUT 时原样放入 path；`saleStatus` 支持 `onSale`、`soldOut`、`closed`、`restricted`。
 - `TicketInventoryBatchUpdateRequest.items[]` 支持用 `id`/`inventoryNo` 定位库存行，也支持用 `productCode/productId + skuId + date/inventoryDate + timeSlot?` 组装库存 ID；仅更新已持久化的库存记录，返回 `updatedCount/skippedCount/failedItems[]`。

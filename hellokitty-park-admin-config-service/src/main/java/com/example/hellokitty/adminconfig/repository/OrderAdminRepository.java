@@ -95,7 +95,7 @@ public class OrderAdminRepository {
     );
 
     private static final Set<String> ORDER_PRODUCT_TYPES = Set.of(
-            "singleDay", "sameDay", "annualPass", "monthPass", "activityPass",
+            "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
             "multiUseCard", "fastPass", "combo", "night", "channel"
     );
 

@@ -20,7 +20,7 @@ class OrderCatalogMapperXmlTest {
             assertThat(xml).contains("COALESCE(p.badge_text, '') = '当日票'");
             assertThat(xml).contains("#{visitDate} = CURRENT_DATE");
             assertThat(xml).contains("#{visitDate} &lt;&gt; CURRENT_DATE");
-            assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'night')");
+            assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'doubleDay', 'night')");
         }
     }
 }

@@ -71,6 +71,7 @@ public class TicketRuntimeRepository {
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
             "sameDay",
+            "doubleDay",
             "annualPass",
             "combo",
             "night",

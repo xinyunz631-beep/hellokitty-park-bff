@@ -4489,7 +4489,9 @@ public class UnifiedOrderService {
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
-            if (isAnnualCardFulfillment(fulfillment) || isFailedTicketFulfillment(fulfillment)) {
+            if (isAnnualCardFulfillment(fulfillment)
+                    || isFailedTicketFulfillment(fulfillment)
+                    || isDoubleDayVoucherFulfillment(fulfillment, items)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
@@ -4562,6 +4564,27 @@ public class UnifiedOrderService {
             return false;
         }
         return List.of("FAILED", "FAIL").contains(firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT));
+    }
+
+    private boolean isDoubleDayVoucherFulfillment(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (fulfillment == null || items == null || items.isEmpty()) {
+            return false;
+        }
+        String lineNo = normalizeBlank(fulfillment.lineNo());
+        if (lineNo == null) {
+            return false;
+        }
+        return items.stream()
+                .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
+                .anyMatch(this::isDoubleDayItem);
+    }
+
+    private boolean isDoubleDayItem(OrderLifecycleMapper.OrderItemRow item) {
+        return item != null
+                && "doubleDay".equalsIgnoreCase(attributesOf(item.attributes()).get("productType"));
     }
 
     private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
