@@ -175,6 +175,27 @@ public class PosMobileApiService {
             }
             return confirmLegacyReturn(form, orderId);
         }
+        Optional<PosBillSequence> returnBill = positiveQuantityReturnBillSequence(orderId);
+        if (returnBill.isPresent()) {
+            Optional<Map<String, Object>> completedReturn =
+                    orderRepository.findReturnResponseBySourceReturnBillNo(orderId);
+            if (completedReturn.isPresent()) {
+                log.info("thirdparty.pos.mobileapi.return.positive-quantity.skip returnBillNo={} reason=completed",
+                        orderId);
+                return completedReturn.get();
+            }
+            CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+            Optional<PosMobileOrderRecord> originalOrder = findPositiveQuantityReturnOrder(
+                    form,
+                    member,
+                    lines,
+                    returnBill.get()
+            );
+            if (originalOrder.isPresent()) {
+                return confirmPositiveQuantityReturn(form, orderId, originalOrder.get());
+            }
+            return confirmNewOrder(form, orderId, member);
+        }
         return confirmNewOrder(form, orderId);
     }
 
@@ -196,7 +217,12 @@ public class PosMobileApiService {
     }
 
     private Map<String, Object> confirmNewOrder(MultiValueMap<String, String> form, String orderId) {
-        CrmMemberCodeResolveView member = resolveMember(first(form, "partyId"));
+        return confirmNewOrder(form, orderId, resolveMember(first(form, "partyId")));
+    }
+
+    private Map<String, Object> confirmNewOrder(MultiValueMap<String, String> form,
+                                                String orderId,
+                                                CrmMemberCodeResolveView member) {
         Map<String, Object> quote = quote(form, member);
         Map<String, Object> posQuote = quoteResponse(form, member, quote);
         long usedCardCoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
@@ -349,6 +375,82 @@ public class PosMobileApiService {
         );
         return orderRepository.findReturnResponse(requestHash)
                 .orElseGet(() -> confirmNewReturn(originalOrderId, productInfo, requestHash, returnBillNo));
+    }
+
+    /**
+     * 城堡餐厅 POS 本地按负数打印退单，但旧 HTTP 协议仍以正数量调用 confirmOrder。
+     */
+    private Map<String, Object> confirmPositiveQuantityReturn(MultiValueMap<String, String> form,
+                                                               String returnBillNo,
+                                                               PosMobileOrderRecord originalOrder) {
+        String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
+        String requestHash = PosMobileHash.sha256(
+                "positive-quantity-confirm-order|" + returnBillNo + "|" + originalOrder.orderId() + "|" + productInfo
+        );
+        log.info("thirdparty.pos.mobileapi.return.positive-quantity.match returnBillNo={} originalOrderId={}",
+                returnBillNo, originalOrder.orderId());
+        return orderRepository.findReturnResponse(requestHash)
+                .orElseGet(() -> confirmNewReturn(
+                        originalOrder.orderId(),
+                        productInfo,
+                        requestHash,
+                        returnBillNo
+                ));
+    }
+
+    private Optional<PosMobileOrderRecord> findPositiveQuantityReturnOrder(
+            MultiValueMap<String, String> form,
+            CrmMemberCodeResolveView member,
+            List<PosMobileProductLine> returnLines,
+            PosBillSequence returnBill) {
+        return orderRepository.findRecentUnreturnedOrders(
+                        member.externalUserId(),
+                        defaultText(first(form, "productStoreId")),
+                        defaultText(first(form, "storeType")),
+                        properties.getPositiveQuantityReturnWindow()
+                ).stream()
+                .filter(order -> matchesExactReturnProducts(order, returnLines))
+                .filter(order -> isPositiveQuantityReturnPair(order.orderId(), returnBill))
+                .findFirst();
+    }
+
+    private boolean matchesExactReturnProducts(PosMobileOrderRecord order,
+                                                List<PosMobileProductLine> returnLines) {
+        List<PosMobileProductLine> originalLines;
+        try {
+            originalLines = requestMapper.parseProductInfo(order.productInfo(), order.storeType());
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.match.skip orderId={} reason=invalid-original-product-info",
+                    order.orderId());
+            return false;
+        }
+        return productQuantities(originalLines, false).equals(productQuantities(returnLines, false));
+    }
+
+    private boolean isPositiveQuantityReturnPair(String originalOrderId, PosBillSequence returnBill) {
+        Optional<PosBillSequence> originalBill = positiveQuantityReturnBillSequence(originalOrderId);
+        if (originalBill.isEmpty() || !originalBill.get().batchNo().equals(returnBill.batchNo())) {
+            return false;
+        }
+        int sequenceGap = returnBill.sequence() - originalBill.get().sequence();
+        return sequenceGap > 0 && sequenceGap <= properties.getPositiveQuantityReturnMaxBillGap();
+    }
+
+    private Optional<PosBillSequence> positiveQuantityReturnBillSequence(String billNo) {
+        if (!properties.isPositiveQuantityReturnCompatibilityEnabled()
+                || !StringUtils.hasText(properties.getPositiveQuantityReturnBillPattern())) {
+            return Optional.empty();
+        }
+        try {
+            Matcher matcher = Pattern.compile(properties.getPositiveQuantityReturnBillPattern()).matcher(billNo);
+            if (!matcher.matches() || matcher.groupCount() < 2) {
+                return Optional.empty();
+            }
+            return Optional.of(new PosBillSequence(matcher.group(1), Integer.parseInt(matcher.group(2))));
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.positive-quantity.pattern-invalid");
+            return Optional.empty();
+        }
     }
 
     private String legacyOriginalOrderId(MultiValueMap<String, String> form,
@@ -1887,6 +1989,9 @@ public class PosMobileApiService {
     }
 
     private record PosShendaBillUpload(ShendaBillUploadRequest request, String couponNo) {
+    }
+
+    private record PosBillSequence(String batchNo, int sequence) {
     }
 
 }

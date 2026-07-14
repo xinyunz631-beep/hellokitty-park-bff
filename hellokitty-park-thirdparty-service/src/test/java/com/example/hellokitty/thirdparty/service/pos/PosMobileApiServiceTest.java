@@ -27,6 +27,7 @@ import org.springframework.util.MultiValueMap;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -546,6 +547,141 @@ class PosMobileApiServiceTest {
                 eq("10701039786,-1,159.00"),
                 any()
         );
+    }
+
+    @Test
+    void confirmOrderShouldTreatPositiveQuantityCyposBillAsFullReturn() {
+        String originalOrderNo = "CYPOS-2026071403395313";
+        String returnBillNo = "CYPOS-2026071403395315";
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        PosMobileOrderRecord originalOrder = cyposCouponOrderRecord(originalOrderNo);
+        when(orderRepository.findOrder(returnBillNo)).thenReturn(Optional.empty());
+        when(orderRepository.findOrder(originalOrderNo)).thenReturn(Optional.of(originalOrder));
+        when(orderRepository.findReturnResponseBySourceReturnBillNo(returnBillNo)).thenReturn(Optional.empty());
+        when(orderRepository.findRecentUnreturnedOrders(
+                eq("openid-1"),
+                eq("001007"),
+                eq("retail"),
+                eq(Duration.ofMinutes(5))
+        )).thenReturn(List.of(originalOrder));
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("6260709277451686"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        PosMobileApiService service = service(sessionRepository, orderRepository, memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("6260713268912359");
+        form.set("billNum", returnBillNo);
+        form.set("productInfo", "10701039786,1,159.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response)
+                .containsEntry("_EVENT_MESSAGE_", "退货成功！")
+                .containsEntry("orderId", originalOrderNo)
+                .containsEntry("sourceReturnBillNo", returnBillNo)
+                .containsEntry("couponReturnStatus", "returned");
+        assertThat((BigDecimal) response.get("nowReturnAmount")).isEqualByComparingTo("150.82");
+        ArgumentCaptor<Map<String, Object>> refundRequestCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient).refundReturnCoupons(refundRequestCaptor.capture());
+        assertThat(refundRequestCaptor.getValue())
+                .containsEntry("orderNo", originalOrderNo)
+                .containsEntry("refundType", "FULL")
+                .containsEntry("refundAmountCent", 15082L);
+        verify(promotionClient, never()).quote(any());
+        verify(promotionClient, never()).lock(any());
+        verify(promotionClient, never()).confirm(any());
+        ArgumentCaptor<Map<String, Object>> savedResponseCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(orderRepository).saveReturn(
+                anyString(),
+                eq(originalOrderNo),
+                anyString(),
+                eq("10701039786,1,159.00"),
+                savedResponseCaptor.capture()
+        );
+        assertThat(savedResponseCaptor.getValue()).containsEntry("sourceReturnBillNo", returnBillNo);
+        verify(orderRepository, never()).saveOrder(any());
+    }
+
+    @Test
+    void confirmOrderShouldReuseCompletedPositiveQuantityReturnByReturnBillNo() {
+        String returnBillNo = "CYPOS-2026071403395314";
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder(returnBillNo)).thenReturn(Optional.empty());
+        when(orderRepository.findReturnResponseBySourceReturnBillNo(returnBillNo)).thenReturn(Optional.of(Map.of(
+                "_EVENT_MESSAGE_", "退货成功！",
+                "orderId", "CYPOS-2026071403395313",
+                "sourceReturnBillNo", returnBillNo,
+                "isFull", "Y"
+        )));
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        PosMobileApiService service = service(sessionRepository, orderRepository, memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("6260713268912359");
+        form.set("billNum", returnBillNo);
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response)
+                .containsEntry("_EVENT_MESSAGE_", "退货成功！")
+                .containsEntry("orderId", "CYPOS-2026071403395313")
+                .containsEntry("sourceReturnBillNo", returnBillNo);
+        verifyNoInteractions(memberClient, promotionClient);
+        verify(orderRepository, never()).saveOrder(any());
+        verify(orderRepository, never()).saveReturn(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void confirmOrderShouldKeepPositiveQuantityBillOutsideSequenceGapAsSale() {
+        String originalOrderNo = "CYPOS-2026071403395313";
+        String saleBillNo = "CYPOS-2026071403395316";
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder(saleBillNo)).thenReturn(Optional.empty());
+        when(orderRepository.findReturnResponseBySourceReturnBillNo(saleBillNo)).thenReturn(Optional.empty());
+        when(orderRepository.findRecentUnreturnedOrders(
+                eq("openid-1"),
+                eq("001007"),
+                eq("retail"),
+                eq(Duration.ofMinutes(5))
+        )).thenReturn(List.of(cyposCouponOrderRecord(originalOrderNo)));
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(retailSelectedCouponQuote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-CYPOS-SALE-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        PosMobileApiService service = service(sessionRepository, orderRepository, memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("6260709277451686");
+        form.set("billNum", saleBillNo);
+        form.set("productInfo", "10701039786,1,159.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response)
+                .containsEntry("_EVENT_MESSAGE_", "下单成功")
+                .containsEntry("orderId", saleBillNo);
+        verify(orderRepository).saveOrder(any());
+        verify(orderRepository, never()).saveReturn(anyString(), anyString(), anyString(), anyString(), any());
+        verify(promotionClient, never()).refundReturnCoupons(any());
     }
 
     @Test
@@ -1603,6 +1739,23 @@ class PosMobileApiServiceTest {
                 legacy.productInfo(),
                 quoteResponse,
                 legacy.confirmResponse()
+        );
+    }
+
+    private PosMobileOrderRecord cyposCouponOrderRecord(String orderId) {
+        PosMobileOrderRecord original = retailNormalizedCouponOrderRecord();
+        return new PosMobileOrderRecord(
+                orderId,
+                original.memberNo(),
+                original.userId(),
+                original.partyId(),
+                original.productStoreId(),
+                original.storeType(),
+                original.quoteSnapshotNo(),
+                original.promotionSnapshotNo(),
+                original.productInfo(),
+                original.quoteResponse(),
+                original.confirmResponse()
         );
     }
 
