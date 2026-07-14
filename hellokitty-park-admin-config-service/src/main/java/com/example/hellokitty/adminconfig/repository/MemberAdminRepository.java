@@ -147,10 +147,12 @@ public class MemberAdminRepository {
             Map.entry("primaryCardNo", "主卡号"),
             Map.entry("pointsBalance", "可用积分"),
             Map.entry("growthValue", "成长值"),
+            Map.entry("cardCoinBalanceCent", "K币/卡币余额(分)"),
+            Map.entry("activityBalanceCent", "活动币余额(分)"),
             Map.entry("principalBalanceCent", "本金余额(分)"),
             Map.entry("giftBalanceCent", "赠送余额(分)"),
             Map.entry("frozenBalanceCent", "冻结余额(分)"),
-            Map.entry("cardBalanceCent", "卡余额(分)"),
+            Map.entry("cardBalanceCent", "账户总额(分)"),
             Map.entry("memberType", "会员类型"),
             Map.entry("status", "状态"),
             Map.entry("blacklistFlag", "是否黑名单"),
@@ -1970,6 +1972,8 @@ public class MemberAdminRepository {
                 row.favoriteCount(),
                 row.orderCount(),
                 row.paidAmountCent(),
+                row.cardCoinBalanceCent(),
+                row.activityBalanceCent(),
                 row.cardBalanceCent(),
                 row.principalBalanceCent(),
                 row.giftBalanceCent(),
@@ -2111,11 +2115,14 @@ public class MemberAdminRepository {
     }
 
     private List<CardAsset> cardAssets(MemberProfileRow row) {
+        long cardCoinBalance = row.cardCoinBalanceCent();
+        long activityBalance = row.activityBalanceCent();
         long principalBalance = defaultLong(row.principalBalanceCent(), 0);
         long giftBalance = defaultLong(row.giftBalanceCent(), 0);
         long frozenBalance = defaultLong(row.frozenBalanceCent(), 0);
         long balance = defaultLong(row.cardBalanceCent(), principalBalance + giftBalance);
-        if (balance == 0 && principalBalance == 0 && giftBalance == 0 && frozenBalance == 0) {
+        if (balance == 0 && cardCoinBalance == 0 && activityBalance == 0
+                && principalBalance == 0 && giftBalance == 0 && frozenBalance == 0) {
             return List.of();
         }
         return List.of(new CardAsset(
@@ -2129,6 +2136,8 @@ public class MemberAdminRepository {
                 row.joinStoreId(),
                 row.joinStoreName(),
                 balance,
+                cardCoinBalance,
+                activityBalance,
                 principalBalance,
                 giftBalance,
                 frozenBalance,
@@ -2159,6 +2168,8 @@ public class MemberAdminRepository {
     }
 
     private Map<String, Object> toCardAssetMap(MemberProfileRow row) {
+        long cardCoinBalance = row.cardCoinBalanceCent();
+        long activityBalance = row.activityBalanceCent();
         long principalBalance = defaultLong(row.principalBalanceCent(), 0);
         long giftBalance = defaultLong(row.giftBalanceCent(), 0);
         long frozenBalance = defaultLong(row.frozenBalanceCent(), 0);
@@ -2176,6 +2187,8 @@ public class MemberAdminRepository {
         view.put("openStoreId", row.joinStoreId());
         view.put("openStoreName", row.joinStoreName());
         view.put("balanceCent", balance);
+        view.put("cardCoinBalanceCent", cardCoinBalance);
+        view.put("activityBalanceCent", activityBalance);
         view.put("principalBalanceCent", principalBalance);
         view.put("giftBalanceCent", giftBalance);
         view.put("frozenBalanceCent", frozenBalance);
@@ -4202,6 +4215,8 @@ public class MemberAdminRepository {
         item.put("primaryCardNo", row.primaryCardNo());
         item.put("pointsBalance", row.pointsBalance());
         item.put("growthValue", row.growthValue());
+        item.put("cardCoinBalanceCent", row.cardCoinBalanceCent());
+        item.put("activityBalanceCent", row.activityBalanceCent());
         item.put("principalBalanceCent", row.principalBalanceCent());
         item.put("giftBalanceCent", row.giftBalanceCent());
         item.put("frozenBalanceCent", row.frozenBalanceCent());
@@ -5001,6 +5016,8 @@ public class MemberAdminRepository {
         snapshot.put("levelName", row.levelName());
         snapshot.put("pointsBalance", row.pointsBalance());
         snapshot.put("growthValue", row.growthValue());
+        snapshot.put("cardCoinBalanceCent", row.cardCoinBalanceCent());
+        snapshot.put("activityBalanceCent", row.activityBalanceCent());
         snapshot.put("principalBalanceCent", row.principalBalanceCent());
         snapshot.put("giftBalanceCent", row.giftBalanceCent());
         snapshot.put("frozenBalanceCent", row.frozenBalanceCent());

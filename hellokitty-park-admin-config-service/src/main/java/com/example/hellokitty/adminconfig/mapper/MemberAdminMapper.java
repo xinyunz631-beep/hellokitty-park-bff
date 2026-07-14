@@ -621,6 +621,8 @@ public interface MemberAdminMapper {
             int favoriteCount,
             Integer orderCount,
             Long paidAmountCent,
+            long cardCoinBalanceCent,
+            long activityBalanceCent,
             Long cardBalanceCent,
             Long principalBalanceCent,
             Long giftBalanceCent,
