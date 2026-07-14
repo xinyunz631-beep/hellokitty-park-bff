@@ -31,6 +31,26 @@ public class PosMobileApiProperties {
     private Duration tokenTtl = Duration.ofMinutes(30);
 
     /**
+     * 是否兼容 POS 本地负数退单、HTTP 仍上送正数量的历史行为。
+     */
+    private boolean positiveQuantityReturnCompatibilityEnabled = true;
+
+    /**
+     * 正数量退单只匹配该时间窗口内的原销售单。
+     */
+    private Duration positiveQuantityReturnWindow = Duration.ofMinutes(5);
+
+    /**
+     * 正数量退单流水格式，第一组为终端批次，第二组为流水序号。
+     */
+    private String positiveQuantityReturnBillPattern = "^(CYPOS-[0-9]{14})([0-9]{2})$";
+
+    /**
+     * 退单与原销售单允许的最大流水序号间隔。
+     */
+    private int positiveQuantityReturnMaxBillGap = 2;
+
+    /**
      * POS 餐饮券深大上报默认场所编码。
      */
     private String shendaLocationCode = "";
@@ -100,6 +120,38 @@ public class PosMobileApiProperties {
 
     public void setTokenTtl(Duration tokenTtl) {
         this.tokenTtl = tokenTtl;
+    }
+
+    public boolean isPositiveQuantityReturnCompatibilityEnabled() {
+        return positiveQuantityReturnCompatibilityEnabled;
+    }
+
+    public void setPositiveQuantityReturnCompatibilityEnabled(boolean enabled) {
+        this.positiveQuantityReturnCompatibilityEnabled = enabled;
+    }
+
+    public Duration getPositiveQuantityReturnWindow() {
+        return positiveQuantityReturnWindow;
+    }
+
+    public void setPositiveQuantityReturnWindow(Duration positiveQuantityReturnWindow) {
+        this.positiveQuantityReturnWindow = positiveQuantityReturnWindow;
+    }
+
+    public String getPositiveQuantityReturnBillPattern() {
+        return positiveQuantityReturnBillPattern;
+    }
+
+    public void setPositiveQuantityReturnBillPattern(String positiveQuantityReturnBillPattern) {
+        this.positiveQuantityReturnBillPattern = positiveQuantityReturnBillPattern;
+    }
+
+    public int getPositiveQuantityReturnMaxBillGap() {
+        return positiveQuantityReturnMaxBillGap;
+    }
+
+    public void setPositiveQuantityReturnMaxBillGap(int positiveQuantityReturnMaxBillGap) {
+        this.positiveQuantityReturnMaxBillGap = positiveQuantityReturnMaxBillGap;
     }
 
     public String getShendaLocationCode() {
