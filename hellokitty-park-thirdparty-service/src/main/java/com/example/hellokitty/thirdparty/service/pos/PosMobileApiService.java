@@ -594,8 +594,8 @@ public class PosMobileApiService {
     }
 
     /**
-     * 候选券不返回 price/value 支付金额，避免旧 POS 在净额上再次抵扣；
-     * 新快照中的已选券保留 amount，并在退单时改为负数供 POS 形成券支付明细。
+     * price 会让旧 POS 在商品净额上再次扣券，因此始终移除；
+     * 新快照中的已选券通过 value/amount 返回实际券支付额，退单时同步改为负数。
      */
     private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value, boolean selectedCoupons) {
         List<Map<String, Object>> coupons = new ArrayList<>();
@@ -604,10 +604,12 @@ public class PosMobileApiService {
             coupon.put("productPromoRuleId", "00001");
             coupon.put("promoCodeType", intValue(original.get("promoCodeType"), 2));
             coupon.remove("price");
-            coupon.put("value", yuan(0L));
             if (selectedCoupons && original.containsKey("amount")) {
-                coupon.put("amount", yuan(-Math.abs(amountCentOrZero(original.get("amount")))));
+                BigDecimal couponAmount = yuan(-Math.abs(amountCentOrZero(original.get("amount"))));
+                coupon.put("value", couponAmount);
+                coupon.put("amount", couponAmount);
             } else {
+                coupon.put("value", yuan(0L));
                 coupon.remove("amount");
             }
             coupons.add(coupon);
@@ -1641,9 +1643,15 @@ public class PosMobileApiService {
             item.put("productPromoName", text(coupon.get("couponName")));
             item.put("promoCodeType", promoCodeType(coupon));
             item.put("isOfflinePromo", "Y");
-            item.put("value", yuan(0L));
+            String couponNo = text(coupon.get("couponNo"));
+            long faceValueCent = Math.max(0L, longValue(coupon.get("discountAmountCent"), 0L));
+            long appliedValueCent = selectedCouponAmounts.getOrDefault(couponNo, faceValueCent);
+            long couponValueCent = selected ? appliedValueCent : faceValueCent;
+            item.put("value", yuan(selected && returnCalculation
+                    ? -Math.abs(couponValueCent)
+                    : couponValueCent));
             if (selectedOnly) {
-                long couponAmountCent = selectedCouponAmounts.getOrDefault(text(coupon.get("couponNo")), 0L);
+                long couponAmountCent = selectedCouponAmounts.getOrDefault(couponNo, 0L);
                 item.put("amount", yuan(signedAmount(couponAmountCent, returnCalculation)));
             }
             item.put("tag", text(coupon.get("reason")));

@@ -21,9 +21,10 @@ POS 因此只生成现金支付明细，没有生成优惠券支付明细。此�
 ## 修复口径
 
 - `paymentMethod` 继续表示券后剩余外部支付，保持 `CASH`；不把混合支付整单改成券支付。
-- 已选券通过深大 mobileapi 协议字段 `productPromoCode.amount` 单独返回实际承担金额。
+- 候选券通过 `productPromoCodeList.value` 返回券面可抵扣额，供深大 POS 选券页展示“价值金额”。
+- 已选券通过 `productPromoCode.value/amount` 单独返回实际承担金额。
 - 金额券按 `promoCodeType=1`、GIFT 券按 `promoCodeType=4` 返回。
-- 候选券继续不返回会触发旧 POS 二次扣减的 `price`，`value` 保持 `0.00`。
+- 候选券及已选券继续不返回会触发旧 POS 二次扣减的 `price`；`value` 返回券面额或实际抵扣额。
 - POS 商品行恢复为券前结算基数；159 元示例返回 `itemAmount=155.82`、券支付 `5.00`、现金应付 `150.82`。
 - 确认订单内部仍保存券后净额和逐行券支付分摊，现金退款继续按 `150.82`，同时走原有返券链路。
 - 旧历史快照中 `price=5.00` 导致实际收款 `145.00` 的兼容退款逻辑保持不变。
