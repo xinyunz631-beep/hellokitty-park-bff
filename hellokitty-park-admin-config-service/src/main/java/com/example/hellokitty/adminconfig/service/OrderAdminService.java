@@ -59,6 +59,7 @@ public class OrderAdminService {
             AdminConsoleUser user,
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -69,6 +70,7 @@ public class OrderAdminService {
         return orderAdminRepository.orders(
                 keyword,
                 businessType,
+                productType,
                 orderStatus,
                 channel,
                 startAt,
@@ -83,6 +85,7 @@ public class OrderAdminService {
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -90,7 +93,7 @@ public class OrderAdminService {
             int page,
             int size
     ) {
-        return orderAdminRepository.orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size);
+        return orderAdminRepository.orders(keyword, businessType, productType, orderStatus, channel, startAt, endAt, page, size);
     }
 
     @RateLimited(resource = "admin-config-order-detail")
@@ -297,7 +300,10 @@ public class OrderAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-order-reconciliation-export")
     public Map<String, Object> createReconciliationExport(AdminConsoleUser user, Map<String, Object> request) {
-        return orderAdminRepository.createReconciliationExport(withOperator(user, request));
+        return orderAdminRepository.createReconciliationExport(
+                withOperator(user, request),
+                roleLimitedBusinessTypes(user, null)
+        );
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")

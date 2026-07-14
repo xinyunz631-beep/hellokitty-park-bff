@@ -15,6 +15,7 @@ public interface OrderAdminMapper {
     long countOrders(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
+            @Param("productType") String productType,
             @Param("orderStatus") String orderStatus,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
@@ -25,6 +26,7 @@ public interface OrderAdminMapper {
     List<OrderRow> findOrders(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
+            @Param("productType") String productType,
             @Param("orderStatus") String orderStatus,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
@@ -37,6 +39,7 @@ public interface OrderAdminMapper {
     OrderListSummaryRow orderListSummary(
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
+            @Param("productType") String productType,
             @Param("orderStatus") String orderStatus,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,

@@ -94,6 +94,11 @@ public class OrderAdminRepository {
             "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "refunded", "closed"
     );
 
+    private static final Set<String> ORDER_PRODUCT_TYPES = Set.of(
+            "singleDay", "sameDay", "annualPass", "monthPass", "activityPass",
+            "multiUseCard", "fastPass", "combo", "night", "channel"
+    );
+
     private static final Set<String> CHANNELS = Set.of("miniProgram", "admin", "wechat", "ota", "offline");
 
     private static final Set<String> AFTERSALE_TYPES = Set.of("cancel", "refund", "return", "exchange", "complaint");
@@ -182,6 +187,7 @@ public class OrderAdminRepository {
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -189,12 +195,13 @@ public class OrderAdminRepository {
             int page,
             int size
     ) {
-        return orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size, null);
+        return orders(keyword, businessType, productType, orderStatus, channel, startAt, endAt, page, size, null);
     }
 
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -206,12 +213,14 @@ public class OrderAdminRepository {
         PageWindow window = pageWindow(page, size);
         TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedProductType = normalizeProductType(productType);
         String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         long total = orderAdminMapper.countOrders(
                 trimToNull(keyword),
                 normalizedBusinessType,
+                normalizedProductType,
                 normalizedOrderStatus,
                 normalizedChannel,
                 timeWindow.startAt(),
@@ -221,6 +230,7 @@ public class OrderAdminRepository {
         List<Map<String, Object>> list = orderAdminMapper.findOrders(
                         trimToNull(keyword),
                         normalizedBusinessType,
+                        normalizedProductType,
                         normalizedOrderStatus,
                         normalizedChannel,
                         timeWindow.startAt(),
@@ -235,6 +245,7 @@ public class OrderAdminRepository {
         OrderListSummaryRow summaryRow = orderAdminMapper.orderListSummary(
                 trimToNull(keyword),
                 normalizedBusinessType,
+                normalizedProductType,
                 normalizedOrderStatus,
                 normalizedChannel,
                 timeWindow.startAt(),
@@ -1138,6 +1149,10 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
+        return createReconciliationExport(request, null);
+    }
+
+    public Map<String, Object> createReconciliationExport(Map<String, Object> request, List<String> businessTypes) {
         Map<String, Object> payload = mutable(request);
         String exportType = orderExportType(text(payload.get("exportType")));
         String exportFormat = normalizeOptional(text(payload.get("exportFormat")), Set.of("xlsx", "csv"),
@@ -1158,6 +1173,7 @@ public class OrderAdminRepository {
         }
         String businessType = normalizeOptional(text(filters.get("businessType")), BUSINESS_TYPES,
                 "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String productType = normalizeProductType(text(filters.get("productType")));
         String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
                 "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         String orderStatus = normalizeOptional(text(filters.get("orderStatus")), ORDER_STATUSES,
@@ -1168,17 +1184,19 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
         String reconciliationStatus = normalizeOptional(text(filters.get("reconciliationStatus")), RECONCILIATION_STATUSES,
                 "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         Object columns = payload.get("columns") instanceof List<?> ? payload.get("columns") : List.of();
         String operator = operator(payload);
         long totalCount = "orders".equals(exportType)
                 ? orderAdminMapper.countOrders(
                         trimToNull(text(filters.get("keyword"))),
                         businessType,
+                        productType,
                         orderStatus,
                         channel,
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
-                        null
+                        normalizedBusinessTypes
                 )
                 : orderAdminMapper.countReconciliationRows(
                         trimToNull(text(filters.get("keyword"))),
@@ -1219,11 +1237,13 @@ public class OrderAdminRepository {
                 filters,
                 timeWindow,
                 businessType,
+                productType,
                 channel,
                 orderStatus,
                 paymentStatus,
                 refundStatus,
                 reconciliationStatus,
+                normalizedBusinessTypes,
                 columns,
                 operator,
                 totalCount
@@ -1245,11 +1265,13 @@ public class OrderAdminRepository {
             Map<String, Object> filters,
             TimeWindow timeWindow,
             String businessType,
+            String productType,
             String channel,
             String orderStatus,
             String paymentStatus,
             String refundStatus,
             String reconciliationStatus,
+            List<String> businessTypes,
             Object columns,
             String operator,
             long totalCount
@@ -1260,13 +1282,14 @@ public class OrderAdminRepository {
                     ? orderAdminMapper.findOrders(
                             trimToNull(text(filters.get("keyword"))),
                             businessType,
+                            productType,
                             orderStatus,
                             channel,
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
                             MAX_EXPORT_ROWS,
                             0,
-                            null
+                            businessTypes
                     )
                     .stream()
                     .map(this::toOrderExport)
@@ -3154,6 +3177,14 @@ public class OrderAdminRepository {
             return null;
         }
         return normalizeRequired(value, allowed, code, message);
+    }
+
+    private String normalizeProductType(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeRequired(value, ORDER_PRODUCT_TYPES,
+                "ADMIN_ORDER_PRODUCT_TYPE_INVALID", "订单商品类型不合法");
     }
 
     private List<String> normalizeBusinessTypes(List<String> values) {

@@ -57,4 +57,30 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("summary_rows.frontend_order_status = 'fulfilled'");
         }
     }
+
+    @Test
+    void orderListProductTypeFilterShouldUseTicketItemSnapshotsAndFastPassMirrors() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int productTypeFilterStart = xml.indexOf("<if test=\"productType != null\">");
+            int productTypeFilterEnd = xml.indexOf("<if test=\"businessTypes != null\">", productTypeFilterStart);
+
+            assertThat(productTypeFilterStart).isGreaterThanOrEqualTo(0);
+            assertThat(productTypeFilterEnd).isGreaterThan(productTypeFilterStart);
+            String productTypeFilter = xml.substring(productTypeFilterStart, productTypeFilterEnd);
+
+            assertThat(productTypeFilter).contains("o.scene_type = 'TICKET'");
+            assertThat(productTypeFilter).contains("FROM park_order_item oi");
+            assertThat(productTypeFilter).contains("LOWER(BTRIM(COALESCE(oi.attributes -&gt;&gt; 'productType', ''))) = LOWER(#{productType})");
+            assertThat(productTypeFilter).contains("<if test=\"productType == 'fastPass'\">");
+            assertThat(productTypeFilter).contains("oi.attributes -&gt;&gt; 'productType', ''))) IN ('fastpass', 'fast_pass', 'fast-pass')");
+            assertThat(productTypeFilter).contains("LOWER(BTRIM(COALESCE(oi.category_id, ''))) IN ('fastpass', 'fast_pass', 'fast-pass')");
+            assertThat(productTypeFilter).contains("oi.attributes -&gt;&gt; 'categorySection'");
+            assertThat(productTypeFilter).contains("oi.attributes -&gt;&gt; 'fulfillmentType'");
+            assertThat(productTypeFilter).contains("FROM park_order_fulfillment f");
+            assertThat(productTypeFilter).contains("f.fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER'");
+            assertThat(productTypeFilter).doesNotContain("f.line_no", "item_name", "ILIKE");
+        }
+    }
 }
