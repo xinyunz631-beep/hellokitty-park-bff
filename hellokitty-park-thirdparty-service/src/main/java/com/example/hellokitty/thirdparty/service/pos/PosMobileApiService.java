@@ -620,7 +620,7 @@ public class PosMobileApiService {
                     : selectedCouponPaymentAmounts.isEmpty()
                             ? 0L
                             : Math.abs(amountCentOrZero(original.get("value")));
-            coupon.put("value", yuan(Math.abs(couponValueCent)));
+            coupon.put("value", yuan(-Math.abs(couponValueCent)));
             if (selectedCoupons && selectedPaymentCent > 0L) {
                 coupon.put("amount", yuan(-selectedPaymentCent));
             } else {
@@ -1673,7 +1673,9 @@ public class PosMobileApiService {
             long faceValueCent = Math.max(0L, longValue(coupon.get("discountAmountCent"), 0L));
             long appliedValueCent = selectedCouponAmounts.getOrDefault(couponNo, faceValueCent);
             long couponValueCent = selected ? appliedValueCent : faceValueCent;
-            item.put("value", yuan(couponValueCent));
+            item.put("value", yuan(returnCalculation
+                    ? -Math.abs(couponValueCent)
+                    : couponValueCent));
             if (selectedOnly) {
                 long couponAmountCent = selectedCouponAmounts.getOrDefault(couponNo, 0L);
                 item.put("amount", yuan(signedAmount(couponAmountCent, returnCalculation)));
