@@ -10,6 +10,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MemberAdminMapperXmlTest {
 
     @Test
+    void profileAssetsExposeSplitKcoinAndActivityBalances() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+        String profileColumns = section(mapperXml, "<sql id=\"ProfileColumns\">", "</sql>");
+        String profileRowMap = section(mapperXml, "<resultMap id=\"MemberProfileRowMap\"", "</resultMap>");
+
+        assertThat(profileColumns)
+                .contains("COALESCE(p.card_coin_balance_cent, 0) AS card_coin_balance_cent")
+                .contains("COALESCE(p.activity_balance_cent, 0) AS activity_balance_cent");
+        assertThat(profileRowMap)
+                .contains("<arg column=\"card_coin_balance_cent\" javaType=\"_long\"/>")
+                .contains("<arg column=\"activity_balance_cent\" javaType=\"_long\"/>");
+    }
+
+    @Test
     void findProfileRowsPaginatesBeforeLoadingExpensiveProfileStats() throws Exception {
         String mapperXml = Files.readString(Path.of(
                 "src/main/resources/mapper/MemberAdminMapper.xml"
