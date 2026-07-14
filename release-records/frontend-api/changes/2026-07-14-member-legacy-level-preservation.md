@@ -32,5 +32,6 @@
 
 ## 发布与数据回补
 
-- 需发布 `hellokitty-park-member-service`。
-- 发布后从正式 `crm_member_profile.csv` 回补已被读取覆盖的迁移等级，并清理对应会员画像 Redis 缓存。
+- 2026-07-14 已发布 `hellokitty-park-member-service`；生产进程于 21:31 重启，健康状态 `UP`，部署 JAR 与 Jenkins 构建哈希一致。
+- 已从正式制品回补 `LEGACY_10215` 和 `LEGACY_LP00383093` 为 L3，并删除 2 个会员画像 Redis 缓存。
+- 回补后通过生产 member-service 内部接口再次读取，两人均返回 `levelCode=L3/levelName=高级会员`，数据库未再被降级回写。
