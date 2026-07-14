@@ -171,7 +171,7 @@ class PosMobileApiServiceTest {
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("shendaRowNo")).isEqualTo("1");
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("50.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("100.00");
         });
     }
 
@@ -204,7 +204,7 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("159.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("150.82");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("159.00");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> selectedCoupons =
@@ -846,6 +846,11 @@ class PosMobileApiServiceTest {
         ArgumentCaptor<PosMobileOrderRecord> savedOrderCaptor =
                 ArgumentCaptor.forClass(PosMobileOrderRecord.class);
         verify(orderRepository).saveOrder(savedOrderCaptor.capture());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> savedProductList =
+                (List<Map<String, Object>>) savedOrderCaptor.getValue().quoteResponse().get("productList");
+        assertThat(savedProductList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("50.00"));
         Map<String, Object> persistedResponse = savedOrderCaptor.getValue().confirmResponse();
         assertThat(persistedResponse.get("shendaGiftCouponNo")).isEqualTo("675M9FKD");
         @SuppressWarnings("unchecked")
@@ -1075,7 +1080,7 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("79.00");
         });
     }
 

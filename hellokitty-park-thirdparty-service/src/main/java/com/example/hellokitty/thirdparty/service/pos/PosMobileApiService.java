@@ -1159,7 +1159,9 @@ public class PosMobileApiService {
         response.put("KCoinOffsetAmount", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("actCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
         response.put("cardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
-        response.put("productList", productList(lines, allocations));
+        // 旧 POS 会在商品行原价上继续应用 usePromoList；确认单快照仍保存折后分摊金额供退款使用。
+        boolean useOriginalItemAmount = preserveReturnSign && !returnCalculation;
+        response.put("productList", productList(lines, allocations, useOriginalItemAmount));
         return response;
     }
 
@@ -1381,16 +1383,21 @@ public class PosMobileApiService {
     }
 
 
-    private List<Map<String, Object>> productList(List<PosMobileProductLine> lines, Map<String, Allocation> allocations) {
+    private List<Map<String, Object>> productList(List<PosMobileProductLine> lines,
+                                                   Map<String, Allocation> allocations,
+                                                   boolean useOriginalItemAmount) {
         return lines.stream()
                 .map(line -> {
                     Allocation allocation = allocations.get(line.lineNo());
-                    long originalItemAmountCent = allocation == null
-                            ? line.amountCent()
-                            : allocation.payableAmountCent();
+                    long displayItemAmountCent;
+                    if (useOriginalItemAmount || allocation == null) {
+                        displayItemAmountCent = line.amountCent();
+                    } else {
+                        displayItemAmountCent = allocation.payableAmountCent();
+                    }
                     long itemAmountCent = line.quantity() < 0
-                            ? -Math.abs(originalItemAmountCent)
-                            : Math.abs(originalItemAmountCent);
+                            ? -Math.abs(displayItemAmountCent)
+                            : Math.abs(displayItemAmountCent);
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("shendaRowNo", line.lineNo());
                     item.put("quantity", line.quantity());
