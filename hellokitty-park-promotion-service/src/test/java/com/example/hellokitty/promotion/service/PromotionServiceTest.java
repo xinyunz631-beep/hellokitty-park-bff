@@ -1045,6 +1045,38 @@ class PromotionServiceTest {
     }
 
     @Test
+    void posFullReturnShouldReturnManualReviewCouponImmediately() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.usedCoupons = List.of(
+                usedCouponRecord("HKPPOSDINING260714001", "TPL-POS-DINING", "MANUAL_REVIEW")
+        );
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        var response = service.refundReturnCoupons(new PromotionCouponRefundReturnRequest(
+                "HKP-USER-POS-DINING",
+                "CYPOS-2026071403395369",
+                "HKP-POS-DINING-RETURN-001",
+                null,
+                5960L,
+                "FULL",
+                "HKP-POS-DINING-RETURN-IDEM-001",
+                "POS_FULL_RETURN"
+        ));
+
+        assertThat(response.returnedCount()).isEqualTo(1);
+        assertThat(response.returnedCouponNos()).containsExactly("HKPPOSDINING260714001");
+        assertThat(response.pendingReviewCount()).isZero();
+        assertThat(repository.lastRefundReturnedCouponNos).containsExactly("HKPPOSDINING260714001");
+    }
+
+    @Test
     void couponPackagesShouldReturnOwnedPackageInstances() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponAssetRecord first = couponRecord("CP-PKG-001", "PKG-001", "pkg_template_001", "亲子券包", "AVAILABLE");

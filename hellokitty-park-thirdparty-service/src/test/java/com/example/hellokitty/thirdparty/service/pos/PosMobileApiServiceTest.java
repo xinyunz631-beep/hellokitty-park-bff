@@ -127,7 +127,7 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.tryCalcOrder(orderForm("675M9FKD"));
 
         assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("100.00");
-        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("60.00");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("0.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("40.00");
         assertThat((BigDecimal) response.get("availCardCoin")).isEqualByComparingTo("100.00");
         assertThat((BigDecimal) response.get("availActCoin")).isEqualByComparingTo("5.00");
@@ -199,7 +199,7 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.tryCalcOrder(form);
 
         assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("159.00");
-        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("8.18");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("0.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("150.82");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
@@ -218,6 +218,38 @@ class PosMobileApiServiceTest {
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
             assertThat(coupon).doesNotContainKey("price");
         });
+    }
+
+    @Test
+    void tryCalcOrderShouldReturnDiningNetAmountWithoutReceiptDiscountFields() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any())).thenReturn(ApiResponse.ok(Map.of(
+                "availableCardCoinCent", 0L,
+                "availableActivityCoinCent", 0L
+        )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(diningMemberCouponQuote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("HKPPOSDINING260714001");
+        form.set("productInfo", "20100053289,1,68.00");
+        form.set("productStoreId", "001");
+        form.set("storeType", "dinRoom");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("68.00");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("0.00");
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("59.60");
+        assertThat((List<?>) response.get("usePromoList")).isEmpty();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("59.60"));
     }
 
     @Test
@@ -487,7 +519,8 @@ class PosMobileApiServiceTest {
         assertThat(refundRequestCaptor.getValue())
                 .containsEntry("orderNo", "WXS_DN0001_20260713102823_1")
                 .containsEntry("refundAmountCent", 7742L)
-                .containsEntry("refundType", "FULL");
+                .containsEntry("refundType", "FULL")
+                .containsEntry("reason", "POS_FULL_RETURN");
         verify(orderRepository).saveReturn(
                 anyString(),
                 eq("WXS_DN0001_20260713102823_1"),
@@ -540,7 +573,8 @@ class PosMobileApiServiceTest {
         assertThat(refundRequestCaptor.getValue())
                 .containsEntry("orderNo", "WXS_DN0001_20260713102823_3")
                 .containsEntry("refundAmountCent", 14500L)
-                .containsEntry("refundType", "FULL");
+                .containsEntry("refundType", "FULL")
+                .containsEntry("reason", "POS_FULL_RETURN");
         verify(orderRepository).saveReturn(
                 anyString(),
                 eq("WXS_DN0001_20260713102823_3"),
@@ -597,7 +631,8 @@ class PosMobileApiServiceTest {
         assertThat(refundRequestCaptor.getValue())
                 .containsEntry("orderNo", originalOrderNo)
                 .containsEntry("refundType", "FULL")
-                .containsEntry("refundAmountCent", 15082L);
+                .containsEntry("refundAmountCent", 15082L)
+                .containsEntry("reason", "POS_FULL_RETURN");
         verify(promotionClient, never()).quote(any());
         verify(promotionClient, never()).lock(any());
         verify(promotionClient, never()).confirm(any());
@@ -1211,7 +1246,7 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.tryCalcOrder(form);
 
         assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("79.00");
-        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("79.00");
+        assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("0.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
@@ -1601,6 +1636,46 @@ class PosMobileApiServiceTest {
                         "discountAmountCent", 5000L,
                         "couponNo", "675M9FKD"
                 ))
+        );
+    }
+
+    private Map<String, Object> diningMemberCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "HKP-POS-DINING-QUOTE-1",
+                "originalAmountCent", 6800L,
+                "discountAmountCent", 840L,
+                "payableAmountCent", 5960L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemId", "20100053289",
+                        "itemName", "牛排鳕鱼双拼饭",
+                        "originalAmountCent", 6800L,
+                        "discountAmountCent", 840L,
+                        "payableAmountCent", 5960L
+                )),
+                "availableCoupons", List.of(Map.ofEntries(
+                        Map.entry("couponNo", "HKPPOSDINING260714001"),
+                        Map.entry("templateNo", "HKP-POS-DINING-TPL-1"),
+                        Map.entry("couponName", "满60减5餐饮抵扣券"),
+                        Map.entry("sceneType", "DINING"),
+                        Map.entry("couponType", "AMOUNT"),
+                        Map.entry("discountAmountCent", 500L),
+                        Map.entry("available", true),
+                        Map.entry("selected", true)
+                )),
+                "appliedDiscounts", List.of(
+                        Map.of(
+                                "discountCode", "ACT_DINING_MEMBER_L1_95",
+                                "discountName", "初级会员餐饮9.5折",
+                                "discountAmountCent", 340L
+                        ),
+                        Map.of(
+                                "discountCode", "HKPPOSDINING260714001",
+                                "discountName", "满60减5餐饮抵扣券",
+                                "discountAmountCent", 500L,
+                                "couponNo", "HKPPOSDINING260714001"
+                        )
+                )
         );
     }
 
