@@ -133,8 +133,8 @@ X-Body-Sha256
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；`profile` 新增 `memberSchemeId/memberSchemeName/pointsBalance`，`levels/benefits` 会按当前会员方案范围收窄 |
-| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；新增 `memberSchemeId/memberSchemeName/pointsBalance` |
+| CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`LEGACY_` 迁移会员以已入库的老系统等级为准，不会因迁移成长值低于新门槛被查询降级；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；`profile` 新增 `memberSchemeId/memberSchemeName/pointsBalance`，`levels/benefits` 会按当前会员方案范围收窄 |
+| CRM | GET | `/api/bff/crm/profile` | 登录 | 无 | `BffCrmMemberProfileView` | 会员资料；不返回 openId/userId/memberNo；`LEGACY_` 迁移会员返回已入库的老系统等级，查询不再按成长值向下覆盖 `levelCode`；`favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；新增 `memberSchemeId/memberSchemeName/pointsBalance` |
 | CRM | GET | `/api/bff/crm/growth` | 登录 | 无 | `CrmMemberGrowthView` | 成长值首页真实聚合；商城、酒店、门票订单支付成功按实付金额 `1 元 = 1 成长值` 写入 `increase`，不新增 K 币/points；订单退款成功写入 `decrease` 并扣减该订单已入账的成长值，历史订单若曾入账 points 会按原记录扣减 |
 | CRM | GET | `/api/bff/crm/growth/records` | 登录 | 无 | `List<CrmMemberGrowthRecordView>` | 成长值明细读取 `admin_member_growth_record`；新订单支付流水 `pointsValue=0`，退款扣减流水以负数成长值和 `decrease` 方向返回 |
 | CRM | POST | `/api/bff/crm/profile` | 登录+签名 | `CrmMemberProfileUpdateRequest` | `BffCrmMemberProfileView` | 保存会员资料；当前会员由 token 决定 |

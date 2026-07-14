@@ -1188,13 +1188,21 @@ public class CrmMemberRepository {
 
     private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile) {
         List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
-        CrmMemberLevelRuleView current = levels.stream()
-                .filter(level -> profile.growthValue() >= level.growthThreshold())
-                .reduce((first, second) -> second)
-                .orElseGet(() -> levels.isEmpty()
-                        ? new CrmMemberLevelRuleView("L1", "初级会员", 1, 0, "#FFC23D", "", 0, "ENABLED", "", null, null)
-                        : levels.get(0));
-        if (!current.levelCode().equals(profile.levelCode())) {
+        boolean legacyMember = isLegacyMemberNo(profile.memberNo());
+        Optional<CrmMemberLevelRuleView> persistedLegacyLevel = legacyMember
+                ? levels.stream()
+                        .filter(level -> level.levelCode().equalsIgnoreCase(profile.levelCode()))
+                        .findFirst()
+                : Optional.empty();
+        CrmMemberLevelRuleView current = legacyMember
+                ? persistedLegacyLevel.orElseGet(() -> persistedLevelFallback(profile))
+                : levels.stream()
+                        .filter(level -> profile.growthValue() >= level.growthThreshold())
+                        .reduce((first, second) -> second)
+                        .orElseGet(() -> levels.isEmpty()
+                                ? new CrmMemberLevelRuleView("L1", "初级会员", 1, 0, "#FFC23D", "", 0, "ENABLED", "", null, null)
+                                : levels.get(0));
+        if (!legacyMember && !current.levelCode().equals(profile.levelCode())) {
             jdbcTemplate.update(
                     """
                             UPDATE crm_member_profile
@@ -1208,9 +1216,13 @@ public class CrmMemberRepository {
                     profile.memberNo()
             );
         }
-        Optional<CrmMemberLevelRuleView> next = levels.stream()
-                .filter(level -> level.growthThreshold() > profile.growthValue())
-                .findFirst();
+        Optional<CrmMemberLevelRuleView> next = legacyMember
+                ? persistedLegacyLevel.flatMap(ignored -> levels.stream()
+                        .filter(level -> level.levelNo() > current.levelNo())
+                        .findFirst())
+                : levels.stream()
+                        .filter(level -> level.growthThreshold() > profile.growthValue())
+                        .findFirst();
         return new CrmMemberProfileView(
                 profile.memberNo(),
                 profile.platform(),
@@ -1244,6 +1256,28 @@ public class CrmMemberRepository {
                 profile.status(),
                 profile.createdAt(),
                 profile.updatedAt()
+        );
+    }
+
+    private boolean isLegacyMemberNo(String memberNo) {
+        String normalizedMemberNo = blankToNull(memberNo);
+        return normalizedMemberNo != null
+                && normalizedMemberNo.regionMatches(true, 0, "LEGACY_", 0, "LEGACY_".length());
+    }
+
+    private CrmMemberLevelRuleView persistedLevelFallback(CrmMemberProfileView profile) {
+        return new CrmMemberLevelRuleView(
+                profile.levelCode(),
+                StringUtils.hasText(profile.levelName()) ? profile.levelName() : profile.levelCode(),
+                profile.levelNo(),
+                0,
+                profile.badgeColor(),
+                profile.iconUrl(),
+                profile.levelNo(),
+                "ENABLED",
+                "",
+                null,
+                null
         );
     }
 

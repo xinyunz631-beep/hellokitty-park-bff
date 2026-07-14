@@ -129,6 +129,67 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
+    void withLevelInfoShouldPreserveLegacyL3WhenGrowthIsZero() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository,
+                profile("LEGACY_LP00383093", "L3", "高级会员", 3, 0)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L3");
+        assertThat(result.levelName()).isEqualTo("高级会员");
+        assertThat(result.levelNo()).isEqualTo(3);
+        assertThat(result.nextLevelCode()).isNull();
+        verify(jdbcTemplate, never()).update(
+                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
+                any(),
+                any()
+        );
+    }
+
+    @Test
+    void withLevelInfoShouldChooseNextLegacyLevelByLevelNo() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository,
+                profile("LEGACY_LP00000001", "L2", "中级会员", 2, 0)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L2");
+        assertThat(result.nextLevelCode()).isEqualTo("L3");
+        assertThat(result.nextLevelName()).isEqualTo("高级会员");
+        assertThat(result.nextLevelGrowth()).isEqualTo(30000L);
+        verify(jdbcTemplate, never()).update(
+                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
+                any(),
+                any()
+        );
+    }
+
+    @Test
+    void withLevelInfoShouldKeepGrowthBasedLevelCorrectionForRegularMembers() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository,
+                profile("MBR_HKP_REGULAR", "L3", "高级会员", 3, 0)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L1");
+        assertThat(result.nextLevelCode()).isEqualTo("L2");
+        verify(jdbcTemplate).update(
+                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
+                eq("L1"),
+                eq("MBR_HKP_REGULAR")
+        );
+    }
+
+    @Test
     void buildGrowthRuleIntroShouldDescribeNextLevelGap() throws Exception {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
@@ -820,6 +881,80 @@ class CrmMemberRepositoryTest {
                 "ENABLED",
                 now,
                 now
+        );
+    }
+
+    private CrmMemberProfileView profile(
+            String memberNo,
+            String levelCode,
+            String levelName,
+            int levelNo,
+            long growthValue
+    ) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
+        return new CrmMemberProfileView(
+                memberNo,
+                "WECHAT",
+                "wx-hkp-app",
+                "openid-level-test",
+                "HKP等级测试会员",
+                "",
+                "13800000000",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                levelCode,
+                levelName,
+                levelNo,
+                "#FFC23D",
+                null,
+                growthValue,
+                null,
+                null,
+                null,
+                0L,
+                0,
+                0,
+                0L,
+                "ENABLED",
+                now,
+                now
+        );
+    }
+
+    private CrmMemberProfileView invokeWithLevelInfo(
+            CrmMemberRepository repository,
+            CrmMemberProfileView profile
+    ) throws Exception {
+        Method method = CrmMemberRepository.class.getDeclaredMethod("withLevelInfo", CrmMemberProfileView.class);
+        method.setAccessible(true);
+        return (CrmMemberProfileView) method.invoke(repository, profile);
+    }
+
+    private CrmMemberRepository repositoryWithStandardLevels(JdbcTemplate jdbcTemplate) {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(jdbcTemplate.query(
+                org.mockito.ArgumentMatchers.<String>argThat(sql -> sql != null && sql.contains("FROM crm_member_level_rule")),
+                any(RowMapper.class)
+        )).thenReturn(List.of(
+                level("L1", "初级会员", 1, 0, ""),
+                level("L2", "中级会员", 2, 6000, ""),
+                level("L3", "高级会员", 3, 30000, "")
+        ));
+        return new CrmMemberRepository(
+                jdbcTemplate,
+                redisTemplate,
+                JsonMapper.builder().findAndAddModules().build()
         );
     }
 
