@@ -70,6 +70,7 @@ public class TicketAdminRepository {
 
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
+            "sameDay",
             "annualPass",
             "combo",
             "night",

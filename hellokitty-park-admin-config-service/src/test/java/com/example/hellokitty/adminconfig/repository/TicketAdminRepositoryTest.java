@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInventoryRow;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Answers.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,6 +39,35 @@ class TicketAdminRepositoryTest {
             mapper,
             new ObjectMapper()
     );
+
+    @Test
+    void upsertProductShouldAcceptSameDayAndPersistCanonicalType() {
+        TicketProductRow savedProduct = productRow(
+                "SAME_DAY_001",
+                "sameDay",
+                "ticket",
+                "TICKET_VOUCHER",
+                skuRulesJson("SAME_DAY_001", 6800L)
+        );
+        int[] lookupCount = {0};
+        String[] persistedProductType = {null};
+        TicketAdminMapper upsertMapper = mock(TicketAdminMapper.class, invocation -> {
+            if ("findProductRowByIdentity".equals(invocation.getMethod().getName())) {
+                return lookupCount[0]++ == 0 ? null : savedProduct;
+            }
+            if ("upsertProduct".equals(invocation.getMethod().getName())) {
+                persistedProductType[0] = invocation.getArgument(3, String.class);
+                return 1;
+            }
+            return RETURNS_DEFAULTS.answer(invocation);
+        });
+        TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
+
+        var response = upsertRepository.upsertProduct(sameDayProductRequest());
+
+        assertThat(persistedProductType[0]).isEqualTo("sameDay");
+        assertThat(response.productType()).isEqualTo("sameDay");
+    }
 
     @Test
     void instancesReadsStorageAndMapsFrontendFields() {
@@ -424,6 +455,59 @@ class TicketAdminRepositoryTest {
 
     private TicketProductRow productRow(String productCode, String skuRules) {
         return productRow(productCode, "singleDay", "ticket", "TICKET_VOUCHER", skuRules);
+    }
+
+    private TicketProductUpsertRequest sameDayProductRequest() {
+        return new TicketProductUpsertRequest(
+                "SAME_DAY_001",
+                "当日优惠票（1日升级2日）",
+                "当日票",
+                "sameDay",
+                "ticket",
+                "dateOnly",
+                "limited",
+                "TICKET_VOUCHER",
+                true,
+                List.of("name", "mobile", "certificateNo"),
+                "perTicket",
+                List.of("ticketCode", "idCard"),
+                List.of("ticketCode", "idCard"),
+                null,
+                Map.of(),
+                List.of(),
+                List.of("当日票"),
+                "当日票",
+                6800L,
+                6800L,
+                "daily",
+                null,
+                null,
+                "00:00",
+                "16:00",
+                null,
+                null,
+                List.of(),
+                "10:00-16:00",
+                "乐园主入口",
+                "400-668-2026",
+                "按购票规则入园",
+                "按票务规则退改",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of("ticketCode", "idCard"),
+                true,
+                false,
+                true,
+                List.of(),
+                List.of(),
+                "draft",
+                List.of("miniProgram"),
+                null,
+                null,
+                "tester"
+        );
     }
 
     private TicketProductRow productRow(
