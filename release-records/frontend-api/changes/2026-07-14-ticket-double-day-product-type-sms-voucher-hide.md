@@ -5,9 +5,9 @@
 - 日期：2026-07-14
 - 分支：uat
 - 提交：见本次提交
-- 发布环境：待发布
+- 发布环境：生产已执行
 - 影响端：后端管理平台 / hkp-admin / 小程序
-- 影响模块：`admin-config`、`order`、`hkp-admin`、`hkp-mp`
+- 影响模块：`admin-config`、`order`、`hkp-admin`
 - 变更类型：枚举新增 / 数据迁移 / 响应行为调整
 
 ## 变更摘要
@@ -51,7 +51,7 @@ V98 只有在商品编码和当前智游宝商品编码同时命中时，才把�
 ## 前端动作
 
 - hkp-admin `TicketProductType` 增加 `doubleDay`，标签显示“双日票”；商品表单、列表、审核和订单筛选会自动出现该选项。
-- hkp-mp 从现有 `items[].attributes.productType` 识别双日票，在稳定有效状态显示“入园凭证通过短信发送”，退款/关闭/失败订单不显示该提示；空 `ticketVouchers[]` 不生成二维码。详情页保留既有状态轮询，用于智游宝核销状态兜底同步，直到订单进入使用/退款终态。
+- hkp-mp 无需修改：既有实现收到空 `ticketVouchers[]` 时不会生成或展示二维码，详情页原有状态轮询继续用于智游宝核销状态兜底同步。
 - 小程序不得从订单号或状态快照自行生成二维码。
 
 ## 已知边界
@@ -63,7 +63,6 @@ V98 只有在商品编码和当前智游宝商品编码同时命中时，才把�
 - order 定向测试 69 个通过：详情纯双日票/混合票过滤、历史当日票不误伤、双日票仍要求履约、状态快照保留空票码的状态次数、商品类型与 Mapper/Flyway 契约。
 - admin-config 与 order 模块编译通过；admin-config 本次 3 个精确测试通过（`sameDay/doubleDay` 保存、双日票错误履约拒绝、订单筛选类型）。仓库既有全量 `testCompile` 仍被已存在的旧 Shenda、会员 Mapper 和安全配置测试源码漂移阻断，与本次改动无关。
 - hkp-admin 路由检查通过；全量类型检查仅剩既有 `MarketingWorkspace` 两处 `pendingReview` 映射缺失，本次变更文件无类型错误。
-- hkp-mp 类型检查、分包边界、页面规范和禁用七鱼插件的微信小程序生产构建全部通过。
-- Mapper XML 校验、SQL 泄漏扫描和三个仓库 `git diff --check` 通过。
-- 生产建议按 `hkp-mp → order → admin-config(V98) → hkp-admin` 执行：先上线短信交付提示，再启用隐藏逻辑和商品类型；旧小程序本身已兼容空凭证并继续按订单状态轮询。
-- 本次不执行 Jenkins 发布或生产部署。
+- Mapper XML 校验、SQL 泄漏扫描及后端、hkp-admin 工作树 `git diff --check` 通过。
+- 生产已先发布 `order`、`admin-config`，确认两个节点的新 JAR 均包含 `doubleDay` 逻辑且四个实例健康检查为 HTTP 200，再手工单事务执行 V98；实际更新 6 条商品，回滚备份表为 `admin_ticket_product_v98_bak_20260714_192427`。
+- hkp-mp 的非必要短信提示改动已撤回，后端独立兼容空凭证；hkp-admin 可随后发布类型选项。
