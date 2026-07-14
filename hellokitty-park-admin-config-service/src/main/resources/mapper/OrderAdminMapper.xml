@@ -727,6 +727,67 @@
          ORDER BY id ASC
     </select>
 
+    <select id="findOrderAnnualCardIdCard" resultType="java.lang.String">
+        SELECT holder_id_card
+          FROM member_annual_card
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           AND holder_id_card IS NOT NULL
+           AND holder_id_card &lt;&gt; ''
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findOrderMemberIdCard" resultType="java.lang.String">
+        SELECT member_identity.id_card_no
+          FROM park_order o
+          JOIN LATERAL (
+              SELECT p.id_card_no
+                FROM crm_member_profile p
+               WHERE COALESCE(o.context_payload -&gt;&gt; 'memberCheckout', 'true') = 'true'
+                 AND p.deleted = FALSE
+                 AND p.id_card_no IS NOT NULL
+                 AND p.id_card_no &lt;&gt; ''
+                 AND (
+                     p.member_no = o.context_payload -&gt;&gt; 'memberNo'
+                     OR p.member_no = o.user_id
+                     OR p.member_no = o.external_user_id
+                     OR (
+                         p.external_user_id = o.user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                     OR (
+                         p.external_user_id = o.external_user_id
+                         AND (o.platform IS NULL OR p.platform = o.platform)
+                         AND (o.app_id IS NULL OR p.app_id = o.app_id)
+                     )
+                 )
+               ORDER BY CASE
+                            WHEN p.member_no = o.context_payload -&gt;&gt; 'memberNo' THEN 0
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.external_user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 1
+                            WHEN p.external_user_id IS NOT NULL
+                                 AND p.external_user_id &lt;&gt; ''
+                                 AND p.external_user_id = o.user_id
+                                 AND (o.platform IS NULL OR p.platform = o.platform)
+                                 AND (o.app_id IS NULL OR p.app_id = o.app_id) THEN 2
+                            WHEN p.member_no = o.external_user_id THEN 3
+                            WHEN p.member_no = o.user_id THEN 4
+                            ELSE 5
+                        END,
+                        p.updated_at DESC,
+                        p.id DESC
+               LIMIT 1
+          ) member_identity ON TRUE
+         WHERE o.order_no = #{orderNo}
+           AND o.deleted = FALSE
+         LIMIT 1
+    </select>
+
     <sql id="AftersaleRowsCte">
         WITH rows AS (
             SELECT record_id,

@@ -2,12 +2,14 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +35,12 @@ public class OrderAdminService {
     );
 
     private static final Set<String> ORDER_BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
+
+    private static final Set<String> ORDER_SENSITIVE_REQUIRED_PERMISSIONS = Set.of(
+            "API_ADMIN_ORDER_READ",
+            "ORDER_SENSITIVE_VIEW",
+            "API_ADMIN_ORDER_SENSITIVE_READ"
+    );
 
     private final OrderAdminRepository orderAdminRepository;
 
@@ -88,6 +96,17 @@ public class OrderAdminService {
     @RateLimited(resource = "admin-config-order-detail")
     public Map<String, Object> order(String id) {
         return orderAdminRepository.order(id);
+    }
+
+    @RateLimited(resource = "admin-config-order-detail")
+    public Map<String, Object> order(AdminConsoleUser user, String id) {
+        return orderAdminRepository.order(id, roleLimitedBusinessTypes(user, null));
+    }
+
+    @RateLimited(resource = "admin-config-order-sensitive-info-reveal")
+    public OrderSensitiveInfoRevealView revealSensitiveInfo(AdminConsoleUser user, String id, String field) {
+        assertTicketSensitiveRole(user);
+        return orderAdminRepository.revealSensitiveInfo(id, field);
     }
 
     @RateLimited(resource = "admin-config-order-aftersale-list")
@@ -349,6 +368,26 @@ public class OrderAdminService {
             return List.copyOf(businessTypes);
         }
         return businessTypes.contains(normalizedRequested) ? List.of(normalizedRequested) : List.of();
+    }
+
+    private void assertTicketSensitiveRole(AdminConsoleUser user) {
+        if (user != null && user.superAdmin()) {
+            return;
+        }
+        if (user == null) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
+        }
+        boolean ticketOperator = adminAccessRepository.findAccountSession(user.accountNo()).roles().stream()
+                .filter(role -> "ENABLED".equals(role.status()))
+                .map(AdminAccessSessionRoleView::roleCode)
+                .filter(StringUtils::hasText)
+                .map(roleCode -> roleCode.trim().toUpperCase(Locale.ROOT))
+                .anyMatch("TICKET_OPERATOR"::equals);
+        Set<String> permissionCodes = adminAccessRepository.findPermissionCodesByAccount(user.accountNo());
+        if (ticketOperator && permissionCodes.containsAll(ORDER_SENSITIVE_REQUIRED_PERMISSIONS)) {
+            return;
+        }
+        throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
     }
 
     private String supportedBusinessType(String businessType) {

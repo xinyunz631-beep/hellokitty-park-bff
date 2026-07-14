@@ -265,7 +265,8 @@
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单，订单主数据来自 `park_order` 和 `park_order_item`，时间按订单创建时间过滤；不传 `startAt/endAt` 默认最近 7 天，最大跨度 31 天，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
-| 订单列表 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord` | 查询订单详情 |
+| 订单详情 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord`，新增 `ticketIdCardMasked?` | 查询订单详情；`memberPhone/contactPhone` 默认脱敏，票务身份证只返回脱敏字段，`items[].contextFields` 不回传手机号、身份证或证件号明文 |
+| 订单敏感信息 | POST | `/api/admin-config/orders/{id}/sensitive-info/{field}/reveal` | path `id=orderNo/dbId`，`field=memberPhone/contactPhone/ticketIdCard`；无请求体 | `{ field, value }`，响应头 `Cache-Control: no-store` | 仅对当前账号有权访问的票务订单按单字段返回明文；禁止批量读取和预取 |
 | 订单工作台 | GET | `/api/admin-config/orders/workbench` | query `startAt?`, `endAt?`, `businessType?`, `channel?` | `summary`、`todoItems[]` | 聚合待支付、售后、履约、评价、风险待办和收退款汇总 |
 | 订单时间线 | GET | `/api/admin-config/orders/{id}/timeline` | path `id=orderNo/dbId` | `events[]` | 聚合订单、支付、退款、售后、物流、评价、履约和后台备注事件 |
 | 订单备注 | POST | `/api/admin-config/orders/{id}/remark` | `remark`, `visibility?`, `tags?`, `operator?` | `OrderOperationLog` | 写入 `park_order.remark` 最新备注，并持久化 `admin_order_remark` 历史、可见范围和标签 |
@@ -300,6 +301,10 @@
 字段和行为：
 
 - 订单主列表和详情读取真实 `park_order`、`park_order_item`；响应映射为前端 `OrderRecord` 字段形状。
+- 普通订单详情只提供脱敏展示值：`memberPhone/contactPhone` 默认脱敏，票务订单可选返回 `ticketIdCardMasked`；`items[].contextFields` 必须过滤或脱敏 `travelerPhone/travelerIdCard/holderPhone/holderIdCard/certificateNo` 等涉敏属性，不得把手机号、身份证或其它证件号明文透传给前端。
+- `POST /api/admin-config/orders/{id}/sensitive-info/{field}/reveal` 只接受 `memberPhone/contactPhone/ticketIdCard` 三个字段枚举且无请求体；`SUPER_ADMIN` 可使用，非 `SUPER_ADMIN` 必须具备已启用的 `TICKET_OPERATOR` 角色，并同时具备普通订单读取权限 `API_ADMIN_ORDER_READ`、按钮权限 `ORDER_SENSITIVE_VIEW` 与敏感接口权限 `API_ADMIN_ORDER_SENSITIVE_READ`，且只能访问其票务数据域。非票务订单、越权订单或无权限字段不得返回明文。
+- 敏感信息读取的成功和拒绝结果都必须写安全审计，但审计记录、应用日志、访问日志和 trace 上下文均不得包含 `value` 明文；响应必须带 `Cache-Control: no-store`。
+- hkp-admin 默认只展示脱敏值；仅在票务订单、账号有敏感查看权限且对应脱敏字段非空时展示“小眼睛”。用户点击后按单字段调用 reveal 接口，各字段独立维护 loading 和当前详情内存缓存；禁止预取、批量读取、控制台日志、本地存储和 URL 携带明文，关闭详情或切换订单时必须清空已读取明文。
 - 订单中心列表统一支持分钟级 `startAt/endAt`，格式 `yyyy-MM-dd HH:mm`；`endAt` 按分钟包含处理，仓储层转为 `< endAt + 1 minute`。时间口径：订单列表按 `park_order.created_at`，售后按 `admin_order_aftersale.created_at/park_order_refund.requested_at`，物流按 `admin_order_logistics.updated_at/park_order_fulfillment.updated_at`，评价按 `admin_order_review.created_at`。
 - `GET /api/admin-config/orders` 针对千万级订单量做在线查询保护：不传 `startAt/endAt` 默认最近 7 天，只传一端时自动补齐 7 天窗口，任意请求最大跨度 31 天；精确查询更早历史订单应走 `/api/admin-config/orders/{id}`。
 - 工作台从订单、售后、物流、评价、退款表实时聚合；`todoItems[].routePath` 返回建议后台路由，当前不写入工作台快照表。
@@ -318,7 +323,7 @@
 - 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
 - 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。
-- 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。`POST /orders/reconciliation/export` 需要 `API_ADMIN_ORDER_EXPORT`；`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。
+- 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。订单敏感明文查看允许 `SUPER_ADMIN` 使用；非 `SUPER_ADMIN` 必须具备已启用的 `TICKET_OPERATOR` 角色，并同时具备 `API_ADMIN_ORDER_READ`、`ORDER_SENSITIVE_VIEW` 和 `API_ADMIN_ORDER_SENSITIVE_READ`，且受票务数据域约束。`POST /orders/reconciliation/export` 需要 `API_ADMIN_ORDER_EXPORT`；`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。
 - 契约错误码包含：`ADMIN_ORDER_TIME_RANGE_INVALID`、`ADMIN_ORDER_AMOUNT_INVALID`、`ADMIN_ORDER_REFUND_FAILED`、`ADMIN_ORDER_REMARK_REQUIRED`、`ADMIN_ORDER_REMARK_TAGS_STORAGE_REQUIRED`、`ADMIN_ORDER_RISK_NOT_FOUND`、`ADMIN_ORDER_RISK_STATUS_INVALID`、`ADMIN_ORDER_RISK_REMARK_REQUIRED`、`ADMIN_ORDER_EXPORT_FORMAT_REQUIRED`、`ADMIN_ORDER_EXPORT_TIME_RANGE_REQUIRED`、`ADMIN_ORDER_EXPORT_TASK_NOT_FOUND`、`ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY`、`ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED`、`ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED`、`ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED`、`ADMIN_ORDER_REVIEW_BLOCK_REASON_REQUIRED`。
 - 2026-06-12 本地收尾已对齐 V32，风险和导出任务存储接口通过 admin-config compile 与 `OrderAdminRepositoryTest` 定向测试；待发布 UAT 后复验登录态读写和 V32 表存在性。
 - 历史 UAT 已发布 `admin-config`，`V22__create_admin_order_analytics_management.sql` 表和权限数据已补执行；匿名订单接口返回 `401 ADMIN_AUTH_TOKEN_MISSING`，登录态订单/售后/物流/评价列表均返回 `200 OK`。PATCH 不存在 ID 返回无写入业务错误，验证后三张扩展表行数仍为 `0`。

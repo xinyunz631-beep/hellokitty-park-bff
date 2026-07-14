@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
@@ -66,6 +67,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 管理后台订单中心仓库。
@@ -116,6 +119,35 @@ public class OrderAdminRepository {
     private static final Set<String> ORDER_RISK_STATUSES = Set.of("pending", "processing", "resolved", "ignored");
 
     private static final Set<String> EXPORT_TASK_STATUSES = Set.of("queued", "processing", "finished", "failed");
+
+    private static final Set<String> SENSITIVE_REVEAL_FIELDS = Set.of(
+            "memberPhone", "contactPhone", "ticketIdCard"
+    );
+
+    private static final List<String> TICKET_CERTIFICATE_KEYS = List.of(
+            "certificateNo", "idCard", "idNo", "cardNo"
+    );
+
+    private static final Set<String> PHONE_CONTEXT_KEYS = Set.of(
+            "phone", "mobile", "telephone", "tel", "memberphone", "contactphone",
+            "travelerphone", "travelermobile", "holderphone", "holdermobile"
+    );
+
+    private static final Set<String> ID_CARD_CONTEXT_KEYS = Set.of(
+            "traveleridcard", "holderidcard", "holderidno", "certificateno",
+            "certificatenumber", "idcard", "idcardno", "idno", "cardno",
+            "travelerids", "travelersummary"
+    );
+
+    private static final Pattern MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?i)^[0-9]{17}[0-9X]$");
+
+    private static final Pattern LEGACY_MAINLAND_ID_CARD_PATTERN = Pattern.compile("^[0-9]{15}$");
+
+    private static final Pattern EMBEDDED_MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?i)(?<![0-9A-Z])[0-9]{17}[0-9X](?![0-9A-Z])");
+
+    private static final Pattern EMBEDDED_LEGACY_MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?<![0-9A-Z])[0-9]{15}(?![0-9A-Z])");
+
+    private static final Pattern EMBEDDED_MAINLAND_PHONE_PATTERN = Pattern.compile("(?<![0-9])1[0-9]{10}(?![0-9])");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -214,6 +246,39 @@ public class OrderAdminRepository {
 
     public Map<String, Object> order(String identity) {
         return toOrder(resolveOrder(identity));
+    }
+
+    public Map<String, Object> order(String identity, List<String> businessTypes) {
+        OrderRow order = resolveOrder(identity);
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
+        if (normalizedBusinessTypes != null && !normalizedBusinessTypes.contains(order.businessType())) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "当前账号无权查看该业态订单");
+        }
+        return toOrder(order);
+    }
+
+    public OrderSensitiveInfoRevealView revealSensitiveInfo(String identity, String field) {
+        String normalizedField = field == null ? "" : field.trim();
+        if (!SENSITIVE_REVEAL_FIELDS.contains(normalizedField)) {
+            throw new BizException(
+                    "ADMIN_ORDER_SENSITIVE_FIELD_INVALID",
+                    "敏感字段仅支持 memberPhone、contactPhone、ticketIdCard"
+            );
+        }
+        OrderRow order = resolveOrder(identity);
+        if (!"ticket".equals(order.businessType())) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "敏感信息查看仅支持票务订单");
+        }
+        String value = switch (normalizedField) {
+            case "memberPhone" -> memberPhone(order);
+            case "contactPhone" -> trimToNull(order.contactPhone());
+            case "ticketIdCard" -> ticketIdCard(order, orderAdminMapper.findOrderItems(order.orderNo()));
+            default -> null;
+        };
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_ORDER_SENSITIVE_INFO_NOT_FOUND", "该订单未记录对应敏感信息");
+        }
+        return new OrderSensitiveInfoRevealView(normalizedField, value);
     }
 
     public PageResult<Map<String, Object>> aftersales(
@@ -1472,7 +1537,7 @@ public class OrderAdminRepository {
         view.put("operatorName", operatorName);
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
-        view.put("remark", firstText(remark, ""));
+        view.put("remark", sanitizeSensitiveText(firstText(remark, "")));
         AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus", "operatorType");
         return view;
     }
@@ -1538,7 +1603,7 @@ public class OrderAdminRepository {
         view.put("bizNo", row.bizNo());
         view.put("amountCent", row.amountCent());
         view.put("channel", paymentChannelName(row.channel()));
-        view.put("remark", firstText(row.remark(), ""));
+        view.put("remark", sanitizeSensitiveText(firstText(row.remark(), "")));
         view.put("occurredAt", formatTime(row.occurredAt()));
         AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus");
         return view;
@@ -1703,7 +1768,8 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> toOrder(OrderRow row) {
-        List<Map<String, Object>> items = orderAdminMapper.findOrderItems(row.orderNo())
+        List<OrderItemRow> itemRows = orderAdminMapper.findOrderItems(row.orderNo());
+        List<Map<String, Object>> items = itemRows
                 .stream()
                 .map(item -> toOrderItem(row, item))
                 .toList();
@@ -1741,6 +1807,9 @@ public class OrderAdminRepository {
         view.put("memberPhone", memberDisplayPhone(row));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("ticketIdCardMasked", "ticket".equals(row.businessType())
+                ? maskIdCard(ticketIdCard(row, itemRows))
+                : "");
         view.put("amount", amount);
         view.put("paymentSnapshot", paymentSnapshot);
         view.put("items", items);
@@ -1778,16 +1847,16 @@ public class OrderAdminRepository {
         view.put("id", row.id());
         view.put("itemId", row.id());
         view.put("bizObjectId", row.itemId());
-        view.put("title", row.itemName());
-        view.put("skuName", firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType()));
-        view.put("imageUrl", text(attributes.get("imageUrl")));
+        view.put("title", sanitizeSensitiveText(row.itemName()));
+        view.put("skuName", sanitizeSensitiveText(firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType())));
+        view.put("imageUrl", sanitizeSensitiveText(text(attributes.get("imageUrl"))));
         view.put("quantity", row.quantity());
         view.put("unitPrice", row.unitPriceCent());
         view.put("totalAmount", row.amountCent());
         view.put("fulfillmentStatus", order.fulfillmentStatus());
         view.put("canRefund", "paid".equals(order.paymentStatus()));
         view.put("canAfterSale", "paid".equals(order.paymentStatus()));
-        view.put("giftText", text(attributes.get("giftText")));
+        view.put("giftText", sanitizeSensitiveText(text(attributes.get("giftText"))));
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
         AdminDisplayLabels.addDisplayFields(view, "fulfillmentStatus");
@@ -1821,7 +1890,11 @@ public class OrderAdminRepository {
         }
         attributes.forEach((key, value) -> {
             if (value != null && !List.of("skuName", "specName", "imageUrl", "giftText").contains(key)) {
-                String sanitizedValue = MallRuntimeSanitizer.sanitizeText(String.valueOf(value));
+                Object sanitized = sanitizeContextValue(key, value, 0);
+                String contextValue = sanitized instanceof Map<?, ?> || sanitized instanceof List<?>
+                        ? writeJson(sanitized)
+                        : String.valueOf(sanitized);
+                String sanitizedValue = sanitizeSensitiveText(MallRuntimeSanitizer.sanitizeText(contextValue));
                 if (StringUtils.hasText(sanitizedValue)) {
                     fields.add(labelValue(key, sanitizedValue));
                 }
@@ -2588,7 +2661,7 @@ public class OrderAdminRepository {
         log.put("action", action);
         log.put("operator", operator);
         log.put("operatedAt", formatTime(at));
-        log.put("remark", remark);
+        log.put("remark", sanitizeSensitiveText(remark));
         return log;
     }
 
@@ -2778,6 +2851,13 @@ public class OrderAdminRepository {
         return maskPhone(firstText(row.memberPhone(), row.contactPhone()));
     }
 
+    private String memberPhone(OrderRow row) {
+        if (!memberCheckout(row)) {
+            return null;
+        }
+        return trimToNull(firstText(row.memberPhone(), row.contactPhone()));
+    }
+
     private boolean memberCheckout(OrderRow row) {
         String memberCheckout = text(payload(row.contextPayload()).get("memberCheckout"));
         if (!StringUtils.hasText(memberCheckout)) {
@@ -2791,10 +2871,252 @@ public class OrderAdminRepository {
             return "";
         }
         String digits = value.replaceAll("\\D", "");
-        if (digits.length() < 7) {
-            return value;
+        if (digits.isEmpty()) {
+            return "*".repeat(Math.max(1, value.trim().length()));
+        }
+        if (digits.length() <= 2) {
+            return "*".repeat(digits.length());
+        }
+        if (digits.length() <= 7) {
+            return digits.substring(0, 1)
+                    + "*".repeat(digits.length() - 2)
+                    + digits.substring(digits.length() - 1);
         }
         return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+    }
+
+    private String maskIdCard(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String normalized = value.trim();
+        if (MAINLAND_ID_CARD_PATTERN.matcher(normalized).matches()) {
+            normalized = normalized.substring(0, 17) + Character.toUpperCase(normalized.charAt(17));
+            return normalized.substring(0, 3) + "*".repeat(11) + normalized.substring(14);
+        }
+        if (LEGACY_MAINLAND_ID_CARD_PATTERN.matcher(normalized).matches()) {
+            return normalized.substring(0, 3) + "*".repeat(8) + normalized.substring(11);
+        }
+        if (normalized.length() <= 2) {
+            return "*".repeat(normalized.length());
+        }
+        if (normalized.length() <= 7) {
+            return normalized.substring(0, 1)
+                    + "*".repeat(normalized.length() - 2)
+                    + normalized.substring(normalized.length() - 1);
+        }
+        return normalized.substring(0, 2)
+                + "*".repeat(normalized.length() - 4)
+                + normalized.substring(normalized.length() - 2);
+    }
+
+    private String ticketIdCard(OrderRow order, List<OrderItemRow> itemRows) {
+        if (order == null || !"ticket".equals(order.businessType())) {
+            return null;
+        }
+        Map<String, Object> context = payload(order.contextPayload());
+        String contextValue = directSensitiveValue(context, TICKET_CERTIFICATE_KEYS);
+        if (StringUtils.hasText(contextValue)) {
+            return contextValue;
+        }
+        for (OrderItemRow item : itemRows == null ? List.<OrderItemRow>of() : itemRows) {
+            Map<String, Object> attributes = payload(item.attributes());
+            String value = directSensitiveValue(attributes, TICKET_CERTIFICATE_KEYS);
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+            value = firstToken(text(contextValue(attributes, "travelerIds")));
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+            value = travelerCertificateNo(contextValue(attributes, "travelers"));
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+        }
+        contextValue = certificateNoFromTravelerSummary(text(contextValue(context, "travelerSummary")));
+        if (StringUtils.hasText(contextValue)) {
+            return contextValue;
+        }
+        String annualCardIdCard = trimToNull(orderAdminMapper.findOrderAnnualCardIdCard(order.orderNo()));
+        if (StringUtils.hasText(annualCardIdCard)) {
+            return annualCardIdCard;
+        }
+        return trimToNull(orderAdminMapper.findOrderMemberIdCard(order.orderNo()));
+    }
+
+    private String directSensitiveValue(Map<String, Object> values, List<String> keys) {
+        for (String key : keys) {
+            String value = scalarText(contextValue(values, key));
+            if (StringUtils.hasText(value)) {
+                return firstToken(value);
+            }
+        }
+        return null;
+    }
+
+    private String travelerCertificateNo(Object travelers) {
+        Object value = travelers instanceof String text ? nestedJson(text) : travelers;
+        if (value instanceof List<?> list) {
+            for (Object traveler : list) {
+                String certificateNo = travelerCertificateNo(traveler);
+                if (StringUtils.hasText(certificateNo)) {
+                    return certificateNo;
+                }
+            }
+            return null;
+        }
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> traveler = new LinkedHashMap<>();
+            map.forEach((key, fieldValue) -> traveler.put(String.valueOf(key), fieldValue));
+            return directSensitiveValue(traveler, TICKET_CERTIFICATE_KEYS);
+        }
+        return null;
+    }
+
+    private Object contextValue(Map<String, Object> values, String key) {
+        String normalizedKey = normalizeContextKey(key);
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            if (normalizedKey.equals(normalizeContextKey(entry.getKey()))) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private String certificateNoFromTravelerSummary(String travelerSummary) {
+        if (!StringUtils.hasText(travelerSummary)) {
+            return null;
+        }
+        for (String part : travelerSummary.split("[/,，;；|\\s]+")) {
+            String candidate = trimToNull(part);
+            if (candidate != null && (MAINLAND_ID_CARD_PATTERN.matcher(candidate).matches()
+                    || LEGACY_MAINLAND_ID_CARD_PATTERN.matcher(candidate).matches())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private String firstToken(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        for (String part : value.split("[,，;；|\\s]+")) {
+            if (StringUtils.hasText(part)) {
+                return part.trim();
+            }
+        }
+        return null;
+    }
+
+    private Object sanitizeContextValue(String key, Object value, int depth) {
+        return sanitizeContextValue(value, sensitiveKind(key), depth);
+    }
+
+    private Object sanitizeContextValue(Object value, SensitiveKind inheritedKind, int depth) {
+        if (value == null || depth > 8) {
+            return "";
+        }
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> sanitized = new LinkedHashMap<>();
+            map.forEach((key, nestedValue) -> {
+                String textKey = String.valueOf(key);
+                SensitiveKind nestedKind = inheritedKind == SensitiveKind.NONE ? sensitiveKind(textKey) : inheritedKind;
+                sanitized.put(textKey, sanitizeContextValue(nestedValue, nestedKind, depth + 1));
+            });
+            return sanitized;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(item -> sanitizeContextValue(item, inheritedKind, depth + 1))
+                    .toList();
+        }
+        String text = String.valueOf(value);
+        if (inheritedKind == SensitiveKind.PHONE) {
+            return maskPhone(text);
+        }
+        if (inheritedKind == SensitiveKind.ID_CARD) {
+            return maskIdCard(text);
+        }
+        Object nestedJson = nestedJson(text);
+        if (nestedJson != null) {
+            return sanitizeContextValue(nestedJson, SensitiveKind.NONE, depth + 1);
+        }
+        return sanitizeSensitiveText(text);
+    }
+
+    private SensitiveKind sensitiveKind(String key) {
+        String normalized = normalizeContextKey(key);
+        if (!normalized.contains("countrycode")
+                && (PHONE_CONTEXT_KEYS.contains(normalized)
+                || normalized.endsWith("phone")
+                || normalized.endsWith("mobile")
+                || normalized.endsWith("telephone"))) {
+            return SensitiveKind.PHONE;
+        }
+        if (ID_CARD_CONTEXT_KEYS.contains(normalized)
+                || normalized.endsWith("idcard")
+                || normalized.endsWith("idcardno")
+                || normalized.endsWith("idno")
+                || normalized.endsWith("certificateno")
+                || normalized.endsWith("certificatenumber")) {
+            return SensitiveKind.ID_CARD;
+        }
+        return SensitiveKind.NONE;
+    }
+
+    private String normalizeContextKey(String key) {
+        return key == null ? "" : key.replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private String scalarText(Object value) {
+        if (value == null || value instanceof Map<?, ?> || value instanceof List<?>) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return StringUtils.hasText(text) ? text : null;
+    }
+
+    private Object nestedJson(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!(normalized.startsWith("{") && normalized.endsWith("}"))
+                && !(normalized.startsWith("[") && normalized.endsWith("]"))) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(normalized, Object.class);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String sanitizeSensitiveText(String value) {
+        if (!StringUtils.hasText(value)) {
+            return value;
+        }
+        String idMasked = replaceSensitiveMatches(value, EMBEDDED_MAINLAND_ID_CARD_PATTERN, this::maskIdCard);
+        String legacyIdMasked = replaceSensitiveMatches(idMasked, EMBEDDED_LEGACY_MAINLAND_ID_CARD_PATTERN, this::maskIdCard);
+        return replaceSensitiveMatches(legacyIdMasked, EMBEDDED_MAINLAND_PHONE_PATTERN, this::maskPhone);
+    }
+
+    private String replaceSensitiveMatches(String value, Pattern pattern, java.util.function.Function<String, String> masker) {
+        Matcher matcher = pattern.matcher(value);
+        StringBuffer buffer = new StringBuffer();
+        while (matcher.find()) {
+            matcher.appendReplacement(buffer, Matcher.quoteReplacement(masker.apply(matcher.group())));
+        }
+        matcher.appendTail(buffer);
+        return buffer.toString();
+    }
+
+    private enum SensitiveKind {
+        NONE,
+        PHONE,
+        ID_CARD
     }
 
     private String limitText(String value, int maxLength) {
