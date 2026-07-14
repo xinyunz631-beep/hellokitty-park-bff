@@ -4459,11 +4459,11 @@ public class UnifiedOrderService {
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
             if (shouldRequireImage
-                    && !StringUtils.hasText(ticketVoucherImage(fields))
+                    && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))
                     && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 fields = ensureTicketVoucherImage(fulfillment, payload, fields);
             }
-            if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fields))) {
+            if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
             vouchers.add(ticketVoucher(fulfillment, fields));
@@ -4579,22 +4579,34 @@ public class UnifiedOrderService {
             Map<String, String> fields
     ) {
         Map<String, Object> voucher = new LinkedHashMap<>();
-        String ticketCode = firstNonBlank(fulfillment.voucherCode(),
-                firstField(fields, "ticketCode", "voucherCode", "couponCode", "code"));
+        boolean zhiyoubao = "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor());
+        String ticketCode = zhiyoubao
+                ? ""
+                : firstNonBlank(
+                        fulfillment.voucherCode(),
+                        firstField(fields, "ticketCode", "voucherCode", "couponCode", "code")
+                );
+        String codeImage = normalizeTicketVoucherImage(ticketVoucherImage(fulfillment, fields));
         voucher.put("source", firstNonBlank(fulfillment.vendor(), "INTERNAL"));
         voucher.put("orderCode", firstNonBlank(firstField(fields, "orderCode", "orderNo"), fulfillment.vendorOrderNo(),
                 fulfillment.orderNo()));
         voucher.put("subOrderCode", firstNonBlank(firstField(fields, "subOrderCode", "subOrderNo"), fulfillment.lineNo()));
-        voucher.put("qrCodePayload", firstNonBlank(firstField(fields, "qrCodePayload", "payload", "voucherCode", "ticketCode"), ticketCode));
+        voucher.put("qrCodePayload", zhiyoubao
+                ? ""
+                : firstNonBlank(firstField(fields, "qrCodePayload", "payload", "voucherCode", "ticketCode"), ticketCode));
         voucher.put("ticketCode", ticketCode);
-        voucher.put("voucherCode", firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
-        voucher.put("codeImage", normalizeTicketVoucherImage(ticketVoucherImage(fields)));
-        voucher.put("qrImage", normalizeTicketVoucherImage(firstField(fields, "qrImage", "img")));
-        voucher.put("qrCodeUrl", firstField(fields, "qrCodeUrl", "qrCode", "qrcode"));
+        voucher.put("voucherCode", zhiyoubao
+                ? ""
+                : firstNonBlank(firstField(fields, "voucherCode", "couponCode"), ticketCode));
+        voucher.put("codeImage", codeImage);
+        voucher.put("qrImage", zhiyoubao
+                ? codeImage
+                : normalizeTicketVoucherImage(firstField(fields, "qrImage", "img")));
+        voucher.put("qrCodeUrl", zhiyoubao ? "" : firstField(fields, "qrCodeUrl", "qrCode", "qrcode"));
         voucher.put("ticketStatus", fulfillment.fulfillmentStatus());
         voucher.put("usedNum", parseNonNegativeInt(firstField(fields, "usedNum", "useNum", "alreadyCheckNum", "checkedNum"), 0));
         voucher.put("totalNum", parseNonNegativeInt(firstField(fields, "totalNum", "quantity", "needCheckNum"), 0));
-        voucher.put("rawFields", fields);
+        voucher.put("rawFields", zhiyoubao ? zhiyoubaoDisplayFields(fields) : fields);
         return voucher;
     }
 
@@ -4604,12 +4616,8 @@ public class UnifiedOrderService {
             Map<String, String> fields
     ) {
         List<String> queryCodes = new ArrayList<>();
-        addIfAbsent(queryCodes, firstField(fields, "subOrderCode", "subOrderNo"));
-        addIfAbsent(queryCodes, firstField(fields, "ticketCode", "voucherCode", "couponCode"));
-        addIfAbsent(queryCodes, fulfillment.voucherCode());
-        addIfAbsent(queryCodes, fulfillment.vendorOrderNo());
-        addIfAbsent(queryCodes, firstField(fields, "orderCode", "orderNo"));
         addIfAbsent(queryCodes, fulfillment.orderNo());
+        addIfAbsent(queryCodes, firstField(fields, "orderCode", "orderNo", "parentOrderCode", "masterOrderCode"));
         RuntimeException lastException = null;
         for (String queryCode : queryCodes) {
             try {
@@ -4617,7 +4625,8 @@ public class UnifiedOrderService {
                 Map<String, String> responseFields = response == null || response.fields() == null
                         ? Map.of()
                         : response.fields();
-                if (response != null && response.success() && StringUtils.hasText(ticketVoucherImage(responseFields))) {
+                if (response != null && response.success()
+                        && StringUtils.hasText(ticketVoucherImage(fulfillment, responseFields))) {
                     Map<String, String> mergedFields = new LinkedHashMap<>(fields);
                     mergedFields.putAll(responseFields);
                     Map<String, Object> updatedPayload = new LinkedHashMap<>(payload);
@@ -4651,6 +4660,39 @@ public class UnifiedOrderService {
 
     private String ticketVoucherImage(Map<String, String> fields) {
         return firstField(fields, "codeImage", "qrImage", "qrCodeUrl", "qrCode", "qrcode", "codeImg", "imageUrl", "img");
+    }
+
+    private String ticketVoucherImage(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields
+    ) {
+        if (fulfillment != null && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+            return firstField(fields, "img");
+        }
+        return ticketVoucherImage(fields);
+    }
+
+    private Map<String, String> zhiyoubaoDisplayFields(Map<String, String> fields) {
+        Map<String, String> displayFields = new LinkedHashMap<>(fields == null ? Map.of() : fields);
+        List.of(
+                "qrCodePayload",
+                "payload",
+                "ticketCode",
+                "voucherCode",
+                "couponCode",
+                "qrCodeUrl",
+                "qrCode",
+                "qrcode",
+                "codeImage",
+                "qrImage",
+                "codeImg",
+                "imageUrl",
+                "src",
+                "assistCheckNo",
+                "checkCode",
+                "scenicThirdCode"
+        ).forEach(displayFields::remove);
+        return displayFields;
     }
 
     private String normalizeTicketVoucherImage(String value) {
