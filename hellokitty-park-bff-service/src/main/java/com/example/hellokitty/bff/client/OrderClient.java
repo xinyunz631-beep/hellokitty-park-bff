@@ -5,6 +5,7 @@ import com.example.hellokitty.bff.hotel.BffHotelProfileView;
 import com.example.hellokitty.bff.hotel.BffHotelRoomView;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffTicketVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -295,12 +296,13 @@ public interface OrderClient extends ModuleStatusClient {
     );
 
     @PostMapping("/runtime/verifier/ticket-verifications/verify")
-    ApiResponse<BffCouponVerificationResponse> verifyTicket(@RequestBody BffVerifyCouponRequest request);
+    ApiResponse<BffTicketVerificationResponse> verifyTicket(@RequestBody BffVerifyCouponRequest request);
 
     @GetMapping("/runtime/verifier/ticket-verifications")
-    ApiResponse<List<BffCouponVerificationResponse>> ticketVerificationRecords(
+    ApiResponse<List<BffTicketVerificationResponse>> ticketVerificationRecords(
             @RequestParam("page") int page,
             @RequestParam("pageSize") int pageSize,
-            @RequestParam("deviceNo") String deviceNo
+            @RequestParam("deviceNo") String deviceNo,
+            @RequestParam("verificationDate") String verificationDate
     );
 }

@@ -124,8 +124,8 @@ X-Body-Sha256
 | --- | --- | --- | --- | --- | --- | --- |
 | 商米核销 | POST | `/api/bff/verifier/auth/login` | 公开 | `{ username, password }` | `BffVerifierTokenResponse` | 核销员账号密码登录，返回 `accessToken`；账号需拥有启用的 `VERIFIER_OPERATOR` 角色 |
 | 商米核销 | GET | `/api/bff/verifier/app/config` | 公开 | query `versionCode`, `versionName`, `deviceNo` | `VerifierAppConfigResponse` | APK 更新配置和 BFF 基础地址下发 |
-| 商米核销 | POST | `/api/bff/verifier/ticket-verifications/verify` | Bearer 核销 Token | `BffVerifyCouponRequest`，字段 `couponCode/deviceNo` | `BffCouponVerificationResponse` | 需先登录；BFF 将操作员写为 `{username}@{deviceNo}` 后转发 order-service 本地票码核销 |
-| 商米核销 | GET | `/api/bff/verifier/ticket-verifications` | Bearer 核销 Token | query `deviceNo`, `page=1`, `pageSize=100` | `List<BffCouponVerificationResponse>` | 按设备号查询快速通票码核销记录 |
+| 商米核销 | POST | `/api/bff/verifier/ticket-verifications/verify` | Bearer 核销 Token | `BffVerifyCouponRequest`，字段 `couponCode/deviceNo` | `BffTicketVerificationResponse` | 需先登录；BFF 将操作员写为 `{username}@{deviceNo}` 后转发 order-service 本地票码核销；响应保留核销操作状态并新增当前有效状态 |
+| 商米核销 | GET | `/api/bff/verifier/ticket-verifications` | Bearer 核销 Token | query `deviceNo`, `verificationDate?=YYYY-MM-DD`, `page=1`, `pageSize=100` | `List<BffTicketVerificationResponse>` | 按设备号和单日查询快速通票码核销记录；未传日期默认上海时区当天；`status` 保留核销操作结果，`effectiveStatus` 返回结合票码履约和订单退款后的当前状态 |
 | 商米核销 | POST | `/api/bff/verifier/coupon-verifications/verify` | Bearer 核销 Token | `BffVerifyCouponRequest` | `BffCouponVerificationResponse` | 需先登录；CRM 券码核销，操作员写为 `{username}@{deviceNo}` |
 | 商米核销 | GET | `/api/bff/verifier/coupon-verifications` | Bearer 核销 Token | query `deviceNo`, `page=1`, `pageSize=100` | `List<BffCouponVerificationResponse>` | 按设备号查询 CRM 券码核销记录 |
 

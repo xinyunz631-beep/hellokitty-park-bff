@@ -150,6 +150,11 @@
             <arg column="reason" javaType="java.lang.String"/>
             <arg column="remark" javaType="java.lang.String"/>
             <arg column="operated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="ticket_status" javaType="java.lang.String"/>
+            <arg column="ticket_refund_status" javaType="java.lang.String"/>
+            <arg column="order_status" javaType="java.lang.String"/>
+            <arg column="order_refund_status" javaType="java.lang.String"/>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -837,6 +842,12 @@
         <if test="verifyPoint != null">
            AND l.verify_point = #{verifyPoint}
         </if>
+        <if test="verifiedAtStart != null">
+           AND l.operated_at &gt;= #{verifiedAtStart}
+        </if>
+        <if test="verifiedAtEnd != null">
+           AND l.operated_at &lt; #{verifiedAtEnd}
+        </if>
         <if test="keyword != null">
            AND (l.log_id ILIKE CONCAT('%', #{keyword}, '%')
                 OR l.ticket_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -864,9 +875,23 @@
                l.after_status,
                l.reason,
                l.remark,
-               l.operated_at
+               l.operated_at,
+               t.status AS ticket_status,
+               t.refund_status AS ticket_refund_status,
+               o.order_status,
+               o.refund_status AS order_refund_status,
+               f.fulfillment_status
           FROM admin_ticket_instance_operation_log l
      LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+     LEFT JOIN park_order o ON o.order_no = l.order_no
+     LEFT JOIN LATERAL (
+               SELECT pf.fulfillment_status
+                 FROM park_order_fulfillment pf
+                WHERE pf.order_no = l.order_no
+                  AND (pf.voucher_code = l.ticket_no OR pf.vendor_order_no = l.ticket_no)
+                ORDER BY pf.updated_at DESC, pf.id DESC
+                LIMIT 1
+          ) f ON TRUE
         <include refid="TicketVerificationFilters"/>
          ORDER BY l.operated_at DESC, l.id DESC
          LIMIT #{limit} OFFSET #{offset}
@@ -884,9 +909,23 @@
                l.after_status,
                l.reason,
                l.remark,
-               l.operated_at
+               l.operated_at,
+               t.status AS ticket_status,
+               t.refund_status AS ticket_refund_status,
+               o.order_status,
+               o.refund_status AS order_refund_status,
+               f.fulfillment_status
           FROM admin_ticket_instance_operation_log l
      LEFT JOIN admin_ticket_instance t ON t.ticket_no = l.ticket_no AND t.deleted = FALSE
+     LEFT JOIN park_order o ON o.order_no = l.order_no
+     LEFT JOIN LATERAL (
+               SELECT pf.fulfillment_status
+                 FROM park_order_fulfillment pf
+                WHERE pf.order_no = l.order_no
+                  AND (pf.voucher_code = l.ticket_no OR pf.vendor_order_no = l.ticket_no)
+                ORDER BY pf.updated_at DESC, pf.id DESC
+                LIMIT 1
+          ) f ON TRUE
          WHERE l.operation_type = 'verify'
            AND l.ticket_no = #{ticketNo}
            AND (#{verifyPoint} IS NULL OR #{verifyPoint} = '' OR l.verify_point = #{verifyPoint})

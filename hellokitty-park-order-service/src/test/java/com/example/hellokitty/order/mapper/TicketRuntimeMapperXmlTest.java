@@ -43,4 +43,18 @@ class TicketRuntimeMapperXmlTest {
             assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'night')");
         }
     }
+
+    @Test
+    void deviceVerificationRecordsShouldUseSingleDayRangeAndCurrentRefundFacts() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/TicketRuntimeMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("l.operated_at &gt;= #{verifiedAtStart}");
+            assertThat(xml).contains("l.operated_at &lt; #{verifiedAtEnd}");
+            assertThat(xml).contains("LEFT JOIN park_order o ON o.order_no = l.order_no");
+            assertThat(xml).contains("pf.voucher_code = l.ticket_no OR pf.vendor_order_no = l.ticket_no");
+            assertThat(xml).contains("o.refund_status AS order_refund_status");
+        }
+    }
 }
