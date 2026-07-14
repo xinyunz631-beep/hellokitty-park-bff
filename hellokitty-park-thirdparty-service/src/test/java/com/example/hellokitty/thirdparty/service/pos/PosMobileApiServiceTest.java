@@ -172,7 +172,7 @@ class PosMobileApiServiceTest {
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("shendaRowNo")).isEqualTo("1");
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("50.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("100.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00");
         });
     }
 
@@ -205,8 +205,9 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("159.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("159.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("150.82");
         });
+        assertThat((List<?>) response.get("usePromoList")).isEmpty();
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> selectedCoupons =
                 (List<Map<String, Object>>) response.get("productPromoCode");
@@ -1216,7 +1217,7 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("79.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
         });
     }
 

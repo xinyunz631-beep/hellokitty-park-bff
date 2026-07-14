@@ -1253,7 +1253,8 @@ public class PosMobileApiService {
         response.put("paymentMethodList", paymentMethodList());
         response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
         response.put("productPromoCodeList", couponList(quote, false));
-        response.put("usePromoList", usePromoList(quote));
+        boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
+        response.put("usePromoList", publicSaleQuote ? List.of() : usePromoList(quote));
         response.put("partyMessage", partyMessage(member));
         response.put("productPromoCode", couponList(quote, true));
         response.put("canUseKCoin", yuan(usableCardCoinCent));
@@ -1261,9 +1262,7 @@ public class PosMobileApiService {
         response.put("KCoinOffsetAmount", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("actCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
         response.put("cardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
-        // 旧 POS 会在商品行原价上继续应用 usePromoList；确认单快照仍保存折后分摊金额供退款使用。
-        boolean useOriginalItemAmount = preserveReturnSign && !returnCalculation;
-        response.put("productList", productList(lines, allocations, useOriginalItemAmount));
+        response.put("productList", productList(lines, allocations));
         return response;
     }
 
@@ -1486,17 +1485,13 @@ public class PosMobileApiService {
 
 
     private List<Map<String, Object>> productList(List<PosMobileProductLine> lines,
-                                                   Map<String, Allocation> allocations,
-                                                   boolean useOriginalItemAmount) {
+                                                   Map<String, Allocation> allocations) {
         return lines.stream()
                 .map(line -> {
                     Allocation allocation = allocations.get(line.lineNo());
-                    long displayItemAmountCent;
-                    if (useOriginalItemAmount || allocation == null) {
-                        displayItemAmountCent = line.amountCent();
-                    } else {
-                        displayItemAmountCent = allocation.payableAmountCent();
-                    }
+                    long displayItemAmountCent = allocation == null
+                            ? line.amountCent()
+                            : allocation.payableAmountCent();
                     long itemAmountCent = line.quantity() < 0
                             ? -Math.abs(displayItemAmountCent)
                             : Math.abs(displayItemAmountCent);
