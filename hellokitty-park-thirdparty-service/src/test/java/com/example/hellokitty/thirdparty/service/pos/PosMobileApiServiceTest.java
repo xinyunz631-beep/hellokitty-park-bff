@@ -470,7 +470,7 @@ class PosMobileApiServiceTest {
         assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("promoCodeType")).isEqualTo(1);
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00");
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
             assertThat(coupon).doesNotContainKey("price");
         });
         @SuppressWarnings("unchecked")
@@ -478,13 +478,16 @@ class PosMobileApiServiceTest {
                 (List<Map<String, Object>>) response.get("productPromoCodeList");
         assertThat(availablePromoCodes).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("promoCodeType")).isEqualTo(1);
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
             assertThat(coupon).doesNotContainKeys("amount", "price");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item ->
                 assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-155.82"));
+        BigDecimal posSettlementAmount = ((BigDecimal) productList.getFirst().get("itemAmount"))
+                .subtract((BigDecimal) availablePromoCodes.getFirst().get("value"));
+        assertThat(posSettlementAmount).isEqualByComparingTo("-150.82");
     }
 
     @Test
@@ -515,13 +518,13 @@ class PosMobileApiServiceTest {
                 (List<Map<String, Object>>) response.get("productPromoCode");
         assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00");
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> availablePromoCodes =
                 (List<Map<String, Object>>) response.get("productPromoCodeList");
         assertThat(availablePromoCodes).singleElement().satisfies(coupon -> {
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
             assertThat(coupon).doesNotContainKeys("amount", "price");
         });
         @SuppressWarnings("unchecked")
