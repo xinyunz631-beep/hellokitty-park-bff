@@ -212,13 +212,17 @@ public interface TicketRuntimeMapper {
     long countTicketVerificationRows(
             @Param("keyword") String keyword,
             @Param("status") String status,
-            @Param("verifyPoint") String verifyPoint
+            @Param("verifyPoint") String verifyPoint,
+            @Param("verifiedAtStart") OffsetDateTime verifiedAtStart,
+            @Param("verifiedAtEnd") OffsetDateTime verifiedAtEnd
     );
 
     List<TicketVerificationRow> findTicketVerificationRows(
             @Param("keyword") String keyword,
             @Param("status") String status,
             @Param("verifyPoint") String verifyPoint,
+            @Param("verifiedAtStart") OffsetDateTime verifiedAtStart,
+            @Param("verifiedAtEnd") OffsetDateTime verifiedAtEnd,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
@@ -437,7 +441,12 @@ public interface TicketRuntimeMapper {
             String afterStatus,
             String reason,
             String remark,
-            OffsetDateTime operatedAt
+            OffsetDateTime operatedAt,
+            String ticketStatus,
+            String ticketRefundStatus,
+            String orderStatus,
+            String orderRefundStatus,
+            String fulfillmentStatus
     ) {
     }
 }

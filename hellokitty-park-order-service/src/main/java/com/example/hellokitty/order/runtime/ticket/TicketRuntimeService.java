@@ -1,6 +1,6 @@
 package com.example.hellokitty.order.runtime.ticket;
 
-import com.example.hellokitty.order.runtime.verifier.CouponVerificationResponse;
+import com.example.hellokitty.order.runtime.verifier.TicketVerificationResponse;
 import com.example.hellokitty.order.runtime.verifier.VerifyCouponRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchResponse;
@@ -293,12 +293,17 @@ public class TicketRuntimeService {
 
     @Transactional
     @RateLimited(resource = "order-runtime-ticket-verification-device")
-    public CouponVerificationResponse verifyByDevice(VerifyCouponRequest request) {
+    public TicketVerificationResponse verifyByDevice(VerifyCouponRequest request) {
         return ticketRuntimeRepository.deviceVerify(request);
     }
 
     @RateLimited(resource = "order-runtime-ticket-verification-device-list")
-    public List<CouponVerificationResponse> deviceVerificationRecords(String deviceNo, int page, int pageSize) {
-        return ticketRuntimeRepository.deviceVerificationRecords(deviceNo, page, pageSize);
+    public List<TicketVerificationResponse> deviceVerificationRecords(
+            String deviceNo,
+            LocalDate verificationDate,
+            int page,
+            int pageSize
+    ) {
+        return ticketRuntimeRepository.deviceVerificationRecords(deviceNo, verificationDate, page, pageSize);
     }
 }
