@@ -1833,6 +1833,14 @@ class UnifiedOrderServiceTest {
                 "",
                 Map.of("orderCode", "TKT202606220001")
         ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "sendSms",
+                        "0",
+                        "success",
+                        "",
+                        Map.of("orderCode", "TKT202606220001")
+                ));
 
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
                 "PAYNO-1",
@@ -1850,6 +1858,7 @@ class UnifiedOrderServiceTest {
                         && request.ticketOrders().get(0).orderCode().equals("TKT202606220001-LINE-1-1")
                         && request.ticketOrders().get(1).orderCode().equals("TKT202606220001-LINE-1-2")
         ));
+        verify(thirdPartyService).sendZhiyoubaoSms("TKT202606220001", null);
         verify(lifecycleMapper).insertTicketInstance(
                 eq("TKT202606220001-LINE-1-1"),
                 eq("TKT202606220001"),
@@ -1947,6 +1956,82 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldKeepTicketIssuedWhenZhiyoubaoSmsThrows() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        String orderNo = "TKT2026071416401027085222W";
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 14, 16, 40, 17, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(
+                orderNo,
+                "PAID",
+                "FULFILLING",
+                "NONE",
+                paidAt.minusMinutes(5)
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "10942",
+                "TICKET",
+                "优待票（1日升级2日）",
+                "ticket",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"visitDate\":\"2026-07-15\",\"productCode\":\"10942\","
+                        + "\"skuId\":\"10942_standard\",\"skuName\":\"标准票\","
+                        + "\"zhiyoubaoGoodsCode\":\"PST20161110078616\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(orderNo, "PAYNO-1", "WECHAT", paidAt)).thenReturn(1);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", orderNo)
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms(orderNo, null))
+                .thenThrow(new BizException("ORDER_ZHIYOUBAO_SEND_SMS_FAILED", "短信网关暂时不可用"));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                orderNo,
+                "WECHAT",
+                "HKP-SMS-TEST-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(thirdPartyService).sendZhiyoubaoSms(orderNo, null);
+        verify(lifecycleMapper).updateStatus(
+                orderNo,
+                List.of("PAID", "FULFILLING"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
+        verify(lifecycleMapper, never()).insertStatusEvent(
+                eq(orderNo),
+                eq("FULFILLMENT_FAILED"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class),
+                any(String.class)
+        );
+        verify(payClient, never()).refund(any());
+        verify(promotionClient, never()).refundReturnCoupons(any());
+    }
+
+    @Test
     void handlePaymentPaidShouldNotCreateMissingTicketFromIncompleteZhiyoubaoResponse() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
@@ -2006,6 +2091,7 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 argThat(error -> error != null && error.contains(secondTicketNo))
         );
+        verify(thirdPartyService, never()).sendZhiyoubaoSms(any(String.class), any());
     }
 
     @Test
@@ -2819,6 +2905,7 @@ class UnifiedOrderServiceTest {
                 eq(null)
         );
         verify(promotionClient).refundReturnCoupons(any());
+        verify(thirdPartyService, never()).sendZhiyoubaoSms(any(String.class), any());
     }
 
     @Test

@@ -453,10 +453,13 @@ public class ZhiyoubaoGatewayClient {
     }
 
     private String orderCodeWithTemplatePayload(String orderCode, String templateCode) {
+        String templatePayload = StringUtils.hasText(templateCode)
+                ? tag("tplCode", templateCode)
+                : "";
         return tags("orderRequest",
                 tags("order",
                         tag("orderCode", requireText(orderCode, "智游宝订单号不能为空"))
-                                + tag("tplCode", templateCode)
+                                + templatePayload
                 )
         );
     }

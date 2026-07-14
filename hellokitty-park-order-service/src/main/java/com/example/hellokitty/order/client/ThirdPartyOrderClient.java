@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
@@ -56,6 +57,15 @@ public interface ThirdPartyOrderClient {
      */
     @PostMapping("/zhiyoubao/orders/send-code")
     ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoCode(@RequestBody ZhiyoubaoSendCodeRequest request);
+
+    /**
+     * 触发智游宝为已出票订单发送短信；模板编码为空时使用智游宝默认短信模板。
+     */
+    @PostMapping("/zhiyoubao/orders/{orderCode}/sms")
+    ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoSms(
+            @PathVariable("orderCode") String orderCode,
+            @RequestParam(value = "templateCode", required = false) String templateCode
+    );
 
     /**
      * 查询智游宝订单核销状态，用于订单履约状态同步。
