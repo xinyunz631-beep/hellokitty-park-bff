@@ -1002,6 +1002,213 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldHideOnlyDoubleDayVoucherInMixedZhiyoubaoOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 18, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow doubleDayItem = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10940",
+                "成人票（1日升级2日）",
+                "doubleDay",
+                "PST202501171026761"
+        );
+        OrderLifecycleMapper.OrderItemRow standardItem = zhiyoubaoTicketItem(
+                "LINE-2",
+                "11156",
+                "暑期夜公园畅玩",
+                "singleDay",
+                "PST20141126001196"
+        );
+        OrderLifecycleMapper.FulfillmentRow doubleDayFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-DOUBLE-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow standardFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-STANDARD-1",
+                "TKT202606220001",
+                "LINE-2",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-2",
+                "TKT202606220001-LINE-2",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-2\",\"img\":\"/9j/U1RBTkRBUkQ=\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(doubleDayItem, standardItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(doubleDayFulfillment, standardFulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> {
+                    assertThat(voucher.get("subOrderCode")).isEqualTo("TKT202606220001-LINE-2");
+                    assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/U1RBTkRBUkQ=");
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
+    void detailShouldReturnNoVoucherForPureDoubleDayOrder() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 18, 30, 30, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10940",
+                "成人票（1日升级2日）",
+                "doubleDay",
+                "PST202501171026761"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-DOUBLE-ONLY-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).isEmpty();
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
+    void statusSnapshotShouldRetainDoubleDayUsageWithoutVoucherCodes() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 18, 30, 35, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-DOUBLE-SNAPSHOT-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"ticketCode\":\"TICKET-CODE-1\",\"voucherCode\":\"VOUCHER-CODE-1\",\"usedNum\":\"1\",\"totalNum\":\"2\",\"img\":\"/9j/RE9VQkxFREFZ\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderStatusSnapshotView snapshot = service.statusSnapshot("external-user-1", "TKT202606220001");
+
+        assertThat(snapshot.ticketVouchersSummary())
+                .singleElement()
+                .satisfies(summary -> {
+                    assertThat(summary.ticketCode()).isEmpty();
+                    assertThat(summary.voucherCode()).isEmpty();
+                    assertThat(summary.ticketStatus()).isEqualTo("WAIT_USE");
+                    assertThat(summary.usedNum()).isEqualTo(1);
+                    assertThat(summary.totalNum()).isEqualTo(2);
+                });
+    }
+
+    @Test
+    void detailShouldStillRequireDoubleDayFulfillment() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderThirdPartyService.class)
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 18, 30, 40, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10940",
+                "成人票（1日升级2日）",
+                "doubleDay",
+                "PST202501171026761"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.detail("external-user-1", "TKT202606220001"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_TICKET_VOUCHER_NOT_FOUND");
+    }
+
+    @Test
+    void detailShouldKeepHistoricalSameDayVoucherVisible() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 14, 18, 31, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow historicalItem = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10944",
+                "当日儿童票",
+                "sameDay",
+                "PST20240911970234"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-HISTORICAL-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/SElTVE9SSUNBTA==\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(historicalItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> assertThat(voucher.get("codeImage"))
+                        .isEqualTo("data:image/jpeg;base64,/9j/SElTVE9SSUNBTA=="));
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void detailShouldExposeOnlyZhiyoubaoReturnedImageWithoutSubOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
@@ -3879,17 +4086,34 @@ class UnifiedOrderServiceTest {
     }
 
     private OrderLifecycleMapper.OrderItemRow zhiyoubaoTicketItem() {
-        return new OrderLifecycleMapper.OrderItemRow(
+        return zhiyoubaoTicketItem(
                 "LINE-1",
                 "11156",
-                "TICKET",
                 "双日票",
+                "ticket",
+                "PST20141126001196"
+        );
+    }
+
+    private OrderLifecycleMapper.OrderItemRow zhiyoubaoTicketItem(
+            String lineNo,
+            String productCode,
+            String productName,
+            String productType,
+            String goodsCode
+    ) {
+        return new OrderLifecycleMapper.OrderItemRow(
+                lineNo,
+                productCode,
+                "TICKET",
+                productName,
                 "ticket",
                 "brand",
                 13600L,
                 1,
                 13600L,
-                "{\"visitDate\":\"2026-07-14\",\"productType\":\"ticket\",\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
+                "{\"visitDate\":\"2026-07-14\",\"productCode\":\"%s\",\"productType\":\"%s\",\"zhiyoubaoGoodsCode\":\"%s\"}"
+                        .formatted(productCode, productType, goodsCode)
         );
     }
 

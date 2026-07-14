@@ -46,7 +46,7 @@ public class OrderAdminController {
 
     @GetMapping("/orders")
     @Operation(summary = "分页查询跨业态订单", description = "返回前端 OrderRecord 字段形状，订单主数据来自 park_order；"
-            + "productType 可选 singleDay/sameDay/annualPass/monthPass/activityPass/multiUseCard/fastPass/combo/night/channel，"
+            + "productType 可选 singleDay/sameDay/doubleDay/annualPass/monthPass/activityPass/multiUseCard/fastPass/combo/night/channel，"
             + "仅筛选票务商品，fastPass 同时兼容商品快照类别和本地速通券履约记录；"
             + "不传 startAt/endAt 默认最近 7 天，订单列表时间跨度最大 31 天。")
     @RateLimited(resource = "admin-config-http-order-list")

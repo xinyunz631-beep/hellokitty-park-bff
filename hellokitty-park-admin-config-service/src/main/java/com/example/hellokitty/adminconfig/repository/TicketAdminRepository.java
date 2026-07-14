@@ -71,6 +71,7 @@ public class TicketAdminRepository {
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
             "sameDay",
+            "doubleDay",
             "annualPass",
             "combo",
             "night",
@@ -253,6 +254,7 @@ public class TicketAdminRepository {
         String productType = normalizeProductType(request.productType());
         String categorySection = defaultText(request.categorySection(), "ticket");
         String fulfillmentType = normalizeFulfillmentType(request.fulfillmentType(), productType, categorySection);
+        validateProductFulfillment(productType, fulfillmentType);
         boolean realNameRequired = request.realNameRequired() == null
                 ? defaultRealNameRequired(productType, categorySection, fulfillmentType)
                 : request.realNameRequired();
@@ -1624,6 +1626,15 @@ public class TicketAdminRepository {
             return "LOCAL_FAST_PASS_VOUCHER";
         }
         return "TICKET_VOUCHER";
+    }
+
+    private void validateProductFulfillment(String productType, String fulfillmentType) {
+        if ("doubleDay".equals(productType) && !"TICKET_VOUCHER".equals(fulfillmentType)) {
+            throw new BizException(
+                    "ADMIN_TICKET_DOUBLE_DAY_FULFILLMENT_INVALID",
+                    "双日票必须使用智游宝门票凭证履约"
+            );
+        }
     }
 
     private boolean defaultRealNameRequired(String productType, String categorySection, String fulfillmentType) {

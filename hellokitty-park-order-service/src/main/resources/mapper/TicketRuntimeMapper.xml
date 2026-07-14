@@ -271,7 +271,7 @@
                )
                OR (
                    NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
-                   AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'night'))
+                   AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'doubleDay', 'night'))
                )
            )
            AND EXISTS (
