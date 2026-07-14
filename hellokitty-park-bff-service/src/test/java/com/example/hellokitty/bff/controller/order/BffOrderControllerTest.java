@@ -33,6 +33,7 @@ import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.junit.jupiter.api.Test;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
@@ -1207,6 +1208,48 @@ class BffOrderControllerTest {
                 .extracting(card -> card.get("cardId"))
                 .containsExactly("AC202606250001");
         verify(promotionClient).orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1");
+    }
+
+    @Test
+    void detailShouldDegradeWhenCouponFactsCircuitBreakerHasNoFallback() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-15T01:29:00Z")
+        );
+        OrderView order = buildOrder(
+                "TKT202607101737421099J222A",
+                "TICKET",
+                OffsetDateTime.parse("2026-07-10T17:37:42+08:00"),
+                OffsetDateTime.parse("2026-07-10T17:38:00+08:00")
+        );
+        when(orderClient.detailForScope("TKT202607101737421099J222A", "external-user-1", "", "", true))
+                .thenReturn(ApiResponse.ok(order));
+        when(promotionClient.orderCouponFacts("external-user-1", "TKT202607101737421099J222A", "promotion-1"))
+                .thenThrow(new NoFallbackAvailableException(
+                        "PROMOTION_SNAPSHOT_USER_NOT_MATCH",
+                        new IllegalStateException("promotion snapshot does not belong to current user")
+                ));
+
+        ApiResponse<BffOrderView> response = controller.detail(user, "TKT202607101737421099J222A");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().orderNo()).isEqualTo("TKT202607101737421099J222A");
+        assertThat(response.data().appliedCouponNos()).isNull();
+        verify(promotionClient).orderCouponFacts("external-user-1", "TKT202607101737421099J222A", "promotion-1");
     }
 
     @Test

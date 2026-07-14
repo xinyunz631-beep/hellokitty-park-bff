@@ -40,6 +40,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -783,9 +784,9 @@ public class BffOrderController {
                 return null;
             }
             return response.data();
-        } catch (FeignException exception) {
-            log.warn("bff.order.detail.coupon-facts-failed orderNo={} message={}",
-                    order.orderNo(), exception.getMessage());
+        } catch (FeignException | NoFallbackAvailableException exception) {
+            log.warn("bff.order.detail.coupon-facts-unavailable orderNo={} type={} message={}",
+                    order.orderNo(), exception.getClass().getSimpleName(), exception.getMessage());
             return null;
         }
     }
