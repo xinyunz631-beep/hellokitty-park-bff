@@ -87,7 +87,8 @@ public class PromotionService {
 
     private static final Set<String> FORCE_REFUND_RETURN_REASONS = Set.of(
             "SHENDA_ORDER_UPLOAD_FAILED",
-            "POS_SHENDA_GIFT_FULL_RETURN"
+            "POS_SHENDA_GIFT_FULL_RETURN",
+            "POS_FULL_RETURN"
     );
 
     private enum RefundReturnPolicy {
@@ -1017,6 +1018,9 @@ public class PromotionService {
             return !isPartialRefund(request.refundType())
                     && request.couponNos() != null
                     && !request.couponNos().isEmpty();
+        }
+        if ("POS_FULL_RETURN".equals(reason)) {
+            return !isPartialRefund(request.refundType());
         }
         return true;
     }

@@ -61,6 +61,8 @@ public class PosMobileApiService {
 
     private static final String POS_SHENDA_GIFT_FULL_RETURN_REASON = "POS_SHENDA_GIFT_FULL_RETURN";
 
+    private static final String POS_FULL_RETURN_REASON = "POS_FULL_RETURN";
+
     private static final String SHENDA_ORDER_UPLOAD_FAILED_REASON = "SHENDA_ORDER_UPLOAD_FAILED";
 
     private static final List<String> INTERNAL_CONFIRM_RESPONSE_KEYS = List.of(
@@ -336,7 +338,7 @@ public class PosMobileApiService {
         refundRequest.put("refundAmountCent", amountCent(response.get("nowReturnAmount")));
         refundRequest.put("refundType", fullReturn ? "FULL" : "PARTIAL");
         refundRequest.put("idempotencyKey", operationHash);
-        refundRequest.put("reason", "POS 退货");
+        refundRequest.put("reason", fullReturn ? POS_FULL_RETURN_REASON : "POS 退货");
         Map<String, Object> refundResult = requireOk(
                 promotionClient.refundReturnCoupons(refundRequest),
                 "POS_PROMOTION_REFUND_RETURN_FAILED"
@@ -1242,8 +1244,11 @@ public class PosMobileApiService {
                 Math.min(availableActCoinCent, Math.max(0L, payableAmountCent - usedCardCoinCent))
         );
         long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
+        boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
         response.put("cors.isCorsRequest", false);
-        response.put("favorable", yuan(signedAmount(discountAmountCent, returnCalculation)));
+        response.put("favorable", publicSaleQuote
+                ? yuan(0L)
+                : yuan(signedAmount(discountAmountCent, returnCalculation)));
         response.put("checkOutPaymentId", paymentMethodId(usedActCoinCent, usedCardCoinCent));
         response.put("availActCoin", yuan(availableActCoinCent));
         response.put("availCardCoin", yuan(availableCardCoinCent));
@@ -1253,7 +1258,6 @@ public class PosMobileApiService {
         response.put("paymentMethodList", paymentMethodList());
         response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
         response.put("productPromoCodeList", couponList(quote, false));
-        boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
         response.put("usePromoList", publicSaleQuote ? List.of() : usePromoList(quote));
         response.put("partyMessage", partyMessage(member));
         response.put("productPromoCode", couponList(quote, true));
