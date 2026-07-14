@@ -470,8 +470,16 @@ class PosMobileApiServiceTest {
         assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("promoCodeType")).isEqualTo(1);
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00");
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
             assertThat(coupon).doesNotContainKey("price");
+        });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> availablePromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCodeList");
+        assertThat(availablePromoCodes).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat(coupon).doesNotContainKeys("amount", "price");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
@@ -507,7 +515,14 @@ class PosMobileApiServiceTest {
                 (List<Map<String, Object>>) response.get("productPromoCode");
         assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00");
-            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("-5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+        });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> availablePromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCodeList");
+        assertThat(availablePromoCodes).singleElement().satisfies(coupon -> {
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("5.00");
+            assertThat(coupon).doesNotContainKeys("amount", "price");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
@@ -538,8 +553,15 @@ class PosMobileApiServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productPromoCodes =
                 (List<Map<String, Object>>) response.get("productPromoCode");
-        assertThat(productPromoCodes).singleElement().satisfies(coupon ->
-                assertThat(coupon).doesNotContainKey("amount"));
+        assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("amount");
+        });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> availablePromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCodeList");
+        assertThat(availablePromoCodes).singleElement().satisfies(coupon ->
+                assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item ->

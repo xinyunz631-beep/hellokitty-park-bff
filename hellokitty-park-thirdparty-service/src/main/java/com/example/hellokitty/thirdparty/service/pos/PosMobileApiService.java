@@ -544,13 +544,18 @@ public class PosMobileApiService {
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
         Map<String, Object> storedCouponAllocations = mapValue(response.remove(INTERNAL_COUPON_ALLOCATION_KEY));
+        Map<String, Long> selectedCouponPaymentAmounts = storedCouponAllocations.isEmpty()
+                ? Map.of()
+                : selectedCouponPaymentAmounts(order.quoteResponse().get("productPromoCode"));
         response.put("productPromoCodeList", normalizeCouponCodeProtocol(
                 order.quoteResponse().get("productPromoCodeList"),
-                false
+                false,
+                selectedCouponPaymentAmounts
         ));
         response.put("productPromoCode", normalizeCouponCodeProtocol(
                 order.quoteResponse().get("productPromoCode"),
-                true
+                true,
+                selectedCouponPaymentAmounts
         ));
         List<Map<String, Object>> productList = new ArrayList<>();
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
@@ -595,26 +600,47 @@ public class PosMobileApiService {
 
     /**
      * price 会让旧 POS 在商品净额上再次扣券，因此始终移除；
-     * 新快照中的已选券通过 value/amount 返回实际券支付额，退单时同步改为负数。
+     * 带券支付分摊标记的新快照按原订单已选券 amount 恢复退单 value/amount，历史快照仍保持归零。
      */
-    private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value, boolean selectedCoupons) {
+    private List<Map<String, Object>> normalizeCouponCodeProtocol(
+            Object value,
+            boolean selectedCoupons,
+            Map<String, Long> selectedCouponPaymentAmounts
+    ) {
         List<Map<String, Object>> coupons = new ArrayList<>();
         for (Map<String, Object> original : listValue(value)) {
             Map<String, Object> coupon = new LinkedHashMap<>(original);
             coupon.put("productPromoRuleId", "00001");
             coupon.put("promoCodeType", intValue(original.get("promoCodeType"), 2));
             coupon.remove("price");
-            if (selectedCoupons && original.containsKey("amount")) {
-                BigDecimal couponAmount = yuan(-Math.abs(amountCentOrZero(original.get("amount"))));
-                coupon.put("value", couponAmount);
-                coupon.put("amount", couponAmount);
+            String couponNo = text(original.get("productPromoCodeId"));
+            long selectedPaymentCent = selectedCouponPaymentAmounts.getOrDefault(couponNo, 0L);
+            long couponValueCent = selectedPaymentCent > 0L
+                    ? selectedPaymentCent
+                    : selectedCouponPaymentAmounts.isEmpty()
+                            ? 0L
+                            : Math.abs(amountCentOrZero(original.get("value")));
+            coupon.put("value", yuan(Math.abs(couponValueCent)));
+            if (selectedCoupons && selectedPaymentCent > 0L) {
+                coupon.put("amount", yuan(-selectedPaymentCent));
             } else {
-                coupon.put("value", yuan(0L));
                 coupon.remove("amount");
             }
             coupons.add(coupon);
         }
         return coupons;
+    }
+
+    private Map<String, Long> selectedCouponPaymentAmounts(Object value) {
+        Map<String, Long> couponAmounts = new LinkedHashMap<>();
+        for (Map<String, Object> coupon : listValue(value)) {
+            String couponNo = text(coupon.get("productPromoCodeId"));
+            long amountCent = Math.abs(amountCentOrZero(coupon.get("amount")));
+            if (StringUtils.hasText(couponNo) && amountCent > 0L) {
+                couponAmounts.put(couponNo, amountCent);
+            }
+        }
+        return couponAmounts;
     }
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member) {
@@ -1647,9 +1673,7 @@ public class PosMobileApiService {
             long faceValueCent = Math.max(0L, longValue(coupon.get("discountAmountCent"), 0L));
             long appliedValueCent = selectedCouponAmounts.getOrDefault(couponNo, faceValueCent);
             long couponValueCent = selected ? appliedValueCent : faceValueCent;
-            item.put("value", yuan(selected && returnCalculation
-                    ? -Math.abs(couponValueCent)
-                    : couponValueCent));
+            item.put("value", yuan(couponValueCent));
             if (selectedOnly) {
                 long couponAmountCent = selectedCouponAmounts.getOrDefault(couponNo, 0L);
                 item.put("amount", yuan(signedAmount(couponAmountCent, returnCalculation)));
