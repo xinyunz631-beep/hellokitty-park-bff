@@ -151,7 +151,8 @@ class PosMobileApiServiceTest {
                 (List<Map<String, Object>>) response.get("productPromoCode");
         assertThat(selectedCoupons).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("productPromoRuleId")).isEqualTo("00001");
-            assertThat(coupon.get("promoCodeType")).isEqualTo(2);
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("50.00");
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
             assertThat(coupon).doesNotContainKey("price");
         });
@@ -159,7 +160,9 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> availableCoupons =
                 (List<Map<String, Object>>) response.get("productPromoCodeList");
         assertThat(availableCoupons).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("amount");
             assertThat(coupon).doesNotContainKey("price");
         });
         @SuppressWarnings("unchecked")
@@ -172,7 +175,7 @@ class PosMobileApiServiceTest {
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("shendaRowNo")).isEqualTo("1");
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("50.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("90.00");
         });
     }
 
@@ -201,11 +204,12 @@ class PosMobileApiServiceTest {
         assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("159.00");
         assertThat((BigDecimal) response.get("favorable")).isEqualByComparingTo("0.00");
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("150.82");
+        assertThat(response).doesNotContainKey("_couponPaymentAllocations");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("159.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("150.82");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("155.82");
         });
         assertThat((List<?>) response.get("usePromoList")).isEmpty();
         @SuppressWarnings("unchecked")
@@ -214,10 +218,52 @@ class PosMobileApiServiceTest {
         assertThat(selectedCoupons).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("productPromoCodeId")).isEqualTo("6260709277451686");
             assertThat(coupon.get("productPromoRuleId")).isEqualTo("00001");
-            assertThat(coupon.get("promoCodeType")).isEqualTo(2);
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("5.00");
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
             assertThat(coupon).doesNotContainKey("price");
         });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> availableCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCodeList");
+        assertThat(availableCoupons).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat(coupon).doesNotContainKeys("amount", "price");
+        });
+    }
+
+    @Test
+    void tryCalcOrderShouldCapCouponPaymentAtRemainingItemAmount() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any())).thenReturn(ApiResponse.ok(Map.of(
+                "availableCardCoinCent", 0L,
+                "availableActivityCoinCent", 0L
+        )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(cappedSelectedCouponQuote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("HKPPOSCAP5000");
+        form.set("productInfo", "10701049157,1,40.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> selectedCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(selectedCoupons).singleElement().satisfies(coupon ->
+                assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("40.00"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("40.00"));
     }
 
     @Test
@@ -249,7 +295,14 @@ class PosMobileApiServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item ->
-                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("59.60"));
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("64.60"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> selectedCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(selectedCoupons).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("5.00");
+        });
     }
 
     @Test
@@ -328,6 +381,7 @@ class PosMobileApiServiceTest {
             assertThat(coupon.get("productPromoRuleId")).isEqualTo("00001");
             assertThat(coupon.get("promoCodeType")).isEqualTo(2);
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("amount");
             assertThat(coupon).doesNotContainKey("price");
         });
         @SuppressWarnings("unchecked")
@@ -335,8 +389,9 @@ class PosMobileApiServiceTest {
                 (List<Map<String, Object>>) response.get("productPromoCodeList");
         assertThat(availablePromoCodes).singleElement().satisfies(coupon -> {
             assertThat(coupon.get("productPromoRuleId")).isEqualTo("00001");
-            assertThat(coupon.get("promoCodeType")).isEqualTo(2);
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("amount");
             assertThat(coupon).doesNotContainKey("price");
         });
         @SuppressWarnings("unchecked")
@@ -347,6 +402,106 @@ class PosMobileApiServiceTest {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("159.00");
         });
         verifyNoInteractions(promotionClient);
+    }
+
+    @Test
+    void tryCalcOrderShouldReuseSelectedCouponPaymentWithNegativeSignForNewSnapshotReturn() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findRecentUnreturnedOrders("openid-1", "001007", "retail"))
+                .thenReturn(List.of(retailCouponPaymentOrderRecord()));
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, mock(PosPromotionClient.class));
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("productInfo", "10701039786,-1,159.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("-150.82");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productPromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(productPromoCodes).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(1);
+            assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("price");
+        });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-155.82"));
+    }
+
+    @Test
+    void tryCalcOrderShouldExposeNegativeCouponPaymentWhenOriginalSnapshotIsMissing() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any())).thenReturn(ApiResponse.ok(Map.of(
+                "availableCardCoinCent", 0L,
+                "availableActivityCoinCent", 0L
+        )));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(retailSelectedCouponQuote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("6260709277451686");
+        form.set("productInfo", "10701039786,-1,159.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("-150.82");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productPromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(productPromoCodes).singleElement().satisfies(coupon ->
+                assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("-5.00"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-155.82"));
+    }
+
+    @Test
+    void tryCalcOrderShouldKeepNormalizedHistoricalSnapshotWithoutInventingCouponPayment() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findRecentUnreturnedOrders("openid-1", "001007", "retail"))
+                .thenReturn(List.of(retailNormalizedCouponOrderRecord()));
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, mock(PosPromotionClient.class));
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("productInfo", "10701039786,-1,159.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("-150.82");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productPromoCodes =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(productPromoCodes).singleElement().satisfies(coupon ->
+                assertThat(coupon).doesNotContainKey("amount"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("-150.82"));
     }
 
     @Test
@@ -398,6 +553,15 @@ class PosMobileApiServiceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> paymentMethod = (Map<String, Object>) response.get("paymentMethod");
         assertThat(paymentMethod.get("paymentMethodId")).isEqualTo("CARDCOIN_PAY");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> selectedCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(selectedCoupons).singleElement().satisfies(coupon ->
+                assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("50.00"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("90.00"));
     }
 
     @Test
@@ -715,7 +879,24 @@ class PosMobileApiServiceTest {
         assertThat(response)
                 .containsEntry("_EVENT_MESSAGE_", "下单成功")
                 .containsEntry("orderId", saleBillNo);
-        verify(orderRepository).saveOrder(any());
+        ArgumentCaptor<PosMobileOrderRecord> orderCaptor = ArgumentCaptor.forClass(PosMobileOrderRecord.class);
+        verify(orderRepository).saveOrder(orderCaptor.capture());
+        Map<String, Object> savedQuote = orderCaptor.getValue().quoteResponse();
+        assertThat((BigDecimal) savedQuote.get("amount")).isEqualByComparingTo("150.82");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> savedProducts =
+                (List<Map<String, Object>>) savedQuote.get("productList");
+        assertThat(savedProducts).singleElement().satisfies(item ->
+                assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("150.82"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> savedCoupons =
+                (List<Map<String, Object>>) savedQuote.get("productPromoCode");
+        assertThat(savedCoupons).singleElement().satisfies(coupon ->
+                assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("5.00"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> savedCouponAllocations =
+                (Map<String, Object>) savedQuote.get("_couponPaymentAllocations");
+        assertThat((BigDecimal) savedCouponAllocations.get("1")).isEqualByComparingTo("5.00");
         verify(orderRepository, never()).saveReturn(anyString(), anyString(), anyString(), anyString(), any());
         verify(promotionClient, never()).refundReturnCoupons(any());
     }
@@ -1252,7 +1433,16 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("77.42");
+        });
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> selectedCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCode");
+        assertThat(selectedCoupons).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(4);
+            assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("77.42");
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("0.00");
+            assertThat(coupon).doesNotContainKey("price");
         });
     }
 
@@ -1532,15 +1722,24 @@ class PosMobileApiServiceTest {
                         "couponNo", "675M9FKD",
                         "templateNo", "10580",
                         "couponName", "冰激凌促销",
+                        "couponType", "AMOUNT",
                         "discountAmountCent", 5000L,
                         "available", true,
                         "selected", true
                 )),
-                "appliedDiscounts", List.of(Map.of(
-                        "discountCode", "10580",
-                        "discountName", "冰激凌促销",
-                        "discountAmountCent", 5000L
-                ))
+                "appliedDiscounts", List.of(
+                        Map.of(
+                                "discountCode", "ACT_MEMBER_L2_90",
+                                "discountName", "高级会员9折",
+                                "discountAmountCent", 1000L
+                        ),
+                        Map.of(
+                                "discountCode", "675M9FKD",
+                                "discountName", "冰激凌促销",
+                                "discountAmountCent", 5000L,
+                                "couponNo", "675M9FKD"
+                        )
+                )
         );
     }
 
@@ -1602,6 +1801,38 @@ class PosMobileApiServiceTest {
                                 "couponNo", "6260709277451686"
                         )
                 )
+        );
+    }
+
+    private Map<String, Object> cappedSelectedCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "HKP-POS-COUPON-CAP-1",
+                "originalAmountCent", 4000L,
+                "discountAmountCent", 4000L,
+                "payableAmountCent", 0L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemId", "10701049157",
+                        "itemName", "券额封顶测试商品",
+                        "originalAmountCent", 4000L,
+                        "discountAmountCent", 4000L,
+                        "payableAmountCent", 0L
+                )),
+                "availableCoupons", List.of(Map.ofEntries(
+                        Map.entry("couponNo", "HKPPOSCAP5000"),
+                        Map.entry("templateNo", "HKP-POS-CAP-TPL-1"),
+                        Map.entry("couponName", "满减50元券"),
+                        Map.entry("couponType", "AMOUNT"),
+                        Map.entry("discountAmountCent", 5000L),
+                        Map.entry("available", true),
+                        Map.entry("selected", true)
+                )),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "HKPPOSCAP5000",
+                        "discountName", "满减50元券",
+                        "discountAmountCent", 5000L,
+                        "couponNo", "HKPPOSCAP5000"
+                ))
         );
     }
 
@@ -1815,6 +2046,40 @@ class PosMobileApiServiceTest {
                 legacy.productInfo(),
                 quoteResponse,
                 legacy.confirmResponse()
+        );
+    }
+
+    private PosMobileOrderRecord retailCouponPaymentOrderRecord() {
+        PosMobileOrderRecord normalized = retailNormalizedCouponOrderRecord();
+        Map<String, Object> quoteResponse = new java.util.LinkedHashMap<>(normalized.quoteResponse());
+        quoteResponse.put("productPromoCode", List.of(Map.of(
+                "productPromoCodeId", "6260709277451686",
+                "productPromoName", "满¥150减¥5商品抵扣券",
+                "productPromoRuleId", "00001",
+                "promoCodeType", 1,
+                "amount", new BigDecimal("5.00"),
+                "value", BigDecimal.ZERO.setScale(2)
+        )));
+        quoteResponse.put("productPromoCodeList", List.of(Map.of(
+                "productPromoCodeId", "6260709277451686",
+                "productPromoName", "满¥150减¥5商品抵扣券",
+                "productPromoRuleId", "00001",
+                "promoCodeType", 1,
+                "value", BigDecimal.ZERO.setScale(2)
+        )));
+        quoteResponse.put("_couponPaymentAllocations", Map.of("1", new BigDecimal("5.00")));
+        return new PosMobileOrderRecord(
+                "WXS_DN0001_20260713102823_7",
+                normalized.memberNo(),
+                normalized.userId(),
+                normalized.partyId(),
+                normalized.productStoreId(),
+                normalized.storeType(),
+                "QUOTE-COUPON-7",
+                "PROMO-COUPON-7",
+                normalized.productInfo(),
+                quoteResponse,
+                normalized.confirmResponse()
         );
     }
 

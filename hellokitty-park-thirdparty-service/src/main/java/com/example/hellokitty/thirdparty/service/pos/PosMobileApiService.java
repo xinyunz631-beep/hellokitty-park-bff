@@ -65,6 +65,8 @@ public class PosMobileApiService {
 
     private static final String SHENDA_ORDER_UPLOAD_FAILED_REASON = "SHENDA_ORDER_UPLOAD_FAILED";
 
+    private static final String INTERNAL_COUPON_ALLOCATION_KEY = "_couponPaymentAllocations";
+
     private static final List<String> INTERNAL_CONFIRM_RESPONSE_KEYS = List.of(
             "shendaBillPayload",
             "shendaGiftCouponNo",
@@ -541,17 +543,25 @@ public class PosMobileApiService {
             response.put("amount", yuan(-legacyActualPaidCent));
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
+        Map<String, Object> storedCouponAllocations = mapValue(response.remove(INTERNAL_COUPON_ALLOCATION_KEY));
         response.put("productPromoCodeList", normalizeCouponCodeProtocol(
-                order.quoteResponse().get("productPromoCodeList")
+                order.quoteResponse().get("productPromoCodeList"),
+                false
         ));
         response.put("productPromoCode", normalizeCouponCodeProtocol(
-                order.quoteResponse().get("productPromoCode")
+                order.quoteResponse().get("productPromoCode"),
+                true
         ));
         List<Map<String, Object>> productList = new ArrayList<>();
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
             Map<String, Object> item = new LinkedHashMap<>(original);
             item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
-            item.put("itemAmount", yuan(-Math.abs(amountCentOrZero(original.get("itemAmount")))));
+            long couponAmountCent = Math.abs(amountCentOrZero(
+                    storedCouponAllocations.get(text(original.get("shendaRowNo")))
+            ));
+            item.put("itemAmount", yuan(-Math.abs(
+                    amountCentOrZero(original.get("itemAmount")) + couponAmountCent
+            )));
             Long originalUnitPriceCent = originalUnitPriceByLine.get(text(original.get("shendaRowNo")));
             if (originalUnitPriceCent != null) {
                 item.put("price", yuan(Math.abs(originalUnitPriceCent)));
@@ -584,16 +594,22 @@ public class PosMobileApiService {
     }
 
     /**
-     * 券优惠已包含在 amount/itemAmount 中，已选券只保留券码身份信息，避免 POS 再作为线上优惠支付一次。
+     * 候选券不返回 price/value 支付金额，避免旧 POS 在净额上再次抵扣；
+     * 新快照中的已选券保留 amount，并在退单时改为负数供 POS 形成券支付明细。
      */
-    private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value) {
+    private List<Map<String, Object>> normalizeCouponCodeProtocol(Object value, boolean selectedCoupons) {
         List<Map<String, Object>> coupons = new ArrayList<>();
         for (Map<String, Object> original : listValue(value)) {
             Map<String, Object> coupon = new LinkedHashMap<>(original);
             coupon.put("productPromoRuleId", "00001");
-            coupon.put("promoCodeType", 2);
+            coupon.put("promoCodeType", intValue(original.get("promoCodeType"), 2));
             coupon.remove("price");
             coupon.put("value", yuan(0L));
+            if (selectedCoupons && original.containsKey("amount")) {
+                coupon.put("amount", yuan(-Math.abs(amountCentOrZero(original.get("amount")))));
+            } else {
+                coupon.remove("amount");
+            }
             coupons.add(coupon);
         }
         return coupons;
@@ -1220,7 +1236,12 @@ public class PosMobileApiService {
                 ? requestMapper.parseTryCalcResponseProductInfo(first(form, "productInfo"), first(form, "storeType"))
                 : requestMapper.parseProductInfo(first(form, "productInfo"), first(form, "storeType"));
         boolean returnCalculation = lines.stream().anyMatch(line -> line.quantity() < 0);
-        Map<String, Allocation> allocations = allocations(quote);
+        boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
+        Map<String, Long> selectedCouponAllocations = selectedCouponAllocations(quote);
+        Map<String, Allocation> allocations = allocations(
+                quote,
+                preserveReturnSign ? selectedCouponAllocations : Map.of()
+        );
         Map<String, Object> response = new LinkedHashMap<>();
         long productAmountCent = Math.abs(longValue(
                 quote.get("originalAmountCent"),
@@ -1244,7 +1265,6 @@ public class PosMobileApiService {
                 Math.min(availableActCoinCent, Math.max(0L, payableAmountCent - usedCardCoinCent))
         );
         long cashPayableAmountCent = Math.max(0L, payableAmountCent - usedCardCoinCent - usedActCoinCent);
-        boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
         response.put("cors.isCorsRequest", false);
         response.put("favorable", publicSaleQuote
                 ? yuan(0L)
@@ -1257,16 +1277,23 @@ public class PosMobileApiService {
         response.put("amount", yuan(signedAmount(cashPayableAmountCent, returnCalculation)));
         response.put("paymentMethodList", paymentMethodList());
         response.put("paymentMethod", paymentMethod(usedActCoinCent, usedCardCoinCent));
-        response.put("productPromoCodeList", couponList(quote, false));
+        response.put("productPromoCodeList", couponList(quote, false, returnCalculation));
         response.put("usePromoList", publicSaleQuote ? List.of() : usePromoList(quote));
         response.put("partyMessage", partyMessage(member));
-        response.put("productPromoCode", couponList(quote, true));
+        response.put("productPromoCode", couponList(quote, true, returnCalculation));
         response.put("canUseKCoin", yuan(usableCardCoinCent));
         response.put("productAmount", yuan(signedAmount(productAmountCent, returnCalculation)));
         response.put("KCoinOffsetAmount", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("actCoin", yuan(signedAmount(usedActCoinCent, returnCalculation)));
         response.put("cardCoin", yuan(signedAmount(usedCardCoinCent, returnCalculation)));
         response.put("productList", productList(lines, allocations));
+        if (!preserveReturnSign && !selectedCouponAllocations.isEmpty()) {
+            Map<String, Object> storedCouponAllocations = new LinkedHashMap<>();
+            selectedCouponAllocations.forEach(
+                    (lineNo, amountCent) -> storedCouponAllocations.put(lineNo, yuan(amountCent))
+            );
+            response.put(INTERNAL_COUPON_ALLOCATION_KEY, storedCouponAllocations);
+        }
         return response;
     }
 
@@ -1521,7 +1548,8 @@ public class PosMobileApiService {
         return returnCalculation ? -Math.abs(amountCent) : Math.abs(amountCent);
     }
 
-    private Map<String, Allocation> allocations(Map<String, Object> quote) {
+    private Map<String, Allocation> allocations(Map<String, Object> quote,
+                                                Map<String, Long> couponAmountsByLine) {
         Map<String, Allocation> result = new LinkedHashMap<>();
         for (Map<String, Object> item : listValue(quote.get("itemAllocations"))) {
             String lineNo = text(item.get("lineNo"));
@@ -1529,13 +1557,74 @@ public class PosMobileApiService {
                 result.put(lineNo, new Allocation(
                         text(item.get("itemName")),
                         longValue(item.get("payableAmountCent"), longValue(item.get("originalAmountCent"), 0L))
+                                + couponAmountsByLine.getOrDefault(lineNo, 0L)
                 ));
             }
         }
         return result;
     }
 
-    private List<Map<String, Object>> couponList(Map<String, Object> quote, boolean selectedOnly) {
+    /**
+     * 按 promotion 的分摊顺序重放优惠，恢复已选券在各商品行承担的金额。
+     * POS 商品行展示券前结算基数，productPromoCode.amount 再单列券支付，避免把券重复扣减。
+     */
+    private Map<String, Long> selectedCouponAllocations(Map<String, Object> quote) {
+        LinkedHashSet<String> selectedCouponNos = new LinkedHashSet<>(selectedCouponNos(quote));
+        if (selectedCouponNos.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Long> remainingByLine = new LinkedHashMap<>();
+        for (Map<String, Object> item : listValue(quote.get("itemAllocations"))) {
+            String lineNo = text(item.get("lineNo"));
+            if (StringUtils.hasText(lineNo)) {
+                remainingByLine.put(lineNo, Math.max(0L, longValue(item.get("originalAmountCent"), 0L)));
+            }
+        }
+        Map<String, Long> couponAmountsByLine = new LinkedHashMap<>();
+        for (Map<String, Object> discount : listValue(quote.get("appliedDiscounts"))) {
+            List<String> affectedLineNos = stringListValue(discount.get("affectedLineNos")).stream()
+                    .filter(remainingByLine::containsKey)
+                    .toList();
+            if (affectedLineNos.isEmpty()) {
+                affectedLineNos = new ArrayList<>(remainingByLine.keySet());
+            }
+            long availableTotal = affectedLineNos.stream()
+                    .mapToLong(lineNo -> Math.max(0L, remainingByLine.getOrDefault(lineNo, 0L)))
+                    .sum();
+            if (availableTotal <= 0L) {
+                continue;
+            }
+            long discountAmountCent = Math.min(
+                    Math.abs(longValue(discount.get("discountAmountCent"), 0L)),
+                    availableTotal
+            );
+            String couponNo = text(discount.get("couponNo"));
+            if (!selectedCouponNos.contains(couponNo)) {
+                String discountCode = text(discount.get("discountCode"));
+                couponNo = selectedCouponNos.contains(discountCode) ? discountCode : "";
+            }
+            long allocatedCent = 0L;
+            for (int index = 0; index < affectedLineNos.size(); index++) {
+                String lineNo = affectedLineNos.get(index);
+                long availableCent = Math.max(0L, remainingByLine.getOrDefault(lineNo, 0L));
+                long lineDiscountCent = index == affectedLineNos.size() - 1
+                        ? discountAmountCent - allocatedCent
+                        : discountAmountCent * availableCent / availableTotal;
+                lineDiscountCent = Math.min(lineDiscountCent, availableCent);
+                allocatedCent += lineDiscountCent;
+                remainingByLine.put(lineNo, availableCent - lineDiscountCent);
+                if (StringUtils.hasText(couponNo) && lineDiscountCent > 0L) {
+                    couponAmountsByLine.merge(lineNo, lineDiscountCent, Long::sum);
+                }
+            }
+        }
+        return couponAmountsByLine;
+    }
+
+    private List<Map<String, Object>> couponList(Map<String, Object> quote,
+                                                 boolean selectedOnly,
+                                                 boolean returnCalculation) {
+        Map<String, Long> selectedCouponAmounts = selectedCouponAmounts(quote);
         List<Map<String, Object>> coupons = new ArrayList<>();
         for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
             boolean selected = Boolean.TRUE.equals(coupon.get("selected"));
@@ -1550,13 +1639,41 @@ public class PosMobileApiService {
             item.put("type", "discount");
             item.put("useTimeIn", Boolean.TRUE.equals(coupon.get("available")) ? "Y" : "N");
             item.put("productPromoName", text(coupon.get("couponName")));
-            item.put("promoCodeType", 2);
+            item.put("promoCodeType", promoCodeType(coupon));
             item.put("isOfflinePromo", "Y");
             item.put("value", yuan(0L));
+            if (selectedOnly) {
+                long couponAmountCent = selectedCouponAmounts.getOrDefault(text(coupon.get("couponNo")), 0L);
+                item.put("amount", yuan(signedAmount(couponAmountCent, returnCalculation)));
+            }
             item.put("tag", text(coupon.get("reason")));
             coupons.add(item);
         }
         return coupons;
+    }
+
+    private int promoCodeType(Map<String, Object> coupon) {
+        return switch (text(coupon.get("couponType")).trim().toUpperCase(Locale.ROOT)) {
+            case "AMOUNT", "CASH", "MONEY" -> 1;
+            case "SPECIAL", "SPECIAL_PRICE", "FIXED_PRICE" -> 3;
+            case "GIFT" -> 4;
+            default -> 2;
+        };
+    }
+
+    /**
+     * 深大 mobileapi 的 paymentMethod 表示券后剩余款；已选券金额通过 productPromoCode.amount 单列。
+     * 必须取实际应用优惠明细，不能取券面额：0 元 GIFT 券的实际支付金额来自 COUPON_GIFT 优惠行。
+     */
+    private Map<String, Long> selectedCouponAmounts(Map<String, Object> quote) {
+        List<String> couponNos = selectedCouponNos(quote);
+        if (couponNos.isEmpty()) {
+            return Map.of();
+        }
+        long allocatedAmountCent = selectedCouponAllocations(quote).values().stream()
+                .mapToLong(Long::longValue)
+                .sum();
+        return Map.of(couponNos.getFirst(), allocatedAmountCent);
     }
 
     private List<Map<String, Object>> usePromoList(Map<String, Object> quote) {
