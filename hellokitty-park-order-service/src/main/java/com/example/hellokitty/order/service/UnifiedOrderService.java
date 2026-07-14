@@ -2258,6 +2258,45 @@ public class UnifiedOrderService {
                 "thirdparty-service",
                 toJson(Map.of("vendor", "ZHIYOUBAO", "success", true, "issuedCount", issuedCount))
         );
+        notifyZhiyoubaoTicketIssuedSmsAfterCommit(orderNo);
+    }
+
+    /**
+     * 出票及本地履约事务提交成功后再尝试发送智游宝默认模板短信。
+     * 短信属于附加通知，三方拒绝或调用异常不能回滚出票、触发退款。
+     */
+    private void notifyZhiyoubaoTicketIssuedSmsAfterCommit(String orderNo) {
+        Runnable notify = () -> notifyZhiyoubaoTicketIssuedSmsQuietly(orderNo);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notify.run();
+                }
+            });
+            return;
+        }
+        notify.run();
+    }
+
+    private void notifyZhiyoubaoTicketIssuedSmsQuietly(String orderNo) {
+        try {
+            ZhiyoubaoGatewayResponse response = thirdPartyService.sendZhiyoubaoSms(orderNo, null);
+            if (response == null) {
+                log.warn("order.ticket.issue.sms.failed orderNo={} code=ORDER_ZHIYOUBAO_SEND_SMS_EMPTY_RESPONSE",
+                        orderNo);
+                return;
+            }
+            if (!response.success()) {
+                log.warn("order.ticket.issue.sms.failed orderNo={} code=ORDER_ZHIYOUBAO_SEND_SMS_VENDOR_REJECTED vendorCode={} description={}",
+                        orderNo, response.code(), response.description());
+                return;
+            }
+            log.info("order.ticket.issue.sms.sent orderNo={} vendorCode={}", orderNo, response.code());
+        } catch (RuntimeException exception) {
+            log.warn("order.ticket.issue.sms.failed orderNo={} code=ORDER_ZHIYOUBAO_SEND_SMS_FAILED error={}",
+                    orderNo, exception.getMessage(), exception);
+        }
     }
 
     private Map<String, Map<String, String>> zhiyoubaoIssuedTicketOrders(ZhiyoubaoGatewayResponse response) {

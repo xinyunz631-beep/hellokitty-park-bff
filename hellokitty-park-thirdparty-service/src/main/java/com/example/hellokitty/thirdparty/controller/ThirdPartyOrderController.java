@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -107,6 +108,23 @@ public class ThirdPartyOrderController {
             @RequestBody ZhiyoubaoSendCodeRequest request
     ) {
         return callVendor("zhiyoubao.sendCode", () -> zhiyoubaoGatewayClient.sendCode(request));
+    }
+
+    /**
+     * 调用智游宝订单短信接口，向订单联系人发送票务短信；未指定模板编号时使用智游宝默认模板。
+     */
+    @PostMapping("/zhiyoubao/orders/{orderCode}/sms")
+    @Operation(
+            summary = "发送智游宝订单短信",
+            description = "按智游宝主订单编码发送票务短信；templateCode 为空时使用智游宝默认短信模板。"
+    )
+    public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoSms(
+            @PathVariable("orderCode") String orderCode,
+            @RequestParam(name = "templateCode", required = false) String templateCode
+    ) {
+        log.info("thirdparty.order.zhiyoubao.send-sms orderCode={} templateCodeProvided={}",
+                orderCode, templateCode != null && !templateCode.isBlank());
+        return callVendor("zhiyoubao.sendSms", () -> zhiyoubaoGatewayClient.sendSms(orderCode, templateCode));
     }
 
     /**

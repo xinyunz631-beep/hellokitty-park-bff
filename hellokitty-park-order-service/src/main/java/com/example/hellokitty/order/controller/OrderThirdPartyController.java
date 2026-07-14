@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -95,6 +96,20 @@ public class OrderThirdPartyController {
         log.info("order.thirdparty.http.zhiyoubao.send-code orderCode={} ticketCount={}",
                 request.orderCode(), request.ticketOrders() == null ? 0 : request.ticketOrders().size());
         return ApiResponse.ok(orderThirdPartyService.sendZhiyoubaoCode(request));
+    }
+
+    /**
+     * 触发智游宝为已出票订单发送短信；模板编码为空时使用智游宝默认短信模板。
+     */
+    @PostMapping("/zhiyoubao/orders/{orderCode}/sms")
+    @Operation(summary = "发送智游宝订单短信", description = "触发智游宝向订单联系人发送短信；未传模板编码时使用默认模板。")
+    public ApiResponse<ZhiyoubaoGatewayResponse> sendZhiyoubaoSms(
+            @PathVariable("orderCode") String orderCode,
+            @RequestParam(value = "templateCode", required = false) String templateCode
+    ) {
+        log.info("order.thirdparty.http.zhiyoubao.send-sms orderCode={} templateCodePresent={}",
+                orderCode, templateCode != null && !templateCode.isBlank());
+        return ApiResponse.ok(orderThirdPartyService.sendZhiyoubaoSms(orderCode, templateCode));
     }
 
     /**

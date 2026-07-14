@@ -62,6 +62,15 @@ public class OrderThirdPartyService {
                 "ORDER_ZHIYOUBAO_SEND_CODE_FAILED");
     }
 
+    /**
+     * 触发智游宝为已出票订单发送短信；模板编码为空时使用智游宝默认短信模板。
+     */
+    public ZhiyoubaoGatewayResponse sendZhiyoubaoSms(String orderCode, String templateCode) {
+        return callThirdParty("zhiyoubao.sendSms",
+                () -> thirdPartyOrderClient.sendZhiyoubaoSms(orderCode, templateCode),
+                "ORDER_ZHIYOUBAO_SEND_SMS_FAILED");
+    }
+
     public ZhiyoubaoGatewayResponse queryZhiyoubaoCheckStatus(String orderCode) {
         return callThirdParty("zhiyoubao.queryCheckStatus",
                 () -> thirdPartyOrderClient.queryZhiyoubaoCheckStatus(orderCode),
