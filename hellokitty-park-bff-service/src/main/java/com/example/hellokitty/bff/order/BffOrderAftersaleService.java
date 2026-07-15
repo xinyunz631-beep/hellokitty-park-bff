@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.order;
 
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleDraftData;
@@ -25,7 +26,6 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
-import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
 import org.slf4j.Logger;
@@ -38,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,17 +73,20 @@ public class BffOrderAftersaleService {
 
     private final OrderClient orderClient;
     private final MemberClient memberClient;
+    private final AdminConfigClient adminConfigClient;
     private final MiniProgramAuthService miniProgramAuthService;
     private final ObjectMapper objectMapper;
 
     public BffOrderAftersaleService(
             OrderClient orderClient,
             MemberClient memberClient,
+            AdminConfigClient adminConfigClient,
             MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
         this.memberClient = memberClient;
+        this.adminConfigClient = adminConfigClient;
         this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
@@ -131,7 +135,7 @@ public class BffOrderAftersaleService {
     }
 
     /**
-     * 提交商城售后申请，当前统一收口到真实退款接口。
+     * 提交商城售后申请，统一登记后台待审核退款申请。
      */
     public OrderOperationResponse submit(AuthenticatedUser user, String orderNo, AftersaleSubmitRequest request) {
         OrderView order = loadMallOrder(user, orderNo);
@@ -144,10 +148,29 @@ public class BffOrderAftersaleService {
         List<String> imageUrls = stringList(request == null ? null : request.imageUrls());
         String reasonPayload = buildReasonPayload(resolvedTypeText, resolvedReasonText, resolvedRemarkText, imageUrls);
         try {
-            return requireOk(
-                    orderClient.refund(order.orderNo(), user.externalUserId(), new OrderRefundRequest(null, null, reasonPayload)),
+            Map<String, Object> application = new LinkedHashMap<>();
+            application.put("amountCent", order.payableAmountCent());
+            application.put("reason", reasonPayload);
+            application.put("operator", "mini-program");
+            application.put("refundMethod", "mini-program");
+            application.put("source", "mini-program-aftersale");
+            application.put("userId", user.externalUserId());
+            application.put("appId", user.appId());
+            Map<String, Object> aftersale = requireOk(
+                    adminConfigClient.manualRefund(order.orderNo(), application),
                     "订单售后提交失败",
                     "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
+            );
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("refundAmountCent", order.payableAmountCent());
+            data.put("aftersale", aftersale);
+            return new OrderOperationResponse(
+                    order.orderNo(),
+                    "REFUND_APPLY",
+                    "PENDING_REVIEW",
+                    "退款申请已提交，等待后台审核",
+                    data,
+                    OffsetDateTime.now()
             );
         } catch (FeignException exception) {
             throw new BizException(
