@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.dto.mini;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
 
 /**
  * 小程序广告新增/更新请求。
@@ -13,7 +14,8 @@ public record MiniProgramAdUpsertRequest(
         @Schema(description = "广告编码，前端兼容字段", example = "AD-INDEX-BANNER-SUMMER")
         String adCode,
 
-        @Schema(description = "广告名称，前端必填，后端映射为 title 兜底")
+        @NotBlank(message = "adName 不能为空")
+        @Schema(description = "广告名称，运营管理必填，与展示标题独立")
         String adName,
 
         @Schema(description = "页面编码，兼容旧调用", example = "index")
@@ -25,7 +27,7 @@ public record MiniProgramAdUpsertRequest(
         @Schema(description = "资源位编码，兼容旧调用", example = "index_top_banner")
         String slotCode,
 
-        @Schema(description = "标题", example = "周末活动")
+        @Schema(description = "展示标题，可为空", example = "周末活动")
         String title,
 
         @Schema(description = "副标题", example = "新品上新")
