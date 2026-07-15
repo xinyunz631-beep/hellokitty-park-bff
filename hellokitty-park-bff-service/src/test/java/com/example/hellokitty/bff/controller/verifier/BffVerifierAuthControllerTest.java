@@ -1,7 +1,11 @@
 package com.example.hellokitty.bff.controller.verifier;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
+import com.example.hellokitty.bff.verifier.BffVerifierAccountView;
 import com.example.hellokitty.bff.verifier.BffVerifierLoginRequest;
+import com.example.hellokitty.bff.verifier.BffVerifierSessionView;
+import com.example.hellokitty.bff.verifier.BffVerifierTokenResponse;
+import com.example.hellokitty.bff.verifier.VerifierJwtTokenService;
 import com.example.hellokitty.common.api.ApiResponse;
 import feign.FeignException;
 import feign.Request;
@@ -21,8 +25,40 @@ import static org.mockito.Mockito.when;
 class BffVerifierAuthControllerTest {
 
     @Test
+    void loginShouldIssueBffTokenAfterOrderRuntimeAuthentication() {
+        OrderClient client = mock(OrderClient.class);
+        VerifierJwtTokenService tokenService = mock(VerifierJwtTokenService.class);
+        BffVerifierLoginRequest request = new BffVerifierLoginRequest("operator", "password");
+        BffVerifierSessionView session = new BffVerifierSessionView(
+                new BffVerifierAccountView("ACC-1", "operator", "核销员", "ENABLED"),
+                List.of(),
+                List.of()
+        );
+        BffVerifierTokenResponse token = new BffVerifierTokenResponse(
+                "Bearer",
+                "access-token",
+                1800,
+                "refresh-token",
+                43200,
+                session
+        );
+        when(client.verifierLogin(request)).thenReturn(ApiResponse.ok(session));
+        when(tokenService.issue(session)).thenReturn(token);
+        BffVerifierAuthController controller = new BffVerifierAuthController(
+                client,
+                tokenService,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+
+        ApiResponse<BffVerifierTokenResponse> response = controller.login(request);
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data()).isSameAs(token);
+    }
+
+    @Test
     void loginShouldRestoreBusinessErrorFromWrappedFeignException() {
-        AdminConfigClient client = mock(AdminConfigClient.class);
+        OrderClient client = mock(OrderClient.class);
         BffVerifierLoginRequest request = new BffVerifierLoginRequest("admin", "wrong-password");
         FeignException feignException = feignBadRequest(
                 "{\"success\":false,\"code\":\"ADMIN_AUTH_LOGIN_FAILED\","
@@ -32,6 +68,7 @@ class BffVerifierAuthControllerTest {
                 .thenThrow(new IllegalStateException("No fallback available", feignException));
         BffVerifierAuthController controller = new BffVerifierAuthController(
                 client,
+                mock(VerifierJwtTokenService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
 
@@ -44,12 +81,13 @@ class BffVerifierAuthControllerTest {
 
     @Test
     void loginShouldKeepUnexpectedRuntimeException() {
-        AdminConfigClient client = mock(AdminConfigClient.class);
+        OrderClient client = mock(OrderClient.class);
         BffVerifierLoginRequest request = new BffVerifierLoginRequest("admin", "password");
         IllegalStateException failure = new IllegalStateException("unexpected");
         when(client.verifierLogin(request)).thenThrow(failure);
         BffVerifierAuthController controller = new BffVerifierAuthController(
                 client,
+                mock(VerifierJwtTokenService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
 
@@ -59,7 +97,7 @@ class BffVerifierAuthControllerTest {
     private FeignException feignBadRequest(String body) {
         Request request = Request.create(
                 Request.HttpMethod.POST,
-                "http://admin-config-service/api/admin-config/verifier/auth/login",
+                "http://order-service/api/order/runtime/verifier/auth/login",
                 Map.of(),
                 null,
                 StandardCharsets.UTF_8,

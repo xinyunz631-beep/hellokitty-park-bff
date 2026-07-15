@@ -47,6 +47,23 @@ class ProductionSecretValidatorTest {
     }
 
     @Test
+    void shouldRejectDefaultVerifierJwtSecretInBff() {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("spring.application.name", "hellokitty-park-bff-service")
+                .withProperty("hellokitty.security.jwt.secret", "hkp-bff-production-secret")
+                .withProperty(
+                        "hellokitty.bff.verifier-auth.jwt.secret",
+                        "please-change-this-hellokitty-admin-console-jwt-secret"
+                );
+
+        ProductionSecretValidator validator = new ProductionSecretValidator(environment);
+
+        assertThatThrownBy(() -> validator.run(new DefaultApplicationArguments()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("VERIFIER_JWT_SECRET");
+    }
+
+    @Test
     void shouldRejectDefaultAdminJwtSecret() {
         MockEnvironment environment = new MockEnvironment()
                 .withProperty("spring.application.name", "hellokitty-park-admin-config-service")
