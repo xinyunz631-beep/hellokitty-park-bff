@@ -40,11 +40,11 @@ class MiniProgramAdRepositoryTest {
                 null,
                 "AD001",
                 null,
-                "餐饮详情",
+                "运营餐饮详情",
                 "index",
                 null,
                 "index_play_life",
-                "餐饮详情",
+                "端侧餐饮详情",
                 null,
                 null,
                 null,
@@ -75,7 +75,8 @@ class MiniProgramAdRepositoryTest {
                 eq("AD001"),
                 eq("index"),
                 eq("index_play_life"),
-                eq("餐饮详情"),
+                eq("运营餐饮详情"),
+                eq("端侧餐饮详情"),
                 isNull(),
                 isNull(),
                 richTextCaptor.capture(),
@@ -119,6 +120,8 @@ class MiniProgramAdRepositoryTest {
         assertThat(ad.backgroundImage()).isEqualTo("https://cdn.example.com/detail-head.jpg");
         assertThat(ad.materialImage()).isEqualTo("https://cdn.example.com/card.jpg");
         assertThat(ad.iconImage()).isEqualTo("https://cdn.example.com/icon.jpg");
+        assertThat(ad.adName()).isEqualTo("运营餐饮详情");
+        assertThat(ad.title()).isEqualTo("餐饮详情");
     }
 
     private MiniProgramAdMapper.PageRow pageRow() {
@@ -170,6 +173,7 @@ class MiniProgramAdRepositoryTest {
                 "index_play_life",
                 "SLOT001",
                 "吃喝玩乐",
+                "运营餐饮详情",
                 "餐饮详情",
                 null,
                 null,
@@ -205,6 +209,7 @@ class MiniProgramAdRepositoryTest {
                 "index_play_life",
                 "SLOT001",
                 "吃喝玩乐",
+                "运营餐饮详情",
                 "餐饮详情",
                 null,
                 null,

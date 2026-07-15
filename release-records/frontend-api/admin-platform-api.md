@@ -438,7 +438,7 @@
 - 资源位响应包含 `id`、`pageId`、`pageCode`、`pageName`、`fieldConfig`、`operator`；`fieldConfig.imageRules` 返回对象结构，兼容前端表单动态图片规则。
 - 广告响应包含前端 PRD 字段 `id`、`adCode`、`adName`、`pageId/pageCode/pageName`、`slotId/slotCode/slotName`、`badgeText`、`backgroundImage`、`materialImage`、`iconImage`、`richTextHtml`、`jumpPath`、`jumpAppId`、`jumpUrl`、`jumpCustomValue`、`operator`，同时保留旧字段 `adNo`、`content`、`richText`、`imageUrl`、`mobileImageUrl`、`jumpTarget`、`jumpMiniProgramAppId`。
 - 广告列表和后台 `pagecode` 聚合响应会省略完整 `richText/richTextHtml`，详情、编辑和复制请先调用 `GET /api/admin-config/content/mini-program/ads/{id}` 获取完整富文本。
-- 字段映射：`adName` 使用 `title` 兜底；`badgeText` 与旧 `content` 互通；`backgroundImage/materialImage/iconImage` 优先读取独立列 `background_image/material_image/icon_image`，旧数据缺独立列时分别兼容回退 `image_url/mobile_image_url/image_url`；`imageUrl/mobileImageUrl` 保留为旧端兼容展示字段；`richTextHtml` 映射旧 `richText`；`jumpPath/jumpUrl/jumpCustomValue` 按 `jumpType` 映射旧 `jumpTarget`。
+- 字段映射：`adName` 为运营名称、必填且独立存储；`title` 为端侧展示标题、可为空，二者不再互相兜底；`badgeText` 与旧 `content` 互通；`backgroundImage/materialImage/iconImage` 优先读取独立列 `background_image/material_image/icon_image`，旧数据缺独立列时分别兼容回退 `image_url/mobile_image_url/image_url`；`imageUrl/mobileImageUrl` 保留为旧端兼容展示字段；`richTextHtml` 映射旧 `richText`；`jumpPath/jumpUrl/jumpCustomValue` 按 `jumpType` 映射旧 `jumpTarget`。
 - DELETE 接口执行逻辑删除：将本实体 `deleted=true`、`status=DISABLED`；后台列表、详情、排序和小程序读取均只返回未删除记录，资源位/广告也会过滤已删除父级页面或资源位。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；前端不再调用旧 `/api/content/mini-program/**`，统一改为 `/api/admin-config/content/mini-program/**`。
 
