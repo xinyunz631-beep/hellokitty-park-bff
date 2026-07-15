@@ -1,5 +1,7 @@
 package com.example.hellokitty.order.dto.thirdparty.zhiyoubao;
 
+import com.example.hellokitty.common.order.ZhiyoubaoCallbackBusinessType;
+
 import java.util.Map;
 
 /**
@@ -15,6 +17,8 @@ public record ZhiyoubaoOrderStatusCallbackRequest(
         String status,
         Integer usedNum,
         Integer totalNum,
+        Integer returnNum,
+        ZhiyoubaoCallbackBusinessType callbackType,
         Map<String, String> fields
 ) {
 }

@@ -1,6 +1,7 @@
 package com.example.hellokitty.thirdparty.controller;
 
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.ZhiyoubaoCallbackBusinessType;
 import com.example.hellokitty.common.order.ZhiyoubaoOrderStatusCallbackMessage;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
 import com.example.hellokitty.thirdparty.mq.ZhiyoubaoOrderStatusCallbackPublisher;
@@ -99,6 +100,18 @@ public class ZhiyoubaoCallbackController {
                             fields.get("needCheckNum"), fields.get("totalQuantity")),
                     "totalNum"
             );
+            Integer returnNum = parseOptionalInt(
+                    firstText(fields.get("returnNum"), fields.get("retreatNum"), fields.get("refundNum")),
+                    "returnNum"
+            );
+            ZhiyoubaoCallbackBusinessType callbackType = ZhiyoubaoCallbackBusinessType.resolve(
+                    returnNum,
+                    usedNum,
+                    requiredStatus,
+                    fields.get("ticketStatus"),
+                    fields.get("orderStatus"),
+                    fields.get("auditStatus")
+            );
             String rawPayload = trimToNull(fields.get("rawPayload"));
             String voucherCode = firstText(fields.get("voucherCode"), fields.get("couponCode"), ticketCode);
             String orderStatus = firstText(fields.get("orderStatus"), fields.get("order_status"),
@@ -121,10 +134,14 @@ public class ZhiyoubaoCallbackController {
                     requiredStatus,
                     usedNum,
                     totalNum,
+                    returnNum,
+                    callbackType,
                     rawPayload
             );
-            log.info("thirdparty.zhiyoubao.callback.order-status.start orderCode={} subOrderCode={} ticketCode={} status={} usedNum={} totalNum={}",
-                    orderCode, subOrderCode, mask(ticketCode), requiredStatus, usedNum, totalNum);
+            log.info("thirdparty.zhiyoubao.callback.order-status.start orderCode={} subOrderCode={} ticketCode={} "
+                            + "status={} callbackType={} usedNum={} totalNum={} returnNum={}",
+                    orderCode, subOrderCode, mask(ticketCode), requiredStatus, callbackType.code(), usedNum, totalNum,
+                    returnNum);
             boolean verified = zhiyoubaoGatewayClient.verifyCallbackOrderSign(signParamName, signedOrderValue, sign);
             if (!verified && retreatCallback(fields) && StringUtils.hasText(orderCode)) {
                 verified = zhiyoubaoGatewayClient.verifyCallbackRetreatSign(orderCode, sign);
@@ -142,6 +159,8 @@ public class ZhiyoubaoCallbackController {
                     requiredStatus,
                     usedNum,
                     totalNum,
+                    returnNum,
+                    callbackType,
                     callbackFields
             ));
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();
@@ -152,7 +171,12 @@ public class ZhiyoubaoCallbackController {
                     request.getMethod(),
                     businessOrderNo,
                     requestPayload,
-                    Map.of("published", true, "status", requiredStatus),
+                    Map.of(
+                            "published", true,
+                            "status", requiredStatus,
+                            "callbackType", callbackType.code(),
+                            "callbackTypeDisplay", callbackType.displayName()
+                    ),
                     null,
                     "SUCCESS",
                     requiredStatus,
@@ -384,7 +408,22 @@ public class ZhiyoubaoCallbackController {
     }
 
     private boolean retreatCallback(Map<String, String> fields) {
-        return StringUtils.hasText(fields.get("retreatBatchNo")) || StringUtils.hasText(fields.get("auditStatus"));
+        return StringUtils.hasText(fields.get("retreatBatchNo"))
+                || StringUtils.hasText(fields.get("auditStatus"))
+                || positiveText(fields.get("returnNum"))
+                || positiveText(fields.get("retreatNum"))
+                || positiveText(fields.get("refundNum"));
+    }
+
+    private boolean positiveText(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        try {
+            return Integer.parseInt(value.trim()) > 0;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private String retreatStatus(String auditStatus) {
@@ -411,6 +450,8 @@ public class ZhiyoubaoCallbackController {
                                                    String status,
                                                    Integer usedNum,
                                                    Integer totalNum,
+                                                   Integer returnNum,
+                                                   ZhiyoubaoCallbackBusinessType callbackType,
                                                    String rawPayload) {
         Map<String, String> payload = new LinkedHashMap<>();
         fields.forEach((key, value) -> {
@@ -438,6 +479,11 @@ public class ZhiyoubaoCallbackController {
         if (totalNum != null) {
             payload.put("totalNum", String.valueOf(totalNum));
         }
+        if (returnNum != null) {
+            payload.put("returnNum", String.valueOf(returnNum));
+        }
+        payload.put("callbackType", callbackType.code());
+        payload.put("callbackTypeDisplay", callbackType.displayName());
         putIfText(payload, "rawPayload", redactRawPayload(rawPayload));
         return payload;
     }

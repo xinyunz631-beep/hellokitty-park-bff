@@ -52,6 +52,8 @@ public class ZhiyoubaoOrderStatusCallbackListener {
                     message.status(),
                     message.usedNum(),
                     message.totalNum(),
+                    message.returnNum(),
+                    message.callbackType(),
                     message.fields()
             ));
         } catch (BizException exception) {

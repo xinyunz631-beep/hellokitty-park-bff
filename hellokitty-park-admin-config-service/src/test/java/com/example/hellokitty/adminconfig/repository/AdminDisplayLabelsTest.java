@@ -33,6 +33,7 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.publishStatus("pendingReview")).isEqualTo("待审核");
         assertThat(AdminDisplayLabels.taskStatus("partiallyCompleted")).isEqualTo("部分完成");
         assertThat(AdminDisplayLabels.commonStatus("ENABLED")).isEqualTo("启用");
+        assertThat(AdminDisplayLabels.operatorType("THIRDPARTY")).isEqualTo("三方系统");
         assertThat(AdminDisplayLabels.configType("OPTION_LIST")).isEqualTo("选项列表");
         assertThat(AdminDisplayLabels.controlType("select")).isEqualTo("下拉选择");
         assertThat(AdminDisplayLabels.couponStatus("UNKNOWN_STATUS")).isEqualTo("UNKNOWN_STATUS");
