@@ -16,6 +16,7 @@ import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.order.ZhiyoubaoCallbackBusinessType;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
@@ -2395,7 +2396,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void createRefundApplicationShouldWaitForAdminWithoutCallingZhiyoubaoOrPayment() {
+    void createRefundApplicationShouldWaitForAdminAndReturnZhiyoubaoWithoutCallingPayment() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
@@ -2417,6 +2418,20 @@ class UnifiedOrderServiceTest {
         );
         when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "<PWBResponse><returnNum>0</returnNum></PWBResponse>",
+                Map.of("returnNum", "0")
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-MINI-001")
+        ));
 
         OrderOperationResponse response = service.createRefundApplication(
                 "external-user-1",
@@ -2438,9 +2453,56 @@ class UnifiedOrderServiceTest {
                 any(OffsetDateTime.class)
         );
         verify(payClient, never()).refund(any());
-        verify(thirdPartyService, never()).queryZhiyoubaoOrder(any(String.class));
-        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(thirdPartyService).queryZhiyoubaoOrder("TKT202606220001");
+        verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
+                "TKT202606220001".equals(request.orderCode()) && request.returnNum() == 1
+        ));
         verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+    }
+
+    @Test
+    void createRefundApplicationShouldRemainPendingWhenZhiyoubaoReturnFails() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                payClient,
+                thirdPartyService
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 15, 17, 16, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-TICKET-CHILD-001",
+                "TICKET",
+                "当日儿童票（1日升级2日）",
+                "ticket",
+                "HKP",
+                47000L,
+                1,
+                47000L,
+                "{\"visitDate\":\"2026-07-15\",\"zhiyoubaoGoodsCode\":\"PST20150615012784\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001"))
+                .thenThrow(new IllegalStateException("智游宝暂不可用"));
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "小程序申请退款"),
+                "mini-program-order-refund"
+        );
+
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(payClient, never()).refund(any());
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(lifecycleMapper, never()).insertThirdPartyCompensation(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+        );
     }
 
     @Test
@@ -2599,14 +2661,12 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void adminRefundShouldContinuePaymentAndRecordCompensationWhenZhiyoubaoAlreadyVerified() {
+    void adminRefundShouldIgnoreZhiyoubaoFailureAndUsePaymentAsFinalResult() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
-        OrderThirdPartyCompensationService compensationService = mock(OrderThirdPartyCompensationService.class);
         UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
-        service.setThirdPartyCompensationService(compensationService);
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 11, 16, 43, 0, 0, ZoneOffset.ofHours(8));
         OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
@@ -2652,9 +2712,6 @@ class UnifiedOrderServiceTest {
                 "status", "SUCCESS"
         )));
         when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
-        doThrow(new IllegalStateException("compensation persistence unavailable"))
-                .when(compensationService).record(any());
-
         OrderOperationResponse response = service.refund(
                 "external-user-1",
                 "TKT202606220001",
@@ -2664,24 +2721,24 @@ class UnifiedOrderServiceTest {
         );
 
         assertThat(response.status()).isEqualTo("REFUNDED");
-        assertThat(response.message()).contains("智游宝退票失败待人工处理");
+        assertThat(response.message()).isEqualTo("退款已处理");
         assertThat(response.data())
-                .containsEntry("thirdpartyCompensationRequired", true)
-                .containsKey("thirdpartyRefundWarning");
+                .doesNotContainKeys("thirdpartyCompensationRequired", "thirdpartyRefundWarning", "warnings");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> thirdpartyResult = (Map<String, Object>) response.data().get("thirdparty");
+        assertThat(thirdpartyResult)
+                .containsEntry("status", "IGNORED")
+                .containsEntry("ignored", true)
+                .containsEntry("refundSource", "ADMIN")
+                .containsEntry("refundSourceDisplay", "后台退单");
         verify(payClient).refund(any());
-        verify(compensationService).record(argThat(record ->
-                "TKT202606220001".equals(record.orderNo())
-                        && "ZHIYOUBAO".equals(record.vendor())
-                        && "zhiyoubao.returnTicket".equals(record.operation())
-                        && record.errorMessage().contains("已核销")
-        ));
         verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
         verify(lifecycleMapper).updateRefund(
                 any(String.class),
                 eq("SUCCESS"),
                 eq("PFR20260711170000HKP001"),
                 any(String.class),
-                argThat(value -> value != null && value.contains("智游宝退票失败"))
+                eq(null)
         );
         verify(lifecycleMapper).updateStatus(
                 eq("TKT202606220001"),
@@ -2693,12 +2750,12 @@ class UnifiedOrderServiceTest {
         );
         verify(lifecycleMapper).updateFulfillmentFromCallback(
                 eq("FF-HKP-NIGHT-001"),
-                eq("PROCESSING"),
+                eq("REFUNDED"),
                 any(String.class),
                 argThat(value -> value != null
-                        && value.contains("PENDING_COMPENSATION")
-                        && value.contains("\"ticketStatus\":\"PROCESSING\"")),
-                argThat(value -> value != null && value.contains("智游宝退票失败"))
+                        && value.contains("\"refundStatus\":\"SUCCESS\"")
+                        && value.contains("\"ticketStatus\":\"REFUNDED\"")),
+                eq(null)
         );
         verify(lifecycleMapper, never()).updateTicketInstanceRefunded(any(String.class), any(String.class), any());
     }
@@ -3549,6 +3606,8 @@ class UnifiedOrderServiceTest {
                 "checking",
                 1,
                 2,
+                0,
+                ZhiyoubaoCallbackBusinessType.TICKET_VERIFY,
                 Map.of("source", "CALLBACK", "verifyPoint", "Gate-A")
         ));
 
@@ -3580,6 +3639,130 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any(String.class),
                 any()
+        );
+    }
+
+    @Test
+    void zhiyoubaoReturnCallbackShouldCloseTicketWithoutCompletingFinancialRefund() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 15, 17, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-RETURN-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "ZTB-RETURN-001",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"ticketCode\":\"ZTB-RETURN-001\"}}",
+                null
+        );
+        OrderLifecycleMapper.TicketInstanceRow existing = new OrderLifecycleMapper.TicketInstanceRow(
+                "ZTB-RETURN-001",
+                "TKT202606220001",
+                "乐园门票",
+                "unused",
+                1,
+                1,
+                0,
+                "none"
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "乐园门票",
+                "ticket",
+                "brand",
+                47000L,
+                1,
+                47000L,
+                "{\"visitDate\":\"2026-07-15\"}"
+        );
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback("TKT202606220001", null, "ZTB-RETURN-001"))
+                .thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findTicketInstanceByTicketNo("ZTB-RETURN-001")).thenReturn(existing);
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        "TKT202606220001",
+                        null,
+                        "ZTB-RETURN-001",
+                        "ZTB-RETURN-001",
+                        "cancel",
+                        "cancel",
+                        "cancel",
+                        0,
+                        1,
+                        1,
+                        ZhiyoubaoCallbackBusinessType.TICKET_RETURN,
+                        Map.of("status", "cancel", "checkNum", "0", "returnNum", "1", "total", "1")
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("WAIT_USE");
+        assertThat(response.message()).isEqualTo("智游宝退票状态已同步");
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-RETURN-1"),
+                eq("REFUNDED"),
+                eq("ZTB-RETURN-001"),
+                argThat(payload -> payload.contains("\"refundSource\":\"ZHIYOUBAO\"")
+                        && payload.contains("\"refundSourceDisplay\":\"智游宝退单\"")),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                "TKT202606220001",
+                List.of("WAIT_USE"),
+                "WAIT_USE",
+                "REFUNDED",
+                null,
+                null
+        );
+        verify(lifecycleMapper).updateTicketInstanceState(
+                eq("ZTB-RETURN-001"),
+                eq("refunded"),
+                eq(1),
+                eq(0),
+                eq("succeeded"),
+                eq(""),
+                eq(null),
+                any(String.class),
+                eq("order-service"),
+                any(OffsetDateTime.class)
+        );
+        verify(lifecycleMapper).insertTicketInstanceOperationLog(
+                any(String.class),
+                eq("ZTB-RETURN-001"),
+                eq("TKT202606220001"),
+                eq("refund"),
+                eq("success"),
+                eq("thirdparty"),
+                eq("zhiyoubao"),
+                eq(""),
+                eq("unused"),
+                eq("refunded"),
+                eq("ZHIYOUBAO_TICKET_RETURN"),
+                eq("智游宝退单"),
+                any(String.class),
+                any(String.class),
+                any(OffsetDateTime.class)
+        );
+        verify(lifecycleMapper).insertStatusEvent(
+                eq("TKT202606220001"),
+                eq("ZHIYOUBAO_ORDER_STATUS_CALLBACK"),
+                eq("WAIT_USE"),
+                eq("WAIT_USE"),
+                eq("THIRDPARTY"),
+                eq("zhiyoubao"),
+                argThat(payload -> payload.contains("\"eventName\":\"智游宝退单\"")
+                        && payload.contains("\"callbackType\":\"TICKET_RETURN\""))
         );
     }
 

@@ -15,6 +15,8 @@ public record ZhiyoubaoOrderStatusCallbackMessage(
         String status,
         Integer usedNum,
         Integer totalNum,
+        Integer returnNum,
+        ZhiyoubaoCallbackBusinessType callbackType,
         Map<String, String> fields
 ) {
 }
