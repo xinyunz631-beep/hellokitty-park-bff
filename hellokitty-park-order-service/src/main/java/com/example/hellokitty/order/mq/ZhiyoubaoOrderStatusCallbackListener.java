@@ -1,5 +1,6 @@
 package com.example.hellokitty.order.mq;
 
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.ZhiyoubaoOrderStatusCallbackMessage;
 import com.example.hellokitty.order.config.OrderRabbitConfiguration;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
@@ -10,6 +11,8 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Set;
+
 /**
  * 消费 thirdparty-service 发布的智游宝订单状态回调消息。
  */
@@ -17,6 +20,12 @@ import tools.jackson.databind.ObjectMapper;
 public class ZhiyoubaoOrderStatusCallbackListener {
 
     private static final Logger log = LoggerFactory.getLogger(ZhiyoubaoOrderStatusCallbackListener.class);
+
+    private static final Set<String> NON_RETRYABLE_CALLBACK_CODES = Set.of(
+            "ORDER_ZHIYOUBAO_CALLBACK_INVALID",
+            "ORDER_ZHIYOUBAO_CALLBACK_IDENTIFIER_MISSING",
+            "ORDER_ZHIYOUBAO_CALLBACK_ORDER_NOT_FOUND"
+    );
 
     private final ObjectMapper objectMapper;
 
@@ -32,17 +41,27 @@ public class ZhiyoubaoOrderStatusCallbackListener {
         ZhiyoubaoOrderStatusCallbackMessage message = objectMapper.readValue(payload, ZhiyoubaoOrderStatusCallbackMessage.class);
         log.info("order.zhiyoubao.status.callback.received orderCode={} subOrderCode={} status={}",
                 message.orderCode(), message.subOrderCode(), message.status());
-        unifiedOrderService.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
-                message.orderCode(),
-                message.subOrderCode(),
-                message.ticketCode(),
-                message.voucherCode(),
-                message.orderStatus(),
-                message.ticketStatus(),
-                message.status(),
-                message.usedNum(),
-                message.totalNum(),
-                message.fields()
-        ));
+        try {
+            unifiedOrderService.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
+                    message.orderCode(),
+                    message.subOrderCode(),
+                    message.ticketCode(),
+                    message.voucherCode(),
+                    message.orderStatus(),
+                    message.ticketStatus(),
+                    message.status(),
+                    message.usedNum(),
+                    message.totalNum(),
+                    message.fields()
+            ));
+        } catch (BizException exception) {
+            if (!NON_RETRYABLE_CALLBACK_CODES.contains(exception.code())) {
+                throw exception;
+            }
+            log.warn("order.zhiyoubao.status.callback.non-retryable orderCode={} subOrderCode={} ticketCode={} "
+                            + "voucherCode={} status={} code={} message={}",
+                    message.orderCode(), message.subOrderCode(), message.ticketCode(), message.voucherCode(),
+                    message.status(), exception.code(), exception.getMessage());
+        }
     }
 }
