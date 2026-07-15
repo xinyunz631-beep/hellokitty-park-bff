@@ -13,7 +13,8 @@
 
 - 小程序订单详情直接退款入口不再调用订单服务真实退款，不再立即调用支付退款或智游宝退票。
 - 小程序商城售后提交入口不再调用订单服务真实退款，统一登记 `admin_order_aftersale` 待审核退款申请。
-- BFF 会把申请转发到后台人工退款申请能力，生成 `aftersaleStatus=pendingReview` 的售后单。
+- BFF 会把申请转发到 admin-config 内部退款申请接口，生成 `aftersaleStatus=pendingReview` 的售后单。
+- admin-config 内部接口使用 `X-HKP-Internal-Token` 校验，避免 BFF 直接调用受管理端登录保护的控制台接口。
 - 返回给小程序的操作结果改为 `operation=REFUND_APPLY`、`status=PENDING_REVIEW`，文案为“退款申请已提交，等待后台审核”。
 - 后台审核通过后仍走既有控制台售后审核退款流程，由 admin-config 以 `operatorType=ADMIN` 调用订单服务真实退款。
 
@@ -25,7 +26,7 @@
 
 ## 发布
 
-- 后端模块：`hellokitty-park-bff-service`
+- 后端模块：`hellokitty-park-admin-config-service`、`hellokitty-park-bff-service`
 - 不需要数据库迁移。
 
 ## 验证
@@ -34,4 +35,6 @@
   - `BffOrderControllerTest#refundShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly`
   - `BffOrderAftersaleServiceTest#submitShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly`
 - `hellokitty-park-bff-service -DskipTests compile` 通过。
+- `hellokitty-park-admin-config-service -DskipTests compile` 通过。
+- `InternalOrderAftersaleControllerTest` 已补充；当前 admin-config 测试编译被既有旧测试错误阻断，未作为本次发布门禁。
 - `git diff --check` 通过。

@@ -42,6 +42,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
@@ -132,6 +133,8 @@ public class BffOrderController {
 
     private final AdminConfigClient adminConfigClient;
 
+    private final String adminConfigInternalToken;
+
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -142,6 +145,7 @@ public class BffOrderController {
             MemberClient memberClient,
             MiniProgramAuthService miniProgramAuthService,
             AdminConfigClient adminConfigClient,
+            @Value("${hellokitty.internal.bff-token:HKP_BFF_INTERNAL_REFUND_20260715}") String adminConfigInternalToken,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
@@ -150,7 +154,21 @@ public class BffOrderController {
         this.memberClient = memberClient;
         this.miniProgramAuthService = miniProgramAuthService;
         this.adminConfigClient = adminConfigClient;
+        this.adminConfigInternalToken = adminConfigInternalToken;
         this.objectMapper = objectMapper;
+    }
+
+    public BffOrderController(
+            OrderClient orderClient,
+            PromotionClient promotionClient,
+            PayClient payClient,
+            MemberClient memberClient,
+            MiniProgramAuthService miniProgramAuthService,
+            AdminConfigClient adminConfigClient,
+            ObjectMapper objectMapper
+    ) {
+        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService,
+                adminConfigClient, "HKP_BFF_INTERNAL_REFUND_20260715", objectMapper);
     }
 
     public BffOrderController(
@@ -161,7 +179,8 @@ public class BffOrderController {
             MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
-        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService, null, objectMapper);
+        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService,
+                null, "HKP_BFF_INTERNAL_REFUND_20260715", objectMapper);
     }
 
     @PostMapping("/submit")
@@ -703,7 +722,7 @@ public class BffOrderController {
             application.put("lineNos", resolvedRequest.lineNos());
         }
         Map<String, Object> aftersale = requireOk(
-                adminConfigClient.manualRefund(orderNo, application),
+                adminConfigClient.createRefundApplication(orderNo, adminConfigInternalToken, application),
                 "ORDER_REFUND_APPLICATION_FAILED"
         );
         Map<String, Object> data = new LinkedHashMap<>();

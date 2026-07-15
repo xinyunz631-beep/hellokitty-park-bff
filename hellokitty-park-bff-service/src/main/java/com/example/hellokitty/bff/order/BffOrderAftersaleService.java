@@ -30,6 +30,7 @@ import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -74,6 +75,7 @@ public class BffOrderAftersaleService {
     private final OrderClient orderClient;
     private final MemberClient memberClient;
     private final AdminConfigClient adminConfigClient;
+    private final String adminConfigInternalToken;
     private final MiniProgramAuthService miniProgramAuthService;
     private final ObjectMapper objectMapper;
 
@@ -81,12 +83,14 @@ public class BffOrderAftersaleService {
             OrderClient orderClient,
             MemberClient memberClient,
             AdminConfigClient adminConfigClient,
+            @Value("${hellokitty.internal.bff-token:HKP_BFF_INTERNAL_REFUND_20260715}") String adminConfigInternalToken,
             MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
         this.memberClient = memberClient;
         this.adminConfigClient = adminConfigClient;
+        this.adminConfigInternalToken = adminConfigInternalToken;
         this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
@@ -157,7 +161,7 @@ public class BffOrderAftersaleService {
             application.put("userId", user.externalUserId());
             application.put("appId", user.appId());
             Map<String, Object> aftersale = requireOk(
-                    adminConfigClient.manualRefund(order.orderNo(), application),
+                    adminConfigClient.createRefundApplication(order.orderNo(), adminConfigInternalToken, application),
                     "订单售后提交失败",
                     "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
             );

@@ -201,8 +201,9 @@ class BffOrderControllerTest {
         );
         when(orderClient.detail("TKT20260715111002860852227", "external-user-1"))
                 .thenReturn(ApiResponse.ok(order));
-        when(adminConfigClient.manualRefund(
+        when(adminConfigClient.createRefundApplication(
                 eq("TKT20260715111002860852227"),
+                eq("HKP_BFF_INTERNAL_REFUND_20260715"),
                 argThat(request -> Long.valueOf(6800L).equals(request.get("amountCent"))
                         && "用户申请退款".equals(request.get("reason"))
                         && "mini-program".equals(request.get("operator"))

@@ -7,6 +7,7 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 import java.util.Map;
 
@@ -19,9 +20,10 @@ public interface AdminConfigClient {
     @PostMapping("/verifier/auth/login")
     ApiResponse<BffVerifierTokenResponse> verifierLogin(@RequestBody BffVerifierLoginRequest request);
 
-    @PostMapping("/orders/{id}/manual-refund")
-    ApiResponse<Map<String, Object>> manualRefund(
+    @PostMapping("/internal/orders/{id}/refund-applications")
+    ApiResponse<Map<String, Object>> createRefundApplication(
             @PathVariable("id") String id,
+            @RequestHeader("X-HKP-Internal-Token") String internalToken,
             @RequestBody Map<String, Object> request
     );
 }
