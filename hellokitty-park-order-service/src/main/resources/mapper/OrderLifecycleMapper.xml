@@ -779,7 +779,7 @@
                   AND CASE
                       WHEN i.attributes -&gt;&gt; 'visitDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
                       THEN (i.attributes -&gt;&gt; 'visitDate')::date
-                  END BETWEEN CURRENT_DATE - 2 AND CURRENT_DATE
+                  END BETWEEN #{startDate} AND #{endDate}
            )
          GROUP BY f.order_no
          ORDER BY MIN(f.updated_at) ASC, f.order_no ASC

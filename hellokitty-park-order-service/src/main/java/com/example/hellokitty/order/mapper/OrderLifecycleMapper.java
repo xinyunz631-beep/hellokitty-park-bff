@@ -156,7 +156,11 @@ public interface OrderLifecycleMapper {
             @Param("limit") int limit
     );
 
-    List<String> findZhiyoubaoStatusSyncCandidateOrderNos(@Param("limit") int limit);
+    List<String> findZhiyoubaoStatusSyncCandidateOrderNos(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("limit") int limit
+    );
 
     long countUserOrders(
             @Param("userId") String userId,

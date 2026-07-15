@@ -97,6 +97,22 @@ class OrderLifecycleMapperXmlTest {
     }
 
     @Test
+    void zhiyoubaoStatusSyncCandidatesShouldUseRequestedVisitDateRange() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int queryStart = xml.indexOf("<select id=\"findZhiyoubaoStatusSyncCandidateOrderNos\"");
+            int queryEnd = xml.indexOf("</select>", queryStart);
+
+            assertThat(queryStart).isGreaterThanOrEqualTo(0);
+            assertThat(queryEnd).isGreaterThan(queryStart);
+            String statusSyncQuery = xml.substring(queryStart, queryEnd);
+            assertThat(statusSyncQuery).contains("END BETWEEN #{startDate} AND #{endDate}");
+            assertThat(statusSyncQuery).doesNotContain("CURRENT_DATE");
+        }
+    }
+
+    @Test
     void scopedOrderVisibilityShouldKeepSameOpenIdNonMemberOrdersWhenMemberLogsIn() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderLifecycleMapper.xml")) {
             assertThat(stream).isNotNull();
