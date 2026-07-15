@@ -1,8 +1,10 @@
 package com.example.hellokitty.bff.controller.verifier;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
+import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.verifier.BffVerifierLoginRequest;
+import com.example.hellokitty.bff.verifier.BffVerifierSessionView;
 import com.example.hellokitty.bff.verifier.BffVerifierTokenResponse;
+import com.example.hellokitty.bff.verifier.VerifierJwtTokenService;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import feign.FeignException;
@@ -24,7 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 
 /**
- * 商米核销应用 BFF 认证入口，代理 admin-config 登录。
+ * 商米核销应用 BFF 认证入口。
  */
 @Tag(name = "BFF 商米核销认证", description = "商米核销应用账号密码登录")
 @RestController
@@ -36,12 +38,19 @@ public class BffVerifierAuthController {
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
 
-    private final AdminConfigClient adminConfigClient;
+    private final OrderClient orderClient;
+
+    private final VerifierJwtTokenService jwtTokenService;
 
     private final ObjectMapper objectMapper;
 
-    public BffVerifierAuthController(AdminConfigClient adminConfigClient, ObjectMapper objectMapper) {
-        this.adminConfigClient = adminConfigClient;
+    public BffVerifierAuthController(
+            OrderClient orderClient,
+            VerifierJwtTokenService jwtTokenService,
+            ObjectMapper objectMapper
+    ) {
+        this.orderClient = orderClient;
+        this.jwtTokenService = jwtTokenService;
         this.objectMapper = objectMapper;
     }
 
@@ -52,7 +61,11 @@ public class BffVerifierAuthController {
     public ApiResponse<BffVerifierTokenResponse> login(@Valid @RequestBody BffVerifierLoginRequest request) {
         log.info("bff.verifier.auth.login username={}", request.username());
         try {
-            return adminConfigClient.verifierLogin(request);
+            ApiResponse<BffVerifierSessionView> response = orderClient.verifierLogin(request);
+            if (!response.success()) {
+                return ApiResponse.failure(response.code(), response.message());
+            }
+            return ApiResponse.ok(jwtTokenService.issue(response.data()));
         } catch (RuntimeException exception) {
             FeignException feignException = findFeignException(exception);
             if (feignException == null) {

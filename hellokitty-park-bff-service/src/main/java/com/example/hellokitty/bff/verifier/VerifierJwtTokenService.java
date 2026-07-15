@@ -13,12 +13,14 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 校验 admin-config 签发的商米核销 JWT，算法与 {@code AdminConsoleJwtTokenService} 一致。
+ * 签发并校验商米核销 JWT。
  */
 @Service
 public class VerifierJwtTokenService {
@@ -30,9 +32,43 @@ public class VerifierJwtTokenService {
 
     private final ObjectMapper objectMapper;
 
+    private final SecureRandom secureRandom = new SecureRandom();
+
     public VerifierJwtTokenService(VerifierAuthProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+    }
+
+    public BffVerifierTokenResponse issue(BffVerifierSessionView user) {
+        if (user == null || user.account() == null) {
+            throw new BizException("VERIFIER_AUTH_SESSION_INVALID", "核销登录账号信息不完整");
+        }
+        Instant now = Instant.now();
+        Instant expiresAt = now.plus(properties.getJwt().getAccessTokenTtl());
+        String tokenId = randomBase64Url(32);
+
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put("alg", "HS256");
+        header.put("typ", "JWT");
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("iss", properties.getJwt().getIssuer());
+        payload.put("sub", user.account().accountNo());
+        payload.put("username", user.account().username());
+        payload.put("jti", tokenId);
+        payload.put("iat", now.getEpochSecond());
+        payload.put("exp", expiresAt.getEpochSecond());
+
+        String signingInput = base64UrlJson(header) + "." + base64UrlJson(payload);
+        String accessToken = signingInput + "." + hmacSha256(signingInput);
+        return new BffVerifierTokenResponse(
+                "Bearer",
+                accessToken,
+                properties.getJwt().getAccessTokenTtl().toSeconds(),
+                randomBase64Url(48),
+                properties.getJwt().getRefreshTokenTtl().toSeconds(),
+                user
+        );
     }
 
     public AuthenticatedVerifier parse(String token) {
@@ -48,7 +84,7 @@ public class VerifierJwtTokenService {
         }
 
         Map<String, Object> payload = decodeJson(parts[1]);
-        if (!properties.getJwt().getIssuer().equals(asString(payload.get("iss")))) {
+        if (!isAcceptedIssuer(asString(payload.get("iss")))) {
             throw new BizException("VERIFIER_AUTH_TOKEN_INVALID", "核销登录令牌签发方不正确");
         }
         Instant expiresAt = Instant.ofEpochSecond(asLong(payload.get("exp")));
@@ -71,6 +107,16 @@ public class VerifierJwtTokenService {
         }
     }
 
+    private String base64UrlJson(Map<String, Object> value) {
+        try {
+            return Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(objectMapper.writeValueAsBytes(value));
+        } catch (JacksonException exception) {
+            throw new BizException("VERIFIER_AUTH_TOKEN_BUILD_FAILED", "生成核销登录令牌失败");
+        }
+    }
+
     private String hmacSha256(String value) {
         String secret = properties.getJwt().getSecret();
         if (!StringUtils.hasText(secret)) {
@@ -85,6 +131,20 @@ public class VerifierJwtTokenService {
         } catch (GeneralSecurityException | IllegalArgumentException exception) {
             throw new BizException("VERIFIER_AUTH_TOKEN_SIGN_FAILED", "核销登录令牌签名校验失败");
         }
+    }
+
+    private boolean isAcceptedIssuer(String issuer) {
+        if (properties.getJwt().getIssuer().equals(issuer)) {
+            return true;
+        }
+        return StringUtils.hasText(properties.getJwt().getLegacyIssuer())
+                && properties.getJwt().getLegacyIssuer().equals(issuer);
+    }
+
+    private String randomBase64Url(int byteLength) {
+        byte[] bytes = new byte[byteLength];
+        secureRandom.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private String requireText(Map<String, Object> payload, String key) {

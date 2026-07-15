@@ -116,8 +116,11 @@ hellokitty:
   bff:
     verifier-auth:
       jwt:
-        issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
-        secret: ${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}
+        issuer: ${VERIFIER_JWT_ISSUER:hellokitty-park-bff-service}
+        legacy-issuer: ${ADMIN_CONSOLE_JWT_ISSUER:hellokitty-park-admin-config-service}
+        secret: ${VERIFIER_JWT_SECRET:${ADMIN_CONSOLE_JWT_SECRET:please-change-this-hellokitty-admin-console-jwt-secret}}
+        access-token-ttl: ${VERIFIER_ACCESS_TOKEN_TTL:30m}
+        refresh-token-ttl: ${VERIFIER_REFRESH_TOKEN_TTL:12h}
     verifier-app:
       api-base-url: ${BFF_VERIFIER_APP_API_BASE_URL:https://ty.hellokittypark.cn/}
       latest-version-code: ${BFF_VERIFIER_APP_LATEST_VERSION_CODE:10}

@@ -7,7 +7,6 @@ import com.example.hellokitty.adminconfig.auth.AdminConsolePasswordChangeRequest
 import com.example.hellokitty.adminconfig.auth.AdminConsoleProfileUpdateRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleRefreshRequest;
 import com.example.hellokitty.adminconfig.auth.AdminConsoleTokenResponse;
-import com.example.hellokitty.adminconfig.auth.VerifierLoginRequest;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessAccountView;
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
@@ -38,8 +37,6 @@ import java.util.Base64;
 public class AdminConsoleAuthService {
 
     private static final String TOKEN_TYPE = "Bearer";
-
-    private static final String VERIFIER_ROLE_CODE = "VERIFIER_OPERATOR";
 
     private final AdminAccessRepository adminAccessRepository;
 
@@ -98,21 +95,6 @@ public class AdminConsoleAuthService {
             );
             throw exception;
         }
-    }
-
-    @Transactional
-    public AdminConsoleTokenResponse loginVerifier(VerifierLoginRequest request) {
-        AdminConsoleLoginAccount account = authenticateAccount(request.username(), request.password());
-        boolean verifierOperator = adminAccessRepository.findAccountPermissions(account.accountNo())
-                .roles()
-                .stream()
-                .anyMatch(role -> VERIFIER_ROLE_CODE.equals(role.roleCode())
-                        && "ENABLED".equals(role.status()));
-        if (!verifierOperator) {
-            throw new BizException("ADMIN_AUTH_VERIFIER_ROLE_REQUIRED", "当前账号未分配核销操作员角色");
-        }
-        adminAccessRepository.touchLastLogin(account.accountNo());
-        return issueTokenPair(account);
     }
 
     private AdminConsoleTokenResponse authenticate(String username, String password) {
