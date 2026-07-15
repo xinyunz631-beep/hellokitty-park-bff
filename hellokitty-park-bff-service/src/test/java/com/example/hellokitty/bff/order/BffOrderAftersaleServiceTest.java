@@ -349,8 +349,9 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(adminConfigClient.manualRefund(
+        when(adminConfigClient.createRefundApplication(
                 eq("MAL2026062601003176B4B176"),
+                eq("HKP_BFF_INTERNAL_REFUND_20260715"),
                 argThat(request -> Long.valueOf(100L).equals(request.get("amountCent"))
                         && String.valueOf(request.get("reason")).contains("售后类型：仅退款")
                         && String.valueOf(request.get("reason")).contains("申请原因：不想要了")
@@ -386,7 +387,7 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(adminConfigClient.manualRefund(eq("MAL2026062601003176B4B176"), any()))
+        when(adminConfigClient.createRefundApplication(eq("MAL2026062601003176B4B176"), any(), any()))
                 .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
 
         assertThatThrownBy(() -> service.submit(
@@ -416,6 +417,7 @@ class BffOrderAftersaleServiceTest {
                 orderClient,
                 memberClient,
                 adminConfigClient,
+                "HKP_BFF_INTERNAL_REFUND_20260715",
                 mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );
