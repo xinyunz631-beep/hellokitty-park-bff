@@ -69,6 +69,11 @@ public final class BffOrderViews {
     }
 
     private static String frontOrderStatus(OrderView view) {
+        String orderStatus = firstText(view.orderStatus()).toUpperCase(Locale.ROOT);
+        String terminalStatusText = terminalRefundStatusText(orderStatus);
+        if (!terminalStatusText.isBlank()) {
+            return terminalStatusText;
+        }
         Map<String, String> context = view.context();
         String status = firstText(
                 context == null ? null : context.get("aftersaleStatus"),
@@ -76,18 +81,44 @@ public final class BffOrderViews {
                 context == null ? null : context.get("aftersaleStatusRaw"),
                 context == null ? null : context.get("refundApplyStatusRaw")
         );
-        if (isActiveAftersaleStatus(status)) {
-            return "REFUND_REQUESTED";
+        String activeStatusText = activeAftersaleStatusText(status);
+        if (!activeStatusText.isBlank()) {
+            return activeStatusText;
+        }
+        String refundStatusText = refundOrderStatusText(orderStatus);
+        if (!refundStatusText.isBlank()) {
+            return refundStatusText;
         }
         return view.orderStatus();
     }
 
-    private static boolean isActiveAftersaleStatus(String status) {
+    private static String terminalRefundStatusText(String status) {
+        return switch (status) {
+            case "REFUNDED" -> "已退款";
+            case "PART_REFUNDED" -> "部分退款";
+            case "CANCELED", "CANCELLED" -> "已取消";
+            case "CLOSED" -> "已关闭";
+            default -> "";
+        };
+    }
+
+    private static String activeAftersaleStatusText(String status) {
         String normalized = firstText(status).replace("-", "_").toLowerCase(Locale.ROOT);
-        return "pending_review".equals(normalized)
-                || "pendingreview".equals(normalized)
-                || "processing".equals(normalized)
-                || "approved".equals(normalized);
+        if ("pending_review".equals(normalized) || "pendingreview".equals(normalized)) {
+            return "退款申请中";
+        }
+        if ("processing".equals(normalized) || "approved".equals(normalized)) {
+            return "退款处理中";
+        }
+        return "";
+    }
+
+    private static String refundOrderStatusText(String status) {
+        return switch (status) {
+            case "REFUND_REQUESTED" -> "退款申请中";
+            case "REFUNDING", "AFTER_SALE" -> "退款处理中";
+            default -> "";
+        };
     }
 
     private static String firstText(String... values) {

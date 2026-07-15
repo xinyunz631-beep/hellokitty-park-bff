@@ -200,6 +200,57 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
+    void listShouldPreferRefundedTerminalStatusOverApprovedAftersaleContext() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView refundedTicket = buildOrder(
+                "TKT202607151220093639J222Q",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-07-15T12:21:02+08:00"),
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "aftersaleStatus", "approved",
+                        "payRefundStatus", "SUCCESS"
+                )
+        );
+
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(
+                1,
+                List.of(refundedTicket),
+                1,
+                100
+        )));
+
+        AftersaleListData data = service.list(user);
+
+        assertThat(data.records()).singleElement()
+                .satisfies(record -> {
+                    assertThat(record.statusText()).isEqualTo("已退款");
+                    assertThat(record.tabKey()).isEqualTo("refund");
+                });
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::key)
+                .containsExactly("all", "processing", "refund");
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::count)
+                .containsExactly(1, 0, 1);
+    }
+
+    @Test
     void progressShouldPreferThirdPartyFailureReasonOverSubmitReason() {
         OrderClient orderClient = mock(OrderClient.class);
         BffOrderAftersaleService service = service(orderClient);
@@ -481,6 +532,16 @@ class BffOrderAftersaleServiceTest {
     }
 
     private OrderView buildOrder(String orderNo, String sceneType, String orderStatus, OffsetDateTime time) {
+        return buildOrder(orderNo, sceneType, orderStatus, time, Map.of("merchantName", "Hello Kitty Park"));
+    }
+
+    private OrderView buildOrder(
+            String orderNo,
+            String sceneType,
+            String orderStatus,
+            OffsetDateTime time,
+            Map<String, String> context
+    ) {
         return new OrderView(
                 orderNo,
                 "external-user-1",
@@ -501,7 +562,7 @@ class BffOrderAftersaleServiceTest {
                 "张三",
                 "13800000000",
                 null,
-                Map.of("merchantName", "Hello Kitty Park"),
+                context,
                 List.of(new OrderItemView(
                         "1",
                         orderNo + "-ITEM",
