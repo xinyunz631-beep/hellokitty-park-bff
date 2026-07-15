@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.controller.order;
 
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
@@ -18,10 +19,12 @@ import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderAggregateCountsView;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderSubmitItem;
@@ -167,6 +170,58 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 argThat(request -> "PAY-1".equals(request.payNo()) && "WECHAT".equals(request.paymentChannel()))
         );
+    }
+
+    @Test
+    void refundShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
+        OrderClient orderClient = mock(OrderClient.class);
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                adminConfigClient,
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-15T03:10:00Z")
+        );
+        OrderView order = buildOrder(
+                "TKT20260715111002860852227",
+                "TICKET",
+                OffsetDateTime.parse("2026-07-15T11:10:02+08:00"),
+                OffsetDateTime.parse("2026-07-15T11:10:02+08:00")
+        );
+        when(orderClient.detail("TKT20260715111002860852227", "external-user-1"))
+                .thenReturn(ApiResponse.ok(order));
+        when(adminConfigClient.manualRefund(
+                eq("TKT20260715111002860852227"),
+                argThat(request -> Long.valueOf(6800L).equals(request.get("amountCent"))
+                        && "用户申请退款".equals(request.get("reason"))
+                        && "mini-program".equals(request.get("operator"))
+                        && "mini-program-order-refund".equals(request.get("source")))
+        )).thenReturn(ApiResponse.ok(Map.of(
+                "aftersaleNo", "AFTERSALE_20260715111200_TEST0001",
+                "aftersaleStatus", "pendingReview"
+        )));
+
+        ApiResponse<OrderOperationResponse> response = controller.refund(
+                user,
+                "TKT20260715111002860852227",
+                new OrderRefundRequest(null, null, "用户申请退款")
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.data().status()).isEqualTo("PENDING_REVIEW");
+        verify(orderClient, never()).refund(any(), any(), any());
     }
 
     @Test

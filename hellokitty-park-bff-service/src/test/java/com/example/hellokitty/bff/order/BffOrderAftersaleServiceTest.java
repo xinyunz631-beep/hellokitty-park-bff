@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.order;
 
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
@@ -13,7 +14,6 @@ import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
-import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
@@ -31,7 +31,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -334,9 +336,10 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
-    void submitShouldWrapOrderRefundFeignFailureAsBusinessError() {
+    void submitShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = service(orderClient);
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class), adminConfigClient);
         AuthenticatedUser user = authenticatedUser();
         OrderView mallOrder = buildOrder(
                 "MAL2026062601003176B4B176",
@@ -346,7 +349,44 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(orderClient.refund(eq("MAL2026062601003176B4B176"), eq("external-user-1"), any(OrderRefundRequest.class)))
+        when(adminConfigClient.manualRefund(
+                eq("MAL2026062601003176B4B176"),
+                argThat(request -> Long.valueOf(100L).equals(request.get("amountCent"))
+                        && String.valueOf(request.get("reason")).contains("售后类型：仅退款")
+                        && String.valueOf(request.get("reason")).contains("申请原因：不想要了")
+                        && "mini-program".equals(request.get("operator"))
+                        && "mini-program-aftersale".equals(request.get("source")))
+        )).thenReturn(ApiResponse.ok(Map.of(
+                "aftersaleNo", "AFTERSALE_20260715111500_TEST0001",
+                "aftersaleStatus", "pendingReview"
+        )));
+
+        var response = service.submit(
+                user,
+                "MAL2026062601003176B4B176",
+                new AftersaleSubmitRequest("仅退款", "不想要了", "测试", List.of())
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(orderClient, never()).refund(any(), any(), any());
+    }
+
+    @Test
+    void submitShouldWrapAftersaleApplicationFeignFailureAsBusinessError() {
+        OrderClient orderClient = mock(OrderClient.class);
+        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class), adminConfigClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL2026062601003176B4B176",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-26T01:10:00+08:00")
+        );
+        when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+        when(adminConfigClient.manualRefund(eq("MAL2026062601003176B4B176"), any()))
                 .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
 
         assertThatThrownBy(() -> service.submit(
@@ -364,9 +404,18 @@ class BffOrderAftersaleServiceTest {
     }
 
     private BffOrderAftersaleService service(OrderClient orderClient, MemberClient memberClient) {
+        return service(orderClient, memberClient, mock(AdminConfigClient.class));
+    }
+
+    private BffOrderAftersaleService service(
+            OrderClient orderClient,
+            MemberClient memberClient,
+            AdminConfigClient adminConfigClient
+    ) {
         return new BffOrderAftersaleService(
                 orderClient,
                 memberClient,
+                adminConfigClient,
                 mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );

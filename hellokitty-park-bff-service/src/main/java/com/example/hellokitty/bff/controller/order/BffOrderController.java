@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.controller.order;
 
+import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
@@ -40,6 +41,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
@@ -128,7 +130,28 @@ public class BffOrderController {
 
     private final MiniProgramAuthService miniProgramAuthService;
 
+    private final AdminConfigClient adminConfigClient;
+
     private final ObjectMapper objectMapper;
+
+    @Autowired
+    public BffOrderController(
+            OrderClient orderClient,
+            PromotionClient promotionClient,
+            PayClient payClient,
+            MemberClient memberClient,
+            MiniProgramAuthService miniProgramAuthService,
+            AdminConfigClient adminConfigClient,
+            ObjectMapper objectMapper
+    ) {
+        this.orderClient = orderClient;
+        this.promotionClient = promotionClient;
+        this.payClient = payClient;
+        this.memberClient = memberClient;
+        this.miniProgramAuthService = miniProgramAuthService;
+        this.adminConfigClient = adminConfigClient;
+        this.objectMapper = objectMapper;
+    }
 
     public BffOrderController(
             OrderClient orderClient,
@@ -138,12 +161,7 @@ public class BffOrderController {
             MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
-        this.orderClient = orderClient;
-        this.promotionClient = promotionClient;
-        this.payClient = payClient;
-        this.memberClient = memberClient;
-        this.miniProgramAuthService = miniProgramAuthService;
-        this.objectMapper = objectMapper;
+        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService, null, objectMapper);
     }
 
     @PostMapping("/submit")
@@ -320,18 +338,18 @@ public class BffOrderController {
     }
 
     @PostMapping("/{orderNo}/refunds")
-    @Operation(summary = "订单退款", description = "发起订单退款，票务订单同步调用三方退票。")
+    @Operation(summary = "提交订单退款申请", description = "小程序提交退款申请后进入后台售后待审核流程，审核通过后再执行支付退款。")
     @RateLimited(resource = "bff-order-refund")
     public ApiResponse<OrderOperationResponse> refund(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String orderNo,
             @RequestBody(required = false) OrderRefundRequest request
     ) {
-        log.info("bff.order.refund orderNo={}", orderNo);
+        log.info("bff.order.refund.application orderNo={}", orderNo);
         return orderResponse(
-                () -> orderClient.refund(orderNo, user.externalUserId(), request == null ? new OrderRefundRequest(null, null, null) : request),
-                "ORDER_REFUND_FAILED",
-                "订单退款失败"
+                () -> ApiResponse.ok(submitRefundApplication(user, orderNo, request, "mini-program-order-refund")),
+                "ORDER_REFUND_APPLICATION_FAILED",
+                "退款申请提交失败"
         );
     }
 
@@ -655,6 +673,50 @@ public class BffOrderController {
             throw new BizException(code, response == null ? "内部服务调用失败" : response.message());
         }
         return response.data();
+    }
+
+    private OrderOperationResponse submitRefundApplication(
+            AuthenticatedUser user,
+            String orderNo,
+            OrderRefundRequest request,
+            String source
+    ) {
+        if (adminConfigClient == null) {
+            throw new BizException("ORDER_REFUND_APPLICATION_UNAVAILABLE", "退款申请服务不可用");
+        }
+        OrderRefundRequest resolvedRequest = request == null
+                ? new OrderRefundRequest(null, null, null)
+                : request;
+        OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
+        long amountCent = resolvedRequest.refundAmountCent() != null && resolvedRequest.refundAmountCent() > 0
+                ? resolvedRequest.refundAmountCent()
+                : order.payableAmountCent();
+        Map<String, Object> application = new LinkedHashMap<>();
+        application.put("amountCent", amountCent);
+        application.put("reason", firstText(resolvedRequest.reason(), "小程序提交退款申请"));
+        application.put("operator", "mini-program");
+        application.put("refundMethod", "mini-program");
+        application.put("source", source);
+        application.put("userId", user.externalUserId());
+        application.put("appId", user.appId());
+        if (resolvedRequest.lineNos() != null && !resolvedRequest.lineNos().isEmpty()) {
+            application.put("lineNos", resolvedRequest.lineNos());
+        }
+        Map<String, Object> aftersale = requireOk(
+                adminConfigClient.manualRefund(orderNo, application),
+                "ORDER_REFUND_APPLICATION_FAILED"
+        );
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("refundAmountCent", amountCent);
+        data.put("aftersale", aftersale);
+        return new OrderOperationResponse(
+                order.orderNo(),
+                "REFUND_APPLY",
+                "PENDING_REVIEW",
+                "退款申请已提交，等待后台审核",
+                data,
+                OffsetDateTime.now()
+        );
     }
 
     private <T> ApiResponse<T> orderResponse(
