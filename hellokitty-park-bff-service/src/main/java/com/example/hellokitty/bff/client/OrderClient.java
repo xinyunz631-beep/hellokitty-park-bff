@@ -79,6 +79,14 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestBody OrderRefundRequest request
     );
 
+    @PostMapping("/orders/{orderNo}/refund-applications")
+    ApiResponse<OrderOperationResponse> createRefundApplication(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "source", required = false) String source,
+            @RequestBody(required = false) OrderRefundRequest request
+    );
+
     @PostMapping("/orders/{orderNo}/confirm-receive")
     ApiResponse<OrderConfirmReceiveResponse> confirmReceive(
             @PathVariable("orderNo") String orderNo,

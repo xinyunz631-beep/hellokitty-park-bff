@@ -86,6 +86,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -119,6 +120,10 @@ public class UnifiedOrderService {
     );
 
     private static final Set<String> ADMIN_REFUNDABLE_ORDER_STATUSES = Set.of("COMPLETED");
+
+    private static final Set<String> ACTIVE_REFUND_APPLICATION_STATUSES = Set.of(
+            "pendingreview", "pending_review", "processing", "approved"
+    );
 
     private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
 
@@ -834,6 +839,78 @@ public class UnifiedOrderService {
     }
 
     @Transactional
+    public OrderOperationResponse createRefundApplication(
+            String userId,
+            String orderNo,
+            OrderRefundRequest request,
+            String source
+    ) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
+        OrderLifecycleMapper.AftersaleApplicationRow existing = lifecycleMapper.findLatestRefundApplication(row.orderNo());
+        if (isActiveRefundApplication(existing)) {
+            return refundApplicationResponse(row, existing, refundApplicationAmount(row, request, existing), OffsetDateTime.now(DEFAULT_ZONE));
+        }
+        if (!isRefundableOrderStatus(row.orderStatus(), "USER") || isRefundingOrRefunded(row)) {
+            throw new BizException("ORDER_REFUND_APPLICATION_NOT_ALLOWED", "当前订单状态不允许申请退款");
+        }
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
+        if (shouldBlockAnnualCardRefund("USER") && containsAnnualCardRefundBlockedItem(row, items)) {
+            throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
+        }
+        long amountCent = refundApplicationAmount(row, request, null);
+        if (amountCent <= 0 || amountCent > row.payableAmountCent()) {
+            throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String recordId = nextAftersaleRecordId();
+        String operator = "mini-program";
+        String businessType = businessType(row.sceneType());
+        Map<String, Object> payload = refundApplicationPayload(
+                recordId,
+                row,
+                businessType,
+                amountCent,
+                request,
+                source,
+                operator,
+                now
+        );
+        lifecycleMapper.insertAftersaleApplication(
+                recordId,
+                row.orderNo(),
+                businessType,
+                "refund",
+                "pendingReview",
+                toJson(payload),
+                operator,
+                now
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "REFUND_APPLY",
+                row.orderStatus(),
+                row.orderStatus(),
+                "USER",
+                row.userId(),
+                toJson(jsonPayload(
+                        "recordId", recordId,
+                        "aftersaleStatus", "pendingReview",
+                        "refundAmountCent", amountCent,
+                        "source", firstNonBlank(source, "mini-program-order-refund")
+                ))
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                recordId,
+                "pendingReview",
+                toJson(payload),
+                now,
+                now
+        );
+        return refundApplicationResponse(row, application, amountCent, now);
+    }
+
+    @Transactional
     public OrderOperationResponse refundSystem(String orderNo, OrderRefundRequest request, String operatorId) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
         return refundLockedOrder(
@@ -842,6 +919,122 @@ public class UnifiedOrderService {
                 "SYSTEM",
                 StringUtils.hasText(operatorId) ? operatorId : "xxl-job"
         );
+    }
+
+    private boolean isActiveRefundApplication(OrderLifecycleMapper.AftersaleApplicationRow application) {
+        if (application == null) {
+            return false;
+        }
+        return ACTIVE_REFUND_APPLICATION_STATUSES.contains(normalizeAftersaleApplicationStatus(application.aftersaleStatus()));
+    }
+
+    private String normalizeAftersaleApplicationStatus(String status) {
+        return firstNonBlank(status).replace("-", "_").toLowerCase(Locale.ROOT);
+    }
+
+    private long refundApplicationAmount(
+            OrderLifecycleMapper.OrderRow row,
+            OrderRefundRequest request,
+            OrderLifecycleMapper.AftersaleApplicationRow existing
+    ) {
+        Long existingAmount = existing == null ? null : longValue(payloadMapOf(existing.payload()).get("requestedAmount"));
+        if (existingAmount != null && existingAmount > 0) {
+            return existingAmount;
+        }
+        if (request != null && request.refundAmountCent() != null && request.refundAmountCent() > 0) {
+            return request.refundAmountCent();
+        }
+        return row.payableAmountCent();
+    }
+
+    private Map<String, Object> refundApplicationPayload(
+            String recordId,
+            OrderLifecycleMapper.OrderRow row,
+            String businessType,
+            long amountCent,
+            OrderRefundRequest request,
+            String source,
+            String operator,
+            OffsetDateTime now
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("recordId", recordId);
+        payload.put("orderNo", row.orderNo());
+        payload.put("businessType", businessType);
+        payload.put("aftersaleType", "refund");
+        payload.put("aftersaleStatus", "pendingReview");
+        payload.put("requestedAmount", amountCent);
+        payload.put("approvedAmount", 0);
+        payload.put("reason", firstNonBlank(request == null ? null : request.reason(), "小程序提交退款申请"));
+        payload.put("refundMethod", "mini-program");
+        payload.put("operator", operator);
+        payload.put("source", firstNonBlank(source, "mini-program-order-refund"));
+        payload.put("userId", row.userId());
+        payload.put("externalUserId", row.externalUserId());
+        payload.put("appId", row.appId());
+        payload.put("createdAt", now.toString());
+        payload.put("updatedAt", now.toString());
+        if (request != null && request.lineNos() != null && !request.lineNos().isEmpty()) {
+            payload.put("lineNos", request.lineNos());
+        }
+        return payload;
+    }
+
+    private OrderOperationResponse refundApplicationResponse(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AftersaleApplicationRow application,
+            long amountCent,
+            OffsetDateTime operatedAt
+    ) {
+        Map<String, Object> aftersale = new LinkedHashMap<>(payloadMapOf(application == null ? null : application.payload()));
+        String recordId = application == null ? "" : firstNonBlank(application.recordId());
+        String rawStatus = application == null ? "pendingReview" : firstNonBlank(application.aftersaleStatus(), "pendingReview");
+        String normalizedStatus = normalizeAuxiliaryStatus(rawStatus);
+        aftersale.putIfAbsent("recordId", recordId);
+        aftersale.putIfAbsent("aftersaleNo", recordId);
+        aftersale.put("aftersaleStatus", rawStatus);
+        aftersale.put("status", normalizedStatus);
+        aftersale.putIfAbsent("orderNo", row.orderNo());
+        aftersale.putIfAbsent("requestedAmount", amountCent);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("refundAmountCent", amountCent);
+        data.put("aftersale", aftersale);
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "REFUND_APPLY",
+                normalizedStatus,
+                "退款申请已提交，等待后台审核",
+                data,
+                operatedAt
+        );
+    }
+
+    private Long longValue(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text && StringUtils.hasText(text)) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String businessType(String sceneType) {
+        return switch (firstNonBlank(sceneType).toUpperCase(Locale.ROOT)) {
+            case "MALL" -> "mall";
+            case "HOTEL" -> "hotel";
+            case "DINING" -> "dining";
+            default -> "ticket";
+        };
+    }
+
+    private String nextAftersaleRecordId() {
+        return "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
     private OrderOperationResponse refundLockedOrder(
@@ -5535,6 +5728,7 @@ public class UnifiedOrderService {
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
         );
+        context = enrichAftersaleContext(row, context);
         context = enrichLogisticsContext(row, context);
         return new OrderView(
                 row.orderNo(),
@@ -5565,6 +5759,40 @@ public class UnifiedOrderService {
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    private Map<String, String> enrichAftersaleContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context
+    ) {
+        Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
+        if (row == null) {
+            return enriched;
+        }
+        OrderLifecycleMapper.AftersaleApplicationRow application = lifecycleMapper.findLatestRefundApplication(row.orderNo());
+        if (application == null) {
+            return enriched;
+        }
+        Map<String, Object> payload = payloadMapOf(application.payload());
+        String rawStatus = firstNonBlank(application.aftersaleStatus(), textValue(payload.get("aftersaleStatus")));
+        String normalizedStatus = normalizeAuxiliaryStatus(rawStatus);
+        putIfText(enriched, "aftersaleNo", application.recordId());
+        putIfText(enriched, "aftersaleStatusRaw", rawStatus);
+        putIfText(enriched, "aftersaleStatus", normalizedStatus);
+        putIfText(enriched, "refundApplyStatus", normalizedStatus);
+        putIfText(enriched, "refundApplyStatusRaw", rawStatus);
+        putIfText(enriched, "aftersaleType", textValue(payload.get("aftersaleType")));
+        putIfText(enriched, "aftersaleReason", textValue(payload.get("reason")));
+        putIfText(enriched, "refundReason", textValue(payload.get("reason")));
+        Long requestedAmount = longValue(payload.get("requestedAmount"));
+        if (requestedAmount != null) {
+            enriched.put("refundAmountCent", String.valueOf(requestedAmount));
+            enriched.put("aftersaleAmountCent", String.valueOf(requestedAmount));
+        }
+        if (application.updatedAt() != null) {
+            enriched.put("aftersaleUpdatedAt", application.updatedAt().toString());
+        }
+        return enriched;
     }
 
     private Map<String, String> enrichLogisticsContext(

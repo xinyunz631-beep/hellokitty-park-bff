@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.order;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.miniprogram.MiniProgramPlatform;
@@ -14,6 +13,7 @@ import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
@@ -338,8 +338,7 @@ class BffOrderAftersaleServiceTest {
     @Test
     void submitShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
         OrderClient orderClient = mock(OrderClient.class);
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
-        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class), adminConfigClient);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
         AuthenticatedUser user = authenticatedUser();
         OrderView mallOrder = buildOrder(
                 "MAL2026062601003176B4B176",
@@ -349,17 +348,20 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(adminConfigClient.createRefundApplication(
+        when(orderClient.createRefundApplication(
                 eq("MAL2026062601003176B4B176"),
-                eq("HKP_BFF_INTERNAL_REFUND_20260715"),
-                argThat(request -> Long.valueOf(100L).equals(request.get("amountCent"))
-                        && String.valueOf(request.get("reason")).contains("售后类型：仅退款")
-                        && String.valueOf(request.get("reason")).contains("申请原因：不想要了")
-                        && "mini-program".equals(request.get("operator"))
-                        && "mini-program-aftersale".equals(request.get("source")))
-        )).thenReturn(ApiResponse.ok(Map.of(
-                "aftersaleNo", "AFTERSALE_20260715111500_TEST0001",
-                "aftersaleStatus", "pendingReview"
+                eq("external-user-1"),
+                eq("mini-program-aftersale"),
+                argThat(request -> Long.valueOf(100L).equals(request.refundAmountCent())
+                        && request.reason().contains("售后类型：仅退款")
+                        && request.reason().contains("申请原因：不想要了"))
+        )).thenReturn(ApiResponse.ok(new OrderOperationResponse(
+                "MAL2026062601003176B4B176",
+                "REFUND_APPLY",
+                "PENDING_REVIEW",
+                "退款申请已提交，等待后台审核",
+                Map.of("aftersale", Map.of("aftersaleStatus", "pendingReview")),
+                OffsetDateTime.parse("2026-07-15T11:15:00+08:00")
         )));
 
         var response = service.submit(
@@ -376,8 +378,7 @@ class BffOrderAftersaleServiceTest {
     @Test
     void submitShouldWrapAftersaleApplicationFeignFailureAsBusinessError() {
         OrderClient orderClient = mock(OrderClient.class);
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
-        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class), adminConfigClient);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
         AuthenticatedUser user = authenticatedUser();
         OrderView mallOrder = buildOrder(
                 "MAL2026062601003176B4B176",
@@ -387,7 +388,7 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(adminConfigClient.createRefundApplication(eq("MAL2026062601003176B4B176"), any(), any()))
+        when(orderClient.createRefundApplication(eq("MAL2026062601003176B4B176"), eq("external-user-1"), eq("mini-program-aftersale"), any()))
                 .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
 
         assertThatThrownBy(() -> service.submit(
@@ -405,19 +406,9 @@ class BffOrderAftersaleServiceTest {
     }
 
     private BffOrderAftersaleService service(OrderClient orderClient, MemberClient memberClient) {
-        return service(orderClient, memberClient, mock(AdminConfigClient.class));
-    }
-
-    private BffOrderAftersaleService service(
-            OrderClient orderClient,
-            MemberClient memberClient,
-            AdminConfigClient adminConfigClient
-    ) {
         return new BffOrderAftersaleService(
                 orderClient,
                 memberClient,
-                adminConfigClient,
-                "HKP_BFF_INTERNAL_REFUND_20260715",
                 mock(MiniProgramAuthService.class),
                 JsonMapper.builder().findAndAddModules().build()
         );

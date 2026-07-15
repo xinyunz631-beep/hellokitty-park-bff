@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.controller.order;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
@@ -42,7 +41,6 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
@@ -131,10 +129,6 @@ public class BffOrderController {
 
     private final MiniProgramAuthService miniProgramAuthService;
 
-    private final AdminConfigClient adminConfigClient;
-
-    private final String adminConfigInternalToken;
-
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -144,8 +138,6 @@ public class BffOrderController {
             PayClient payClient,
             MemberClient memberClient,
             MiniProgramAuthService miniProgramAuthService,
-            AdminConfigClient adminConfigClient,
-            @Value("${hellokitty.internal.bff-token:HKP_BFF_INTERNAL_REFUND_20260715}") String adminConfigInternalToken,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
@@ -153,34 +145,7 @@ public class BffOrderController {
         this.payClient = payClient;
         this.memberClient = memberClient;
         this.miniProgramAuthService = miniProgramAuthService;
-        this.adminConfigClient = adminConfigClient;
-        this.adminConfigInternalToken = adminConfigInternalToken;
         this.objectMapper = objectMapper;
-    }
-
-    public BffOrderController(
-            OrderClient orderClient,
-            PromotionClient promotionClient,
-            PayClient payClient,
-            MemberClient memberClient,
-            MiniProgramAuthService miniProgramAuthService,
-            AdminConfigClient adminConfigClient,
-            ObjectMapper objectMapper
-    ) {
-        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService,
-                adminConfigClient, "HKP_BFF_INTERNAL_REFUND_20260715", objectMapper);
-    }
-
-    public BffOrderController(
-            OrderClient orderClient,
-            PromotionClient promotionClient,
-            PayClient payClient,
-            MemberClient memberClient,
-            MiniProgramAuthService miniProgramAuthService,
-            ObjectMapper objectMapper
-    ) {
-        this(orderClient, promotionClient, payClient, memberClient, miniProgramAuthService,
-                null, "HKP_BFF_INTERNAL_REFUND_20260715", objectMapper);
     }
 
     @PostMapping("/submit")
@@ -700,41 +665,12 @@ public class BffOrderController {
             OrderRefundRequest request,
             String source
     ) {
-        if (adminConfigClient == null) {
-            throw new BizException("ORDER_REFUND_APPLICATION_UNAVAILABLE", "退款申请服务不可用");
-        }
         OrderRefundRequest resolvedRequest = request == null
                 ? new OrderRefundRequest(null, null, null)
                 : request;
-        OrderView order = requireOk(orderClient.detail(orderNo, user.externalUserId()), "ORDER_DETAIL_FAILED");
-        long amountCent = resolvedRequest.refundAmountCent() != null && resolvedRequest.refundAmountCent() > 0
-                ? resolvedRequest.refundAmountCent()
-                : order.payableAmountCent();
-        Map<String, Object> application = new LinkedHashMap<>();
-        application.put("amountCent", amountCent);
-        application.put("reason", firstText(resolvedRequest.reason(), "小程序提交退款申请"));
-        application.put("operator", "mini-program");
-        application.put("refundMethod", "mini-program");
-        application.put("source", source);
-        application.put("userId", user.externalUserId());
-        application.put("appId", user.appId());
-        if (resolvedRequest.lineNos() != null && !resolvedRequest.lineNos().isEmpty()) {
-            application.put("lineNos", resolvedRequest.lineNos());
-        }
-        Map<String, Object> aftersale = requireOk(
-                adminConfigClient.createRefundApplication(orderNo, adminConfigInternalToken, application),
+        return requireOk(
+                orderClient.createRefundApplication(orderNo, user.externalUserId(), source, resolvedRequest),
                 "ORDER_REFUND_APPLICATION_FAILED"
-        );
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("refundAmountCent", amountCent);
-        data.put("aftersale", aftersale);
-        return new OrderOperationResponse(
-                order.orderNo(),
-                "REFUND_APPLY",
-                "PENDING_REVIEW",
-                "退款申请已提交，等待后台审核",
-                data,
-                OffsetDateTime.now()
         );
     }
 

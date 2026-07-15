@@ -156,6 +156,23 @@ public class OrderController {
         ));
     }
 
+    @PostMapping("/orders/{orderNo}/refund-applications")
+    @Operation(summary = "提交退款申请", description = "登记后台待审核退款申请，不执行支付退款。")
+    public ApiResponse<OrderOperationResponse> createRefundApplication(
+            @PathVariable String orderNo,
+            @RequestParam String userId,
+            @RequestParam(required = false, defaultValue = "mini-program-order-refund") String source,
+            @RequestBody(required = false) OrderRefundRequest request
+    ) {
+        log.info("order.refund.application orderNo={} source={}", orderNo, source);
+        return ApiResponse.ok(unifiedOrderService.createRefundApplication(
+                userId,
+                orderNo,
+                request == null ? new OrderRefundRequest(null, null, null) : request,
+                source
+        ));
+    }
+
     /**
      * 自动退款指定游玩日未核销的门票和快速通订单。
      */
