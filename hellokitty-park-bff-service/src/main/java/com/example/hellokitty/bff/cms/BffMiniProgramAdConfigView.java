@@ -14,6 +14,7 @@ public record BffMiniProgramAdConfigView(
         String adNo,
         String slotCode,
         String slotName,
+        String adName,
         String title,
         String subTitle,
         String subtitle,
