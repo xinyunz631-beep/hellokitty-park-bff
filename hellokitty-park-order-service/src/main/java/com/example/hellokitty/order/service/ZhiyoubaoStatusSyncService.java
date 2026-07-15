@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,11 +34,27 @@ public class ZhiyoubaoStatusSyncService {
     }
 
     /**
-     * 同步近期未完成的智游宝票务订单，单次最多处理 1000 笔。
+     * 按游玩日期同步未完成的智游宝票务订单，单次最多处理 1000 笔。
      */
-    public ZhiyoubaoStatusSyncResult syncPendingOrders(int limit) {
+    public ZhiyoubaoStatusSyncResult syncPendingOrders(LocalDate startDate, LocalDate endDate, int limit) {
+        LocalDate defaultDate = LocalDate.now().minusDays(1);
+        LocalDate resolvedStartDate = startDate == null ? endDate : startDate;
+        LocalDate resolvedEndDate = endDate == null ? startDate : endDate;
+        if (resolvedStartDate == null) {
+            resolvedStartDate = defaultDate;
+        }
+        if (resolvedEndDate == null) {
+            resolvedEndDate = defaultDate;
+        }
+        if (resolvedEndDate.isBefore(resolvedStartDate)) {
+            throw new BizException("ORDER_ZHIYOUBAO_SYNC_DATE_RANGE_INVALID", "结束日期不能早于开始日期");
+        }
         int resolvedLimit = Math.max(1, Math.min(limit <= 0 ? 100 : limit, 1000));
-        List<String> orderNos = lifecycleMapper.findZhiyoubaoStatusSyncCandidateOrderNos(resolvedLimit);
+        List<String> orderNos = lifecycleMapper.findZhiyoubaoStatusSyncCandidateOrderNos(
+                resolvedStartDate,
+                resolvedEndDate,
+                resolvedLimit
+        );
         List<String> syncedOrderNos = new ArrayList<>();
         List<ZhiyoubaoStatusSyncFailure> failures = new ArrayList<>();
         for (String orderNo : orderNos) {
@@ -65,6 +82,8 @@ public class ZhiyoubaoStatusSyncService {
             }
         }
         return new ZhiyoubaoStatusSyncResult(
+                resolvedStartDate,
+                resolvedEndDate,
                 orderNos.size(),
                 syncedOrderNos.size(),
                 failures.size(),

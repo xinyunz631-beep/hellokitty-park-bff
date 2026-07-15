@@ -95,6 +95,8 @@ public final class XxlJobExecutionSummaries {
 
     public static Map<String, Object> zhiyoubaoStatusSync(ZhiyoubaoStatusSyncResult result) {
         Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("startDate", result.startDate());
+        summary.put("endDate", result.endDate());
         summary.put("candidateCount", result.candidateCount());
         summary.put("successCount", result.successCount());
         summary.put("failedCount", result.failedCount());

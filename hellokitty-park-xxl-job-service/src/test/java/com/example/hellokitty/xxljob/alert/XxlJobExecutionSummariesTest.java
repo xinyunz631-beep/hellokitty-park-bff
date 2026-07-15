@@ -77,6 +77,8 @@ class XxlJobExecutionSummariesTest {
     @Test
     void zhiyoubaoStatusSyncShouldExposeCountsAndFailures() {
         ZhiyoubaoStatusSyncResult result = new ZhiyoubaoStatusSyncResult(
+                LocalDate.of(2026, 7, 10),
+                LocalDate.of(2026, 7, 11),
                 2,
                 1,
                 1,
@@ -90,6 +92,8 @@ class XxlJobExecutionSummariesTest {
 
         Map<String, Object> summary = XxlJobExecutionSummaries.zhiyoubaoStatusSync(result);
 
+        assertThat(summary).containsEntry("startDate", LocalDate.of(2026, 7, 10));
+        assertThat(summary).containsEntry("endDate", LocalDate.of(2026, 7, 11));
         assertThat(summary).containsEntry("candidateCount", 2);
         assertThat(summary).containsEntry("successCount", 1);
         assertThat(summary).containsEntry("failedCount", 1);
