@@ -51,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -2394,6 +2395,55 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void createRefundApplicationShouldWaitForAdminWithoutCallingZhiyoubaoOrPayment() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 15, 17, 15, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-TICKET-CHILD-001",
+                "TICKET",
+                "当日儿童票（1日升级2日）",
+                "ticket",
+                "HKP",
+                47000L,
+                1,
+                47000L,
+                "{\"visitDate\":\"2026-07-15\",\"zhiyoubaoGoodsCode\":\"PST20150615012784\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "小程序申请退款"),
+                "mini-program-order-refund"
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(lifecycleMapper).insertAftersaleApplication(
+                any(String.class),
+                eq("TKT202606220001"),
+                eq("ticket"),
+                eq("refund"),
+                eq("pendingReview"),
+                argThat(payload -> payload.contains("小程序申请退款")),
+                eq("mini-program"),
+                any(OffsetDateTime.class)
+        );
+        verify(payClient, never()).refund(any());
+        verify(thirdPartyService, never()).queryZhiyoubaoOrder(any(String.class));
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+    }
+
+    @Test
     void refundShouldTreatZhiyoubaoAlreadyReturnedAsSuccess() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -2554,7 +2604,9 @@ class UnifiedOrderServiceTest {
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        OrderThirdPartyCompensationService compensationService = mock(OrderThirdPartyCompensationService.class);
         UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setThirdPartyCompensationService(compensationService);
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 11, 16, 43, 0, 0, ZoneOffset.ofHours(8));
         OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
@@ -2600,6 +2652,8 @@ class UnifiedOrderServiceTest {
                 "status", "SUCCESS"
         )));
         when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        doThrow(new IllegalStateException("compensation persistence unavailable"))
+                .when(compensationService).record(any());
 
         OrderOperationResponse response = service.refund(
                 "external-user-1",
@@ -2615,18 +2669,12 @@ class UnifiedOrderServiceTest {
                 .containsEntry("thirdpartyCompensationRequired", true)
                 .containsKey("thirdpartyRefundWarning");
         verify(payClient).refund(any());
-        verify(lifecycleMapper).insertThirdPartyCompensation(
-                any(String.class),
-                eq("TKT202606220001"),
-                eq("TICKET"),
-                eq("ZHIYOUBAO"),
-                eq("zhiyoubao.returnTicket"),
-                any(String.class),
-                any(String.class),
-                any(String.class),
-                argThat(value -> value != null && value.contains("已核销")),
-                any(OffsetDateTime.class)
-        );
+        verify(compensationService).record(argThat(record ->
+                "TKT202606220001".equals(record.orderNo())
+                        && "ZHIYOUBAO".equals(record.vendor())
+                        && "zhiyoubao.returnTicket".equals(record.operation())
+                        && record.errorMessage().contains("已核销")
+        ));
         verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
         verify(lifecycleMapper).updateRefund(
                 any(String.class),
@@ -2645,9 +2693,11 @@ class UnifiedOrderServiceTest {
         );
         verify(lifecycleMapper).updateFulfillmentFromCallback(
                 eq("FF-HKP-NIGHT-001"),
-                eq("REFUNDED"),
+                eq("PROCESSING"),
                 any(String.class),
-                argThat(value -> value != null && value.contains("PENDING_COMPENSATION")),
+                argThat(value -> value != null
+                        && value.contains("PENDING_COMPENSATION")
+                        && value.contains("\"ticketStatus\":\"PROCESSING\"")),
                 argThat(value -> value != null && value.contains("智游宝退票失败"))
         );
         verify(lifecycleMapper, never()).updateTicketInstanceRefunded(any(String.class), any(String.class), any());

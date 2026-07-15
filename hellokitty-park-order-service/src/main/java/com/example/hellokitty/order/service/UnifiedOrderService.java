@@ -180,6 +180,8 @@ public class UnifiedOrderService {
 
     private OrderRefundPublisher orderRefundPublisher;
 
+    private OrderThirdPartyCompensationService thirdPartyCompensationService;
+
     @Autowired
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
@@ -237,6 +239,11 @@ public class UnifiedOrderService {
     @Autowired(required = false)
     public void setOrderRefundPublisher(OrderRefundPublisher orderRefundPublisher) {
         this.orderRefundPublisher = orderRefundPublisher;
+    }
+
+    @Autowired
+    public void setThirdPartyCompensationService(OrderThirdPartyCompensationService thirdPartyCompensationService) {
+        this.thirdPartyCompensationService = thirdPartyCompensationService;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -1513,11 +1520,18 @@ public class UnifiedOrderService {
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             boolean zhiyoubaoPendingCompensation = thirdpartyCompensationRequired
                     && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor());
-            String fulfillmentStatus = "REFUNDED";
+            String fulfillmentStatus = zhiyoubaoPendingCompensation
+                    ? "PROCESSING"
+                    : "REFUNDED";
             Map<String, Object> voucherPayload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(voucherPayload);
-            fields.put("status", fulfillmentStatus);
-            fields.put("ticketStatus", fulfillmentStatus);
+            if (zhiyoubaoPendingCompensation) {
+                fields.put("refundStatus", "PENDING_COMPENSATION");
+                fields.put("refundWarning", thirdpartyWarning);
+            } else {
+                fields.put("status", fulfillmentStatus);
+                fields.put("ticketStatus", fulfillmentStatus);
+            }
             if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 Object responseFields = thirdpartyPayload.get("fields");
                 if (responseFields instanceof Map<?, ?> responseFieldMap) {
@@ -1529,6 +1543,7 @@ public class UnifiedOrderService {
             }
             voucherPayload.put("fields", fields);
             voucherPayload.put("refund", thirdpartyPayload);
+            voucherPayload.put("refundStatus", zhiyoubaoPendingCompensation ? "PENDING_COMPENSATION" : "SUCCESS");
             voucherPayload.put("ticketStatus", fulfillmentStatus);
             lifecycleMapper.updateFulfillmentFromCallback(
                     fulfillment.fulfillmentNo(),
@@ -3658,30 +3673,13 @@ public class UnifiedOrderService {
                     "errorCode", errorCode,
                     "error", errorMessage
             );
-            recordThirdPartyCompensation(
+            recordZhiyoubaoRefundCompensationSafely(
                     row,
-                    "ZHIYOUBAO",
-                    "zhiyoubao.returnTicket",
                     refundNo,
                     requestPayload,
                     responsePayload,
-                    errorMessage
-            );
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "ZHIYOUBAO_REFUND_COMPENSATION_REQUIRED",
-                    row.orderStatus(),
-                    row.orderStatus(),
-                    "SYSTEM",
-                    "order-service",
-                    toJson(jsonPayload(
-                            "vendor", "ZHIYOUBAO",
-                            "operation", "zhiyoubao.returnTicket",
-                            "refundNo", refundNo,
-                            "errorCode", errorCode,
-                            "error", errorMessage,
-                            "warning", warning
-                    ))
+                    errorMessage,
+                    warning
             );
             log.error(
                     "order.zhiyoubao.refund.compensation.required orderNo={} refundNo={} errorCode={} error={}",
@@ -3702,6 +3700,109 @@ public class UnifiedOrderService {
                     "error", errorMessage
             );
         }
+    }
+
+    private void recordZhiyoubaoRefundCompensationSafely(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            Map<String, Object> requestPayload,
+            Map<String, Object> responsePayload,
+            String errorMessage,
+            String warning
+    ) {
+        OrderThirdPartyCompensationService.StatusEventRecord eventRecord =
+                new OrderThirdPartyCompensationService.StatusEventRecord(
+                        row.orderNo(),
+                        "ZHIYOUBAO_REFUND_COMPENSATION_REQUIRED",
+                        row.orderStatus(),
+                        row.orderStatus(),
+                        "SYSTEM",
+                        "order-service",
+                        toJson(jsonPayload(
+                                "vendor", "ZHIYOUBAO",
+                                "operation", "zhiyoubao.returnTicket",
+                                "refundNo", refundNo,
+                                "errorCode", responsePayload.get("errorCode"),
+                                "error", errorMessage,
+                                "warning", warning
+                        ))
+                );
+        try {
+            if (thirdPartyCompensationService != null) {
+                thirdPartyCompensationService.record(new OrderThirdPartyCompensationService.CompensationRecord(
+                        nextBusinessNo("CP"),
+                        row.orderNo(),
+                        row.sceneType(),
+                        "ZHIYOUBAO",
+                        "zhiyoubao.returnTicket",
+                        refundNo,
+                        toJson(requestPayload),
+                        toJson(responsePayload),
+                        limited(firstNonBlank(errorMessage, "智游宝退票失败"), 512),
+                        OffsetDateTime.now().plusMinutes(5)
+                ));
+            } else {
+                recordThirdPartyCompensation(
+                        row,
+                        "ZHIYOUBAO",
+                        "zhiyoubao.returnTicket",
+                        refundNo,
+                        requestPayload,
+                        responsePayload,
+                        errorMessage
+                );
+            }
+        } catch (RuntimeException persistenceException) {
+            log.error(
+                    "order.zhiyoubao.refund.compensation.persist.failed orderNo={} refundNo={} error={}",
+                    row.orderNo(),
+                    refundNo,
+                    persistenceException.getMessage(),
+                    persistenceException
+            );
+        }
+        recordThirdPartyCompensationEventAfterCommit(eventRecord, refundNo);
+    }
+
+    private void recordThirdPartyCompensationEventAfterCommit(
+            OrderThirdPartyCompensationService.StatusEventRecord eventRecord,
+            String refundNo
+    ) {
+        Runnable recordEvent = () -> {
+            try {
+                if (thirdPartyCompensationService != null) {
+                    thirdPartyCompensationService.recordStatusEvent(eventRecord);
+                } else {
+                    lifecycleMapper.insertStatusEvent(
+                            eventRecord.orderNo(),
+                            eventRecord.eventType(),
+                            eventRecord.fromStatus(),
+                            eventRecord.toStatus(),
+                            eventRecord.operatorType(),
+                            eventRecord.operatorId(),
+                            eventRecord.eventPayload()
+                    );
+                }
+            } catch (RuntimeException persistenceException) {
+                log.error(
+                        "order.zhiyoubao.refund.compensation.event.persist.failed orderNo={} refundNo={} error={}",
+                        eventRecord.orderNo(),
+                        refundNo,
+                        persistenceException.getMessage(),
+                        persistenceException
+                );
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    recordEvent.run();
+                }
+            });
+            return;
+        }
+        recordEvent.run();
     }
 
     private boolean thirdpartyRefundCompensationRequired(Map<String, Object> thirdpartyPayload) {
