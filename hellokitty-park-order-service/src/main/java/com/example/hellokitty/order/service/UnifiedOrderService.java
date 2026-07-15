@@ -4134,6 +4134,8 @@ public class UnifiedOrderService {
                 "ZHIYOUBAO"
         );
         Map<String, Integer> returnItemMap = new LinkedHashMap<>();
+        Map<String, Integer> aggregateQuantityMap = new LinkedHashMap<>();
+        Map<String, Integer> aggregateUsedNumMap = new LinkedHashMap<>();
         int defaultReturnNum = fulfillments.size() == 1 ? Math.max(totalQuantity, 1) : 1;
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             int returnNum = zhiyoubaoReturnNum(fulfillment, defaultReturnNum);
@@ -4151,11 +4153,29 @@ public class UnifiedOrderService {
             );
             if (StringUtils.hasText(orderCode)) {
                 returnItemMap.merge(orderCode, returnNum, Integer::sum);
+                int aggregateQuantity = parseNonNegativeInt(firstField(fields, "aggregateQuantity"), 0);
+                if (aggregateQuantity > 1) {
+                    aggregateQuantityMap.merge(orderCode, aggregateQuantity, Math::max);
+                    int aggregateUsedNum = parseNonNegativeInt(
+                            firstField(fields, "groupUsedNum", "usedNum", "useNum", "alreadyCheckNum", "checkedNum"),
+                            0
+                    );
+                    aggregateUsedNumMap.merge(orderCode, aggregateUsedNum, Math::max);
+                }
             }
         }
         if (!returnItemMap.isEmpty()) {
             return returnItemMap.entrySet().stream()
-                    .map(entry -> new ZhiyoubaoReturnTicketItem(entry.getKey(), entry.getValue()))
+                    .map(entry -> {
+                        int aggregateQuantity = aggregateQuantityMap.getOrDefault(entry.getKey(), 0);
+                        int returnNum = entry.getValue();
+                        if (aggregateQuantity > 1) {
+                            int aggregateUsedNum = aggregateUsedNumMap.getOrDefault(entry.getKey(), 0);
+                            returnNum = Math.min(returnNum, Math.max(aggregateQuantity - aggregateUsedNum, 0));
+                        }
+                        return new ZhiyoubaoReturnTicketItem(entry.getKey(), returnNum);
+                    })
+                    .filter(item -> item.returnNum() > 0)
                     .toList();
         }
         return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));

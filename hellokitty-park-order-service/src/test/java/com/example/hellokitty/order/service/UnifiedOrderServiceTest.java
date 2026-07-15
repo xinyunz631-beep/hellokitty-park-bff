@@ -2430,7 +2430,7 @@ class UnifiedOrderServiceTest {
                 aggregateOrderCode,
                 aggregateOrderCode + "-1",
                 "{\"fields\":{\"subOrderCode\":\"" + aggregateOrderCode
-                        + "\",\"aggregateQuantity\":\"2\",\"ticketIndex\":\"1\",\"usedNum\":\"0\",\"totalNum\":\"1\"}}",
+                        + "\",\"aggregateQuantity\":\"2\",\"ticketIndex\":\"1\",\"usedNum\":\"0\",\"totalNum\":\"2\"}}",
                 null
         );
         OrderLifecycleMapper.FulfillmentRow secondTicket = new OrderLifecycleMapper.FulfillmentRow(
@@ -2444,7 +2444,7 @@ class UnifiedOrderServiceTest {
                 aggregateOrderCode,
                 aggregateOrderCode + "-2",
                 "{\"fields\":{\"subOrderCode\":\"" + aggregateOrderCode
-                        + "\",\"aggregateQuantity\":\"2\",\"ticketIndex\":\"2\",\"usedNum\":\"0\",\"totalNum\":\"1\"}}",
+                        + "\",\"aggregateQuantity\":\"2\",\"ticketIndex\":\"2\",\"usedNum\":\"0\",\"totalNum\":\"2\"}}",
                 null
         );
         when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
