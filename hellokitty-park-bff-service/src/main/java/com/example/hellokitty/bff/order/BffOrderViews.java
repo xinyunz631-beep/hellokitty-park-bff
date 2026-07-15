@@ -8,6 +8,8 @@ import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Maps internal order-service DTOs to front-facing BFF DTOs.
@@ -29,7 +31,7 @@ public final class BffOrderViews {
         return new BffOrderView(
                 sanitizedView.orderNo(),
                 sanitizedView.sceneType(),
-                sanitizedView.orderStatus(),
+                frontOrderStatus(sanitizedView),
                 sanitizedView.paymentChannel(),
                 sanitizedView.channel(),
                 sanitizedView.originalAmountCent(),
@@ -64,6 +66,40 @@ public final class BffOrderViews {
                 sanitizedView.createdAt(),
                 sanitizedView.updatedAt()
         );
+    }
+
+    private static String frontOrderStatus(OrderView view) {
+        Map<String, String> context = view.context();
+        String status = firstText(
+                context == null ? null : context.get("aftersaleStatus"),
+                context == null ? null : context.get("refundApplyStatus"),
+                context == null ? null : context.get("aftersaleStatusRaw"),
+                context == null ? null : context.get("refundApplyStatusRaw")
+        );
+        if (isActiveAftersaleStatus(status)) {
+            return "REFUND_REQUESTED";
+        }
+        return view.orderStatus();
+    }
+
+    private static boolean isActiveAftersaleStatus(String status) {
+        String normalized = firstText(status).replace("-", "_").toLowerCase(Locale.ROOT);
+        return "pending_review".equals(normalized)
+                || "pendingreview".equals(normalized)
+                || "processing".equals(normalized)
+                || "approved".equals(normalized);
+    }
+
+    private static String firstText(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private static List<BffOrderCouponView> mapCoupons(List<OrderCouponFactView> coupons, List<String> fallbackCouponNos) {

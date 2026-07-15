@@ -30,7 +30,6 @@ public class AdminConsoleSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll();
-                    authorize.requestMatchers("/api/admin-config/internal/**").permitAll();
                     properties.getPublicPaths().forEach(path -> authorize.requestMatchers(path).permitAll());
                     authorize.anyRequest().authenticated();
                 })

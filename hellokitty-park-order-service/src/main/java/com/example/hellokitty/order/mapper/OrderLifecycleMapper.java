@@ -169,6 +169,8 @@ public interface OrderLifecycleMapper {
 
     AuxiliaryStatusRow findLatestAftersaleStatus(@Param("orderNo") String orderNo);
 
+    AftersaleApplicationRow findLatestRefundApplication(@Param("orderNo") String orderNo);
+
     AuxiliaryStatusRow findLatestLogisticsStatus(@Param("orderNo") String orderNo);
 
     LogisticsDetailRow findLatestLogisticsDetail(@Param("orderNo") String orderNo);
@@ -209,6 +211,17 @@ public interface OrderLifecycleMapper {
             @Param("operatorType") String operatorType,
             @Param("operatorId") String operatorId,
             @Param("eventPayload") String eventPayload
+    );
+
+    int insertAftersaleApplication(
+            @Param("recordId") String recordId,
+            @Param("orderNo") String orderNo,
+            @Param("businessType") String businessType,
+            @Param("aftersaleType") String aftersaleType,
+            @Param("aftersaleStatus") String aftersaleStatus,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
     );
 
     int insertInventoryLock(
@@ -544,6 +557,15 @@ public interface OrderLifecycleMapper {
 
     record AuxiliaryStatusRow(
             String status,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record AftersaleApplicationRow(
+            String recordId,
+            String aftersaleStatus,
+            String payload,
+            OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
     }

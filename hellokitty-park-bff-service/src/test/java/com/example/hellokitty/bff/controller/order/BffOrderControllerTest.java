@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.controller.order;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.client.PayClient;
@@ -175,14 +174,12 @@ class BffOrderControllerTest {
     @Test
     void refundShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
         OrderClient orderClient = mock(OrderClient.class);
-        AdminConfigClient adminConfigClient = mock(AdminConfigClient.class);
         BffOrderController controller = new BffOrderController(
                 orderClient,
                 mock(PromotionClient.class),
                 mock(PayClient.class),
                 mock(MemberClient.class),
                 mock(MiniProgramAuthService.class),
-                adminConfigClient,
                 JsonMapper.builder().findAndAddModules().build()
         );
         AuthenticatedUser user = new AuthenticatedUser(
@@ -193,24 +190,19 @@ class BffOrderControllerTest {
                 "token-1",
                 Instant.parse("2026-07-15T03:10:00Z")
         );
-        OrderView order = buildOrder(
-                "TKT20260715111002860852227",
-                "TICKET",
-                OffsetDateTime.parse("2026-07-15T11:10:02+08:00"),
-                OffsetDateTime.parse("2026-07-15T11:10:02+08:00")
-        );
-        when(orderClient.detail("TKT20260715111002860852227", "external-user-1"))
-                .thenReturn(ApiResponse.ok(order));
-        when(adminConfigClient.createRefundApplication(
+        when(orderClient.createRefundApplication(
                 eq("TKT20260715111002860852227"),
-                eq("HKP_BFF_INTERNAL_REFUND_20260715"),
-                argThat(request -> Long.valueOf(6800L).equals(request.get("amountCent"))
-                        && "用户申请退款".equals(request.get("reason"))
-                        && "mini-program".equals(request.get("operator"))
-                        && "mini-program-order-refund".equals(request.get("source")))
-        )).thenReturn(ApiResponse.ok(Map.of(
-                "aftersaleNo", "AFTERSALE_20260715111200_TEST0001",
-                "aftersaleStatus", "pendingReview"
+                eq("external-user-1"),
+                eq("mini-program-order-refund"),
+                argThat(request -> request.refundAmountCent() == null
+                        && "用户申请退款".equals(request.reason()))
+        )).thenReturn(ApiResponse.ok(new OrderOperationResponse(
+                "TKT20260715111002860852227",
+                "REFUND_APPLY",
+                "PENDING_REVIEW",
+                "退款申请已提交，等待后台审核",
+                Map.of("aftersale", Map.of("aftersaleStatus", "pendingReview")),
+                OffsetDateTime.parse("2026-07-15T11:12:00+08:00")
         )));
 
         ApiResponse<OrderOperationResponse> response = controller.refund(

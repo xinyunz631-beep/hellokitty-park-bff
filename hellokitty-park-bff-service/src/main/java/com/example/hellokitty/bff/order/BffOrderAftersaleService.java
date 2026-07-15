@@ -1,6 +1,5 @@
 package com.example.hellokitty.bff.order;
 
-import com.example.hellokitty.bff.client.AdminConfigClient;
 import com.example.hellokitty.bff.client.MemberClient;
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.order.BffOrderAftersaleRecords.AftersaleDraftData;
@@ -26,11 +25,11 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
@@ -58,7 +57,7 @@ public class BffOrderAftersaleService {
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
+    private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("PENDING_REVIEW", "REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
 
     private static final Set<String> AFTERSALE_FINISHED_STATUSES = Set.of("PART_REFUNDED", "REFUNDED", "CANCELED", "CANCELLED", "CLOSED");
 
@@ -67,30 +66,25 @@ public class BffOrderAftersaleService {
             "REFUNDING",
             "PART_REFUNDED",
             "REFUNDED",
-            "AFTER_SALE"
+            "AFTER_SALE",
+            "PENDING_REVIEW"
     );
 
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
 
     private final OrderClient orderClient;
     private final MemberClient memberClient;
-    private final AdminConfigClient adminConfigClient;
-    private final String adminConfigInternalToken;
     private final MiniProgramAuthService miniProgramAuthService;
     private final ObjectMapper objectMapper;
 
     public BffOrderAftersaleService(
             OrderClient orderClient,
             MemberClient memberClient,
-            AdminConfigClient adminConfigClient,
-            @Value("${hellokitty.internal.bff-token:HKP_BFF_INTERNAL_REFUND_20260715}") String adminConfigInternalToken,
             MiniProgramAuthService miniProgramAuthService,
             ObjectMapper objectMapper
     ) {
         this.orderClient = orderClient;
         this.memberClient = memberClient;
-        this.adminConfigClient = adminConfigClient;
-        this.adminConfigInternalToken = adminConfigInternalToken;
         this.miniProgramAuthService = miniProgramAuthService;
         this.objectMapper = objectMapper;
     }
@@ -152,29 +146,15 @@ public class BffOrderAftersaleService {
         List<String> imageUrls = stringList(request == null ? null : request.imageUrls());
         String reasonPayload = buildReasonPayload(resolvedTypeText, resolvedReasonText, resolvedRemarkText, imageUrls);
         try {
-            Map<String, Object> application = new LinkedHashMap<>();
-            application.put("amountCent", order.payableAmountCent());
-            application.put("reason", reasonPayload);
-            application.put("operator", "mini-program");
-            application.put("refundMethod", "mini-program");
-            application.put("source", "mini-program-aftersale");
-            application.put("userId", user.externalUserId());
-            application.put("appId", user.appId());
-            Map<String, Object> aftersale = requireOk(
-                    adminConfigClient.createRefundApplication(order.orderNo(), adminConfigInternalToken, application),
+            return requireOk(
+                    orderClient.createRefundApplication(
+                            order.orderNo(),
+                            user.externalUserId(),
+                            "mini-program-aftersale",
+                            new OrderRefundRequest(order.payableAmountCent(), null, reasonPayload)
+                    ),
                     "订单售后提交失败",
                     "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
-            );
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("refundAmountCent", order.payableAmountCent());
-            data.put("aftersale", aftersale);
-            return new OrderOperationResponse(
-                    order.orderNo(),
-                    "REFUND_APPLY",
-                    "PENDING_REVIEW",
-                    "退款申请已提交，等待后台审核",
-                    data,
-                    OffsetDateTime.now()
             );
         } catch (FeignException exception) {
             throw new BizException(
@@ -416,14 +396,31 @@ public class BffOrderAftersaleService {
             return false;
         }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        return AFTERSALE_RECORD_STATUSES.contains(status);
+        return AFTERSALE_RECORD_STATUSES.contains(status) || hasActiveAftersale(order);
     }
 
     private boolean canApplyMallRefund(OrderView order) {
         if (order == null || !"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
             return false;
         }
+        if (hasActiveAftersale(order)) {
+            return false;
+        }
         return MALL_REFUNDABLE_STATUSES.contains(firstText(order.orderStatus()).toUpperCase(Locale.ROOT));
+    }
+
+    private boolean hasActiveAftersale(OrderView order) {
+        Map<String, String> context = order == null ? null : order.context();
+        String status = firstText(
+                context == null ? null : context.get("aftersaleStatus"),
+                context == null ? null : context.get("refundApplyStatus"),
+                context == null ? null : context.get("aftersaleStatusRaw"),
+                context == null ? null : context.get("refundApplyStatusRaw")
+        ).replace("-", "_").toUpperCase(Locale.ROOT);
+        return "PENDING_REVIEW".equals(status)
+                || "PENDINGREVIEW".equals(status)
+                || "PROCESSING".equals(status)
+                || "APPROVED".equals(status);
     }
 
     private boolean isAnnualCardOrder(OrderView order) {
@@ -460,6 +457,9 @@ public class BffOrderAftersaleService {
     }
 
     private String resolveMallOrderStatusText(OrderView order) {
+        if (hasActiveAftersale(order)) {
+            return "退款处理中";
+        }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
         if ("REFUNDED".equals(status)) {
             return "已退款";
@@ -493,6 +493,9 @@ public class BffOrderAftersaleService {
     }
 
     private String resolveMallAftersaleStatusDesc(OrderView order) {
+        if (hasActiveAftersale(order)) {
+            return "退款申请已提交，平台会结合订单状态、支付状态和履约状态继续处理。";
+        }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
         if ("REFUNDED".equals(status) || "PART_REFUNDED".equals(status)) {
             return "退款结果已回写订单状态，到账时间以后端支付与退款处理结果为准。";
@@ -513,6 +516,9 @@ public class BffOrderAftersaleService {
     }
 
     private String resolveAftersaleTabKey(OrderView order) {
+        if (hasActiveAftersale(order)) {
+            return "processing";
+        }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
         if (AFTERSALE_FINISHED_STATUSES.contains(status)) {
             return "refund";
