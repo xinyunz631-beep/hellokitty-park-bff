@@ -66,21 +66,26 @@ public class InventoryReplenishmentService {
                 param.targetStock(),
                 param.operator()
         );
-        int hotelRatePlanUpdatedCount = mapper.replenishHotelRatePlans(param.targetStock(), param.operator());
-        int hotelInventoryUpdatedCount = mapper.replenishHotelInventoryDays(
-                param.startDate(),
-                param.hotelEndDate(),
-                param.targetStock(),
-                param.operator(),
-                batchNo
-        );
-        int hotelInventoryInsertedCount = mapper.insertMissingHotelInventoryDays(
-                param.startDate(),
-                param.hotelEndDate(),
-                param.targetStock(),
-                param.operator(),
-                batchNo
-        );
+        int hotelRatePlanUpdatedCount = 0;
+        int hotelInventoryUpdatedCount = 0;
+        int hotelInventoryInsertedCount = 0;
+        if (!param.hotelEndDate().isBefore(param.startDate())) {
+            hotelRatePlanUpdatedCount = mapper.replenishHotelRatePlans(param.targetStock(), param.operator());
+            hotelInventoryUpdatedCount = mapper.replenishHotelInventoryDays(
+                    param.startDate(),
+                    param.hotelEndDate(),
+                    param.targetStock(),
+                    param.operator(),
+                    batchNo
+            );
+            hotelInventoryInsertedCount = mapper.insertMissingHotelInventoryDays(
+                    param.startDate(),
+                    param.hotelEndDate(),
+                    param.targetStock(),
+                    param.operator(),
+                    batchNo
+            );
+        }
 
         return new InventoryReplenishmentResult(
                 param.startDate(),
@@ -144,9 +149,6 @@ public class InventoryReplenishmentService {
                 : hotelEndDate;
         if (resolvedTicketEndDate.isBefore(startDate)) {
             throw new IllegalArgumentException("ticketEndDate 不能早于 startDate");
-        }
-        if (resolvedHotelEndDate.isBefore(startDate)) {
-            throw new IllegalArgumentException("hotelEndDate 不能早于 startDate");
         }
         return new JobParam(
                 startDate,

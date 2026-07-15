@@ -11,6 +11,7 @@ import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,6 +70,43 @@ class InventoryReplenishmentServiceTest {
                 LocalDate.parse("2026-07-11"),
                 88888,
                 "HKP-OPS"
+        );
+    }
+
+    @Test
+    void replenishShouldSkipHotelAfterFixedContractEndDate() {
+        InventoryReplenishmentProperties properties = new InventoryReplenishmentProperties();
+        InventoryReplenishmentMapper mapper = mock(InventoryReplenishmentMapper.class);
+        InventoryReplenishmentService service = new InventoryReplenishmentService(properties, mapper, FIXED_CLOCK);
+
+        LocalDate startDate = LocalDate.parse("2026-09-01");
+        LocalDate ticketEndDate = LocalDate.parse("2028-07-06");
+        when(mapper.replenishTicketInventoryDays(startDate, ticketEndDate, 99999, "hkp-ops")).thenReturn(3);
+        when(mapper.insertMissingTicketInventoryDays(startDate, ticketEndDate, 99999, "hkp-ops")).thenReturn(4);
+
+        InventoryReplenishmentResult result = service.replenishByJobParam(
+                "startDate=2026-09-01,ticketEndDate=2028-07-06,hotelEndDate=2026-08-31,operator=hkp-ops"
+        );
+
+        assertThat(result.ticketUpdatedCount()).isEqualTo(3);
+        assertThat(result.ticketInsertedCount()).isEqualTo(4);
+        assertThat(result.hotelRatePlanUpdatedCount()).isZero();
+        assertThat(result.hotelInventoryUpdatedCount()).isZero();
+        assertThat(result.hotelInventoryInsertedCount()).isZero();
+        verify(mapper, never()).replenishHotelRatePlans(99999, "hkp-ops");
+        verify(mapper, never()).replenishHotelInventoryDays(
+                startDate,
+                LocalDate.parse("2026-08-31"),
+                99999,
+                "hkp-ops",
+                "HINV-AUTO-20260706090203004"
+        );
+        verify(mapper, never()).insertMissingHotelInventoryDays(
+                startDate,
+                LocalDate.parse("2026-08-31"),
+                99999,
+                "hkp-ops",
+                "HINV-AUTO-20260706090203004"
         );
     }
 }
