@@ -37,7 +37,7 @@ spring:
   flyway:
     table: flyway_schema_history_admin_config
     baseline-on-migrate: true
-    baseline-version: 0
+    baseline-version: 98
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
