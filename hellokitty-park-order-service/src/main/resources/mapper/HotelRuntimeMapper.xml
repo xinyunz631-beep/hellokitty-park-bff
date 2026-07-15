@@ -175,7 +175,18 @@
         p.gallery_images::text AS gallery_images,
         p.check_in_time_text,
         p.check_out_time_text,
-        p.booking_window_days,
+        CASE
+            WHEN p.expired_at IS NULL THEN p.booking_window_days
+            WHEN p.expired_at &lt; CURRENT_TIMESTAMP THEN -1
+            ELSE LEAST(
+                p.booking_window_days,
+                GREATEST(
+                    1,
+                    (p.expired_at AT TIME ZONE 'Asia/Shanghai')::date
+                        - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date
+                )
+            )
+        END AS booking_window_days,
         p.max_nights,
         p.max_rooms,
         p.publish_status,
@@ -196,6 +207,8 @@
         </if>
         <if test="publishStatus != null">
            AND p.publish_status = #{publishStatus}
+           AND (p.effective_at IS NULL OR p.effective_at &lt;= CURRENT_TIMESTAMP)
+           AND (p.expired_at IS NULL OR p.expired_at &gt;= CURRENT_TIMESTAMP)
         </if>
     </sql>
 
