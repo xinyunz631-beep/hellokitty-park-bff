@@ -125,6 +125,7 @@ inventory:
     target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
     ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
     hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
+    hotel-price-cent: ${INVENTORY_REPLENISHMENT_HOTEL_PRICE_CENT:100000}
     operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
 
 order:

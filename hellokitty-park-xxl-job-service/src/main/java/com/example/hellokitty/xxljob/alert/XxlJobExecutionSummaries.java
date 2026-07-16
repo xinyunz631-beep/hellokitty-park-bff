@@ -69,6 +69,7 @@ public final class XxlJobExecutionSummaries {
     public static Map<String, Object> inventoryReplenishment(InventoryReplenishmentResult result) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("targetStock", result.targetStock());
+        summary.put("hotelPriceCent", result.hotelPriceCent());
         summary.put("ticketStartDate", result.ticketStartDate());
         summary.put("ticketEndDate", result.ticketEndDate());
         summary.put("hotelStartDate", result.hotelStartDate());
