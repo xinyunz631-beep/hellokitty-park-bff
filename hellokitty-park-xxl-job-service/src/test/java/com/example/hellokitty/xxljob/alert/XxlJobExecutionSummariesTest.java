@@ -1,6 +1,7 @@
 package com.example.hellokitty.xxljob.alert;
 
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncFailure;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncOrder;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
 import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
 import com.example.hellokitty.xxljob.shenda.ShendaMallInventorySyncResult;
@@ -83,6 +84,14 @@ class XxlJobExecutionSummariesTest {
                 1,
                 1,
                 List.of("TKT2026071116131648385222B"),
+                List.of(new ZhiyoubaoStatusSyncOrder(
+                        "TKT2026071116131648385222B",
+                        "VERIFIED",
+                        "已核销",
+                        1,
+                        1,
+                        0
+                )),
                 List.of(new ZhiyoubaoStatusSyncFailure(
                         "TKT202607111627217229J2229",
                         "ORDER_ZHIYOUBAO_QUERY_FAILED",
@@ -97,7 +106,8 @@ class XxlJobExecutionSummariesTest {
         assertThat(summary).containsEntry("candidateCount", 2);
         assertThat(summary).containsEntry("successCount", 1);
         assertThat(summary).containsEntry("failedCount", 1);
-        assertThat(summary.get("syncedOrderNos")).isEqualTo(List.of("TKT2026071116131648385222B"));
+        assertThat(summary.get("syncedOrders").toString())
+                .contains("TKT2026071116131648385222B", "verificationStatus=已核销", "usedNum=1", "totalNum=1");
         assertThat(summary.get("failures").toString()).contains("TKT202607111627217229J2229");
     }
 }
