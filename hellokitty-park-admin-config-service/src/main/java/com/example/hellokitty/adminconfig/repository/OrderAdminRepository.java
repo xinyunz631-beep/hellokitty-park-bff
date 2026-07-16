@@ -283,13 +283,12 @@ public class OrderAdminRepository {
             );
         }
         OrderRow order = resolveOrder(identity);
-        if (!"ticket".equals(order.businessType())) {
-            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "敏感信息查看仅支持票务订单");
-        }
         String value = switch (normalizedField) {
             case "memberPhone" -> memberPhone(order);
             case "contactPhone" -> trimToNull(order.contactPhone());
-            case "ticketIdCard" -> ticketIdCard(order, orderAdminMapper.findOrderItems(order.orderNo()));
+            case "ticketIdCard" -> "ticket".equals(order.businessType())
+                    ? ticketIdCard(order, orderAdminMapper.findOrderItems(order.orderNo()))
+                    : null;
             default -> null;
         };
         if (!StringUtils.hasText(value)) {

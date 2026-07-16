@@ -376,21 +376,25 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void revealSensitiveInfoRejectsNonTicketOrder() {
-        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
-                "PAID",
-                "paid",
-                "paid",
-                "NONE",
-                0L,
-                null,
-                null
+    void revealSensitiveInfoAllowsHotelPhoneFields() {
+        when(mapper.findOrderByIdentity("HTL-HKP-001")).thenReturn(hotelOrderRow(
+                "HTL-HKP-001",
+                "15366055126",
+                "13451896732"
         ));
 
-        assertThatThrownBy(() -> repository.revealSensitiveInfo("ORD-1", "memberPhone"))
-                .isInstanceOf(BizException.class)
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+        OrderSensitiveInfoRevealView memberPhone = repository.revealSensitiveInfo(
+                "HTL-HKP-001",
+                "memberPhone"
+        );
+        OrderSensitiveInfoRevealView contactPhone = repository.revealSensitiveInfo(
+                "HTL-HKP-001",
+                "contactPhone"
+        );
+
+        assertThat(memberPhone).isEqualTo(new OrderSensitiveInfoRevealView("memberPhone", "15366055126"));
+        assertThat(contactPhone).isEqualTo(new OrderSensitiveInfoRevealView("contactPhone", "13451896732"));
+        verify(mapper, never()).findOrderItems(anyString());
     }
 
     @Test
@@ -1445,6 +1449,48 @@ class OrderAdminRepositoryTest {
                 now.minusHours(1),
                 now,
                 now.minusMinutes(50),
+                null
+        );
+    }
+
+    private OrderRow hotelOrderRow(String orderNo, String memberPhone, String contactPhone) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-16T10:00:00+08:00");
+        return new OrderRow(
+                "HOTEL-1",
+                orderNo,
+                "member-openid-hotel-001",
+                "HOTEL",
+                "hotel",
+                "PAID",
+                "paid",
+                "paid",
+                "fulfilled",
+                "WECHAT",
+                "PAY-HOTEL-1",
+                "NONE",
+                0L,
+                null,
+                null,
+                "WECHAT",
+                "miniProgram",
+                149900L,
+                0L,
+                0L,
+                0L,
+                149900L,
+                null,
+                null,
+                "[]",
+                "{}",
+                "MBR-HOTEL-001",
+                "酒店会员",
+                memberPhone,
+                "入住联系人",
+                contactPhone,
+                "",
+                now.minusHours(1),
+                now,
+                now.minusMinutes(30),
                 null
         );
     }

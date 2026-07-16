@@ -465,7 +465,7 @@ public class OrderAdminController {
     @PostMapping("/orders/{id}/sensitive-info/{field}/reveal")
     @Operation(
             summary = "查看订单单个敏感字段明文",
-            description = "仅限票务订单的 memberPhone/contactPhone/ticketIdCard；需独立权限并写入敏感查看审计。"
+            description = "memberPhone/contactPhone 支持已通过权限校验的订单，ticketIdCard 仅限票务订单；需独立权限并写入敏感查看审计。"
     )
     @RateLimited(resource = "admin-config-http-order-sensitive-info-reveal")
     public ResponseEntity<ApiResponse<OrderSensitiveInfoRevealView>> revealSensitiveInfo(
