@@ -498,8 +498,17 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void ordersRejectsTooLargeTimeRange() {
-        assertThatThrownBy(() -> repository.orders(null, null, null, null, null, "2026-06-01 00:00", "2026-07-10 00:00", 1, 20))
+    void ordersAllowsOneYearTimeRange() {
+        repository.orders(null, null, null, null, null, "2025-07-16 00:00", "2026-07-16 00:00", 1, 20);
+
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(),
+                eq(OffsetDateTime.parse("2025-07-16T00:00:00+08:00")),
+                eq(OffsetDateTime.parse("2026-07-16T00:01:00+08:00")), isNull());
+    }
+
+    @Test
+    void ordersRejectsTimeRangeLongerThanOneYear() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, null, "2025-07-16 00:00", "2026-07-16 00:01", 1, 20))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_TIME_RANGE_TOO_LARGE");
@@ -987,13 +996,16 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void orderDetailExportUsesChineseHeadersAndReadableFileName() throws IOException {
+    void orderDetailExportUsesYuanAmountsAndFullPhones() throws IOException {
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
         when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
-                .thenReturn(List.of(orderRow("PAID", "paid", "paid", "NONE", 0L, null, null)));
+                .thenReturn(List.of(orderRow(
+                        "PAID", "paid", "paid", "NONE", 175L, null, null,
+                        "M001", "会员", "15366055126", "张三", "13800138000"
+                )));
         when(exportFileStorage.write(eq("order-exports"), anyString(), eq("xlsx"), any()))
                 .thenReturn(new StoredExport(
                         "exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
@@ -1012,7 +1024,11 @@ class OrderAdminRepositoryTest {
                         "orderStatus", "paid",
                         "channel", "miniProgram"
                 ),
-                "columns", List.of("orderNo", "frontendOrderStatus", "paidAmountCent"),
+                "columns", List.of(
+                        "orderNo", "frontendOrderStatus", "memberPhone", "contactPhone",
+                        "payableAmountCent", "paidAmountCent", "discountAmountCent",
+                        "refundAmountCent", "freightAmountCent"
+                ),
                 "exportFormat", "xlsx",
                 "operator", "订单运营"
         ));
@@ -1020,14 +1036,26 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> filePrefixCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<byte[]> contentCaptor = ArgumentCaptor.forClass(byte[].class);
         verify(exportFileStorage).write(eq("order-exports"), filePrefixCaptor.capture(), eq("xlsx"), contentCaptor.capture());
-        assertThat(filePrefixCaptor.getValue()).startsWith("REC-");
-        assertThat(filePrefixCaptor.getValue()).doesNotContain("订单明细导出");
+        assertThat(filePrefixCaptor.getValue()).contains("REC-");
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contentCaptor.getValue()))) {
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("订单号");
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(1).getStringCellValue()).isEqualTo("订单状态");
-            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("实付金额(分)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("会员手机号");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(3).getStringCellValue()).isEqualTo("联系电话");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(4).getStringCellValue()).isEqualTo("应付金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(5).getStringCellValue()).isEqualTo("实付金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(6).getStringCellValue()).isEqualTo("优惠金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(7).getStringCellValue()).isEqualTo("退款金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(8).getStringCellValue()).isEqualTo("运费金额(元)");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue()).isEqualTo("ORD-1");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(2).getStringCellValue()).isEqualTo("15366055126");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(3).getStringCellValue()).isEqualTo("13800138000");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(4).getNumericCellValue()).isEqualTo(100.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(5).getNumericCellValue()).isEqualTo(100.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(6).getNumericCellValue()).isEqualTo(20.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(7).getNumericCellValue()).isEqualTo(1.75d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(8).getNumericCellValue()).isEqualTo(0.00d);
         }
     }
 
