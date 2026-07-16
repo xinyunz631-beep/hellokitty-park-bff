@@ -21,6 +21,18 @@ class InventoryReplenishmentMapperSqlTest {
                 .doesNotContain("COALESCE(p.blackout_dates, '[]'::jsonb) ? d.inventory_date::date::text");
     }
 
+    @Test
+    void hotelInventoryShouldUseConfiguredFixedPrice() throws Exception {
+        String mapperXml = readMapperXml();
+        int insertStart = mapperXml.indexOf("<select id=\"insertMissingHotelInventoryDays\"");
+        String insertSql = mapperXml.substring(insertStart, mapperXml.indexOf("</select>", insertStart));
+
+        assertThat(mapperXml).contains("base_price = #{hotelPriceCent}");
+        assertThat(mapperXml).contains("SET price = c.after_price");
+        assertThat(insertSql).contains("#{hotelPriceCent}");
+        assertThat(insertSql).doesNotContain("rp.base_price,");
+    }
+
     private String readMapperXml() throws Exception {
         URL resource = Thread.currentThread()
                 .getContextClassLoader()

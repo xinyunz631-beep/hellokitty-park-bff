@@ -11,6 +11,7 @@ public record InventoryReplenishmentResult(
         LocalDate hotelStartDate,
         LocalDate hotelEndDate,
         int targetStock,
+        long hotelPriceCent,
         int ticketUpdatedCount,
         int ticketInsertedCount,
         int hotelRatePlanUpdatedCount,

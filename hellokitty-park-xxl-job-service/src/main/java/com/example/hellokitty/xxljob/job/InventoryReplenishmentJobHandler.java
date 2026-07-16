@@ -54,8 +54,9 @@ public class InventoryReplenishmentJobHandler {
                 XxlJobExecutionSummaries::inventoryReplenishment
         );
         XxlJobHelper.log(
-                "门票酒店库存补足完成，targetStock={} ticketUpdated={} ticketInserted={} hotelRatePlanUpdated={} hotelInventoryUpdated={} hotelInventoryInserted={} batchNo={}",
+                "门票酒店库存补足完成，targetStock={} hotelPriceCent={} ticketUpdated={} ticketInserted={} hotelRatePlanUpdated={} hotelInventoryUpdated={} hotelInventoryInserted={} batchNo={}",
                 result.targetStock(),
+                result.hotelPriceCent(),
                 result.ticketUpdatedCount(),
                 result.ticketInsertedCount(),
                 result.hotelRatePlanUpdatedCount(),
