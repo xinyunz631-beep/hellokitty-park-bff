@@ -16,6 +16,7 @@ import sys
 SCRIPT_DIR = Path(__file__).resolve().parent
 MEMBER_CONVERTER = SCRIPT_DIR / "convert_legacy_member_exports.py"
 ORDER_CONVERTER = SCRIPT_DIR / "import_legacy_consumption_orders.py"
+REQUIRED_EXCLUDED_ACCOUNT_TYPES = {"公益账户"}
 
 
 def sha256(path: Path) -> str:
@@ -41,6 +42,31 @@ def count_issue_severities(path: Path) -> dict[str, int]:
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def validate_account_mapping(member_summary: dict) -> None:
+    accounts = member_summary["accounts"]
+    type_counts = accounts.get("type_counts", {})
+    excluded_type_counts = accounts.get("excluded_type_counts", {})
+    explicit_types = set(accounts.get("explicitly_excluded_account_types", []))
+    checks = {
+        "detail_rows_match_imported": (
+            member_summary["counts"].get("legacy_account_detail") == accounts.get("imported_rows")
+        ),
+        "row_partition_matches": (
+            accounts.get("imported_rows", 0) + accounts.get("excluded_rows", 0) == accounts.get("total_rows", 0)
+        ),
+        "excluded_type_counts_match_rows": (
+            sum(excluded_type_counts.values()) == accounts.get("excluded_rows", 0)
+        ),
+        "required_exclusions_declared": REQUIRED_EXCLUDED_ACCOUNT_TYPES.issubset(explicit_types),
+        "explicit_types_fully_excluded": all(
+            excluded_type_counts.get(account_type, 0) == type_counts.get(account_type, 0)
+            for account_type in explicit_types
+        ),
+    }
+    if not all(checks.values()):
+        raise SystemExit("account artifact mapping validation failed: " + json.dumps(checks, ensure_ascii=False))
 
 
 def main(argv: list[str]) -> int:
@@ -88,6 +114,7 @@ def main(argv: list[str]) -> int:
         raise SystemExit("consumption workbook contains missing member references")
     if member_summary["accounts"]["missing_member_refs"] != 0:
         raise SystemExit("account workbook contains missing member references")
+    validate_account_mapping(member_summary)
     if order_summary["counts"]["legacy_consumption_orders"] != member_summary["orders"]["total_rows"]:
         raise SystemExit("member and order converters disagree on consumption row count")
     if order_summary["orders"]["valid_positive_amount_cent"] != member_summary["orders"]["valid_amount_cent"]:
