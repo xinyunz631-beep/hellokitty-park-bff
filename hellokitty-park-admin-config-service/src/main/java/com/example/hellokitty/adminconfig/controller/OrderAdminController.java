@@ -229,6 +229,30 @@ public class OrderAdminController {
         return ApiResponse.ok(orderAdminService.addRemark(id, request));
     }
 
+    @PostMapping("/orders/{id}/system-remark")
+    @Operation(summary = "更新订单系统备注", description = "写入 park_order.system_remark，并保留订单原 remark 不变。")
+    @RateLimited(resource = "admin-config-http-order-system-remark")
+    public ApiResponse<Map<String, Object>> updateSystemRemark(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("更新订单系统备注 id={}", id);
+        return ApiResponse.ok(orderAdminService.updateSystemRemark(user, id, request));
+    }
+
+    @PostMapping("/orders/{id}/room-notice/actions")
+    @Operation(summary = "记录客房通知单操作", description = "记录酒店订单客房通知单下载或打印动作到订单时间线。")
+    @RateLimited(resource = "admin-config-http-order-room-notice-action")
+    public ApiResponse<Map<String, Object>> recordRoomNoticeAction(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> request
+    ) {
+        log.info("记录客房通知单操作 id={}", id);
+        return ApiResponse.ok(orderAdminService.recordRoomNoticeAction(user, id, request));
+    }
+
     @PostMapping("/orders/{id}/cancel")
     @Operation(summary = "后台取消或关闭订单", description = "仅允许未支付或待支付订单直接关闭，已支付订单需走售后退款。")
     @RateLimited(resource = "admin-config-http-order-cancel")

@@ -38,6 +38,7 @@
             <arg column="contact_name" javaType="java.lang.String"/>
             <arg column="contact_phone" javaType="java.lang.String"/>
             <arg column="remark" javaType="java.lang.String"/>
+            <arg column="system_remark" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
             <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
@@ -470,6 +471,7 @@
         o.contact_name,
         o.contact_phone,
         o.remark,
+        o.system_remark,
         o.created_at,
         o.updated_at,
         o.paid_at,
@@ -1762,8 +1764,18 @@
                  AND r.order_no = #{orderNo}
              UNION ALL
               SELECT CONCAT('remark_', m.id::text) AS event_id,
-                     'remark' AS event_type,
-                     '订单备注' AS event_name,
+                     CASE
+                         WHEN m.remark_id LIKE 'ORDER_SYSTEM_REMARK_%' THEN 'systemRemark'
+                         WHEN m.remark_id LIKE 'ROOM_NOTICE_DOWNLOAD_%' THEN 'roomNoticeDownload'
+                         WHEN m.remark_id LIKE 'ROOM_NOTICE_PRINT_%' THEN 'roomNoticePrint'
+                         ELSE 'remark'
+                     END AS event_type,
+                     CASE
+                         WHEN m.remark_id LIKE 'ORDER_SYSTEM_REMARK_%' THEN '更新系统备注'
+                         WHEN m.remark_id LIKE 'ROOM_NOTICE_DOWNLOAD_%' THEN '下载客房通知单'
+                         WHEN m.remark_id LIKE 'ROOM_NOTICE_PRINT_%' THEN '打印客房通知单'
+                         ELSE '订单备注'
+                     END AS event_name,
                      m.visibility AS event_status,
                      m.created_at AS occurred_at,
                      'operator' AS operator_type,
@@ -1794,6 +1806,15 @@
     <update id="updateOrderRemark">
         UPDATE park_order
            SET remark = #{remark},
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+    </update>
+
+    <update id="updateOrderSystemRemark">
+        UPDATE park_order
+           SET system_remark = #{systemRemark},
                updated_at = #{now},
                version = version + 1
          WHERE order_no = #{orderNo}
