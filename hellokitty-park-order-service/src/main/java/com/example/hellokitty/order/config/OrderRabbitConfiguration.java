@@ -2,6 +2,7 @@ package com.example.hellokitty.order.config;
 
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,15 @@ public class OrderRabbitConfiguration {
     public static final String PAYMENT_PAID_QUEUE = "hellokitty.order.payment-paid.queue";
 
     public static final String ZHIYOUBAO_STATUS_CALLBACK_QUEUE = "hellokitty.order.zhiyoubao-status.queue";
+
+    public static final String ZHIYOUBAO_STATUS_DEAD_LETTER_EXCHANGE =
+            "hellokitty.order.zhiyoubao-status.dlx";
+
+    public static final String ZHIYOUBAO_STATUS_DEAD_LETTER_QUEUE =
+            "hellokitty.order.zhiyoubao-status.dlq";
+
+    public static final String ZHIYOUBAO_STATUS_DEAD_LETTER_ROUTING_KEY =
+            "order.zhiyoubao.status.dead";
 
     @Bean
     public TopicExchange orderPaymentExchange(
@@ -51,5 +61,25 @@ public class OrderRabbitConfiguration {
             @Value("${hellokitty.order.mq.zhiyoubao-status-callback-routing-key:order.zhiyoubao.status.callback}") String routingKey
     ) {
         return BindingBuilder.bind(zhiyoubaoStatusCallbackQueue).to(orderPaymentExchange).with(routingKey);
+    }
+
+    @Bean
+    public DirectExchange zhiyoubaoStatusDeadLetterExchange() {
+        return new DirectExchange(ZHIYOUBAO_STATUS_DEAD_LETTER_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue zhiyoubaoStatusDeadLetterQueue() {
+        return new Queue(ZHIYOUBAO_STATUS_DEAD_LETTER_QUEUE, true);
+    }
+
+    @Bean
+    public Binding zhiyoubaoStatusDeadLetterBinding(
+            Queue zhiyoubaoStatusDeadLetterQueue,
+            DirectExchange zhiyoubaoStatusDeadLetterExchange
+    ) {
+        return BindingBuilder.bind(zhiyoubaoStatusDeadLetterQueue)
+                .to(zhiyoubaoStatusDeadLetterExchange)
+                .with(ZHIYOUBAO_STATUS_DEAD_LETTER_ROUTING_KEY);
     }
 }
