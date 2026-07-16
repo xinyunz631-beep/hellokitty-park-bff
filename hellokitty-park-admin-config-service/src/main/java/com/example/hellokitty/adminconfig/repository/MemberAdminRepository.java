@@ -1989,7 +1989,7 @@ public class MemberAdminRepository {
                 AdminDisplayLabels.memberProfileStatus(row.status()),
                 formatTime(row.lastVisitAt()),
                 formatTime(row.lastOrderAt()),
-                formatTime(row.registeredAt()),
+                formatTime(firstTime(row.registeredAt(), row.createdAt())),
                 formatTime(row.lastPaidAt()),
                 row.ticketPurchaseCount(),
                 row.fastPassPurchaseCount(),
@@ -4229,7 +4229,7 @@ public class MemberAdminRepository {
             item.put("legacyMemberNo", row.legacyMemberNo());
             item.put("joinStoreId", row.joinStoreId());
             item.put("joinStoreName", row.joinStoreName());
-            item.put("registeredAt", formatTime(row.registeredAt()));
+            item.put("registeredAt", formatTime(firstTime(row.registeredAt(), row.createdAt())));
             item.put("lastPaidAt", formatTime(row.lastPaidAt()));
             item.put("ticketPurchaseCount", row.ticketPurchaseCount());
             item.put("fastPassPurchaseCount", row.fastPassPurchaseCount());

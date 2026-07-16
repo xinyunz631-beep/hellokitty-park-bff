@@ -404,7 +404,7 @@ class CrmMemberRepositoryTest {
             newProfileCreated.set(true);
             return 1;
         }).when(jdbcTemplate).update(
-                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile") && sql.contains("phone_country_code")),
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile") && sql.contains("phone_country_code") && sql.contains("registered_at")),
                 anyString(),
                 eq("WECHAT"),
                 eq("wx-app"),
@@ -661,7 +661,7 @@ class CrmMemberRepositoryTest {
                 any()
         );
         verify(jdbcTemplate, never()).update(
-                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile")),
+                argThat(sql -> sql != null && sql.contains("INSERT INTO crm_member_profile") && sql.contains("registered_at")),
                 any(),
                 any(),
                 any(),

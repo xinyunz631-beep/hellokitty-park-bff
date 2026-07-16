@@ -504,7 +504,7 @@
         END AS member_status,
         p.last_visit_at,
         p.last_order_at,
-        p.registered_at,
+        COALESCE(p.registered_at, p.created_at) AS registered_at,
         ps.last_paid_at,
         COALESCE(ps.ticket_purchase_count, 0) AS ticket_purchase_count,
         COALESCE(ps.fast_pass_purchase_count, 0) AS fast_pass_purchase_count,
@@ -681,7 +681,7 @@
 
     <sql id="ProfileTicketPurchasedMatchedProfileCte">
         matched_profile AS MATERIALIZED (
-            SELECT p.id, p.updated_at
+            SELECT p.id, COALESCE(p.registered_at, p.created_at) AS sort_at
             <include refid="ProfileCountFrom"/>
             <include refid="ProfileBaseFilters"/>
               AND (
@@ -926,10 +926,10 @@
            AND p.source_channel = #{sourceChannel}
         </if>
         <if test="registeredStartAt != null">
-           AND p.registered_at &gt;= #{registeredStartAt}
+           AND COALESCE(p.registered_at, p.created_at) &gt;= #{registeredStartAt}
         </if>
         <if test="registeredEndAt != null">
-           AND p.registered_at &lt; #{registeredEndAt}
+           AND COALESCE(p.registered_at, p.created_at) &lt; #{registeredEndAt}
         </if>
         <if test="joinStoreId != null">
            AND p.join_store_id = #{joinStoreId}
@@ -1036,28 +1036,28 @@
                 page_profile AS (
                     SELECT id
                       FROM matched_profile
-                     ORDER BY updated_at DESC, id DESC
+                     ORDER BY sort_at DESC, id DESC
                      LIMIT #{limit} OFFSET #{offset}
                 )
                 SELECT <include refid="ProfileColumns"/>
                   FROM crm_member_profile p
                   INNER JOIN page_profile page ON page.id = p.id
                 <include refid="ProfileDetailJoins"/>
-                 ORDER BY p.updated_at DESC, p.id DESC
+                 ORDER BY COALESCE(p.registered_at, p.created_at) DESC, p.id DESC
             </when>
             <otherwise>
                 WITH page_profile AS (
                     SELECT p.id
                     <include refid="ProfileCountFrom"/>
                     <include refid="ProfileFilters"/>
-                     ORDER BY p.updated_at DESC, p.id DESC
+                     ORDER BY COALESCE(p.registered_at, p.created_at) DESC, p.id DESC
                      LIMIT #{limit} OFFSET #{offset}
                 )
                 SELECT <include refid="ProfileColumns"/>
                   FROM crm_member_profile p
                   INNER JOIN page_profile page ON page.id = p.id
                 <include refid="ProfileDetailJoins"/>
-                 ORDER BY p.updated_at DESC, p.id DESC
+                 ORDER BY COALESCE(p.registered_at, p.created_at) DESC, p.id DESC
             </otherwise>
         </choose>
     </select>

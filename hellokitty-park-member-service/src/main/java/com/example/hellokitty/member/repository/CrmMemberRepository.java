@@ -131,9 +131,9 @@ public class CrmMemberRepository {
                 """
                         INSERT INTO crm_member_profile (
                             member_no, platform, app_id, external_user_id, nick_name, avatar_url,
-                            level_code, growth_value, status, created_at, updated_at, deleted, version
+                            level_code, growth_value, status, registered_at, created_at, updated_at, deleted, version
                         )
-                        VALUES (?, ?, ?, ?, '微信用户', '', 'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                        VALUES (?, ?, ?, ?, '微信用户', '', 'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
                         ON CONFLICT (platform, app_id, external_user_id) DO NOTHING
                         """,
                 memberNo,
@@ -246,10 +246,10 @@ public class CrmMemberRepository {
                             member_no, platform, app_id, external_user_id, nick_name, avatar_url,
                             phone_country_code, phone, id_card_no, birthday, gender, region_code, region_name,
                             car_plate_no, online_store_url, level_code, growth_value, status,
-                            created_at, updated_at, deleted, version
+                            registered_at, created_at, updated_at, deleted, version
                         )
                         VALUES (?, ?, ?, ?, COALESCE(?, '微信用户'), COALESCE(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                                'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
+                                'L1', 0, 'ENABLED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0)
                         ON CONFLICT (platform, app_id, external_user_id) DO NOTHING
                         """,
                 memberNo,

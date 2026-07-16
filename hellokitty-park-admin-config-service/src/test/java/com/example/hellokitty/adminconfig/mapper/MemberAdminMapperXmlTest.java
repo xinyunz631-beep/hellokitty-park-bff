@@ -113,12 +113,18 @@ class MemberAdminMapperXmlTest {
                 .contains("p_match.external_user_id IN (SELECT user_key FROM ticket_purchase_user)");
         assertThat(ticketPurchasedMatchedProfileCte)
                 .contains("matched_profile AS MATERIALIZED")
+                .contains("COALESCE(p.registered_at, p.created_at) AS sort_at")
                 .contains("<include refid=\"ProfileBaseFilters\"/>")
                 .contains("p.member_no IN (SELECT user_key FROM ticket_purchase_user)");
         assertThat(findProfileRows)
                 .contains("<include refid=\"ProfileTicketPurchasedMatchedProfileCte\"/>")
                 .contains("FROM matched_profile")
-                .contains("ORDER BY updated_at DESC, id DESC");
+                .contains("ORDER BY sort_at DESC, id DESC")
+                .contains("ORDER BY COALESCE(p.registered_at, p.created_at) DESC, p.id DESC");
+        assertThat(mapperXml)
+                .contains("AND COALESCE(p.registered_at, p.created_at) &gt;= #{registeredStartAt}")
+                .contains("AND COALESCE(p.registered_at, p.created_at) &lt; #{registeredEndAt}")
+                .contains("COALESCE(p.registered_at, p.created_at) AS registered_at");
         assertThat(fastPassProfileIdSelect)
                 .contains("fast_pass_purchase_user AS MATERIALIZED")
                 .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")
