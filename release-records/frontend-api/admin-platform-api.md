@@ -264,7 +264,7 @@
 
 | 模块 | 方法 | Path | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `productType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单；`productType` 是票务商品类型筛选，`fastPass` 精确筛选包含快速通明细的票务订单，`doubleDay` 精确筛选订单项快照为双日票的订单；不传 `startAt/endAt` 默认最近 7 天，最大跨度 31 天，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
+| 订单列表 | GET | `/api/admin-config/orders` | query `keyword?`, `businessType?`, `productType?`, `orderStatus?`, `channel?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderRecord>` | 分页查询跨业态订单；`productType` 是票务商品类型筛选，`fastPass` 精确筛选包含快速通明细的票务订单，`doubleDay` 精确筛选订单项快照为双日票的订单；不传 `startAt/endAt` 默认最近 7 天，最大跨度 1 年，超出返回 `ADMIN_ORDER_TIME_RANGE_TOO_LARGE` |
 | 订单详情 | GET | `/api/admin-config/orders/{id}` | path `id=orderNo/dbId` | `OrderRecord`，新增 `ticketIdCardMasked?` | 查询订单详情；`memberPhone/contactPhone` 默认脱敏，票务身份证只返回脱敏字段，`items[].contextFields` 不回传手机号、身份证或证件号明文 |
 | 订单敏感信息 | POST | `/api/admin-config/orders/{id}/sensitive-info/{field}/reveal` | path `id=orderNo/dbId`，`field=memberPhone/contactPhone/ticketIdCard`；无请求体 | `{ field, value }`，响应头 `Cache-Control: no-store` | 仅对当前账号有权访问的票务订单按单字段返回明文；禁止批量读取和预取 |
 | 订单工作台 | GET | `/api/admin-config/orders/workbench` | query `startAt?`, `endAt?`, `businessType?`, `channel?` | `summary`、`todoItems[]` | 聚合待支付、售后、履约、评价、风险待办和收退款汇总 |
@@ -284,7 +284,7 @@
 | 评价审核 | GET | `/api/admin-config/orders/reviews` | query `keyword?`, `businessType?`, `reviewStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReviewRecord>` | 分页查询评价审核记录，时间按评价创建时间过滤 |
 | 评价审核 | PATCH | `/api/admin-config/orders/reviews/{id}/status` | `OrderReviewStatusPayload` | `OrderReviewRecord` | 展示或屏蔽评价 |
 | 对账列表 | GET | `/api/admin-config/orders/reconciliation` | query `keyword?`, `businessType?`, `channel?`, `paymentStatus?`, `refundStatus?`, `reconciliationStatus?`, `startAt?`, `endAt?`, `page=1`, `size=20` | `PageResult<OrderReconciliationRow>` | 基于 `park_order` 和 `park_order_refund` 返回收退款对账行 |
-| 订单导出 | POST | `/api/admin-config/orders/reconciliation/export` | `{ exportType?, filters, columns?, exportFormat }`，`exportType=orders/reconciliation`，`filters.startAt/endAt` 必填 | `OrderExportTask` | 创建 `admin_order_export_task` 并快速返回 `status=queued`；`orders` 导出订单明细，`reconciliation` 导出财务对账；创建人以后端控制台登录态为准；后台生成文件后任务流转为 `processing/finished/failed` |
+| 订单导出 | POST | `/api/admin-config/orders/reconciliation/export` | `{ exportType?, filters, columns?, exportFormat }`，`exportType=orders/reconciliation`，`filters.startAt/endAt` 必填 | `OrderExportTask` | 创建 `admin_order_export_task` 并快速返回 `status=queued`；`orders` 导出订单明细，五个金额列按元输出数值且会员/联系人手机号输出完整号码；`reconciliation` 财务对账导出口径不变；创建人以后端控制台登录态为准；后台生成文件后任务流转为 `processing/finished/failed` |
 | 订单导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks` | query `keyword?`, `status?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<OrderExportTask>` | 读取 `admin_order_export_task`，同时返回 `exportType=orders/reconciliation` 的订单中心导出任务、`totalCount/progress/progressPercent` 和 `fileSizeBytes/fileSize`，`progressPercent` 与 `progress` 数值一致以兼容 hkp-admin 现有进度列，时间按任务创建时间过滤 |
 | 订单导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/download` | path `taskId` | `{ downloadUrl, fileSizeBytes, fileSize }` / 业务错误 | 仅任务已有 `downloadUrl` 时返回；完成态 `downloadUrl` 指向 NG 静态文件，文件未生成返回 `ADMIN_ORDER_EXPORT_TASK_FILE_NOT_READY` |
 | 订单导出任务 | GET | `/api/admin-config/orders/reconciliation/export-tasks/{taskId}/file` | path `taskId` | `text/csv` 或 `xlsx` 文件流 | 下载订单中心导出任务生成文件，文件丢失返回 `ADMIN_ORDER_EXPORT_TASK_FILE_MISSING` |
@@ -309,7 +309,7 @@
 - 敏感信息读取的成功和拒绝结果都必须写安全审计，但审计记录、应用日志、访问日志和 trace 上下文均不得包含 `value` 明文；响应必须带 `Cache-Control: no-store`。
 - hkp-admin 默认只展示脱敏值；仅在票务订单、账号有敏感查看权限且对应脱敏字段非空时展示“小眼睛”。用户点击后按单字段调用 reveal 接口，各字段独立维护 loading 和当前详情内存缓存；禁止预取、批量读取、控制台日志、本地存储和 URL 携带明文，关闭详情或切换订单时必须清空已读取明文。
 - 订单中心列表统一支持分钟级 `startAt/endAt`，格式 `yyyy-MM-dd HH:mm`；`endAt` 按分钟包含处理，仓储层转为 `< endAt + 1 minute`。时间口径：订单列表按 `park_order.created_at`，售后按 `admin_order_aftersale.created_at/park_order_refund.requested_at`，物流按 `admin_order_logistics.updated_at/park_order_fulfillment.updated_at`，评价按 `admin_order_review.created_at`。
-- `GET /api/admin-config/orders` 针对千万级订单量做在线查询保护：不传 `startAt/endAt` 默认最近 7 天，只传一端时自动补齐 7 天窗口，任意请求最大跨度 31 天；精确查询更早历史订单应走 `/api/admin-config/orders/{id}`。
+- `GET /api/admin-config/orders` 针对千万级订单量做在线查询保护：不传 `startAt/endAt` 默认最近 7 天，只传一端时自动补齐 7 天窗口，任意请求最大跨度 1 个日历年；精确查询更早历史订单应走 `/api/admin-config/orders/{id}`。
 - 工作台从订单、售后、物流、评价、退款表实时聚合；`todoItems[].routePath` 返回建议后台路由，当前不写入工作台快照表。
 - 统一时间线聚合 `park_order`、`park_order_status_event`、`park_order_refund`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review`、`park_order_fulfillment`、`admin_order_remark`。
 - 订单备注会同步更新 `park_order.remark` 最新展示值，并在 `admin_order_remark` 追加历史记录；`visibility` 支持 `internal/customer_service`，`tags` 为字符串数组。
@@ -319,11 +319,11 @@
 - 票务退款不再依赖智游宝退票成功：智游宝失败时订单服务写入待补偿记录并继续支付退款；审核响应新增 `thirdpartyRefundStatus=pendingCompensation`、`thirdpartyCompensationRequired=true`、`thirdpartyRefundWarning`、`warnings[]`，`progress[]` 追加人工处理提示。智游宝履约保持 `REFUNDING`，不得伪标第三方退票成功。
 - 前端仍可提交 `refundMethod/refundStatus` 作为审核表单字段，但服务端退款事实以订单服务返回为准；支付退款或其它主链失败时审核接口返回 `ADMIN_ORDER_REFUND_FAILED`，不会只把售后单伪标为退款成功。
 - 风险列表读取 `admin_order_risk` 前会按 `startAt/endAt` 同步退款/售后风险候选；自动风险使用 `RISK-ORDER-{orderNo}` 幂等 upsert，已 `resolved/ignored` 的风险不会被自动重开。风险处理更新 `admin_order_risk`；`riskStatus` 支持 `pending/processing/resolved/ignored`，`handleRemark` 必填且不超过 512 字。
-- 订单中心导出创建写入 `admin_order_export_task`，`exportType` 支持 `orders/reconciliation`；`filters_snapshot` 保存原始 nested `filters`，订单明细导出会继续应用 `productType`，`columns_snapshot` 保存 `columns`，并按请求 `columns` 顺序生成 CSV/XLSX。导出文件首行输出中文表头，内部字段 key 仅用于取值，不直接展示给运营。
+- 订单中心导出创建写入 `admin_order_export_task`，`exportType` 支持 `orders/reconciliation`；`filters_snapshot` 保存原始 nested `filters`，订单明细导出会继续应用 `productType`，`columns_snapshot` 保存 `columns`，并按请求 `columns` 顺序生成 CSV/XLSX。`orders` 的 `payableAmountCent/paidAmountCent/discountAmountCent/refundAmountCent/freightAmountCent` key 保持兼容，但导出表头统一标为“元”、单元格写元数值；`memberPhone/contactPhone` 在授权导出文件中输出完整号码。`reconciliation` 导出口径不变。
 - 票务履约读取 `park_order_fulfillment` 的真实票务履约记录；商城物流待发货从 `park_order_fulfillment` 的 `MALL_DELIVERY` 派生，处理时物化到 `admin_order_logistics`；酒店入住读取 `park_order_item.attributes` 中的 `checkInDate/checkOutDate` 等酒店订单属性，并按住离日期区间交叉过滤。没有对应记录时返回 `PageResult(total=0,list=[])`。
 - 订单状态按真实生命周期映射为 `pendingPayment/paid/fulfilling/fulfilled/cancelled/refunding/refunded/closed`；`paymentStatus` 会根据 `refund_status` 返回 `refunding/refunded`，不再把退款中订单兜底成 `paid`。
 - `paymentSnapshot.paymentNo` 读取 `park_order.pay_no`；`amount.refundAmount`、`paymentSnapshot.refundNo/refundStatus` 读取 `park_order.refund_status` 和 `park_order_refund` 汇总，`refundStatus` 输出 `none/pending/processing/succeeded/failed`。
-- 后端不向前端返回原始 `userId/openId`；`memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。
+- 后端不向前端返回原始 `userId/openId`；普通列表和详情中的 `memberNo` 使用后端脱敏派生展示值，手机号按 `138****1234` 形态脱敏。仅具备订单导出权限的 `exportType=orders` 文件按运营要求输出完整会员手机号和联系电话，导出文件须按敏感数据管理。
 - 售后、物流和评价使用 `admin_order_aftersale`、`admin_order_logistics`、`admin_order_review` 保存完整前端字段快照；售后返回会兜底 `orderId`，物流更新会同步 `tracking_number` 查询列。
 - 售后审核会校验 `remark`、`approvedAmount <= requestedAmount`、`approvedQuantity <= requestedQuantity`；物流处理会校验物流公司、运单号、备注和异常原因；评价屏蔽必须提交 `blockedReason`，恢复展示时后端清空历史屏蔽原因。
 - 查询需要 `API_ADMIN_ORDER_READ`；售后审核、物流处理、评价状态更新、备注写入和旧风险处理需要 `API_ADMIN_ORDER_OPERATION`。订单敏感明文查看允许 `SUPER_ADMIN` 使用；非 `SUPER_ADMIN` 必须具备已启用的 `TICKET_OPERATOR` 角色，并同时具备 `API_ADMIN_ORDER_READ`、`ORDER_SENSITIVE_VIEW` 和 `API_ADMIN_ORDER_SENSITIVE_READ`，且受票务数据域约束。`POST /orders/reconciliation/export` 需要 `API_ADMIN_ORDER_EXPORT`；`/orders/risks/**` 和 `/orders/reconciliation/export-tasks/**` 已补 `API_ADMIN_ORDER_RISK_*`、`API_ADMIN_ORDER_EXPORT_TASK_*` 权限记录并授权 `SUPER_ADMIN`。

@@ -48,6 +48,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -83,8 +84,6 @@ public class OrderAdminRepository {
     private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final int ORDER_LIST_DEFAULT_DAYS = 7;
-
-    private static final int ORDER_LIST_MAX_DAYS = 31;
 
     private static final int MAX_EXPORT_ROWS = 50_000;
 
@@ -1731,15 +1730,17 @@ public class OrderAdminRepository {
         view.put("channel", row.frontendChannel());
         view.put("memberNo", memberDisplayNo(row));
         view.put("memberName", memberDisplayName(row));
-        view.put("memberPhone", memberDisplayPhone(row));
+        view.put("memberPhone", memberPhone(row));
         view.put("contactName", row.contactName());
-        view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("contactPhone", trimToNull(row.contactPhone()));
         view.put("productSummary", productSummary);
-        view.put("payableAmountCent", row.payableAmountCent());
-        view.put("paidAmountCent", Set.of("paid", "refunding", "refunded").contains(row.paymentStatus()) ? row.payableAmountCent() : 0);
-        view.put("discountAmountCent", row.discountAmountCent() + row.freightDiscountCent());
-        view.put("refundAmountCent", row.refundAmountCent());
-        view.put("freightAmountCent", row.freightAmountCent());
+        view.put("payableAmountCent", yuanAmount(row.payableAmountCent()));
+        view.put("paidAmountCent", yuanAmount(Set.of("paid", "refunding", "refunded").contains(row.paymentStatus())
+                ? row.payableAmountCent()
+                : 0));
+        view.put("discountAmountCent", yuanAmount(row.discountAmountCent() + row.freightDiscountCent()));
+        view.put("refundAmountCent", yuanAmount(row.refundAmountCent()));
+        view.put("freightAmountCent", yuanAmount(row.freightAmountCent()));
         view.put("paymentTradeNo", row.payNo());
         view.put("refundTradeNo", firstText(row.payRefundNo(), row.refundNo()));
         view.put("createdAt", formatTime(row.createdAt()));
@@ -2389,7 +2390,13 @@ public class OrderAdminRepository {
                 Row sheetRow = sheet.createRow(rowIndex + 1);
                 Map<String, Object> row = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row, columns.get(columnIndex)));
+                    var cell = sheetRow.createCell(columnIndex);
+                    Object value = exportCellValue(row, columns.get(columnIndex));
+                    if (value instanceof Number number) {
+                        cell.setCellValue(number.doubleValue());
+                    } else {
+                        cell.setCellValue(exportValue(value));
+                    }
                 }
             }
             workbook.write(out);
@@ -2400,7 +2407,7 @@ public class OrderAdminRepository {
     private List<ExportColumn> exportColumns(String exportType, Object columns) {
         List<String> selected = columnKeys(columns);
         if (!selected.isEmpty()) {
-            return selected.stream().map(this::exportColumn).toList();
+            return selected.stream().map(key -> exportColumn(exportType, key)).toList();
         }
         if ("orders".equals(exportType)) {
             return List.of(
@@ -2428,7 +2435,7 @@ public class OrderAdminRepository {
                     "paidAt",
                     "updatedAt",
                     "remark"
-            ).stream().map(this::exportColumn).toList();
+            ).stream().map(key -> exportColumn(exportType, key)).toList();
         }
         return List.of(
                 "orderNo",
@@ -2447,14 +2454,15 @@ public class OrderAdminRepository {
                 "exceptionReason",
                 "paidAt",
                 "refundedAt"
-        ).stream().map(this::exportColumn).toList();
+        ).stream().map(key -> exportColumn(exportType, key)).toList();
     }
 
-    private ExportColumn exportColumn(String key) {
-        return new ExportColumn(key, exportColumnLabel(key));
+    private ExportColumn exportColumn(String exportType, String key) {
+        return new ExportColumn(key, exportColumnLabel(exportType, key));
     }
 
-    private String exportColumnLabel(String key) {
+    private String exportColumnLabel(String exportType, String key) {
+        boolean orderAmountInYuan = "orders".equals(exportType);
         return switch (key) {
             case "orderNo" -> "订单号";
             case "businessType" -> "业态";
@@ -2469,11 +2477,11 @@ public class OrderAdminRepository {
             case "contactName" -> "联系人";
             case "contactPhone" -> "联系电话";
             case "productSummary" -> "商品明细";
-            case "payableAmountCent" -> "应付金额(分)";
-            case "paidAmountCent" -> "实付金额(分)";
-            case "discountAmountCent" -> "优惠金额(分)";
-            case "refundAmountCent" -> "退款金额(分)";
-            case "freightAmountCent" -> "运费金额(分)";
+            case "payableAmountCent" -> orderAmountInYuan ? "应付金额(元)" : "应付金额(分)";
+            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实付金额(分)";
+            case "discountAmountCent" -> orderAmountInYuan ? "优惠金额(元)" : "优惠金额(分)";
+            case "refundAmountCent" -> orderAmountInYuan ? "退款金额(元)" : "退款金额(分)";
+            case "freightAmountCent" -> orderAmountInYuan ? "运费金额(元)" : "运费金额(分)";
             case "paymentTradeNo" -> "支付流水号";
             case "refundTradeNo" -> "退款流水号";
             case "createdAt" -> "创建时间";
@@ -2527,11 +2535,12 @@ public class OrderAdminRepository {
     }
 
     private String exportValue(Map<String, Object> row, ExportColumn column) {
+        return exportValue(exportCellValue(row, column));
+    }
+
+    private Object exportCellValue(Map<String, Object> row, ExportColumn column) {
         Object displayValue = row.get(column.key() + "Display");
-        if (displayValue != null) {
-            return exportValue(displayValue);
-        }
-        return exportValue(row.get(column.key()));
+        return displayValue != null ? displayValue : row.get(column.key());
     }
 
     private String exportValue(Object value) {
@@ -3315,14 +3324,18 @@ public class OrderAdminRepository {
             endExclusive = end.plusMinutes(1);
         }
 
-        OffsetDateTime maxEndExclusive = start.plusDays(ORDER_LIST_MAX_DAYS).plusMinutes(1);
+        OffsetDateTime maxEndExclusive = start.plusYears(1).plusMinutes(1);
         if (endExclusive.isAfter(maxEndExclusive)) {
             throw new BizException(
                     "ADMIN_ORDER_TIME_RANGE_TOO_LARGE",
-                    "订单列表查询时间跨度不能超过 31 天；如需查询更早订单，请缩小时间范围或使用订单号详情查询"
+                    "订单列表查询时间跨度不能超过 1 年；如需查询更早订单，请缩小时间范围或使用订单号详情查询"
             );
         }
         return new TimeWindow(start, end, endExclusive);
+    }
+
+    private BigDecimal yuanAmount(long amountCent) {
+        return BigDecimal.valueOf(amountCent, 2);
     }
 
     private OffsetDateTime parseMinuteTime(String value, String code, String message) {
