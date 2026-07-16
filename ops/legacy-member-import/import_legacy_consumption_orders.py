@@ -286,6 +286,7 @@ def load_orders(path: Path, issues: list[dict]) -> tuple[list[dict], dict]:
     scene_counts: dict[str, int] = {}
     positive_count = 0
     header_only_count = 0
+    positive_amount_cent = 0
     valid_positive_amount_cent = 0
     for row_no, row in enumerate(rows, start=2):
         order_no = text(row, 0)
@@ -319,6 +320,7 @@ def load_orders(path: Path, issues: list[dict]) -> tuple[list[dict], dict]:
         scene_counts[scene_type] = scene_counts.get(scene_type, 0) + 1
         if include_item:
             positive_count += 1
+            positive_amount_cent += normalized_amount_cent
         else:
             header_only_count += 1
         if legacy_status in VALID_COMPLETED_STATUSES and amount_cent > 0:
@@ -364,6 +366,7 @@ def load_orders(path: Path, issues: list[dict]) -> tuple[list[dict], dict]:
         "total_rows": len(records),
         "positive_item_rows": positive_count,
         "header_only_rows": header_only_count,
+        "positive_amount_cent": positive_amount_cent,
         "valid_positive_amount_cent": valid_positive_amount_cent,
         "status_counts": status_counts,
         "scene_counts": scene_counts,
@@ -630,6 +633,7 @@ def write_summary(path: Path, summary: dict) -> None:
         f"- 原始订单行数: `{summary['orders']['total_rows']}`",
         f"- 正金额明细行: `{summary['orders']['positive_item_rows']}`",
         f"- 仅导订单头行: `{summary['orders']['header_only_rows']}`",
+        f"- 全部正金额合计: `{cent_to_yuan_text(summary['orders']['positive_amount_cent'])}` 元 / `{summary['orders']['positive_amount_cent']}` 分",
         f"- 已完成正金额合计: `{cent_to_yuan_text(summary['orders']['valid_positive_amount_cent'])}` 元 / `{summary['orders']['valid_positive_amount_cent']}` 分",
         "",
         "## 状态分布",

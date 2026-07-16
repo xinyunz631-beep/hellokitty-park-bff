@@ -152,11 +152,49 @@ def psql_file(path: Path) -> None:
     ], cwd=path.parent, write=True)
 
 
+def psql_script(script: str) -> None:
+    subprocess.run(
+        [
+            "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-P", "pager=off",
+        ],
+        env=db_env(write=True),
+        check=True,
+        text=True,
+        input=script,
+    )
+
+
 def psql_scalar(sql: str, *, write: bool = False) -> str:
     result = run([
         "psql", "-X", *connection_args(), "-v", "ON_ERROR_STOP=1", "-At", "-c", sql,
     ], capture=True, write=write)
     return (result.stdout or "").strip()
+
+
+def database_identity() -> dict:
+    raw = psql_scalar(
+        "SELECT json_build_object("
+        "'database', current_database(), "
+        "'role', current_user, "
+        "'databaseOid', (SELECT oid FROM pg_database WHERE datname = current_database()), "
+        "'serverAddress', COALESCE(inet_server_addr()::text, ''), "
+        "'serverPort', inet_server_port(), "
+        "'serverVersionNum', current_setting('server_version_num'), "
+        "'postmasterStartedAt', pg_postmaster_start_time()"
+        ")::text"
+    )
+    return json.loads(raw)
+
+
+def cutover_target() -> dict:
+    env = db_env()
+    return {
+        "host": env["PGHOST"],
+        "port": env["PGPORT"],
+        "database": env["PGDATABASE"],
+        "role": env["PGUSER"],
+        "serverIdentity": database_identity(),
+    }
 
 
 def role_default_read_only() -> str:
@@ -185,6 +223,7 @@ def freeze_writes(state_file: Path, confirmation: str) -> None:
         raise SystemExit(f"freeze requires --confirm {FREEZE_CONFIRMATION}")
     if state_file.exists():
         raise SystemExit(f"freeze state file already exists: {state_file}")
+    state_file.parent.mkdir(parents=True, exist_ok=True)
     other_roles = int(psql_scalar(
         "SELECT COUNT(*) FROM pg_stat_activity "
         "WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename <> current_user"
@@ -197,6 +236,17 @@ def freeze_writes(state_file: Path, confirmation: str) -> None:
         terminated = terminate_other_database_sessions()
         if psql_scalar("SHOW default_transaction_read_only") != "on":
             raise SystemExit("write freeze verification failed")
+        state = {
+            "status": "frozen",
+            "phase": "frozen",
+            "data_mutated": False,
+            "frozen_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+            "target": cutover_target(),
+            "initial_default_transaction_read_only": initial_setting,
+            "terminated_connections": terminated,
+            "inventory_at_freeze": inventory(),
+        }
+        write_json_atomic(state_file, state)
     except BaseException:
         restore_sql = (
             "ALTER ROLE CURRENT_USER SET default_transaction_read_only = on"
@@ -206,27 +256,46 @@ def freeze_writes(state_file: Path, confirmation: str) -> None:
         psql(restore_sql, write=True)
         terminate_other_database_sessions()
         raise
-    state_file.parent.mkdir(parents=True, exist_ok=True)
-    state = {
-        "status": "frozen",
-        "frozen_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
-        "database": db_env()["PGDATABASE"],
-        "role": db_env()["PGUSER"],
-        "initial_default_transaction_read_only": initial_setting,
-        "terminated_connections": terminated,
-    }
-    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(state, ensure_ascii=False, indent=2))
 
 
-def unfreeze_writes(state_file: Path, confirmation: str) -> None:
-    if confirmation != UNFREEZE_CONFIRMATION:
-        raise SystemExit(f"unfreeze requires --confirm {UNFREEZE_CONFIRMATION}")
+def write_json_atomic(path: Path, payload: dict) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def write_freeze_state(state_file: Path, state: dict, **updates: object) -> None:
+    state.update(updates)
+    write_json_atomic(state_file, state)
+
+
+def require_frozen_state(state_file: Path) -> dict:
     if not state_file.is_file():
         raise SystemExit(f"freeze state file not found: {state_file}")
     state = load_json(state_file)
     if state.get("status") != "frozen":
         raise SystemExit(f"database is not marked frozen in {state_file}")
+    if state.get("target") != cutover_target():
+        raise SystemExit("cutover target changed after freeze; do not continue on another database or tunnel")
+    require_write_freeze()
+    return state
+
+
+def unfreeze_writes(state_file: Path, confirmation: str, artifact_dir: Path | None) -> None:
+    if confirmation != UNFREEZE_CONFIRMATION:
+        raise SystemExit(f"unfreeze requires --confirm {UNFREEZE_CONFIRMATION}")
+    state = require_frozen_state(state_file)
+    if state.get("data_mutated"):
+        if state.get("phase") != "verified":
+            raise SystemExit("database data changed but cutover verification has not passed; writes remain frozen")
+        if artifact_dir is None:
+            raise SystemExit("unfreeze after cutover requires --artifacts for a fresh verification")
+        verify(artifact_dir)
     initial_setting = state.get("initial_default_transaction_read_only", "off")
     if initial_setting == "on":
         psql("ALTER ROLE CURRENT_USER SET default_transaction_read_only = on", write=True)
@@ -236,18 +305,19 @@ def unfreeze_writes(state_file: Path, confirmation: str) -> None:
     expected = "on" if initial_setting == "on" else "off"
     if psql_scalar("SHOW default_transaction_read_only") != expected:
         raise SystemExit("write unfreeze verification failed")
-    state.update({
-        "status": "restored",
-        "restored_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
-        "restore_terminated_connections": terminated,
-    })
-    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_freeze_state(
+        state_file,
+        state,
+        status="restored",
+        restored_at=dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+        restore_terminated_connections=terminated,
+    )
     print(json.dumps(state, ensure_ascii=False, indent=2))
 
 
 def require_write_freeze() -> None:
     if psql_scalar("SHOW default_transaction_read_only") != "on":
-        raise SystemExit("database writes are not frozen; run freeze before backup")
+        raise SystemExit("database writes are not frozen; run freeze before this cutover phase")
 
 
 def command_version(command: str) -> tuple[int, str] | None:
@@ -345,8 +415,10 @@ def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def backup(output_dir: Path) -> None:
-    require_write_freeze()
+def backup(output_dir: Path, state_file: Path) -> None:
+    state = require_frozen_state(state_file)
+    if state.get("phase") != "frozen":
+        raise SystemExit(f"backup requires freeze phase; current phase={state.get('phase')}")
     pg_dump_bin, pg_restore_bin, pg_dump_version = compatible_pg_tools()
     output_dir.mkdir(parents=True, exist_ok=False)
     before_counts = inventory()
@@ -366,6 +438,7 @@ def backup(output_dir: Path) -> None:
         "database": db_env()["PGDATABASE"],
         "host": db_env()["PGHOST"],
         "port": db_env()["PGPORT"],
+        "target": cutover_target(),
         "dump": str(dump_path),
         "dump_size": dump_path.stat().st_size,
         "dump_sha256": sha256(dump_path),
@@ -376,6 +449,12 @@ def backup(output_dir: Path) -> None:
     (output_dir / "backup_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+    )
+    write_freeze_state(
+        state_file,
+        state,
+        phase="backed_up",
+        backup_manifest=str(output_dir / "backup_manifest.json"),
     )
     print(json.dumps({
         "backup_dir": str(output_dir),
@@ -390,6 +469,8 @@ def require_valid_backup(backup_dir: Path) -> dict:
     if not manifest_path.is_file():
         raise SystemExit(f"backup manifest not found: {manifest_path}")
     manifest = load_json(manifest_path)
+    if manifest.get("target") != cutover_target():
+        raise SystemExit("backup target does not match the current database or tunnel")
     dump_path = Path(manifest["dump"])
     if not dump_path.is_file() or dump_path.stat().st_size == 0:
         raise SystemExit(f"backup dump is missing or empty: {dump_path}")
@@ -400,14 +481,29 @@ def require_valid_backup(backup_dir: Path) -> dict:
     return manifest
 
 
-def cleanup(backup_dir: Path, confirmation: str) -> None:
+def cleanup(backup_dir: Path, state_file: Path, confirmation: str) -> None:
     if confirmation != CLEANUP_CONFIRMATION:
         raise SystemExit(f"cleanup requires --confirm {CLEANUP_CONFIRMATION}")
+    state = require_frozen_state(state_file)
+    if state.get("phase") != "backed_up":
+        raise SystemExit(f"cleanup requires backed_up phase; current phase={state.get('phase')}")
+    expected_manifest = Path(str(state.get("backup_manifest", ""))).resolve()
+    supplied_manifest = (backup_dir / "backup_manifest.json").resolve()
+    if expected_manifest != supplied_manifest:
+        raise SystemExit("cleanup backup does not match the backup recorded in the freeze state")
     manifest = require_valid_backup(backup_dir)
     current_counts = inventory()
     if current_counts != manifest["inventory"]:
         write_counts(backup_dir / "inventory_cleanup_blocked.csv", current_counts)
         raise SystemExit("database changed after backup; create a fresh backup before cleanup")
+
+    write_freeze_state(
+        state_file,
+        state,
+        phase="cleanup_in_progress",
+        data_mutated=True,
+        cleanup_started_at=dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+    )
 
     table_sql = ",\n    ".join(f"public.{table}" for table in all_tables())
     sql = f"""BEGIN;
@@ -417,12 +513,37 @@ TRUNCATE TABLE
     {table_sql}
 RESTART IDENTITY;
 COMMIT;"""
-    psql(sql, write=True)
+    try:
+        psql(sql, write=True)
+    except BaseException:
+        try:
+            rollback_counts = inventory()
+            if rollback_counts == manifest["inventory"]:
+                write_counts(backup_dir / "inventory_cleanup_rolled_back.csv", rollback_counts)
+                write_freeze_state(
+                    state_file,
+                    state,
+                    phase="backed_up",
+                    data_mutated=False,
+                    cleanup_rolled_back_at=(
+                        dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
+                    ),
+                )
+        except Exception:
+            pass
+        raise
     after_counts = inventory()
     non_zero = {table: count for table, count in after_counts.items() if count != 0}
     write_counts(backup_dir / "inventory_after_cleanup.csv", after_counts)
     if non_zero:
         raise SystemExit(f"cleanup verification failed: {non_zero}")
+    write_freeze_state(
+        state_file,
+        state,
+        phase="cleaned",
+        data_mutated=True,
+        cleaned_at=dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+    )
     print(json.dumps({"cleanup": "complete", "tables": len(after_counts), "remaining_rows": 0}, ensure_ascii=False))
 
 
@@ -439,8 +560,35 @@ def validate_artifacts(artifact_dir: Path) -> tuple[dict, dict]:
         raise SystemExit("member artifacts contain ERROR validation issues")
     if manifest["order_issue_severities"].get("ERROR", 0):
         raise SystemExit("order artifacts contain ERROR validation issues")
-    validate_kcoin_mapping(manifest["member_summary"])
+    validate_account_mapping(manifest["member_summary"])
     return manifest["member_summary"], manifest["order_summary"]
+
+
+def validate_account_mapping(member_summary: dict) -> None:
+    accounts = member_summary["accounts"]
+    type_counts = accounts.get("type_counts", {})
+    excluded_type_counts = accounts.get("excluded_type_counts", {})
+    explicit_types = set(accounts.get("explicitly_excluded_account_types", []))
+    required_excluded_types = {"公益账户"}
+    checks = {
+        "detail_rows_match_imported": (
+            member_summary["counts"].get("legacy_account_detail") == accounts.get("imported_rows")
+        ),
+        "row_partition_matches": (
+            accounts.get("imported_rows", 0) + accounts.get("excluded_rows", 0) == accounts.get("total_rows", 0)
+        ),
+        "excluded_type_counts_match_rows": (
+            sum(excluded_type_counts.values()) == accounts.get("excluded_rows", 0)
+        ),
+        "required_exclusions_declared": required_excluded_types.issubset(explicit_types),
+        "explicit_types_fully_excluded": all(
+            excluded_type_counts.get(account_type, 0) == type_counts.get(account_type, 0)
+            for account_type in explicit_types
+        ),
+    }
+    if not all(checks.values()):
+        raise SystemExit("account artifact mapping validation failed: " + json.dumps(checks, ensure_ascii=False))
+    validate_kcoin_mapping(member_summary)
 
 
 def validate_kcoin_mapping(member_summary: dict) -> None:
@@ -487,8 +635,12 @@ def verification_query() -> str:
         "SELECT 'points_balance', COALESCE(SUM(points_balance), 0)::bigint FROM crm_member_profile",
         "SELECT 'order_count', COALESCE(SUM(order_count), 0)::bigint FROM crm_member_profile",
         "SELECT 'paid_amount_cent', COALESCE(SUM(paid_amount_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'park_order_payable_amount_cent', COALESCE(SUM(payable_amount_cent), 0)::bigint FROM park_order",
+        "SELECT 'park_order_item_amount_cent', COALESCE(SUM(amount_cent), 0)::bigint FROM park_order_item",
         "SELECT 'principal_balance_cent', COALESCE(SUM(principal_balance_cent), 0)::bigint FROM crm_member_profile",
         "SELECT 'gift_balance_cent', COALESCE(SUM(gift_balance_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'card_coin_balance_cent', COALESCE(SUM(card_coin_balance_cent), 0)::bigint FROM crm_member_profile",
+        "SELECT 'activity_balance_cent', COALESCE(SUM(activity_balance_cent), 0)::bigint FROM crm_member_profile",
         "SELECT 'card_balance_cent', COALESCE(SUM(card_balance_cent), 0)::bigint FROM crm_member_profile",
         "SELECT 'frozen_balance_cent', COALESCE(SUM(frozen_balance_cent), 0)::bigint FROM crm_member_profile",
     ]) + " ORDER BY 1"
@@ -518,14 +670,23 @@ def expected_verification(member_summary: dict, order_summary: dict) -> dict[str
         "points_balance": profile["points_balance"],
         "order_count": profile["order_count"],
         "paid_amount_cent": profile["paid_amount_cent"],
+        "park_order_payable_amount_cent": order_summary["orders"]["positive_amount_cent"],
+        "park_order_item_amount_cent": order_summary["orders"]["positive_amount_cent"],
         "principal_balance_cent": profile["principal_balance_cent"],
         "gift_balance_cent": profile["gift_balance_cent"],
+        "card_coin_balance_cent": profile["card_coin_balance_cent"],
+        "activity_balance_cent": profile.get("activity_balance_cent", profile["gift_balance_cent"]),
         "card_balance_cent": profile["card_balance_cent"],
         "frozen_balance_cent": profile["frozen_balance_cent"],
     }
 
 
-def verify(artifact_dir: Path) -> None:
+def verify(artifact_dir: Path, state_file: Path | None = None) -> None:
+    state = None
+    if state_file is not None:
+        state = require_frozen_state(state_file)
+        if state.get("phase") not in {"import_in_progress", "imported_unverified", "verified"}:
+            raise SystemExit(f"verify requires imported phase; current phase={state.get('phase')}")
     member_summary, order_summary = validate_artifacts(artifact_dir)
     actual = read_verification()
     expected = expected_verification(member_summary, order_summary)
@@ -549,6 +710,7 @@ def verify(artifact_dir: Path) -> None:
         if table not in allowed_non_zero and count != 0
     }
     report = {
+        "verification": "passed" if not mismatches and not residuals else "failed",
         "verified_at": dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
         "expected": expected,
         "actual": actual,
@@ -561,6 +723,14 @@ def verify(artifact_dir: Path) -> None:
     )
     if mismatches or residuals:
         raise SystemExit(json.dumps({"mismatches": mismatches, "residuals": residuals}, ensure_ascii=False))
+    if state_file is not None:
+        write_freeze_state(
+            state_file,
+            state,
+            phase="verified",
+            verified_at=report["verified_at"],
+            verification_report=str(artifact_dir / "database_verification.json"),
+        )
     print(json.dumps({"verification": "passed", "actual": actual}, ensure_ascii=False, indent=2))
 
 
@@ -701,16 +871,137 @@ SELECT jsonb_build_object(
         raise SystemExit("legacy member binding verification failed")
 
 
-def import_artifacts(artifact_dir: Path, confirmation: str) -> None:
+def sql_without_transaction(path: Path) -> str:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    begin_count = sum(line.strip() == "BEGIN;" for line in lines)
+    commit_count = sum(line.strip() == "COMMIT;" for line in lines)
+    if begin_count != 1 or commit_count != 1:
+        raise SystemExit(f"expected exactly one BEGIN/COMMIT pair in {path}")
+    return "\n".join(line for line in lines if line.strip() not in {"BEGIN;", "COMMIT;"})
+
+
+def psql_meta_quote(value: str) -> str:
+    if "\n" in value or "\r" in value:
+        raise SystemExit("artifact path contains a newline")
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def precommit_verification_sql(member_summary: dict, order_summary: dict) -> str:
+    expected = expected_verification(member_summary, order_summary)
+    checks = {
+        "crm_member_profile": "SELECT COUNT(*) FROM public.crm_member_profile",
+        "crm_member_stat": "SELECT COUNT(*) FROM public.crm_member_stat",
+        "crm_legacy_member_bind": "SELECT COUNT(*) FROM public.crm_legacy_member_bind",
+        "admin_member_growth_record": "SELECT COUNT(*) FROM public.admin_member_growth_record",
+        "park_order": "SELECT COUNT(*) FROM public.park_order",
+        "park_order_item": "SELECT COUNT(*) FROM public.park_order_item",
+        "park_order_status_event": "SELECT COUNT(*) FROM public.park_order_status_event",
+        "points_balance": "SELECT COALESCE(SUM(points_balance), 0) FROM public.crm_member_profile",
+        "order_count": "SELECT COALESCE(SUM(order_count), 0) FROM public.crm_member_profile",
+        "paid_amount_cent": "SELECT COALESCE(SUM(paid_amount_cent), 0) FROM public.crm_member_profile",
+        "park_order_payable_amount_cent": "SELECT COALESCE(SUM(payable_amount_cent), 0) FROM public.park_order",
+        "park_order_item_amount_cent": "SELECT COALESCE(SUM(amount_cent), 0) FROM public.park_order_item",
+        "principal_balance_cent": "SELECT COALESCE(SUM(principal_balance_cent), 0) FROM public.crm_member_profile",
+        "gift_balance_cent": "SELECT COALESCE(SUM(gift_balance_cent), 0) FROM public.crm_member_profile",
+        "card_coin_balance_cent": "SELECT COALESCE(SUM(card_coin_balance_cent), 0) FROM public.crm_member_profile",
+        "activity_balance_cent": "SELECT COALESCE(SUM(activity_balance_cent), 0) FROM public.crm_member_profile",
+        "card_balance_cent": "SELECT COALESCE(SUM(card_balance_cent), 0) FROM public.crm_member_profile",
+        "frozen_balance_cent": "SELECT COALESCE(SUM(frozen_balance_cent), 0) FROM public.crm_member_profile",
+    }
+    statements = []
+    for name, query in checks.items():
+        statements.append(
+            f"IF ({query}) <> {int(expected[name])} THEN "
+            f"RAISE EXCEPTION 'precommit verification failed: {name}'; END IF;"
+        )
+    allowed_non_zero = {
+        "admin_member_growth_record",
+        "crm_legacy_member_bind",
+        "crm_member_stat",
+        "crm_member_profile",
+        "park_order",
+        "park_order_item",
+        "park_order_status_event",
+    }
+    for table in all_tables():
+        if table not in allowed_non_zero:
+            statements.append(
+                f"IF (SELECT COUNT(*) FROM public.{table}) <> 0 THEN "
+                f"RAISE EXCEPTION 'precommit residual rows: {table}'; END IF;"
+            )
+    return "DO $$ BEGIN\n  " + "\n  ".join(statements) + "\nEND $$;"
+
+
+def atomic_import_sql(artifact_dir: Path, member_summary: dict, order_summary: dict) -> str:
+    member_sql = artifact_dir / "load_import.sql"
+    order_sql = artifact_dir / "orders" / "load_import.sql"
+    return "\n".join([
+        r"\set ON_ERROR_STOP on",
+        "BEGIN;",
+        r"\cd " + psql_meta_quote(str(member_sql.parent.resolve())),
+        sql_without_transaction(member_sql),
+        r"\cd " + psql_meta_quote(str(order_sql.parent.resolve())),
+        sql_without_transaction(order_sql),
+        precommit_verification_sql(member_summary, order_summary),
+        "COMMIT;",
+        "",
+    ])
+
+
+def import_artifacts(artifact_dir: Path, state_file: Path, confirmation: str) -> None:
     if confirmation != IMPORT_CONFIRMATION:
         raise SystemExit(f"import requires --confirm {IMPORT_CONFIRMATION}")
-    validate_artifacts(artifact_dir)
+    state = require_frozen_state(state_file)
+    if state.get("phase") == "import_in_progress":
+        interrupted_counts = inventory()
+        if all(count == 0 for count in interrupted_counts.values()):
+            write_freeze_state(
+                state_file,
+                state,
+                phase="cleaned",
+                import_rolled_back_at=(
+                    dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
+                ),
+            )
+        else:
+            raise SystemExit("interrupted import left rows; run verify before any retry")
+    if state.get("phase") != "cleaned":
+        raise SystemExit(f"import requires cleaned phase; current phase={state.get('phase')}")
+    member_summary, order_summary = validate_artifacts(artifact_dir)
     residuals = {table: count for table, count in inventory().items() if count != 0}
     if residuals:
         raise SystemExit(f"database is not clean; import blocked: {residuals}")
-    psql_file(artifact_dir / "load_import.sql")
-    psql_file(artifact_dir / "orders" / "load_import.sql")
-    verify(artifact_dir)
+    write_freeze_state(
+        state_file,
+        state,
+        phase="import_in_progress",
+        import_started_at=dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+    )
+    try:
+        psql_script(atomic_import_sql(artifact_dir, member_summary, order_summary))
+    except BaseException:
+        try:
+            rollback_counts = inventory()
+            if all(count == 0 for count in rollback_counts.values()):
+                write_freeze_state(
+                    state_file,
+                    state,
+                    phase="cleaned",
+                    import_rolled_back_at=(
+                        dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
+                    ),
+                )
+        except Exception:
+            pass
+        raise
+    write_freeze_state(
+        state_file,
+        state,
+        phase="imported_unverified",
+        data_mutated=True,
+        imported_at=dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
+    )
+    verify(artifact_dir, state_file)
 
 
 def main(argv: list[str]) -> int:
@@ -723,6 +1014,7 @@ def main(argv: list[str]) -> int:
 
     unfreeze_parser = subparsers.add_parser("unfreeze")
     unfreeze_parser.add_argument("--state-file", required=True, type=Path)
+    unfreeze_parser.add_argument("--artifacts", type=Path)
     unfreeze_parser.add_argument("--confirm", required=True)
 
     inventory_parser = subparsers.add_parser("inventory")
@@ -730,17 +1022,21 @@ def main(argv: list[str]) -> int:
 
     backup_parser = subparsers.add_parser("backup")
     backup_parser.add_argument("--out", required=True, type=Path)
+    backup_parser.add_argument("--state-file", required=True, type=Path)
 
     cleanup_parser = subparsers.add_parser("cleanup")
     cleanup_parser.add_argument("--backup-dir", required=True, type=Path)
+    cleanup_parser.add_argument("--state-file", required=True, type=Path)
     cleanup_parser.add_argument("--confirm", required=True)
 
     import_parser = subparsers.add_parser("import")
     import_parser.add_argument("--artifacts", required=True, type=Path)
+    import_parser.add_argument("--state-file", required=True, type=Path)
     import_parser.add_argument("--confirm", required=True)
 
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--artifacts", required=True, type=Path)
+    verify_parser.add_argument("--state-file", type=Path)
 
     binding_parser = subparsers.add_parser("verify-legacy-member-binding")
     binding_parser.add_argument("--member-no", required=True)
@@ -750,20 +1046,20 @@ def main(argv: list[str]) -> int:
     if args.command == "freeze":
         freeze_writes(args.state_file, args.confirm)
     elif args.command == "unfreeze":
-        unfreeze_writes(args.state_file, args.confirm)
+        unfreeze_writes(args.state_file, args.confirm, args.artifacts)
     elif args.command == "inventory":
         counts = inventory()
         if args.out:
             write_counts(args.out, counts)
         print(json.dumps(counts, ensure_ascii=False, indent=2))
     elif args.command == "backup":
-        backup(args.out)
+        backup(args.out, args.state_file)
     elif args.command == "cleanup":
-        cleanup(args.backup_dir, args.confirm)
+        cleanup(args.backup_dir, args.state_file, args.confirm)
     elif args.command == "import":
-        import_artifacts(args.artifacts, args.confirm)
+        import_artifacts(args.artifacts, args.state_file, args.confirm)
     elif args.command == "verify":
-        verify(args.artifacts)
+        verify(args.artifacts, args.state_file)
     elif args.command == "verify-legacy-member-binding":
         verify_legacy_member_binding(args.member_no, args.out)
     return 0
