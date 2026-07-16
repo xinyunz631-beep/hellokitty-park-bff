@@ -55,7 +55,6 @@ class XxlJobExecutionSummariesTest {
                 LocalDate.parse("2026-07-06"),
                 LocalDate.parse("2026-08-31"),
                 99999,
-                100000L,
                 1,
                 2,
                 3,
@@ -67,7 +66,6 @@ class XxlJobExecutionSummariesTest {
         Map<String, Object> summary = XxlJobExecutionSummaries.inventoryReplenishment(result);
 
         assertThat(summary).containsEntry("targetStock", 99999);
-        assertThat(summary).containsEntry("hotelPriceCent", 100000L);
         assertThat(summary).containsEntry("ticketUpdatedCount", 1);
         assertThat(summary).containsEntry("ticketInsertedCount", 2);
         assertThat(summary).containsEntry("hotelRatePlanUpdatedCount", 3);

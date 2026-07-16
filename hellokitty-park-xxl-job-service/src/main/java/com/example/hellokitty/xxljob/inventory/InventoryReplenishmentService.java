@@ -70,16 +70,11 @@ public class InventoryReplenishmentService {
         int hotelInventoryUpdatedCount = 0;
         int hotelInventoryInsertedCount = 0;
         if (!param.hotelEndDate().isBefore(param.startDate())) {
-            hotelRatePlanUpdatedCount = mapper.replenishHotelRatePlans(
-                    param.targetStock(),
-                    param.hotelPriceCent(),
-                    param.operator()
-            );
+            hotelRatePlanUpdatedCount = mapper.replenishHotelRatePlans(param.targetStock(), param.operator());
             hotelInventoryUpdatedCount = mapper.replenishHotelInventoryDays(
                     param.startDate(),
                     param.hotelEndDate(),
                     param.targetStock(),
-                    param.hotelPriceCent(),
                     param.operator(),
                     batchNo
             );
@@ -87,7 +82,6 @@ public class InventoryReplenishmentService {
                     param.startDate(),
                     param.hotelEndDate(),
                     param.targetStock(),
-                    param.hotelPriceCent(),
                     param.operator(),
                     batchNo
             );
@@ -99,7 +93,6 @@ public class InventoryReplenishmentService {
                 param.startDate(),
                 param.hotelEndDate(),
                 param.targetStock(),
-                param.hotelPriceCent(),
                 ticketUpdatedCount,
                 ticketInsertedCount,
                 hotelRatePlanUpdatedCount,
@@ -114,7 +107,6 @@ public class InventoryReplenishmentService {
         Integer targetStock = null;
         Integer ticketDays = null;
         Integer hotelDays = null;
-        Long hotelPriceCent = null;
         LocalDate ticketEndDate = null;
         LocalDate hotelEndDate = null;
         String operator = null;
@@ -136,8 +128,6 @@ public class InventoryReplenishmentService {
                     ticketDays = parsePositiveInt(value, key);
                 } else if ("hotelDays".equalsIgnoreCase(key) || "hotelWindowDays".equalsIgnoreCase(key)) {
                     hotelDays = parsePositiveInt(value, key);
-                } else if ("hotelPriceCent".equalsIgnoreCase(key) || "hotelPrice".equalsIgnoreCase(key)) {
-                    hotelPriceCent = parsePositiveLong(value, key);
                 } else if ("ticketEndDate".equalsIgnoreCase(key)) {
                     ticketEndDate = parseDate(value, key);
                 } else if ("hotelEndDate".equalsIgnoreCase(key)) {
@@ -149,7 +139,6 @@ public class InventoryReplenishmentService {
         }
 
         int resolvedTargetStock = Math.max(MIN_TARGET_STOCK, valueOrDefault(targetStock, properties.getTargetStock()));
-        long resolvedHotelPriceCent = valueOrDefault(hotelPriceCent, properties.getHotelPriceCent());
         int resolvedTicketDays = clampDays(valueOrDefault(ticketDays, properties.getTicketWindowDays()));
         int resolvedHotelDays = clampDays(valueOrDefault(hotelDays, properties.getHotelWindowDays()));
         LocalDate resolvedTicketEndDate = ticketEndDate == null
@@ -166,16 +155,11 @@ public class InventoryReplenishmentService {
                 resolvedTicketEndDate,
                 resolvedHotelEndDate,
                 resolvedTargetStock,
-                resolvedHotelPriceCent,
                 firstText(operator, properties.getOperator(), "xxl-job-inventory-replenishment")
         );
     }
 
     private int valueOrDefault(Integer value, int defaultValue) {
-        return value == null ? defaultValue : value;
-    }
-
-    private long valueOrDefault(Long value, long defaultValue) {
         return value == null ? defaultValue : value;
     }
 
@@ -209,21 +193,6 @@ public class InventoryReplenishmentService {
         }
     }
 
-    private long parsePositiveLong(String value, String key) {
-        if (!StringUtils.hasText(value)) {
-            throw new IllegalArgumentException(key + " 不能为空");
-        }
-        try {
-            long parsed = Long.parseLong(value.trim());
-            if (parsed <= 0) {
-                throw new IllegalArgumentException(key + " 必须大于 0");
-            }
-            return parsed;
-        } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException(key + " 必须是整数");
-        }
-    }
-
     private String batchNo() {
         return "HINV-AUTO-" + BATCH_TIME_FORMATTER.format(OffsetDateTime.now(clock));
     }
@@ -242,7 +211,6 @@ public class InventoryReplenishmentService {
             LocalDate ticketEndDate,
             LocalDate hotelEndDate,
             int targetStock,
-            long hotelPriceCent,
             String operator
     ) {
     }
