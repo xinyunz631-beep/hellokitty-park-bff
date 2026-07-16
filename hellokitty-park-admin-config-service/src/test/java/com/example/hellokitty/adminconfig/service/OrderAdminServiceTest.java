@@ -20,9 +20,11 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -187,6 +189,44 @@ class OrderAdminServiceTest {
         service.createReconciliationExport(user, Map.of("exportType", "orders"));
 
         verify(orderAdminRepository).createReconciliationExport(anyMap(), eq(List.of("mall")));
+    }
+
+    @Test
+    void auditAftersaleUsesAuthenticatedAccountInsteadOfRequestOperator() {
+        AdminConsoleUser user = user("HKP_ACC_ADMIN_UAT", true);
+        Map<String, Object> request = Map.of(
+                "aftersaleStatus", "approved",
+                "operator", "mini-program",
+                "processor", "当前用户",
+                "remark", "审核通过"
+        );
+        when(orderAdminRepository.auditAftersale(
+                "AFTERSALE_HKP_UAT_001",
+                request,
+                "HKP_ACC_ADMIN_UAT/hkp_acc_admin_uat"
+        )).thenReturn(Map.of("aftersaleStatus", "approved"));
+
+        service.auditAftersale(user, "AFTERSALE_HKP_UAT_001", request);
+
+        verify(orderAdminRepository).auditAftersale(
+                "AFTERSALE_HKP_UAT_001",
+                request,
+                "HKP_ACC_ADMIN_UAT/hkp_acc_admin_uat"
+        );
+    }
+
+    @Test
+    void auditAftersaleRejectsMissingAuthenticatedAccount() {
+        assertThatThrownBy(() -> service.auditAftersale(
+                null,
+                "AFTERSALE_HKP_UAT_001",
+                Map.of("aftersaleStatus", "approved", "remark", "审核通过")
+        ))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+
+        verify(orderAdminRepository, never()).auditAftersale(anyString(), anyMap(), anyString());
     }
 
     @Test
