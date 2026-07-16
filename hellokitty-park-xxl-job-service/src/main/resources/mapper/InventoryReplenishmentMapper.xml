@@ -139,7 +139,8 @@
                    i.room_type_id,
                    i.rate_plan_id,
                    i.inventory_date,
-                   i.price,
+                   i.price AS before_price,
+                   i.market_price AS after_price,
                    i.market_price,
                    i.total_stock AS before_total_stock,
                    i.sold_stock,
@@ -165,11 +166,15 @@
                AND i.sale_status = 'onSale'
                AND i.stop_sell = FALSE
                AND i.inventory_date BETWEEN #{startDate} AND #{endDate}
-               AND i.total_stock &lt;&gt; GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock)
+               AND (
+                   i.total_stock &lt;&gt; GREATEST(#{targetStock}, i.sold_stock + i.locked_stock + i.safety_stock)
+                   OR (i.market_price IS NOT NULL AND i.price &lt;&gt; i.market_price)
+               )
         ),
         changed AS (
             UPDATE admin_hotel_inventory_day i
-               SET total_stock = c.after_total_stock,
+               SET price = c.after_price,
+                   total_stock = c.after_total_stock,
                    operator_name = #{operator},
                    updated_by = #{operator},
                    updated_at = CURRENT_TIMESTAMP,
@@ -181,7 +186,8 @@
                    c.room_type_id,
                    c.rate_plan_id,
                    c.inventory_date,
-                   c.price,
+                   c.before_price,
+                   i.price AS after_price,
                    c.market_price,
                    c.before_total_stock,
                    c.sold_stock,
@@ -223,7 +229,7 @@
                    changed.inventory_date,
                    'autoReplenish',
                    jsonb_build_object(
-                       'price', changed.price,
+                       'price', changed.before_price,
                        'marketPrice', changed.market_price,
                        'totalStock', changed.before_total_stock,
                        'soldStock', changed.sold_stock,
@@ -232,7 +238,7 @@
                        'saleStatus', changed.before_sale_status
                    )::text,
                    jsonb_build_object(
-                       'price', changed.price,
+                       'price', changed.after_price,
                        'marketPrice', changed.market_price,
                        'totalStock', changed.after_total_stock,
                        'soldStock', changed.sold_stock,
@@ -240,7 +246,7 @@
                        'safetyStock', changed.safety_stock,
                        'saleStatus', changed.after_sale_status
                    )::text,
-                   'XXL-JOB 每日库存补足到 ' || #{targetStock},
+                   'XXL-JOB 每日库存补足到 ' || #{targetStock} || '，销售价按数据库划线价同步',
                    #{operator},
                    #{operator},
                    #{operator},
@@ -290,7 +296,7 @@
                    r.room_type_id,
                    rp.rate_plan_id,
                    d.inventory_date::date,
-                   rp.base_price,
+                   rp.market_price,
                    rp.market_price,
                    #{targetStock},
                    0,
