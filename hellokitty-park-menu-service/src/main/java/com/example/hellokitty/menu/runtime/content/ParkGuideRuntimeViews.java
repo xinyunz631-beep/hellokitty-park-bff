@@ -18,10 +18,85 @@ final class ParkGuideRuntimeViews {
 
     private static final String PARK_GUIDE_ROUTE = "/pkg-ticket/pages/park-guide/index";
 
+    private static final String PLACEMENT_MAP = "导览地图";
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
     private ParkGuideRuntimeViews() {
+    }
+
+    /**
+     * 把小程序广告位广告映射为导览 ConfigRow，供 toPage 复用。
+     * content 可放 JSON：placement / targetType / targetValue / mapAreaCode。
+     */
+    static ConfigRow fromAd(
+            String id,
+            String adNo,
+            String adName,
+            String title,
+            String subtitle,
+            String content,
+            String description,
+            Integer sortOrder,
+            String imageUrl,
+            String jumpType,
+            String jumpTarget,
+            ObjectMapper objectMapper
+    ) {
+        Map<String, Object> meta = parsePayload(content, objectMapper);
+        String placement = firstText(text(meta.get("placement")), inferPlacement(adName, title, jumpType, jumpTarget));
+        String targetType = firstText(
+                text(meta.get("targetType")),
+                inferTargetType(jumpType, jumpTarget),
+                "parkGuideArea"
+        );
+        String targetValue = firstText(
+                text(meta.get("targetValue")),
+                text(meta.get("mapAreaCode")),
+                inferTargetValue(jumpType, jumpTarget)
+        );
+        String resolvedTitle = firstText(title, text(meta.get("title")), adName, "乐园导览");
+        String resolvedSummary = firstText(
+                subtitle,
+                text(meta.get("summary")),
+                plainContentSummary(content, meta),
+                description
+        );
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("id", firstText(text(meta.get("id")), adNo, id));
+        payload.put("title", resolvedTitle);
+        if (StringUtils.hasText(resolvedSummary)) {
+            payload.put("summary", resolvedSummary);
+        }
+        if (StringUtils.hasText(imageUrl)) {
+            payload.put("mobileImageUrl", imageUrl);
+            payload.put("imageUrl", imageUrl);
+        }
+        if (StringUtils.hasText(placement)) {
+            payload.put("placement", placement);
+        }
+        payload.put("targetType", targetType);
+        if (StringUtils.hasText(targetValue)) {
+            payload.put("targetValue", targetValue);
+            payload.put("mapAreaCode", targetValue);
+        }
+        if (sortOrder != null) {
+            payload.put("sortOrder", sortOrder);
+        }
+        String payloadJson;
+        try {
+            payloadJson = objectMapper.writeValueAsString(payload);
+        } catch (Exception exception) {
+            payloadJson = "{}";
+        }
+        return new ConfigRow(
+                firstText(adNo, id),
+                resolvedTitle,
+                resolvedSummary,
+                sortOrder,
+                payloadJson
+        );
     }
 
     static ParkGuidePageView toPage(List<ConfigRow> rows, ObjectMapper objectMapper) {
@@ -68,8 +143,47 @@ final class ParkGuideRuntimeViews {
         String placement = text(row.payload().get("placement"));
         String targetType = text(section.targetType());
         String targetValue = text(section.targetValue());
-        return "导览地图".equals(placement)
+        return PLACEMENT_MAP.equals(placement)
                 || ("miniProgramRoute".equalsIgnoreCase(targetType) && isParkGuideRootRoute(targetValue));
+    }
+
+    private static String inferPlacement(String adName, String title, String jumpType, String jumpTarget) {
+        if (containsMapKeyword(adName) || containsMapKeyword(title)) {
+            return PLACEMENT_MAP;
+        }
+        if ("currentMiniProgram".equalsIgnoreCase(jumpType) && isParkGuideRootRoute(jumpTarget)) {
+            return PLACEMENT_MAP;
+        }
+        return null;
+    }
+
+    private static boolean containsMapKeyword(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String text = value.trim();
+        return text.contains(PLACEMENT_MAP) || "乐园导览".equals(text) || text.contains("园区地图");
+    }
+
+    private static String inferTargetType(String jumpType, String jumpTarget) {
+        if ("currentMiniProgram".equalsIgnoreCase(jumpType) && StringUtils.hasText(jumpTarget)) {
+            return "miniProgramRoute";
+        }
+        return null;
+    }
+
+    private static String inferTargetValue(String jumpType, String jumpTarget) {
+        if ("currentMiniProgram".equalsIgnoreCase(jumpType) && StringUtils.hasText(jumpTarget)) {
+            return jumpTarget.trim();
+        }
+        return null;
+    }
+
+    private static String plainContentSummary(String content, Map<String, Object> meta) {
+        if (meta != null && !meta.isEmpty()) {
+            return null;
+        }
+        return content;
     }
 
     private static boolean isParkGuideRootRoute(String targetValue) {
