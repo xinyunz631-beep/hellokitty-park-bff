@@ -48,12 +48,10 @@ inventory:
     # XXL-JOB Admin:
     # JobHandler = inventoryReplenishmentJobHandler
     # Cron = 0 45 0 * * ?
-    # 默认每天补足已发布在售门票与酒店房态库存，并将酒店销售价统一为 1000 元。
-    # 补跑参数支持 targetStock=99999,ticketDays=180,hotelDays=60,hotelPriceCent=100000。
+    # 默认每天补足已发布在售门票与酒店房态库存；补跑参数支持 targetStock=99999,ticketDays=180,hotelDays=60。
     target-stock: ${INVENTORY_REPLENISHMENT_TARGET_STOCK:99999}
     ticket-window-days: ${INVENTORY_REPLENISHMENT_TICKET_WINDOW_DAYS:180}
     hotel-window-days: ${INVENTORY_REPLENISHMENT_HOTEL_WINDOW_DAYS:60}
-    hotel-price-cent: ${INVENTORY_REPLENISHMENT_HOTEL_PRICE_CENT:100000}
     operator: ${INVENTORY_REPLENISHMENT_OPERATOR:xxl-job-inventory-replenishment}
 
 order:

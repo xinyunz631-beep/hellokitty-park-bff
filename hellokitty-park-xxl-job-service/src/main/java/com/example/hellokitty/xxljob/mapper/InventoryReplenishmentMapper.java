@@ -27,7 +27,6 @@ public interface InventoryReplenishmentMapper {
 
     int replenishHotelRatePlans(
             @Param("targetStock") int targetStock,
-            @Param("hotelPriceCent") long hotelPriceCent,
             @Param("operator") String operator
     );
 
@@ -35,7 +34,6 @@ public interface InventoryReplenishmentMapper {
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("targetStock") int targetStock,
-            @Param("hotelPriceCent") long hotelPriceCent,
             @Param("operator") String operator,
             @Param("batchNo") String batchNo
     );
@@ -44,7 +42,6 @@ public interface InventoryReplenishmentMapper {
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("targetStock") int targetStock,
-            @Param("hotelPriceCent") long hotelPriceCent,
             @Param("operator") String operator,
             @Param("batchNo") String batchNo
     );

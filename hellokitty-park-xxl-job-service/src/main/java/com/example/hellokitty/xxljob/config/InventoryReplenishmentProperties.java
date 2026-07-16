@@ -14,8 +14,6 @@ public class InventoryReplenishmentProperties {
 
     private int hotelWindowDays = 60;
 
-    private long hotelPriceCent = 100000L;
-
     private String operator = "xxl-job-inventory-replenishment";
 
     public int getTargetStock() {
@@ -40,14 +38,6 @@ public class InventoryReplenishmentProperties {
 
     public void setHotelWindowDays(int hotelWindowDays) {
         this.hotelWindowDays = hotelWindowDays;
-    }
-
-    public long getHotelPriceCent() {
-        return hotelPriceCent;
-    }
-
-    public void setHotelPriceCent(long hotelPriceCent) {
-        this.hotelPriceCent = hotelPriceCent;
     }
 
     public String getOperator() {

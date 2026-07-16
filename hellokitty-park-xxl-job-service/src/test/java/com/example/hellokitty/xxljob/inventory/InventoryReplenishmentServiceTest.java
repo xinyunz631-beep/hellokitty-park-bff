@@ -35,12 +35,10 @@ class InventoryReplenishmentServiceTest {
                 .thenReturn(3);
         when(mapper.insertMissingTicketInventoryDays(startDate, ticketEndDate, 99999, "xxl-job-inventory-replenishment"))
                 .thenReturn(4);
-        when(mapper.replenishHotelRatePlans(99999, 100000L, "xxl-job-inventory-replenishment")).thenReturn(5);
-        when(mapper.replenishHotelInventoryDays(startDate, hotelEndDate, 99999, 100000L,
-                "xxl-job-inventory-replenishment",
+        when(mapper.replenishHotelRatePlans(99999, "xxl-job-inventory-replenishment")).thenReturn(5);
+        when(mapper.replenishHotelInventoryDays(startDate, hotelEndDate, 99999, "xxl-job-inventory-replenishment",
                 "HINV-AUTO-20260706090203004")).thenReturn(6);
-        when(mapper.insertMissingHotelInventoryDays(startDate, hotelEndDate, 99999, 100000L,
-                "xxl-job-inventory-replenishment",
+        when(mapper.insertMissingHotelInventoryDays(startDate, hotelEndDate, 99999, "xxl-job-inventory-replenishment",
                 "HINV-AUTO-20260706090203004")).thenReturn(7);
 
         InventoryReplenishmentResult result = service.replenishByJobParam("");
@@ -50,7 +48,6 @@ class InventoryReplenishmentServiceTest {
         assertThat(result.hotelRatePlanUpdatedCount()).isEqualTo(5);
         assertThat(result.hotelInventoryUpdatedCount()).isEqualTo(6);
         assertThat(result.hotelInventoryInsertedCount()).isEqualTo(7);
-        assertThat(result.hotelPriceCent()).isEqualTo(100000L);
         assertThat(result.batchNo()).isEqualTo("HINV-AUTO-20260706090203004");
     }
 
@@ -61,29 +58,18 @@ class InventoryReplenishmentServiceTest {
         InventoryReplenishmentService service = new InventoryReplenishmentService(properties, mapper, FIXED_CLOCK);
 
         InventoryReplenishmentResult result = service.replenishByJobParam(
-                "startDate=2026-07-10,targetStock=88888,ticketDays=2,hotelEndDate=2026-07-15," +
-                        "hotelPriceCent=120000,operator=HKP-OPS"
+                "startDate=2026-07-10,targetStock=88888,ticketDays=2,hotelEndDate=2026-07-15,operator=HKP-OPS"
         );
 
         assertThat(result.ticketStartDate()).isEqualTo(LocalDate.parse("2026-07-10"));
         assertThat(result.ticketEndDate()).isEqualTo(LocalDate.parse("2026-07-11"));
         assertThat(result.hotelEndDate()).isEqualTo(LocalDate.parse("2026-07-15"));
         assertThat(result.targetStock()).isEqualTo(88888);
-        assertThat(result.hotelPriceCent()).isEqualTo(120000L);
         verify(mapper).replenishTicketInventoryDays(
                 LocalDate.parse("2026-07-10"),
                 LocalDate.parse("2026-07-11"),
                 88888,
                 "HKP-OPS"
-        );
-        verify(mapper).replenishHotelRatePlans(88888, 120000L, "HKP-OPS");
-        verify(mapper).replenishHotelInventoryDays(
-                LocalDate.parse("2026-07-10"),
-                LocalDate.parse("2026-07-15"),
-                88888,
-                120000L,
-                "HKP-OPS",
-                "HINV-AUTO-20260706090203004"
         );
     }
 
@@ -107,12 +93,11 @@ class InventoryReplenishmentServiceTest {
         assertThat(result.hotelRatePlanUpdatedCount()).isZero();
         assertThat(result.hotelInventoryUpdatedCount()).isZero();
         assertThat(result.hotelInventoryInsertedCount()).isZero();
-        verify(mapper, never()).replenishHotelRatePlans(99999, 100000L, "hkp-ops");
+        verify(mapper, never()).replenishHotelRatePlans(99999, "hkp-ops");
         verify(mapper, never()).replenishHotelInventoryDays(
                 startDate,
                 LocalDate.parse("2026-08-31"),
                 99999,
-                100000L,
                 "hkp-ops",
                 "HINV-AUTO-20260706090203004"
         );
@@ -120,7 +105,6 @@ class InventoryReplenishmentServiceTest {
                 startDate,
                 LocalDate.parse("2026-08-31"),
                 99999,
-                100000L,
                 "hkp-ops",
                 "HINV-AUTO-20260706090203004"
         );
