@@ -228,6 +228,14 @@ public interface OrderLifecycleMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateAftersaleApplication(
+            @Param("recordId") String recordId,
+            @Param("aftersaleStatus") String aftersaleStatus,
+            @Param("payload") String payload,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertInventoryLock(
             @Param("lockNo") String lockNo,
             @Param("orderNo") String orderNo,

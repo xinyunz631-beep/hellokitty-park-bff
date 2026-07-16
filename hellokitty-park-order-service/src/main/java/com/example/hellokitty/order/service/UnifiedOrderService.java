@@ -1054,6 +1054,17 @@ public class UnifiedOrderService {
             String operatorType,
             String operatorId
     ) {
+        return refundLockedOrder(row, request, operatorType, operatorId, null, null);
+    }
+
+    private OrderOperationResponse refundLockedOrder(
+            OrderLifecycleMapper.OrderRow row,
+            OrderRefundRequest request,
+            String operatorType,
+            String operatorId,
+            String refundNoOverride,
+            Map<String, Object> preprocessedThirdpartyPayload
+    ) {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
@@ -1079,14 +1090,13 @@ public class UnifiedOrderService {
                 && (refundAmount <= 0 || refundAmount > row.payableAmountCent())) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
-        String refundNo = nextBusinessNo("RF");
+        String refundNo = StringUtils.hasText(refundNoOverride) ? refundNoOverride : nextBusinessNo("RF");
         OrderRefundSource refundSource = OrderRefundSource.fromOperatorType(operatorType);
-        Map<String, Object> thirdpartyPayload = refundZhiyoubaoIgnoringFailure(
-                row,
-                items,
-                refundNo,
-                refundSource
-        );
+        Map<String, Object> thirdpartyPayload = preprocessedThirdpartyPayload == null
+                ? refundZhiyoubaoIgnoringFailure(row, items, refundNo, refundSource)
+                : new LinkedHashMap<>(preprocessedThirdpartyPayload);
+        thirdpartyPayload.put("refundSource", refundSource.code());
+        thirdpartyPayload.put("refundSourceDisplay", refundSource.displayName());
         if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
             Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
             thirdpartyPayload = jsonPayload(
@@ -1808,7 +1818,8 @@ public class UnifiedOrderService {
         voucherPayload.put("returnNum", returnNum);
         voucherPayload.put("callbackType", callbackType.code());
         voucherPayload.put("callbackTypeDisplay", callbackType.displayName());
-        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN) {
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && "REFUNDED".equals(transition.fulfillmentStatus())) {
             voucherPayload.put("refundSource", OrderRefundSource.ZHIYOUBAO.code());
             voucherPayload.put("refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName());
         }
@@ -1888,6 +1899,23 @@ public class UnifiedOrderService {
                             "fulfillmentStatus", transition.fulfillmentStatus(),
                             "orderFulfillmentStatus", orderTransition.orderFulfillmentStatus()
                     ))
+            );
+        }
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN) {
+            return autoApproveAndRefundZhiyoubaoReturn(
+                    row,
+                    callbackFields,
+                    returnNum,
+                    totalNum,
+                    StringUtils.hasText(fulfillment.lineNo()) ? List.of(fulfillment.lineNo()) : List.of(),
+                    jsonPayload(
+                            "fulfillmentNo", fulfillment.fulfillmentNo(),
+                            "fulfillmentStatus", transition.fulfillmentStatus(),
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "voucherCode", voucherCode
+                    )
             );
         }
         return new OrderOperationResponse(
@@ -2142,6 +2170,32 @@ public class UnifiedOrderService {
                         "orderFulfillmentStatus", orderTransition.orderFulfillmentStatus()
                 ))
         );
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && resolvedUsedNum == 0
+                && resolvedReturnNum >= aggregateQuantity) {
+            List<String> returnedLineNos = fulfillments.stream()
+                    .skip(resolvedUsedNum)
+                    .limit(resolvedReturnNum)
+                    .map(OrderLifecycleMapper.FulfillmentRow::lineNo)
+                    .filter(StringUtils::hasText)
+                    .distinct()
+                    .toList();
+            return autoApproveAndRefundZhiyoubaoReturn(
+                    row,
+                    callbackFields,
+                    resolvedReturnNum,
+                    aggregateQuantity,
+                    returnedLineNos,
+                    jsonPayload(
+                            "fulfillmentNo", anchor.fulfillmentNo(),
+                            "fulfillmentStatus", orderTransition.orderFulfillmentStatus(),
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "aggregateQuantity", aggregateQuantity
+                    )
+            );
+        }
         return new OrderOperationResponse(
                 row.orderNo(),
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
@@ -2161,6 +2215,205 @@ public class UnifiedOrderService {
                 ),
                 OffsetDateTime.now()
         );
+    }
+
+    private OrderOperationResponse autoApproveAndRefundZhiyoubaoReturn(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> callbackFields,
+            int returnNum,
+            int totalNum,
+            List<String> lineNos,
+            Map<String, Object> callbackData
+    ) {
+        if (isRefundingOrRefunded(row)) {
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                    row.orderStatus(),
+                    "智游宝退票回调已处理",
+                    jsonPayload(
+                            "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
+                            "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
+                            "alreadyProcessed", true,
+                            "callback", callbackData
+                    ),
+                    OffsetDateTime.now(DEFAULT_ZONE)
+            );
+        }
+
+        OrderLifecycleMapper.AftersaleApplicationRow application =
+                lifecycleMapper.findLatestRefundApplication(row.orderNo());
+        long refundAmount = zhiyoubaoReturnRefundAmount(row, application, returnNum, totalNum);
+        List<String> resolvedLineNos = lineNos == null ? List.of() : lineNos.stream()
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        String refundNo = zhiyoubaoCallbackRefundNo(row, callbackFields);
+        Map<String, Object> thirdpartyPayload = new LinkedHashMap<>(callbackData);
+        thirdpartyPayload.put("vendor", "ZHIYOUBAO");
+        thirdpartyPayload.put("status", "SUCCESS");
+        thirdpartyPayload.put("success", true);
+        thirdpartyPayload.put("callbackType", ZhiyoubaoCallbackBusinessType.TICKET_RETURN.code());
+        thirdpartyPayload.put("callbackTypeDisplay", ZhiyoubaoCallbackBusinessType.TICKET_RETURN.displayName());
+        thirdpartyPayload.put("fields", callbackFields);
+
+        OrderOperationResponse refundResponse = refundLockedOrder(
+                row,
+                new OrderRefundRequest(refundAmount, resolvedLineNos, "智游宝退票回调自动退款"),
+                OrderRefundSource.ZHIYOUBAO.code(),
+                "zhiyoubao-callback",
+                refundNo,
+                thirdpartyPayload
+        );
+        String aftersaleNo = approveZhiyoubaoAftersale(
+                row,
+                application,
+                refundAmount,
+                returnNum,
+                callbackFields,
+                refundResponse
+        );
+        log.info("order.zhiyoubao.return.auto-refund.success orderNo={} aftersaleNo={} refundNo={} status={}",
+                row.orderNo(), aftersaleNo, refundNo, refundResponse.status());
+
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                refundResponse.status(),
+                "REFUNDED".equals(refundResponse.status())
+                        ? "智游宝退票回调已自动审核并退款"
+                        : "智游宝退票回调已自动审核，退款处理中",
+                jsonPayload(
+                        "aftersaleNo", aftersaleNo,
+                        "aftersaleStatus", "approved",
+                        "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
+                        "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
+                        "callback", callbackData,
+                        "refund", refundResponse.data()
+                ),
+                OffsetDateTime.now(DEFAULT_ZONE)
+        );
+    }
+
+    private long zhiyoubaoReturnRefundAmount(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AftersaleApplicationRow application,
+            int returnNum,
+            int totalNum
+    ) {
+        if (returnNum > 0 && totalNum > 0 && returnNum < totalNum) {
+            long proportionalAmount = BigDecimal.valueOf(row.payableAmountCent())
+                    .multiply(BigDecimal.valueOf(returnNum))
+                    .divide(BigDecimal.valueOf(totalNum), 0, RoundingMode.DOWN)
+                    .longValue();
+            return Math.max(proportionalAmount, 1L);
+        }
+        Long requestedAmount = application == null
+                ? null
+                : longValue(payloadMapOf(application.payload()).get("requestedAmount"));
+        if (requestedAmount != null && requestedAmount > 0) {
+            return Math.min(requestedAmount, row.payableAmountCent());
+        }
+        return row.payableAmountCent();
+    }
+
+    private String zhiyoubaoCallbackRefundNo(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> callbackFields
+    ) {
+        String seed = firstNonBlank(
+                firstField(callbackFields, "retreatBatchNo", "thirdReturnCode", "refundNo"),
+                row.orderNo()
+        );
+        String normalized = seed.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
+        if (normalized.length() > 48) {
+            normalized = normalized.substring(0, 48);
+        }
+        return "RFZ" + normalized;
+    }
+
+    private String approveZhiyoubaoAftersale(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.AftersaleApplicationRow application,
+            long refundAmount,
+            int returnNum,
+            Map<String, String> callbackFields,
+            OrderOperationResponse refundResponse
+    ) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String recordId = application == null ? nextAftersaleRecordId() : application.recordId();
+        Map<String, Object> payload = application == null
+                ? new LinkedHashMap<>()
+                : payloadMapOf(application.payload());
+        payload.put("recordId", recordId);
+        payload.put("aftersaleNo", recordId);
+        payload.put("orderNo", row.orderNo());
+        payload.put("businessType", businessType(row.sceneType()));
+        payload.put("aftersaleType", "refund");
+        payload.put("aftersaleStatus", "approved");
+        payload.putIfAbsent("requestedAmount", refundAmount);
+        payload.put("approvedAmount", refundAmount);
+        payload.put("approvedQuantity", Math.max(returnNum, 1));
+        payload.putIfAbsent("reason", "智游宝退票回调");
+        payload.put("remark", "智游宝退票回调自动审核通过");
+        payload.put("refundMethod", "zhiyoubao");
+        payload.put("operator", "zhiyoubao-callback");
+        payload.put("processor", "zhiyoubao-callback");
+        payload.put("source", "zhiyoubao-order-status-callback");
+        payload.put("refundSource", OrderRefundSource.ZHIYOUBAO.code());
+        payload.put("refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName());
+        payload.put("reviewedAt", now.toString());
+        payload.put("reviewedBy", "zhiyoubao-callback");
+        payload.put("updatedAt", now.toString());
+        payload.put("callback", callbackFields);
+        payload.put("orderRefundResult", refundResponse.data());
+        String backendRefundNo = textValue(refundResponse.data().get("refundNo"));
+        if (StringUtils.hasText(backendRefundNo)) {
+            payload.put("backendRefundNo", backendRefundNo);
+        }
+
+        if (application == null) {
+            lifecycleMapper.insertAftersaleApplication(
+                    recordId,
+                    row.orderNo(),
+                    businessType(row.sceneType()),
+                    "refund",
+                    "approved",
+                    toJson(payload),
+                    "zhiyoubao-callback",
+                    now
+            );
+        } else {
+            int affected = lifecycleMapper.updateAftersaleApplication(
+                    recordId,
+                    "approved",
+                    toJson(payload),
+                    "zhiyoubao-callback",
+                    now
+            );
+            if (affected <= 0) {
+                throw new BizException("ORDER_AFTERSALE_AUTO_APPROVE_FAILED", "智游宝退票回调自动审核售后失败");
+            }
+        }
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "REFUND_APPLICATION_AUTO_APPROVED",
+                row.orderStatus(),
+                refundResponse.status(),
+                "THIRDPARTY",
+                "zhiyoubao",
+                toJson(jsonPayload(
+                        "recordId", recordId,
+                        "aftersaleStatus", "approved",
+                        "refundAmountCent", refundAmount,
+                        "eventName", OrderRefundSource.ZHIYOUBAO.displayName(),
+                        "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
+                        "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
+                        "source", "zhiyoubao-order-status-callback",
+                        "refundNo", backendRefundNo
+                ))
+        );
+        return recordId;
     }
 
     private StatusTransition aggregateZhiyoubaoUsageTransition(
