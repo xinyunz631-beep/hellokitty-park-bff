@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-16 | [生产管理员账号编号去除 UAT 标识](changes/2026-07-16-rename-legacy-uat-admin-account.md) | 后端管理平台、hkp-admin | 生产账号治理/历史审计迁移 | 管理端登录及所有返回操作人字段 | 登录名密码不变；操作人由 `ACC_ADMIN_UAT/admin` 调整为 `ACC_ADMIN/admin`；旧会话失效后需重新登录 | V101 已在生产备份、演练并执行，`ACC_ADMIN_UAT` 引用归零；需发布 `admin-config` 记录迁移 |
 | 2026-07-16 | [管理端售后审核人改为真实登录账号](changes/2026-07-16-admin-aftersale-authenticated-operator-display.md) | 后端管理平台、hkp-admin | 登录态审计修复/响应展示修正/历史数据迁移 | `PATCH /api/admin-config/orders/aftersales/{id}/audit`、`GET /api/admin-config/orders/aftersales` | 人工审核后端强制记录 JWT 登录账号，不再接受 `当前用户/mini-program` 占位操作人；智游宝等系统操作人直接返回中文展示并保留代码字段；前端路径和业务参数不变 | admin-config 主代码编译及 V100 生产事务演练通过；模块既有失配测试阻断 testCompile；需发布 `admin-config` |
 | 2026-07-16 | [管理端订单导出金额、手机号与一年查询跨度](changes/2026-07-16-admin-order-export-yuan-phone-one-year.md) | 后端管理平台、hkp-admin | 导出内容修正/敏感字段导出口径调整/查询限制调整 | `GET /api/admin-config/orders`、`POST /api/admin-config/orders/reconciliation/export` | 订单列表最大跨度改为 1 个日历年；订单明细导出的五个金额列按元输出数值，会员手机号和联系电话输出完整号码；前端请求结构不变 | admin-config 主代码编译和 3 个定向用例通过；待发布 `admin-config` 后重新创建导出任务复验 |
 | 2026-07-15 | [小程序广告名称与展示标题分离](changes/2026-07-15-mini-program-ad-name-title-separation.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 响应字段新增/字段语义修正/数据库迁移 | 广告管理接口、`/api/bff/content/mini-program/ads`、`/slots/{slotCode}/ads`、`/ads/{id}` | BFF 三条广告读取接口新增独立 `adName`；既有 `title/subTitle/subtitle` 保留。管理端保存时 `adName` 必填、`title` 可空，二者不再互相回填 | 本地定向测试、编译和 XML 校验通过后推送 `uat`；需依次发布 `admin-config`、`menu`、`bff` 并在 UAT 验证 |
