@@ -858,6 +858,18 @@
         )
     </insert>
 
+    <update id="updateAftersaleApplication">
+        UPDATE admin_order_aftersale
+           SET aftersale_status = #{aftersaleStatus},
+               payload = CAST(#{payload} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE record_id = #{recordId}
+           AND deleted = FALSE
+    </update>
+
     <insert id="insertInventoryLock">
         INSERT INTO park_order_inventory_lock (
             lock_no, order_no, line_no, scene_type, item_id, sku_id, inventory_key, inventory_date,
