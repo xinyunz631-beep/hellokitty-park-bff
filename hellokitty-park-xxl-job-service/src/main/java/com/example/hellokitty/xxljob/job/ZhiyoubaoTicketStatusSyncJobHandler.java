@@ -61,13 +61,13 @@ public class ZhiyoubaoTicketStatusSyncJobHandler {
                 XxlJobExecutionSummaries::zhiyoubaoStatusSync
         );
         XxlJobHelper.log(
-                "智游宝待核销票务状态同步完成，startDate={} endDate={} candidateCount={} successCount={} failedCount={} syncedOrderNos={} failures={}",
+                "智游宝待核销票务状态同步完成，startDate={} endDate={} candidateCount={} successCount={} failedCount={} syncedOrders={} failures={}",
                 result.startDate(),
                 result.endDate(),
                 result.candidateCount(),
                 result.successCount(),
                 result.failedCount(),
-                result.syncedOrderNos(),
+                result.syncedOrders(),
                 result.failures()
         );
         log.info("智游宝待核销票务状态同步完成 result={}", result);

@@ -105,4 +105,37 @@ class XxlJobFeishuCardBuilderTest {
         assertThat(rendered).contains("商品名称：库存同步补录商品");
         assertThat(rendered).contains("库存：7");
     }
+
+    @Test
+    void buildShouldRenderZhiyoubaoVerificationStatusPerOrder() {
+        XxlJobFeishuCardBuilder builder = new XxlJobFeishuCardBuilder();
+
+        Map<String, Object> card = builder.build(new XxlJobExecutionAlertMessage(
+                "HKP-XXL-20260716123000001",
+                "PROD",
+                "zhiyoubaoTicketStatusSyncJobHandler",
+                "智游宝待核销票务状态同步",
+                "",
+                XxlJobExecutionStatus.SUCCESS,
+                OffsetDateTime.parse("2026-07-16T12:30:00+08:00"),
+                OffsetDateTime.parse("2026-07-16T12:30:02+08:00"),
+                2000L,
+                Map.of("syncedOrders", List.of(Map.of(
+                        "orderNo", "TKT2026071510344487785222R",
+                        "verificationStatus", "已核销",
+                        "usedNum", 1,
+                        "totalNum", 1,
+                        "returnNum", 0
+                ))),
+                null,
+                null
+        ));
+
+        String rendered = card.toString();
+        assertThat(rendered).contains("syncedOrders");
+        assertThat(rendered).contains("orderNo=TKT2026071510344487785222R");
+        assertThat(rendered).contains("verificationStatus=已核销");
+        assertThat(rendered).contains("usedNum=1");
+        assertThat(rendered).contains("totalNum=1");
+    }
 }

@@ -13,6 +13,7 @@ public record ZhiyoubaoStatusSyncResult(
         int successCount,
         int failedCount,
         List<String> syncedOrderNos,
+        List<ZhiyoubaoStatusSyncOrder> syncedOrders,
         List<ZhiyoubaoStatusSyncFailure> failures
 ) {
 }
