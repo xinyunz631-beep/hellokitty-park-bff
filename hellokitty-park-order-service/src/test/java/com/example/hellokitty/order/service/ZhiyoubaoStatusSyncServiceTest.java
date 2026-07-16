@@ -51,11 +51,62 @@ class ZhiyoubaoStatusSyncServiceTest {
         assertThat(result.successCount()).isEqualTo(1);
         assertThat(result.failedCount()).isEqualTo(1);
         assertThat(result.syncedOrderNos()).containsExactly("TKT2026071116131648385222B");
+        assertThat(result.syncedOrders()).singleElement().satisfies(order -> {
+            assertThat(order.orderNo()).isEqualTo("TKT2026071116131648385222B");
+            assertThat(order.verificationStatus()).isEqualTo("VERIFIED");
+            assertThat(order.verificationStatusDisplay()).isEqualTo("已核销");
+            assertThat(order.usedNum()).isEqualTo(1);
+            assertThat(order.totalNum()).isEqualTo(1);
+            assertThat(order.returnNum()).isZero();
+        });
         assertThat(result.failures()).singleElement().satisfies(failure -> {
             assertThat(failure.orderNo()).isEqualTo("TKT202607111627217229J2229");
             assertThat(failure.code()).isEqualTo("ORDER_ZHIYOUBAO_QUERY_FAILED");
         });
         verify(lifecycleMapper).findZhiyoubaoStatusSyncCandidateOrderNos(startDate, endDate, 100);
+    }
+
+    @Test
+    void syncPendingOrdersShouldDistinguishUnverifiedPartiallyVerifiedAndRefundedOrders() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService unifiedOrderService = mock(UnifiedOrderService.class);
+        ZhiyoubaoStatusSyncService service = new ZhiyoubaoStatusSyncService(
+                lifecycleMapper,
+                unifiedOrderService
+        );
+        LocalDate targetDate = LocalDate.of(2026, 7, 15);
+        List<String> orderNos = List.of(
+                "TKT2026071510344487785222R",
+                "TKT2026071516084214885222C",
+                "TKT2026071516253274685222K"
+        );
+        when(lifecycleMapper.findZhiyoubaoStatusSyncCandidateOrderNos(targetDate, targetDate, 100))
+                .thenReturn(orderNos);
+        when(unifiedOrderService.syncZhiyoubaoCheckStatus(orderNos.get(0)))
+                .thenReturn(successResponse(Map.of("quantity", "2", "alreadyCheckNum", "0", "returnNum", "0")));
+        when(unifiedOrderService.syncZhiyoubaoCheckStatus(orderNos.get(1)))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "QUERY_ORDER_RES",
+                        "0",
+                        "成功",
+                        "",
+                        Map.of("quantity", "2", "alreadyCheckNum", "1", "returnNum", "0"),
+                        List.of(),
+                        List.of(
+                                Map.of("quantity", "1", "alreadyCheckNum", "1", "returnNum", "0"),
+                                Map.of("quantity", "1", "alreadyCheckNum", "0", "returnNum", "0")
+                        )
+                ));
+        when(unifiedOrderService.syncZhiyoubaoCheckStatus(orderNos.get(2)))
+                .thenReturn(successResponse(Map.of("quantity", "1", "alreadyCheckNum", "0", "returnNum", "1")));
+
+        ZhiyoubaoStatusSyncResult result = service.syncPendingOrders(targetDate, targetDate, 100);
+
+        assertThat(result.syncedOrders())
+                .extracting(order -> order.verificationStatusDisplay())
+                .containsExactly("未核销", "部分核销", "已退票");
+        assertThat(result.syncedOrders().get(1).usedNum()).isEqualTo(1);
+        assertThat(result.syncedOrders().get(1).totalNum()).isEqualTo(2);
     }
 
     @Test
@@ -110,5 +161,9 @@ class ZhiyoubaoStatusSyncServiceTest {
                 100
         )).isInstanceOf(BizException.class)
                 .hasMessage("结束日期不能早于开始日期");
+    }
+
+    private ZhiyoubaoGatewayResponse successResponse(Map<String, String> fields) {
+        return new ZhiyoubaoGatewayResponse("QUERY_ORDER_RES", "0", "成功", "", fields);
     }
 }

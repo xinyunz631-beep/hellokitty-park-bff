@@ -3,6 +3,7 @@ package com.example.hellokitty.xxljob.alert;
 import com.example.hellokitty.common.order.OrderAutoRefundFailure;
 import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncFailure;
+import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncOrder;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
@@ -100,7 +101,7 @@ public final class XxlJobExecutionSummaries {
         summary.put("candidateCount", result.candidateCount());
         summary.put("successCount", result.successCount());
         summary.put("failedCount", result.failedCount());
-        summary.put("syncedOrderNos", limit(result.syncedOrderNos(), 10));
+        summary.put("syncedOrders", limitZhiyoubaoOrders(result.syncedOrders(), 10));
         summary.put("failures", limitZhiyoubaoFailures(result.failures(), 5));
         return summary;
     }
@@ -162,6 +163,27 @@ public final class XxlJobExecutionSummaries {
                     item.put("orderNo", failure.orderNo());
                     item.put("code", failure.code());
                     item.put("message", failure.message());
+                    return item;
+                })
+                .toList();
+    }
+
+    private static List<Map<String, Object>> limitZhiyoubaoOrders(
+            List<ZhiyoubaoStatusSyncOrder> orders,
+            int limit
+    ) {
+        if (orders == null || orders.isEmpty()) {
+            return List.of();
+        }
+        return orders.stream()
+                .limit(limit)
+                .map(order -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("orderNo", order.orderNo());
+                    item.put("verificationStatus", order.verificationStatusDisplay());
+                    item.put("usedNum", order.usedNum());
+                    item.put("totalNum", order.totalNum());
+                    item.put("returnNum", order.returnNum());
                     return item;
                 })
                 .toList();
