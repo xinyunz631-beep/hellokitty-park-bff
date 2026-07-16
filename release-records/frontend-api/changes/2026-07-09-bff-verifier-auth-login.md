@@ -1,5 +1,7 @@
 # 商米核销 App BFF 登录鉴权
 
+> 2026-07-15 起内部登录链路已改为 `BFF -> order-service`，不再代理 `admin-config`；对外接口保持不变，详见 [BFF 与 admin-config 运行时彻底解耦](2026-07-15-bff-admin-config-verifier-auth-decoupling.md)。
+
 ## 背景
 
 2026-06-10 起商米核销 BFF 改为设备号匿名核销。现恢复核销员账号登录，核销和记录查询需携带 admin-config 签发的 Bearer Token。

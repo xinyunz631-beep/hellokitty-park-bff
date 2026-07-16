@@ -2,7 +2,7 @@ package com.example.hellokitty.bff.controller.verifier;
 
 import com.example.hellokitty.bff.client.OrderClient;
 import com.example.hellokitty.bff.security.AuthenticatedVerifier;
-import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffTicketVerificationResponse;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.ratelimit.RateLimited;
@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +39,8 @@ import java.util.Map;
 public class BffTicketVerificationController {
 
     private static final Logger log = LoggerFactory.getLogger(BffTicketVerificationController.class);
+
+    private static final ZoneId VERIFIER_ZONE = ZoneId.of("Asia/Shanghai");
 
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {
     };
@@ -52,7 +57,7 @@ public class BffTicketVerificationController {
     @PostMapping("/verify")
     @Operation(summary = "商米设备核销票码", description = "APK 传入快速通票码和设备号，由后端核销本地票码并同步本地订单履约状态。")
     @RateLimited(resource = "bff-verifier-ticket-verify")
-    public ApiResponse<BffCouponVerificationResponse> verify(
+    public ApiResponse<BffTicketVerificationResponse> verify(
             @AuthenticationPrincipal AuthenticatedVerifier verifier,
             @Valid @RequestBody BffVerifyCouponRequest request
     ) {
@@ -66,17 +71,23 @@ public class BffTicketVerificationController {
     }
 
     @GetMapping
-    @Operation(summary = "查询设备票码核销记录", description = "按商米设备号查询后端保存的快速通票码核销记录。")
-    public ApiResponse<List<BffCouponVerificationResponse>> records(
+    @Operation(
+            summary = "查询设备票码核销记录",
+            description = "按商米设备号和单日查询快速通票码核销记录，并返回结合退款终态计算的当前有效状态。"
+    )
+    public ApiResponse<List<BffTicketVerificationResponse>> records(
             @AuthenticationPrincipal AuthenticatedVerifier verifier,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "100") int pageSize,
-            @RequestParam String deviceNo
+            @RequestParam String deviceNo,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate verificationDate
     ) {
-        log.info("bff.verifier.ticket.records deviceNo={} page={} pageSize={} operator={}",
-                deviceNo, page, pageSize, verifier.username());
+        LocalDate targetDate = verificationDate == null ? LocalDate.now(VERIFIER_ZONE) : verificationDate;
+        log.info("bff.verifier.ticket.records deviceNo={} verificationDate={} page={} pageSize={} operator={}",
+                deviceNo, targetDate, page, pageSize, verifier.username());
         try {
-            return orderClient.ticketVerificationRecords(page, pageSize, deviceNo);
+            return orderClient.ticketVerificationRecords(page, pageSize, deviceNo, targetDate.toString());
         } catch (FeignException exception) {
             return upstreamFailure(exception, "BFF_VERIFIER_TICKET_RECORDS_FAILED", "票码核销记录服务暂不可用");
         }

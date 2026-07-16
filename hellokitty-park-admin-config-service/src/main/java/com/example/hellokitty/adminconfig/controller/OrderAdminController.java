@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.service.OrderAdminService;
@@ -44,12 +45,16 @@ public class OrderAdminController {
     }
 
     @GetMapping("/orders")
-    @Operation(summary = "分页查询跨业态订单", description = "返回前端 OrderRecord 字段形状，订单主数据来自 park_order；不传 startAt/endAt 默认最近 7 天，订单列表时间跨度最大 31 天。")
+    @Operation(summary = "分页查询跨业态订单", description = "返回前端 OrderRecord 字段形状，订单主数据来自 park_order；"
+            + "productType 可选 singleDay/sameDay/doubleDay/annualPass/monthPass/activityPass/multiUseCard/fastPass/combo/night/channel，"
+            + "仅筛选票务商品，fastPass 同时兼容商品快照类别和本地速通券履约记录；"
+            + "不传 startAt/endAt 默认最近 7 天，订单列表时间跨度最大 1 年。")
     @RateLimited(resource = "admin-config-http-order-list")
     public ApiResponse<AdminOrderPageResult<Map<String, Object>>> orders(
             @AuthenticationPrincipal AdminConsoleUser user,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String businessType,
+            @RequestParam(required = false) String productType,
             @RequestParam(required = false) String orderStatus,
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String startAt,
@@ -61,12 +66,13 @@ public class OrderAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询后台订单 keyword={} businessType={} orderStatus={} channel={} startAt={} endAt={} page={} size={}",
-                keyword, businessType, orderStatus, channel, startAt, endAt, resolvedPage, resolvedSize);
+        log.info("查询后台订单 keyword={} businessType={} productType={} orderStatus={} channel={} startAt={} endAt={} page={} size={}",
+                keyword, businessType, productType, orderStatus, channel, startAt, endAt, resolvedPage, resolvedSize);
         return ApiResponse.ok(orderAdminService.orders(
                 user,
                 keyword,
                 businessType,
+                productType,
                 orderStatus,
                 channel,
                 startAt,
@@ -110,11 +116,12 @@ public class OrderAdminController {
     @Operation(summary = "审核售后记录", description = "更新售后状态、核准金额、退款方式和处理进度。")
     @RateLimited(resource = "admin-config-http-order-aftersale-audit")
     public ApiResponse<Map<String, Object>> auditAftersale(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @PathVariable String id,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("审核后台售后 id={}", id);
-        return ApiResponse.ok(orderAdminService.auditAftersale(id, request));
+        return ApiResponse.ok(orderAdminService.auditAftersale(user, id, request));
     }
 
     @GetMapping("/orders/logistics")
@@ -447,9 +454,31 @@ public class OrderAdminController {
     @GetMapping("/orders/{id}")
     @Operation(summary = "查询订单详情", description = "id 支持 orderNo 或数据库 id。")
     @RateLimited(resource = "admin-config-http-order-detail")
-    public ApiResponse<Map<String, Object>> order(@PathVariable String id) {
+    public ApiResponse<Map<String, Object>> order(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String id
+    ) {
         log.info("查询后台订单详情 id={}", id);
-        return ApiResponse.ok(orderAdminService.order(id));
+        return ApiResponse.ok(orderAdminService.order(user, id));
+    }
+
+    @PostMapping("/orders/{id}/sensitive-info/{field}/reveal")
+    @Operation(
+            summary = "查看订单单个敏感字段明文",
+            description = "memberPhone/contactPhone 支持已通过权限校验的订单，ticketIdCard 仅限票务订单；需独立权限并写入敏感查看审计。"
+    )
+    @RateLimited(resource = "admin-config-http-order-sensitive-info-reveal")
+    public ResponseEntity<ApiResponse<OrderSensitiveInfoRevealView>> revealSensitiveInfo(
+            @AuthenticationPrincipal AdminConsoleUser user,
+            @PathVariable String id,
+            @PathVariable String field
+    ) {
+        log.info("查看后台订单敏感字段 id={} field={}", id, field);
+        OrderSensitiveInfoRevealView result = orderAdminService.revealSensitiveInfo(user, id, field);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(ApiResponse.ok(result));
     }
 
     @GetMapping("/analytics/insights")

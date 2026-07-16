@@ -10,11 +10,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TicketRuntimeProductTypeContractTest {
 
     @Test
-    void ticketRuntimeRepositoryShouldAllowSameDayProductType() throws Exception {
+    void ticketRuntimeRepositoryShouldAllowSameDayAndDoubleDayProductTypes() throws Exception {
         String source = Files.readString(Path.of(
                 "src/main/java/com/example/hellokitty/order/runtime/ticket/TicketRuntimeRepository.java"
         ));
 
-        assertThat(source).contains("\"sameDay\"");
+        assertThat(source)
+                .contains("\"sameDay\"")
+                .contains("\"doubleDay\"");
     }
 }

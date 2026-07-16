@@ -2,12 +2,14 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
 import com.example.hellokitty.adminconfig.security.AdminConsoleOperators;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,12 @@ public class OrderAdminService {
 
     private static final Set<String> ORDER_BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
+    private static final Set<String> ORDER_SENSITIVE_REQUIRED_PERMISSIONS = Set.of(
+            "API_ADMIN_ORDER_READ",
+            "ORDER_SENSITIVE_VIEW",
+            "API_ADMIN_ORDER_SENSITIVE_READ"
+    );
+
     private final OrderAdminRepository orderAdminRepository;
 
     private final AdminAccessRepository adminAccessRepository;
@@ -51,6 +59,7 @@ public class OrderAdminService {
             AdminConsoleUser user,
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -61,6 +70,7 @@ public class OrderAdminService {
         return orderAdminRepository.orders(
                 keyword,
                 businessType,
+                productType,
                 orderStatus,
                 channel,
                 startAt,
@@ -75,6 +85,7 @@ public class OrderAdminService {
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -82,12 +93,23 @@ public class OrderAdminService {
             int page,
             int size
     ) {
-        return orderAdminRepository.orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size);
+        return orderAdminRepository.orders(keyword, businessType, productType, orderStatus, channel, startAt, endAt, page, size);
     }
 
     @RateLimited(resource = "admin-config-order-detail")
     public Map<String, Object> order(String id) {
         return orderAdminRepository.order(id);
+    }
+
+    @RateLimited(resource = "admin-config-order-detail")
+    public Map<String, Object> order(AdminConsoleUser user, String id) {
+        return orderAdminRepository.order(id, roleLimitedBusinessTypes(user, null));
+    }
+
+    @RateLimited(resource = "admin-config-order-sensitive-info-reveal")
+    public OrderSensitiveInfoRevealView revealSensitiveInfo(AdminConsoleUser user, String id, String field) {
+        assertTicketSensitiveRole(user);
+        return orderAdminRepository.revealSensitiveInfo(id, field);
     }
 
     @RateLimited(resource = "admin-config-order-aftersale-list")
@@ -106,8 +128,19 @@ public class OrderAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-order-aftersale-audit")
-    public Map<String, Object> auditAftersale(String id, Map<String, Object> request) {
-        return orderAdminRepository.auditAftersale(id, request);
+    public Map<String, Object> auditAftersale(
+            AdminConsoleUser user,
+            String id,
+            Map<String, Object> request
+    ) {
+        if (user == null) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "未获取到当前登录账号");
+        }
+        return orderAdminRepository.auditAftersale(
+                id,
+                request,
+                AdminConsoleOperators.operatorName(user)
+        );
     }
 
     @RateLimited(resource = "admin-config-order-logistics-list")
@@ -278,7 +311,10 @@ public class OrderAdminService {
     @Transactional
     @RateLimited(resource = "admin-config-order-reconciliation-export")
     public Map<String, Object> createReconciliationExport(AdminConsoleUser user, Map<String, Object> request) {
-        return orderAdminRepository.createReconciliationExport(withOperator(user, request));
+        return orderAdminRepository.createReconciliationExport(
+                withOperator(user, request),
+                roleLimitedBusinessTypes(user, null)
+        );
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-export-task-list")
@@ -349,6 +385,26 @@ public class OrderAdminService {
             return List.copyOf(businessTypes);
         }
         return businessTypes.contains(normalizedRequested) ? List.of(normalizedRequested) : List.of();
+    }
+
+    private void assertTicketSensitiveRole(AdminConsoleUser user) {
+        if (user != null && user.superAdmin()) {
+            return;
+        }
+        if (user == null) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
+        }
+        boolean ticketOperator = adminAccessRepository.findAccountSession(user.accountNo()).roles().stream()
+                .filter(role -> "ENABLED".equals(role.status()))
+                .map(AdminAccessSessionRoleView::roleCode)
+                .filter(StringUtils::hasText)
+                .map(roleCode -> roleCode.trim().toUpperCase(Locale.ROOT))
+                .anyMatch("TICKET_OPERATOR"::equals);
+        Set<String> permissionCodes = adminAccessRepository.findPermissionCodesByAccount(user.accountNo());
+        if (ticketOperator && permissionCodes.containsAll(ORDER_SENSITIVE_REQUIRED_PERMISSIONS)) {
+            return;
+        }
+        throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
     }
 
     private String supportedBusinessType(String businessType) {

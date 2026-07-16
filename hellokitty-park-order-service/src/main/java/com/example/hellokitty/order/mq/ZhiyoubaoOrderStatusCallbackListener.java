@@ -6,6 +6,7 @@ import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatu
 import com.example.hellokitty.order.service.UnifiedOrderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -28,21 +29,38 @@ public class ZhiyoubaoOrderStatusCallbackListener {
     }
 
     @RabbitListener(queues = OrderRabbitConfiguration.ZHIYOUBAO_STATUS_CALLBACK_QUEUE)
-    public void onZhiyoubaoOrderStatusCallback(String payload) throws Exception {
-        ZhiyoubaoOrderStatusCallbackMessage message = objectMapper.readValue(payload, ZhiyoubaoOrderStatusCallbackMessage.class);
+    public void onZhiyoubaoOrderStatusCallback(String payload) {
+        ZhiyoubaoOrderStatusCallbackMessage message;
+        try {
+            message = objectMapper.readValue(payload, ZhiyoubaoOrderStatusCallbackMessage.class);
+        } catch (Exception exception) {
+            log.warn("order.zhiyoubao.status.callback.rejected stage=parse errorType={} error={}",
+                    exception.getClass().getSimpleName(), exception.getMessage());
+            throw new AmqpRejectAndDontRequeueException("智游宝回调消息解析失败", exception);
+        }
         log.info("order.zhiyoubao.status.callback.received orderCode={} subOrderCode={} status={}",
                 message.orderCode(), message.subOrderCode(), message.status());
-        unifiedOrderService.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
-                message.orderCode(),
-                message.subOrderCode(),
-                message.ticketCode(),
-                message.voucherCode(),
-                message.orderStatus(),
-                message.ticketStatus(),
-                message.status(),
-                message.usedNum(),
-                message.totalNum(),
-                message.fields()
-        ));
+        try {
+            unifiedOrderService.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
+                    message.orderCode(),
+                    message.subOrderCode(),
+                    message.ticketCode(),
+                    message.voucherCode(),
+                    message.orderStatus(),
+                    message.ticketStatus(),
+                    message.status(),
+                    message.usedNum(),
+                    message.totalNum(),
+                    message.returnNum(),
+                    message.callbackType(),
+                    message.fields()
+            ));
+        } catch (Exception exception) {
+            log.warn("order.zhiyoubao.status.callback.rejected stage=handle orderCode={} subOrderCode={} "
+                            + "ticketCode={} voucherCode={} status={} errorType={} error={}",
+                    message.orderCode(), message.subOrderCode(), message.ticketCode(), message.voucherCode(),
+                    message.status(), exception.getClass().getSimpleName(), exception.getMessage());
+            throw new AmqpRejectAndDontRequeueException("智游宝回调处理失败", exception);
+        }
     }
 }

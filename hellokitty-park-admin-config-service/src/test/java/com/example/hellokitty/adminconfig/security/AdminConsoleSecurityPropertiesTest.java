@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.security;
 
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
+import com.example.hellokitty.adminconfig.service.AdminGovernanceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
@@ -48,7 +49,8 @@ class AdminConsoleSecurityPropertiesTest {
                 mock(AdminAccessRepository.class),
                 mock(AdminConsolePermissionService.class),
                 properties,
-                mock(AdminConsoleSecurityResponseWriter.class)
+                mock(AdminConsoleSecurityResponseWriter.class),
+                mock(AdminGovernanceService.class)
         );
 
         assertThat(filter.shouldNotFilter(new MockHttpServletRequest(

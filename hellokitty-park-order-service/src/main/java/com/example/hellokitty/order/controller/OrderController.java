@@ -156,6 +156,23 @@ public class OrderController {
         ));
     }
 
+    @PostMapping("/orders/{orderNo}/refund-applications")
+    @Operation(summary = "提交退款申请", description = "登记后台待审核退款申请，不执行支付退款。")
+    public ApiResponse<OrderOperationResponse> createRefundApplication(
+            @PathVariable String orderNo,
+            @RequestParam String userId,
+            @RequestParam(required = false, defaultValue = "mini-program-order-refund") String source,
+            @RequestBody(required = false) OrderRefundRequest request
+    ) {
+        log.info("order.refund.application orderNo={} source={}", orderNo, source);
+        return ApiResponse.ok(unifiedOrderService.createRefundApplication(
+                userId,
+                orderNo,
+                request == null ? new OrderRefundRequest(null, null, null) : request,
+                source
+        ));
+    }
+
     /**
      * 自动退款指定游玩日未核销的门票和快速通订单。
      */
@@ -170,15 +187,18 @@ public class OrderController {
     }
 
     /**
-     * 主动查询智游宝订单详情，补偿同步回调遗漏的核销状态。
+     * 按游玩日期主动查询智游宝订单详情，补偿同步回调遗漏的核销状态。
      */
     @PostMapping("/jobs/tickets/zhiyoubao-status-sync")
-    @Operation(summary = "同步智游宝票务核销状态", description = "手动查询近期未完成票务订单详情并同步本地核销状态。")
+    @Operation(summary = "同步智游宝票务核销状态", description = "按游玩日期查询待核销票务订单详情并同步本地状态，默认处理上一自然日。")
     public ApiResponse<ZhiyoubaoStatusSyncResult> syncZhiyoubaoTicketStatus(
+            @RequestParam(required = false) LocalDate startDate,
+            @RequestParam(required = false) LocalDate endDate,
             @RequestParam(defaultValue = "100") int limit
     ) {
-        log.info("order.job.ticket.zhiyoubao-status-sync limit={}", limit);
-        return ApiResponse.ok(zhiyoubaoStatusSyncService.syncPendingOrders(limit));
+        log.info("order.job.ticket.zhiyoubao-status-sync startDate={} endDate={} limit={}",
+                startDate, endDate, limit);
+        return ApiResponse.ok(zhiyoubaoStatusSyncService.syncPendingOrders(startDate, endDate, limit));
     }
 
     @PostMapping("/orders/{orderNo}/confirm-receive")

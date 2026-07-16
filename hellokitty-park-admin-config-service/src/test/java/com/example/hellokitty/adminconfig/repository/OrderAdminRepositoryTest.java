@@ -1,9 +1,11 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
@@ -49,6 +51,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrderAdminRepositoryTest {
+
+    private static final String HKP_ADMIN_OPERATOR = "HKP_ACC_ADMIN_UAT/admin";
 
     private final OrderAdminMapper mapper = mock(OrderAdminMapper.class);
 
@@ -126,27 +130,295 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void ordersAppliesMinuteRangeToMapper() {
-        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
-        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
+    void orderMasksTicketIdentityAndAllNestedContextSensitiveValues() throws Exception {
+        String mainlandId = "33010619900101123x";
+        String legacyId = "330106900101123";
+        String passport = "P12345678";
+        String attributes = """
+                {
+                  "skuName": "亲子票 13800138000",
+                  "giftText": "备注 330106900101123",
+                  "cardNo": "33010619900101123x",
+                  "travelers": [{
+                    "travelerPhone": "13900139000",
+                    "cardNo": "P12345678",
+                    "holder": {"holderPhone": "7654321", "certificateNo": "G87654321"}
+                  }],
+                  "serialized": "{\\\"holderPhone\\\":\\\"13700137000\\\",\\\"holderIdCard\\\":\\\"320106199202022222\\\"}"
+                }
+                """;
+        when(mapper.findOrderByIdentity("TKT-HKP-001")).thenReturn(ticketOrderRow(
+                "TKT-HKP-001",
+                "{}",
+                "15366055126",
+                "13451896732",
+                "联系 13600136000 / 330106900101123"
+        ));
+        when(mapper.findOrderItems("TKT-HKP-001")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-001",
+                "票名 13500135000",
+                attributes
+        )));
 
-        repository.orders(null, null, null, null, "2026-06-10 09:00", "2026-06-10 09:30", 1, 20);
+        Map<String, Object> response = repository.order("TKT-HKP-001");
+        String serialized = new ObjectMapper().writeValueAsString(response);
+
+        assertThat(response.get("memberPhone")).isEqualTo("153****5126");
+        assertThat(response.get("contactPhone")).isEqualTo("134****6732");
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("330***********123X");
+        assertThat(serialized)
+                .doesNotContain(mainlandId, mainlandId.toUpperCase(), legacyId, passport)
+                .doesNotContain("13800138000", "13900139000", "7654321", "13700137000")
+                .doesNotContain("13600136000", "13500135000", "320106199202022222")
+                .contains("153****5126", "134****6732", "7*****1", "P1*****78");
+    }
+
+    @Test
+    void revealSensitiveInfoReturnsOnlyRequestedRawValue() {
+        when(mapper.findOrderByIdentity("TKT-HKP-002")).thenReturn(ticketOrderRow(
+                "TKT-HKP-002",
+                "{}",
+                "15366055126",
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-002")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-002",
+                "标准票",
+                "{\"cardNo\":\"33010619900101123X\"}"
+        )));
+
+        OrderSensitiveInfoRevealView memberPhone = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "memberPhone"
+        );
+        OrderSensitiveInfoRevealView contactPhone = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "contactPhone"
+        );
+        OrderSensitiveInfoRevealView ticketIdCard = repository.revealSensitiveInfo(
+                "TKT-HKP-002",
+                "ticketIdCard"
+        );
+
+        assertThat(memberPhone).isEqualTo(new OrderSensitiveInfoRevealView("memberPhone", "15366055126"));
+        assertThat(contactPhone).isEqualTo(new OrderSensitiveInfoRevealView("contactPhone", "13451896732"));
+        assertThat(ticketIdCard).isEqualTo(new OrderSensitiveInfoRevealView("ticketIdCard", "33010619900101123X"));
+    }
+
+    @Test
+    void revealTicketIdCardUsesFirstTravelerIdToken() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003",
+                "标准票",
+                "{\"travelerIds\":\"33010619900101123X,320106199202022222\"}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void revealTicketIdCardReadsTravelersCardNo() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003A")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003A",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003A")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003A",
+                "标准票",
+                "{\"travelers\":[{\"name\":\"张三\",\"cardNo\":\"P12345678\"}]}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003A",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("P12345678");
+    }
+
+    @Test
+    void revealTicketIdCardPrefersOrderContextCardNo() {
+        when(mapper.findOrderByIdentity("TKT-HKP-003B")).thenReturn(ticketOrderRow(
+                "TKT-HKP-003B",
+                "{\"cardNo\":\"33010619900101123X\"}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-003B")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-003B",
+                "标准票",
+                "{\"cardNo\":\"320106199202022222\"}"
+        )));
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-003B",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void revealTicketIdCardExtractsSingleTokenFromTravelerSummary() {
+        when(mapper.findOrderByIdentity("TKT-HKP-004")).thenReturn(ticketOrderRow(
+                "TKT-HKP-004",
+                "{\"travelerSummary\":\"张三/13800138000/33010619900101123X/成人\"}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-004")).thenReturn(List.of());
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-004",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("33010619900101123X");
+    }
+
+    @Test
+    void orderUsesAnnualCardIdentityBeforeMemberProfileAndMasksIt() {
+        when(mapper.findOrderByIdentity("TKT-HKP-005")).thenReturn(ticketOrderRow(
+                "TKT-HKP-005",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-005")).thenReturn(List.of());
+        when(mapper.findOrderAnnualCardIdCard("TKT-HKP-005")).thenReturn("P12345678");
+        when(mapper.findOrderMemberIdCard("TKT-HKP-005")).thenReturn("330106900101123");
+
+        Map<String, Object> response = repository.order("TKT-HKP-005");
+
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("P1*****78");
+        verify(mapper, never()).findOrderMemberIdCard("TKT-HKP-005");
+    }
+
+    @Test
+    void revealTicketIdCardIgnoresUnrelatedNestedIdentityFields() {
+        when(mapper.findOrderByIdentity("TKT-HKP-005A")).thenReturn(ticketOrderRow(
+                "TKT-HKP-005A",
+                "{\"payer\":{\"idNo\":\"33010619900101123X\"}}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-005A")).thenReturn(List.of(ticketItem(
+                "ITEM-HKP-005A",
+                "标准票",
+                "{\"invoice\":{\"certificateNo\":\"320106199202022222\"},"
+                        + "\"travelers\":[{\"name\":\"张三\",\"payer\":{\"idNo\":\"310106199303033333\"}}]}"
+        )));
+        when(mapper.findOrderAnnualCardIdCard("TKT-HKP-005A")).thenReturn("P12345678");
+        when(mapper.findOrderMemberIdCard("TKT-HKP-005A")).thenReturn("330106900101123");
+
+        OrderSensitiveInfoRevealView response = repository.revealSensitiveInfo(
+                "TKT-HKP-005A",
+                "ticketIdCard"
+        );
+
+        assertThat(response.value()).isEqualTo("P12345678");
+        verify(mapper, never()).findOrderMemberIdCard("TKT-HKP-005A");
+    }
+
+    @Test
+    void orderMasksLegacyMemberProfileIdentityFallback() {
+        when(mapper.findOrderByIdentity("TKT-HKP-006")).thenReturn(ticketOrderRow(
+                "TKT-HKP-006",
+                "{}",
+                null,
+                "13451896732",
+                ""
+        ));
+        when(mapper.findOrderItems("TKT-HKP-006")).thenReturn(List.of());
+        when(mapper.findOrderMemberIdCard("TKT-HKP-006")).thenReturn("330106900101123");
+
+        Map<String, Object> response = repository.order("TKT-HKP-006");
+
+        assertThat(response.get("ticketIdCardMasked")).isEqualTo("330********1123");
+    }
+
+    @Test
+    void orderRejectsRoleScopeOutsideOrderBusinessType() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> repository.order("ORD-1", List.of("ticket")))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+    }
+
+    @Test
+    void revealSensitiveInfoAllowsHotelPhoneFields() {
+        when(mapper.findOrderByIdentity("HTL-HKP-001")).thenReturn(hotelOrderRow(
+                "HTL-HKP-001",
+                "15366055126",
+                "13451896732"
+        ));
+
+        OrderSensitiveInfoRevealView memberPhone = repository.revealSensitiveInfo(
+                "HTL-HKP-001",
+                "memberPhone"
+        );
+        OrderSensitiveInfoRevealView contactPhone = repository.revealSensitiveInfo(
+                "HTL-HKP-001",
+                "contactPhone"
+        );
+
+        assertThat(memberPhone).isEqualTo(new OrderSensitiveInfoRevealView("memberPhone", "15366055126"));
+        assertThat(contactPhone).isEqualTo(new OrderSensitiveInfoRevealView("contactPhone", "13451896732"));
+        verify(mapper, never()).findOrderItems(anyString());
+    }
+
+    @Test
+    void ordersAppliesMinuteRangeToMapper() {
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
+
+        repository.orders(null, null, null, null, null, "2026-06-10 09:00", "2026-06-10 09:30", 1, 20);
 
         ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-10T09:31:00+08:00"));
     }
 
     @Test
     void ordersShouldReturnSummaryForWholeFilteredResult() {
-        when(mapper.countOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
-        when(mapper.findOrders(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
-        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
+        when(mapper.findOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(new OrderListSummaryRow(12L, 4800L, 2L, 5L, 3L));
 
-        var response = repository.orders("HKP", "ticket", "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
+        var response = repository.orders("HKP", "ticket", null, "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
 
         assertThat(response.total()).isEqualTo(12L);
         assertThat(response.page()).isEqualTo(1);
@@ -156,45 +428,93 @@ class OrderAdminRepositoryTest {
         assertThat(response.summary().refundingCount()).isEqualTo(2L);
         assertThat(response.summary().riskCount()).isEqualTo(5L);
         assertThat(response.summary().fulfilledCount()).isEqualTo(3L);
-        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+    }
+
+    @Test
+    void ordersPassesProductTypeToCountListAndSummary() {
+        when(mapper.countOrders(isNull(), isNull(), eq("fastPass"), isNull(), isNull(), any(), any(), isNull()))
+                .thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), eq("fastPass"), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull()))
+                .thenReturn(List.of());
+
+        repository.orders(null, null, "fastPass", null, null, null, null, 1, 20);
+
+        verify(mapper).countOrders(isNull(), isNull(), eq("fastPass"), isNull(), isNull(), any(), any(), isNull());
+        verify(mapper).findOrders(isNull(), isNull(), eq("fastPass"), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull());
+        verify(mapper).orderListSummary(isNull(), isNull(), eq("fastPass"), isNull(), isNull(), any(), any(), isNull());
+    }
+
+    @Test
+    void ordersAcceptsEverySupportedProductType() {
+        for (String productType : List.of(
+                "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
+                "multiUseCard", "fastPass", "combo", "night", "channel"
+        )) {
+            repository.orders(null, null, productType, null, null, null, null, 1, 20);
+        }
+    }
+
+    @Test
+    void ordersRejectsUnsupportedProductType() {
+        assertThatThrownBy(() -> repository.orders(null, null, "dayPass", null, null, null, null, 1, 20))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_ORDER_PRODUCT_TYPE_INVALID");
+    }
+
+    @Test
+    void ordersTreatsAllProductTypeAsNoFilter() {
+        repository.orders(null, null, "all", null, null, null, null, 1, 20);
+
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), isNull());
     }
 
     @Test
     void ordersDefaultsToRecentSevenDayWindow() {
-        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
-        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), isNull())).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), isNull())).thenReturn(List.of());
 
-        repository.orders(null, null, null, null, null, null, 1, 20);
+        repository.orders(null, null, null, null, null, null, null, 1, 20);
 
         ArgumentCaptor<OffsetDateTime> startCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
         ArgumentCaptor<OffsetDateTime> endCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), startCaptor.capture(), endCaptor.capture(), isNull());
         assertThat(Duration.between(startCaptor.getValue(), endCaptor.getValue()))
                 .isEqualTo(Duration.ofDays(7).plusMinutes(1));
     }
 
     @Test
     void ordersPassesRoleLimitedBusinessTypesToMapper() {
-        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")))).thenReturn(0L);
-        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")))).thenReturn(List.of());
+        when(mapper.countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")))).thenReturn(0L);
+        when(mapper.findOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")))).thenReturn(List.of());
 
-        repository.orders(null, null, null, null, null, null, 1, 20, List.of("hotel"));
+        repository.orders(null, null, null, null, null, null, null, 1, 20, List.of("hotel"));
 
-        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")));
-        verify(mapper).findOrders(isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")));
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(List.of("hotel")));
+        verify(mapper).findOrders(isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(), eq(20), eq(0), eq(List.of("hotel")));
     }
 
     @Test
     void ordersRejectsInvalidTimeRange() {
-        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-10 10:00", "2026-06-10 09:59", 1, 20))
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, null, "2026-06-10 10:00", "2026-06-10 09:59", 1, 20))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_TIME_RANGE_INVALID");
     }
 
     @Test
-    void ordersRejectsTooLargeTimeRange() {
-        assertThatThrownBy(() -> repository.orders(null, null, null, null, "2026-06-01 00:00", "2026-07-10 00:00", 1, 20))
+    void ordersAllowsOneYearTimeRange() {
+        repository.orders(null, null, null, null, null, "2025-07-16 00:00", "2026-07-16 00:00", 1, 20);
+
+        verify(mapper).countOrders(isNull(), isNull(), isNull(), isNull(), isNull(),
+                eq(OffsetDateTime.parse("2025-07-16T00:00:00+08:00")),
+                eq(OffsetDateTime.parse("2026-07-16T00:01:00+08:00")), isNull());
+    }
+
+    @Test
+    void ordersRejectsTimeRangeLongerThanOneYear() {
+        assertThatThrownBy(() -> repository.orders(null, null, null, null, null, "2025-07-16 00:00", "2026-07-16 00:01", 1, 20))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_TIME_RANGE_TOO_LARGE");
@@ -211,7 +531,7 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 200,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        )))
+        ), HKP_ADMIN_OPERATOR))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_AMOUNT_INVALID");
@@ -233,7 +553,7 @@ class OrderAdminRepositoryTest {
                 null,
                 null
         ));
-        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenThrow(feignBadRequest("""
                         {"success":false,"code":"ORDER_REFUND_NOT_ALLOWED","message":"当前订单状态不允许退款"}
                         """));
@@ -243,7 +563,7 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 100,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        )))
+        ), HKP_ADMIN_OPERATOR))
                 .isInstanceOf(BizException.class)
                 .satisfies(exception -> {
                     BizException bizException = (BizException) exception;
@@ -267,7 +587,7 @@ class OrderAdminRepositoryTest {
                 null,
                 null
         ));
-        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(ApiResponse.ok(Map.of(
                         "orderNo", "ORD-1",
                         "operation", "REFUND",
@@ -283,7 +603,7 @@ class OrderAdminRepositoryTest {
                                 "thirdpartyRefundWarning", "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
                         )
                 )));
-        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq("当前用户"), any()))
+        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(1);
 
         repository.auditAftersale("AS-1", Map.of(
@@ -291,22 +611,60 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 10000,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        ));
+        ), HKP_ADMIN_OPERATOR);
 
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateAftersale(
                 eq("AS-1"),
                 eq("approved"),
                 payloadCaptor.capture(),
-                eq("当前用户"),
+                eq(HKP_ADMIN_OPERATOR),
                 any()
         );
         assertThat(payloadCaptor.getValue())
+                .contains("\"operator\":\"" + HKP_ADMIN_OPERATOR + "\"")
+                .contains("\"processor\":\"" + HKP_ADMIN_OPERATOR + "\"")
+                .contains("\"reviewedBy\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"thirdpartyCompensationRequired\":true")
                 .contains("\"thirdpartyRefundStatus\":\"pendingCompensation\"")
                 .contains("智游宝退票失败，支付退款已继续")
                 .contains("智游宝退票待人工处理")
                 .contains("PFR-HKP-001");
+    }
+
+    @Test
+    void aftersalesDisplaysSystemOperatorsInChineseAndKeepsCodes() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-07-16T14:06:20+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "AFTERSALE_HKP_UAT_002",
+                        "TKT_HKP_UAT_002",
+                        "ticket",
+                        "refund",
+                        "approved",
+                        "{\"processor\":\"zhiyoubao-callback\",\"reviewedBy\":\"zhiyoubao-callback\","
+                                + "\"progress\":[{\"action\":\"审核通过\",\"operator\":\"zhiyoubao-callback\"}]}",
+                        "zhiyoubao-callback",
+                        updatedAt
+                )));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("processor", "智游宝回调")
+                .containsEntry("processorCode", "zhiyoubao-callback")
+                .containsEntry("reviewedBy", "智游宝回调")
+                .containsEntry("reviewedByCode", "zhiyoubao-callback");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> progress = (List<Map<String, Object>>) aftersale.get("progress");
+        assertThat(progress).singleElement().satisfies(item -> assertThat(item)
+                .containsEntry("operator", "智游宝回调")
+                .containsEntry("operatorCode", "zhiyoubao-callback"));
     }
 
     @Test
@@ -575,16 +933,17 @@ class OrderAdminRepositoryTest {
 
     @Test
     void createReconciliationExportSupportsOrderDetailType() {
-        when(mapper.countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(12L);
 
         repository.createReconciliationExport(Map.of(
                 "exportType", "orders",
                 "filters", Map.of(
-                        "keyword", "ORD",
+                        "keyword", "HKP-ORD",
                         "startAt", "2026-06-12 00:00",
                         "endAt", "2026-06-12 23:59",
                         "businessType", "ticket",
+                        "productType", "fastPass",
                         "orderStatus", "paid",
                         "channel", "miniProgram"
                 ),
@@ -609,7 +968,45 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 any()
         );
-        verify(mapper).countOrders(eq("ORD"), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+    }
+
+    @Test
+    void orderDetailExportPassesProductTypeToAsyncFind() {
+        when(mapper.findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+                any(), any(), eq(50000), eq(0), eq(List.of("ticket")))).thenReturn(List.of());
+        when(exportFileStorage.write(eq("order-exports"), anyString(), eq("csv"), any()))
+                .thenReturn(new StoredExport(
+                        "exports/order-exports/HKP-ORDER.csv",
+                        "/tmp/HKP-ORDER.csv",
+                        "/ng/exports/order-exports/HKP-ORDER.csv",
+                        128L
+                ));
+
+        repository.createReconciliationExport(Map.of(
+                "exportType", "orders",
+                "filters", Map.of(
+                        "keyword", "HKP-ORDER",
+                        "startAt", "2026-06-12 00:00",
+                        "endAt", "2026-06-12 23:59",
+                        "businessType", "ticket",
+                        "productType", "fastPass",
+                        "orderStatus", "paid",
+                        "channel", "miniProgram"
+                ),
+                "columns", List.of("orderNo"),
+                "exportFormat", "csv",
+                "operator", "订单运营"
+        ), List.of("ticket"));
+
+        ArgumentCaptor<Runnable> taskCaptor = ArgumentCaptor.forClass(Runnable.class);
+        verify(exportTaskDispatcher).dispatchAfterCommit(anyString(), taskCaptor.capture());
+        taskCaptor.getValue().run();
+
+        verify(mapper).countOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+                any(), any(), eq(List.of("ticket")));
+        verify(mapper).findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+                any(), any(), eq(50000), eq(0), eq(List.of("ticket")));
     }
 
     @Test
@@ -643,13 +1040,16 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void orderDetailExportUsesChineseHeadersAndReadableFileName() throws IOException {
+    void orderDetailExportUsesYuanAmountsAndFullPhones() throws IOException {
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
-        when(mapper.findOrders(anyString(), eq("ticket"), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
-                .thenReturn(List.of(orderRow("PAID", "paid", "paid", "NONE", 0L, null, null)));
+        when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
+                .thenReturn(List.of(orderRow(
+                        "PAID", "paid", "paid", "NONE", 175L, null, null,
+                        "M001", "会员", "15366055126", "张三", "13800138000"
+                )));
         when(exportFileStorage.write(eq("order-exports"), anyString(), eq("xlsx"), any()))
                 .thenReturn(new StoredExport(
                         "exports/order-exports/2026/06/26/REC-20260626221212-01220DDF.xlsx",
@@ -668,7 +1068,11 @@ class OrderAdminRepositoryTest {
                         "orderStatus", "paid",
                         "channel", "miniProgram"
                 ),
-                "columns", List.of("orderNo", "frontendOrderStatus", "paidAmountCent"),
+                "columns", List.of(
+                        "orderNo", "frontendOrderStatus", "memberPhone", "contactPhone",
+                        "payableAmountCent", "paidAmountCent", "discountAmountCent",
+                        "refundAmountCent", "freightAmountCent"
+                ),
                 "exportFormat", "xlsx",
                 "operator", "订单运营"
         ));
@@ -676,14 +1080,26 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> filePrefixCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<byte[]> contentCaptor = ArgumentCaptor.forClass(byte[].class);
         verify(exportFileStorage).write(eq("order-exports"), filePrefixCaptor.capture(), eq("xlsx"), contentCaptor.capture());
-        assertThat(filePrefixCaptor.getValue()).startsWith("REC-");
-        assertThat(filePrefixCaptor.getValue()).doesNotContain("订单明细导出");
+        assertThat(filePrefixCaptor.getValue()).contains("REC-");
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(contentCaptor.getValue()))) {
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("订单号");
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(1).getStringCellValue()).isEqualTo("订单状态");
-            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("实付金额(分)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(2).getStringCellValue()).isEqualTo("会员手机号");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(3).getStringCellValue()).isEqualTo("联系电话");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(4).getStringCellValue()).isEqualTo("应付金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(5).getStringCellValue()).isEqualTo("实付金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(6).getStringCellValue()).isEqualTo("优惠金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(7).getStringCellValue()).isEqualTo("退款金额(元)");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(8).getStringCellValue()).isEqualTo("运费金额(元)");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue()).isEqualTo("ORD-1");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(2).getStringCellValue()).isEqualTo("15366055126");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(3).getStringCellValue()).isEqualTo("13800138000");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(4).getNumericCellValue()).isEqualTo(100.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(5).getNumericCellValue()).isEqualTo(100.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(6).getNumericCellValue()).isEqualTo(20.00d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(7).getNumericCellValue()).isEqualTo(1.75d);
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(8).getNumericCellValue()).isEqualTo(0.00d);
         }
     }
 
@@ -986,6 +1402,112 @@ class OrderAdminRepositoryTest {
                 now,
                 now.minusHours(23),
                 null
+        );
+    }
+
+    private OrderRow ticketOrderRow(
+            String orderNo,
+            String contextPayload,
+            String memberPhone,
+            String contactPhone,
+            String remark
+    ) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-14T10:00:00+08:00");
+        return new OrderRow(
+                "TICKET-1",
+                orderNo,
+                "member-openid-ticket-001",
+                "TICKET",
+                "ticket",
+                "PAID",
+                "paid",
+                "paid",
+                "pendingVerification",
+                "WECHAT",
+                "PAY-TICKET-1",
+                "NONE",
+                0L,
+                null,
+                null,
+                "WECHAT",
+                "miniProgram",
+                10000L,
+                0L,
+                0L,
+                0L,
+                10000L,
+                null,
+                null,
+                "[]",
+                contextPayload,
+                "MBR-TICKET-001",
+                "票务会员",
+                memberPhone,
+                "购票联系人",
+                contactPhone,
+                remark,
+                now.minusHours(1),
+                now,
+                now.minusMinutes(50),
+                null
+        );
+    }
+
+    private OrderRow hotelOrderRow(String orderNo, String memberPhone, String contactPhone) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-16T10:00:00+08:00");
+        return new OrderRow(
+                "HOTEL-1",
+                orderNo,
+                "member-openid-hotel-001",
+                "HOTEL",
+                "hotel",
+                "PAID",
+                "paid",
+                "paid",
+                "fulfilled",
+                "WECHAT",
+                "PAY-HOTEL-1",
+                "NONE",
+                0L,
+                null,
+                null,
+                "WECHAT",
+                "miniProgram",
+                149900L,
+                0L,
+                0L,
+                0L,
+                149900L,
+                null,
+                null,
+                "[]",
+                "{}",
+                "MBR-HOTEL-001",
+                "酒店会员",
+                memberPhone,
+                "入住联系人",
+                contactPhone,
+                "",
+                now.minusHours(1),
+                now,
+                now.minusMinutes(30),
+                null
+        );
+    }
+
+    private OrderItemRow ticketItem(String itemId, String itemName, String attributes) {
+        return new OrderItemRow(
+                itemId,
+                "1",
+                "TICKET-SKU-001",
+                "ticket",
+                itemName,
+                "TICKET-CATEGORY",
+                "HKP",
+                10000L,
+                1,
+                10000L,
+                attributes
         );
     }
 

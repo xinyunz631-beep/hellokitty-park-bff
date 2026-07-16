@@ -10,6 +10,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MemberAdminMapperXmlTest {
 
     @Test
+    void profileAssetsExposeSplitKcoinAndActivityBalances() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/MemberAdminMapper.xml"
+        ));
+        String profileColumns = section(mapperXml, "<sql id=\"ProfileColumns\">", "</sql>");
+        String profileRowMap = section(mapperXml, "<resultMap id=\"MemberProfileRowMap\"", "</resultMap>");
+
+        assertThat(profileColumns)
+                .contains("COALESCE(p.card_coin_balance_cent, 0) AS card_coin_balance_cent")
+                .contains("COALESCE(p.activity_balance_cent, 0) AS activity_balance_cent");
+        assertThat(profileRowMap)
+                .contains("<arg column=\"card_coin_balance_cent\" javaType=\"_long\"/>")
+                .contains("<arg column=\"activity_balance_cent\" javaType=\"_long\"/>");
+    }
+
+    @Test
     void findProfileRowsPaginatesBeforeLoadingExpensiveProfileStats() throws Exception {
         String mapperXml = Files.readString(Path.of(
                 "src/main/resources/mapper/MemberAdminMapper.xml"
@@ -97,12 +113,18 @@ class MemberAdminMapperXmlTest {
                 .contains("p_match.external_user_id IN (SELECT user_key FROM ticket_purchase_user)");
         assertThat(ticketPurchasedMatchedProfileCte)
                 .contains("matched_profile AS MATERIALIZED")
+                .contains("COALESCE(p.registered_at, p.created_at) AS sort_at")
                 .contains("<include refid=\"ProfileBaseFilters\"/>")
                 .contains("p.member_no IN (SELECT user_key FROM ticket_purchase_user)");
         assertThat(findProfileRows)
                 .contains("<include refid=\"ProfileTicketPurchasedMatchedProfileCte\"/>")
                 .contains("FROM matched_profile")
-                .contains("ORDER BY updated_at DESC, id DESC");
+                .contains("ORDER BY sort_at DESC, id DESC")
+                .contains("ORDER BY COALESCE(p.registered_at, p.created_at) DESC, p.id DESC");
+        assertThat(mapperXml)
+                .contains("AND COALESCE(p.registered_at, p.created_at) &gt;= #{registeredStartAt}")
+                .contains("AND COALESCE(p.registered_at, p.created_at) &lt; #{registeredEndAt}")
+                .contains("COALESCE(p.registered_at, p.created_at) AS registered_at");
         assertThat(fastPassProfileIdSelect)
                 .contains("fast_pass_purchase_user AS MATERIALIZED")
                 .contains("<include refid=\"ProfilePurchaseFulfillmentCte\"/>")

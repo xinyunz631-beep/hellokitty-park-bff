@@ -24,7 +24,9 @@ class VerifierJwtAuthenticationFilterTest {
 
     private static final String SECRET = "test-verifier-jwt-secret";
 
-    private static final String ISSUER = "hellokitty-park-admin-config-service";
+    private static final String ISSUER = "hellokitty-park-bff-service";
+
+    private static final String LEGACY_ISSUER = "hellokitty-park-admin-config-service";
 
     private VerifierJwtAuthenticationFilter filter;
 
@@ -33,6 +35,7 @@ class VerifierJwtAuthenticationFilterTest {
         VerifierAuthProperties properties = new VerifierAuthProperties();
         properties.getJwt().setSecret(SECRET);
         properties.getJwt().setIssuer(ISSUER);
+        properties.getJwt().setLegacyIssuer(LEGACY_ISSUER);
         filter = new VerifierJwtAuthenticationFilter(
                 new VerifierJwtTokenService(properties, JsonMapper.builder().findAndAddModules().build()),
                 new SecurityResponseWriter(JsonMapper.builder().findAndAddModules().build())
@@ -84,7 +87,7 @@ class VerifierJwtAuthenticationFilterTest {
 
         Instant now = Instant.now();
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("iss", ISSUER);
+        payload.put("iss", LEGACY_ISSUER);
         payload.put("sub", accountNo);
         payload.put("username", username);
         payload.put("jti", "token-id-001");

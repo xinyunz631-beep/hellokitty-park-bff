@@ -107,4 +107,38 @@ class PayPropertiesTest {
         assertThat(resolved.getPrivateKeyPath()).isEqualTo("/secure/apiclient_key.pem");
         assertThat(resolved.getApiV3Key()).isEqualTo("api-v3-key");
     }
+
+    @Test
+    void shouldResolveHotelMerchantAndWechatPayPublicKeyWithoutFallingBackToDefaultMerchant() {
+        PayProperties properties = new PayProperties();
+        properties.getWechat().setActiveApp("prod");
+        properties.getWechat().setAppId("wx-default");
+        properties.getWechat().setMchId("1483462312");
+        properties.getWechat().setMerchantSerialNumber("serial-default");
+        properties.getWechat().setPrivateKeyPath("/secure/default-apiclient-key.pem");
+        properties.getWechat().setApiV3Key("default-api-v3-key");
+
+        PayProperties.Wechat hotel = new PayProperties.Wechat();
+        hotel.setMchId("1103216654");
+        hotel.setMerchantSerialNumber("serial-hotel");
+        hotel.setPrivateKeyPath("/secure/hotel-apiclient-key.pem");
+        hotel.setPublicKeyPath("/secure/hotel-wechatpay-public-key.pem");
+        hotel.setPublicKeyId("PUB_KEY_ID_HOTEL");
+        hotel.setApiV3Key("hotel-api-v3-key");
+        PayProperties.Wechat hotelProd = new PayProperties.Wechat();
+        hotelProd.setName("prod");
+        hotelProd.setAppId("wx-hotel-prod");
+        hotel.setApps(List.of(hotelProd));
+        properties.setScenes(Map.of("HOTEL", hotel));
+
+        PayProperties.Wechat resolved = properties.resolveWechat("hotel");
+
+        assertThat(resolved.getAppId()).isEqualTo("wx-hotel-prod");
+        assertThat(resolved.getMchId()).isEqualTo("1103216654");
+        assertThat(resolved.getMerchantSerialNumber()).isEqualTo("serial-hotel");
+        assertThat(resolved.getPrivateKeyPath()).isEqualTo("/secure/hotel-apiclient-key.pem");
+        assertThat(resolved.getPublicKeyPath()).isEqualTo("/secure/hotel-wechatpay-public-key.pem");
+        assertThat(resolved.getPublicKeyId()).isEqualTo("PUB_KEY_ID_HOTEL");
+        assertThat(resolved.getApiV3Key()).isEqualTo("hotel-api-v3-key");
+    }
 }

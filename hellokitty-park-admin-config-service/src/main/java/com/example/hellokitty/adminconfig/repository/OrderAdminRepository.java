@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AnalyticsSummaryRow;
@@ -47,6 +48,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,6 +68,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 管理后台订单中心仓库。
@@ -81,14 +85,24 @@ public class OrderAdminRepository {
 
     private static final int ORDER_LIST_DEFAULT_DAYS = 7;
 
-    private static final int ORDER_LIST_MAX_DAYS = 31;
-
     private static final int MAX_EXPORT_ROWS = 50_000;
 
     private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
     private static final Set<String> ORDER_STATUSES = Set.of(
             "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "refunded", "closed"
+    );
+
+    private static final Map<String, String> AFTERSALE_SYSTEM_OPERATOR_DISPLAYS = Map.of(
+            "zhiyoubao-callback", "智游宝回调",
+            "order-service", "订单服务",
+            "mini-program", "小程序",
+            "system", "系统"
+    );
+
+    private static final Set<String> ORDER_PRODUCT_TYPES = Set.of(
+            "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
+            "multiUseCard", "fastPass", "combo", "night", "channel"
     );
 
     private static final Set<String> CHANNELS = Set.of("miniProgram", "admin", "wechat", "ota", "offline");
@@ -116,6 +130,35 @@ public class OrderAdminRepository {
     private static final Set<String> ORDER_RISK_STATUSES = Set.of("pending", "processing", "resolved", "ignored");
 
     private static final Set<String> EXPORT_TASK_STATUSES = Set.of("queued", "processing", "finished", "failed");
+
+    private static final Set<String> SENSITIVE_REVEAL_FIELDS = Set.of(
+            "memberPhone", "contactPhone", "ticketIdCard"
+    );
+
+    private static final List<String> TICKET_CERTIFICATE_KEYS = List.of(
+            "certificateNo", "idCard", "idNo", "cardNo"
+    );
+
+    private static final Set<String> PHONE_CONTEXT_KEYS = Set.of(
+            "phone", "mobile", "telephone", "tel", "memberphone", "contactphone",
+            "travelerphone", "travelermobile", "holderphone", "holdermobile"
+    );
+
+    private static final Set<String> ID_CARD_CONTEXT_KEYS = Set.of(
+            "traveleridcard", "holderidcard", "holderidno", "certificateno",
+            "certificatenumber", "idcard", "idcardno", "idno", "cardno",
+            "travelerids", "travelersummary"
+    );
+
+    private static final Pattern MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?i)^[0-9]{17}[0-9X]$");
+
+    private static final Pattern LEGACY_MAINLAND_ID_CARD_PATTERN = Pattern.compile("^[0-9]{15}$");
+
+    private static final Pattern EMBEDDED_MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?i)(?<![0-9A-Z])[0-9]{17}[0-9X](?![0-9A-Z])");
+
+    private static final Pattern EMBEDDED_LEGACY_MAINLAND_ID_CARD_PATTERN = Pattern.compile("(?<![0-9A-Z])[0-9]{15}(?![0-9A-Z])");
+
+    private static final Pattern EMBEDDED_MAINLAND_PHONE_PATTERN = Pattern.compile("(?<![0-9])1[0-9]{10}(?![0-9])");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -150,6 +193,7 @@ public class OrderAdminRepository {
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -157,12 +201,13 @@ public class OrderAdminRepository {
             int page,
             int size
     ) {
-        return orders(keyword, businessType, orderStatus, channel, startAt, endAt, page, size, null);
+        return orders(keyword, businessType, productType, orderStatus, channel, startAt, endAt, page, size, null);
     }
 
     public AdminOrderPageResult<Map<String, Object>> orders(
             String keyword,
             String businessType,
+            String productType,
             String orderStatus,
             String channel,
             String startAt,
@@ -174,12 +219,14 @@ public class OrderAdminRepository {
         PageWindow window = pageWindow(page, size);
         TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String normalizedProductType = normalizeProductType(productType);
         String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         long total = orderAdminMapper.countOrders(
                 trimToNull(keyword),
                 normalizedBusinessType,
+                normalizedProductType,
                 normalizedOrderStatus,
                 normalizedChannel,
                 timeWindow.startAt(),
@@ -189,6 +236,7 @@ public class OrderAdminRepository {
         List<Map<String, Object>> list = orderAdminMapper.findOrders(
                         trimToNull(keyword),
                         normalizedBusinessType,
+                        normalizedProductType,
                         normalizedOrderStatus,
                         normalizedChannel,
                         timeWindow.startAt(),
@@ -203,6 +251,7 @@ public class OrderAdminRepository {
         OrderListSummaryRow summaryRow = orderAdminMapper.orderListSummary(
                 trimToNull(keyword),
                 normalizedBusinessType,
+                normalizedProductType,
                 normalizedOrderStatus,
                 normalizedChannel,
                 timeWindow.startAt(),
@@ -214,6 +263,38 @@ public class OrderAdminRepository {
 
     public Map<String, Object> order(String identity) {
         return toOrder(resolveOrder(identity));
+    }
+
+    public Map<String, Object> order(String identity, List<String> businessTypes) {
+        OrderRow order = resolveOrder(identity);
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
+        if (normalizedBusinessTypes != null && !normalizedBusinessTypes.contains(order.businessType())) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "当前账号无权查看该业态订单");
+        }
+        return toOrder(order);
+    }
+
+    public OrderSensitiveInfoRevealView revealSensitiveInfo(String identity, String field) {
+        String normalizedField = field == null ? "" : field.trim();
+        if (!SENSITIVE_REVEAL_FIELDS.contains(normalizedField)) {
+            throw new BizException(
+                    "ADMIN_ORDER_SENSITIVE_FIELD_INVALID",
+                    "敏感字段仅支持 memberPhone、contactPhone、ticketIdCard"
+            );
+        }
+        OrderRow order = resolveOrder(identity);
+        String value = switch (normalizedField) {
+            case "memberPhone" -> memberPhone(order);
+            case "contactPhone" -> trimToNull(order.contactPhone());
+            case "ticketIdCard" -> "ticket".equals(order.businessType())
+                    ? ticketIdCard(order, orderAdminMapper.findOrderItems(order.orderNo()))
+                    : null;
+            default -> null;
+        };
+        if (!StringUtils.hasText(value)) {
+            throw new BizException("ADMIN_ORDER_SENSITIVE_INFO_NOT_FOUND", "该订单未记录对应敏感信息");
+        }
+        return new OrderSensitiveInfoRevealView(normalizedField, value);
     }
 
     public PageResult<Map<String, Object>> aftersales(
@@ -255,17 +336,31 @@ public class OrderAdminRepository {
         return new PageResult<>(total, list);
     }
 
-    public Map<String, Object> auditAftersale(String identity, Map<String, Object> request) {
+    public Map<String, Object> auditAftersale(
+            String identity,
+            Map<String, Object> request,
+            String authenticatedOperator
+    ) {
         AftersaleRow row = resolveAftersale(identity);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         Map<String, Object> payload = payload(row.payload());
+        Object persistedProgress = payload.get("progress");
         payload.putAll(mutable(request));
+        if (persistedProgress == null) {
+            payload.remove("progress");
+        } else {
+            payload.put("progress", persistedProgress);
+        }
         String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
                 "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
         String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
         validateApprovedAmount(payload);
         validateApprovedQuantity(payload);
-        String operator = operator(payload);
+        String operator = requireText(
+                authenticatedOperator,
+                "ADMIN_AUTH_ACCESS_DENIED",
+                "未获取到当前登录账号"
+        );
         payload.putIfAbsent("id", row.recordId());
         payload.putIfAbsent("orderId", row.orderNo());
         payload.put("aftersaleNo", row.recordId());
@@ -273,7 +368,9 @@ public class OrderAdminRepository {
         payload.put("businessType", row.businessType());
         payload.put("aftersaleType", row.aftersaleType());
         payload.put("aftersaleStatus", status);
+        payload.put("operator", operator);
         payload.put("processor", operator);
+        payload.put("reviewedBy", operator);
         payload.put("updatedAt", formatTime(now));
         appendLog(payload, "progress", statusAction(status), operator, remark, now);
         applyAftersaleRefund(row, payload, status, remark);
@@ -1073,6 +1170,10 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {
+        return createReconciliationExport(request, null);
+    }
+
+    public Map<String, Object> createReconciliationExport(Map<String, Object> request, List<String> businessTypes) {
         Map<String, Object> payload = mutable(request);
         String exportType = orderExportType(text(payload.get("exportType")));
         String exportFormat = normalizeOptional(text(payload.get("exportFormat")), Set.of("xlsx", "csv"),
@@ -1093,6 +1194,7 @@ public class OrderAdminRepository {
         }
         String businessType = normalizeOptional(text(filters.get("businessType")), BUSINESS_TYPES,
                 "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
+        String productType = normalizeProductType(text(filters.get("productType")));
         String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
                 "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         String orderStatus = normalizeOptional(text(filters.get("orderStatus")), ORDER_STATUSES,
@@ -1103,17 +1205,19 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
         String reconciliationStatus = normalizeOptional(text(filters.get("reconciliationStatus")), RECONCILIATION_STATUSES,
                 "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         Object columns = payload.get("columns") instanceof List<?> ? payload.get("columns") : List.of();
         String operator = operator(payload);
         long totalCount = "orders".equals(exportType)
                 ? orderAdminMapper.countOrders(
                         trimToNull(text(filters.get("keyword"))),
                         businessType,
+                        productType,
                         orderStatus,
                         channel,
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
-                        null
+                        normalizedBusinessTypes
                 )
                 : orderAdminMapper.countReconciliationRows(
                         trimToNull(text(filters.get("keyword"))),
@@ -1154,11 +1258,13 @@ public class OrderAdminRepository {
                 filters,
                 timeWindow,
                 businessType,
+                productType,
                 channel,
                 orderStatus,
                 paymentStatus,
                 refundStatus,
                 reconciliationStatus,
+                normalizedBusinessTypes,
                 columns,
                 operator,
                 totalCount
@@ -1180,11 +1286,13 @@ public class OrderAdminRepository {
             Map<String, Object> filters,
             TimeWindow timeWindow,
             String businessType,
+            String productType,
             String channel,
             String orderStatus,
             String paymentStatus,
             String refundStatus,
             String reconciliationStatus,
+            List<String> businessTypes,
             Object columns,
             String operator,
             long totalCount
@@ -1195,13 +1303,14 @@ public class OrderAdminRepository {
                     ? orderAdminMapper.findOrders(
                             trimToNull(text(filters.get("keyword"))),
                             businessType,
+                            productType,
                             orderStatus,
                             channel,
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
                             MAX_EXPORT_ROWS,
                             0,
-                            null
+                            businessTypes
                     )
                     .stream()
                     .map(this::toOrderExport)
@@ -1472,7 +1581,7 @@ public class OrderAdminRepository {
         view.put("operatorName", operatorName);
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
-        view.put("remark", firstText(remark, ""));
+        view.put("remark", sanitizeSensitiveText(firstText(remark, "")));
         AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus", "operatorType");
         return view;
     }
@@ -1538,7 +1647,7 @@ public class OrderAdminRepository {
         view.put("bizNo", row.bizNo());
         view.put("amountCent", row.amountCent());
         view.put("channel", paymentChannelName(row.channel()));
-        view.put("remark", firstText(row.remark(), ""));
+        view.put("remark", sanitizeSensitiveText(firstText(row.remark(), "")));
         view.put("occurredAt", formatTime(row.occurredAt()));
         AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus");
         return view;
@@ -1643,15 +1752,17 @@ public class OrderAdminRepository {
         view.put("channel", row.frontendChannel());
         view.put("memberNo", memberDisplayNo(row));
         view.put("memberName", memberDisplayName(row));
-        view.put("memberPhone", memberDisplayPhone(row));
+        view.put("memberPhone", memberPhone(row));
         view.put("contactName", row.contactName());
-        view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("contactPhone", trimToNull(row.contactPhone()));
         view.put("productSummary", productSummary);
-        view.put("payableAmountCent", row.payableAmountCent());
-        view.put("paidAmountCent", Set.of("paid", "refunding", "refunded").contains(row.paymentStatus()) ? row.payableAmountCent() : 0);
-        view.put("discountAmountCent", row.discountAmountCent() + row.freightDiscountCent());
-        view.put("refundAmountCent", row.refundAmountCent());
-        view.put("freightAmountCent", row.freightAmountCent());
+        view.put("payableAmountCent", yuanAmount(row.payableAmountCent()));
+        view.put("paidAmountCent", yuanAmount(Set.of("paid", "refunding", "refunded").contains(row.paymentStatus())
+                ? row.payableAmountCent()
+                : 0));
+        view.put("discountAmountCent", yuanAmount(row.discountAmountCent() + row.freightDiscountCent()));
+        view.put("refundAmountCent", yuanAmount(row.refundAmountCent()));
+        view.put("freightAmountCent", yuanAmount(row.freightAmountCent()));
         view.put("paymentTradeNo", row.payNo());
         view.put("refundTradeNo", firstText(row.payRefundNo(), row.refundNo()));
         view.put("createdAt", formatTime(row.createdAt()));
@@ -1703,7 +1814,8 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> toOrder(OrderRow row) {
-        List<Map<String, Object>> items = orderAdminMapper.findOrderItems(row.orderNo())
+        List<OrderItemRow> itemRows = orderAdminMapper.findOrderItems(row.orderNo());
+        List<Map<String, Object>> items = itemRows
                 .stream()
                 .map(item -> toOrderItem(row, item))
                 .toList();
@@ -1741,6 +1853,9 @@ public class OrderAdminRepository {
         view.put("memberPhone", memberDisplayPhone(row));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("ticketIdCardMasked", "ticket".equals(row.businessType())
+                ? maskIdCard(ticketIdCard(row, itemRows))
+                : "");
         view.put("amount", amount);
         view.put("paymentSnapshot", paymentSnapshot);
         view.put("items", items);
@@ -1778,16 +1893,16 @@ public class OrderAdminRepository {
         view.put("id", row.id());
         view.put("itemId", row.id());
         view.put("bizObjectId", row.itemId());
-        view.put("title", row.itemName());
-        view.put("skuName", firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType()));
-        view.put("imageUrl", text(attributes.get("imageUrl")));
+        view.put("title", sanitizeSensitiveText(row.itemName()));
+        view.put("skuName", sanitizeSensitiveText(firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType())));
+        view.put("imageUrl", sanitizeSensitiveText(text(attributes.get("imageUrl"))));
         view.put("quantity", row.quantity());
         view.put("unitPrice", row.unitPriceCent());
         view.put("totalAmount", row.amountCent());
         view.put("fulfillmentStatus", order.fulfillmentStatus());
         view.put("canRefund", "paid".equals(order.paymentStatus()));
         view.put("canAfterSale", "paid".equals(order.paymentStatus()));
-        view.put("giftText", text(attributes.get("giftText")));
+        view.put("giftText", sanitizeSensitiveText(text(attributes.get("giftText"))));
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
         AdminDisplayLabels.addDisplayFields(view, "fulfillmentStatus");
@@ -1821,7 +1936,11 @@ public class OrderAdminRepository {
         }
         attributes.forEach((key, value) -> {
             if (value != null && !List.of("skuName", "specName", "imageUrl", "giftText").contains(key)) {
-                String sanitizedValue = MallRuntimeSanitizer.sanitizeText(String.valueOf(value));
+                Object sanitized = sanitizeContextValue(key, value, 0);
+                String contextValue = sanitized instanceof Map<?, ?> || sanitized instanceof List<?>
+                        ? writeJson(sanitized)
+                        : String.valueOf(sanitized);
+                String sanitizedValue = sanitizeSensitiveText(MallRuntimeSanitizer.sanitizeText(contextValue));
                 if (StringUtils.hasText(sanitizedValue)) {
                     fields.add(labelValue(key, sanitizedValue));
                 }
@@ -1849,8 +1968,44 @@ public class OrderAdminRepository {
         view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.putIfAbsent("progress", List.of());
+        normalizeAftersaleOperatorDisplays(view);
         AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
+    }
+
+    private void normalizeAftersaleOperatorDisplays(Map<String, Object> view) {
+        replaceAftersaleOperatorDisplay(view, "operator");
+        replaceAftersaleOperatorDisplay(view, "processor");
+        replaceAftersaleOperatorDisplay(view, "reviewedBy");
+        Object progressValue = view.get("progress");
+        if (!(progressValue instanceof List<?> progress)) {
+            return;
+        }
+        List<Object> normalizedProgress = new ArrayList<>(progress.size());
+        for (Object item : progress) {
+            if (item instanceof Map<?, ?> itemMap) {
+                Map<String, Object> normalizedItem = new LinkedHashMap<>();
+                itemMap.forEach((key, value) -> normalizedItem.put(String.valueOf(key), value));
+                replaceAftersaleOperatorDisplay(normalizedItem, "operator");
+                normalizedProgress.add(normalizedItem);
+            } else {
+                normalizedProgress.add(item);
+            }
+        }
+        view.put("progress", normalizedProgress);
+    }
+
+    private void replaceAftersaleOperatorDisplay(Map<String, Object> target, String field) {
+        String rawOperator = text(target.get(field));
+        if (!StringUtils.hasText(rawOperator)) {
+            return;
+        }
+        String display = AFTERSALE_SYSTEM_OPERATOR_DISPLAYS.get(rawOperator.toLowerCase(Locale.ROOT));
+        if (!StringUtils.hasText(display)) {
+            return;
+        }
+        target.putIfAbsent(field + "Code", rawOperator);
+        target.put(field, display);
     }
 
     private Map<String, Object> toLogistics(LogisticsRow row) {
@@ -2293,7 +2448,13 @@ public class OrderAdminRepository {
                 Row sheetRow = sheet.createRow(rowIndex + 1);
                 Map<String, Object> row = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-                    sheetRow.createCell(columnIndex).setCellValue(exportValue(row, columns.get(columnIndex)));
+                    var cell = sheetRow.createCell(columnIndex);
+                    Object value = exportCellValue(row, columns.get(columnIndex));
+                    if (value instanceof Number number) {
+                        cell.setCellValue(number.doubleValue());
+                    } else {
+                        cell.setCellValue(exportValue(value));
+                    }
                 }
             }
             workbook.write(out);
@@ -2304,7 +2465,7 @@ public class OrderAdminRepository {
     private List<ExportColumn> exportColumns(String exportType, Object columns) {
         List<String> selected = columnKeys(columns);
         if (!selected.isEmpty()) {
-            return selected.stream().map(this::exportColumn).toList();
+            return selected.stream().map(key -> exportColumn(exportType, key)).toList();
         }
         if ("orders".equals(exportType)) {
             return List.of(
@@ -2332,7 +2493,7 @@ public class OrderAdminRepository {
                     "paidAt",
                     "updatedAt",
                     "remark"
-            ).stream().map(this::exportColumn).toList();
+            ).stream().map(key -> exportColumn(exportType, key)).toList();
         }
         return List.of(
                 "orderNo",
@@ -2351,14 +2512,15 @@ public class OrderAdminRepository {
                 "exceptionReason",
                 "paidAt",
                 "refundedAt"
-        ).stream().map(this::exportColumn).toList();
+        ).stream().map(key -> exportColumn(exportType, key)).toList();
     }
 
-    private ExportColumn exportColumn(String key) {
-        return new ExportColumn(key, exportColumnLabel(key));
+    private ExportColumn exportColumn(String exportType, String key) {
+        return new ExportColumn(key, exportColumnLabel(exportType, key));
     }
 
-    private String exportColumnLabel(String key) {
+    private String exportColumnLabel(String exportType, String key) {
+        boolean orderAmountInYuan = "orders".equals(exportType);
         return switch (key) {
             case "orderNo" -> "订单号";
             case "businessType" -> "业态";
@@ -2373,11 +2535,11 @@ public class OrderAdminRepository {
             case "contactName" -> "联系人";
             case "contactPhone" -> "联系电话";
             case "productSummary" -> "商品明细";
-            case "payableAmountCent" -> "应付金额(分)";
-            case "paidAmountCent" -> "实付金额(分)";
-            case "discountAmountCent" -> "优惠金额(分)";
-            case "refundAmountCent" -> "退款金额(分)";
-            case "freightAmountCent" -> "运费金额(分)";
+            case "payableAmountCent" -> orderAmountInYuan ? "应付金额(元)" : "应付金额(分)";
+            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实付金额(分)";
+            case "discountAmountCent" -> orderAmountInYuan ? "优惠金额(元)" : "优惠金额(分)";
+            case "refundAmountCent" -> orderAmountInYuan ? "退款金额(元)" : "退款金额(分)";
+            case "freightAmountCent" -> orderAmountInYuan ? "运费金额(元)" : "运费金额(分)";
             case "paymentTradeNo" -> "支付流水号";
             case "refundTradeNo" -> "退款流水号";
             case "createdAt" -> "创建时间";
@@ -2431,11 +2593,12 @@ public class OrderAdminRepository {
     }
 
     private String exportValue(Map<String, Object> row, ExportColumn column) {
+        return exportValue(exportCellValue(row, column));
+    }
+
+    private Object exportCellValue(Map<String, Object> row, ExportColumn column) {
         Object displayValue = row.get(column.key() + "Display");
-        if (displayValue != null) {
-            return exportValue(displayValue);
-        }
-        return exportValue(row.get(column.key()));
+        return displayValue != null ? displayValue : row.get(column.key());
     }
 
     private String exportValue(Object value) {
@@ -2588,7 +2751,7 @@ public class OrderAdminRepository {
         log.put("action", action);
         log.put("operator", operator);
         log.put("operatedAt", formatTime(at));
-        log.put("remark", remark);
+        log.put("remark", sanitizeSensitiveText(remark));
         return log;
     }
 
@@ -2778,6 +2941,13 @@ public class OrderAdminRepository {
         return maskPhone(firstText(row.memberPhone(), row.contactPhone()));
     }
 
+    private String memberPhone(OrderRow row) {
+        if (!memberCheckout(row)) {
+            return null;
+        }
+        return trimToNull(firstText(row.memberPhone(), row.contactPhone()));
+    }
+
     private boolean memberCheckout(OrderRow row) {
         String memberCheckout = text(payload(row.contextPayload()).get("memberCheckout"));
         if (!StringUtils.hasText(memberCheckout)) {
@@ -2791,10 +2961,252 @@ public class OrderAdminRepository {
             return "";
         }
         String digits = value.replaceAll("\\D", "");
-        if (digits.length() < 7) {
-            return value;
+        if (digits.isEmpty()) {
+            return "*".repeat(Math.max(1, value.trim().length()));
+        }
+        if (digits.length() <= 2) {
+            return "*".repeat(digits.length());
+        }
+        if (digits.length() <= 7) {
+            return digits.substring(0, 1)
+                    + "*".repeat(digits.length() - 2)
+                    + digits.substring(digits.length() - 1);
         }
         return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
+    }
+
+    private String maskIdCard(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String normalized = value.trim();
+        if (MAINLAND_ID_CARD_PATTERN.matcher(normalized).matches()) {
+            normalized = normalized.substring(0, 17) + Character.toUpperCase(normalized.charAt(17));
+            return normalized.substring(0, 3) + "*".repeat(11) + normalized.substring(14);
+        }
+        if (LEGACY_MAINLAND_ID_CARD_PATTERN.matcher(normalized).matches()) {
+            return normalized.substring(0, 3) + "*".repeat(8) + normalized.substring(11);
+        }
+        if (normalized.length() <= 2) {
+            return "*".repeat(normalized.length());
+        }
+        if (normalized.length() <= 7) {
+            return normalized.substring(0, 1)
+                    + "*".repeat(normalized.length() - 2)
+                    + normalized.substring(normalized.length() - 1);
+        }
+        return normalized.substring(0, 2)
+                + "*".repeat(normalized.length() - 4)
+                + normalized.substring(normalized.length() - 2);
+    }
+
+    private String ticketIdCard(OrderRow order, List<OrderItemRow> itemRows) {
+        if (order == null || !"ticket".equals(order.businessType())) {
+            return null;
+        }
+        Map<String, Object> context = payload(order.contextPayload());
+        String contextValue = directSensitiveValue(context, TICKET_CERTIFICATE_KEYS);
+        if (StringUtils.hasText(contextValue)) {
+            return contextValue;
+        }
+        for (OrderItemRow item : itemRows == null ? List.<OrderItemRow>of() : itemRows) {
+            Map<String, Object> attributes = payload(item.attributes());
+            String value = directSensitiveValue(attributes, TICKET_CERTIFICATE_KEYS);
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+            value = firstToken(text(contextValue(attributes, "travelerIds")));
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+            value = travelerCertificateNo(contextValue(attributes, "travelers"));
+            if (StringUtils.hasText(value)) {
+                return value;
+            }
+        }
+        contextValue = certificateNoFromTravelerSummary(text(contextValue(context, "travelerSummary")));
+        if (StringUtils.hasText(contextValue)) {
+            return contextValue;
+        }
+        String annualCardIdCard = trimToNull(orderAdminMapper.findOrderAnnualCardIdCard(order.orderNo()));
+        if (StringUtils.hasText(annualCardIdCard)) {
+            return annualCardIdCard;
+        }
+        return trimToNull(orderAdminMapper.findOrderMemberIdCard(order.orderNo()));
+    }
+
+    private String directSensitiveValue(Map<String, Object> values, List<String> keys) {
+        for (String key : keys) {
+            String value = scalarText(contextValue(values, key));
+            if (StringUtils.hasText(value)) {
+                return firstToken(value);
+            }
+        }
+        return null;
+    }
+
+    private String travelerCertificateNo(Object travelers) {
+        Object value = travelers instanceof String text ? nestedJson(text) : travelers;
+        if (value instanceof List<?> list) {
+            for (Object traveler : list) {
+                String certificateNo = travelerCertificateNo(traveler);
+                if (StringUtils.hasText(certificateNo)) {
+                    return certificateNo;
+                }
+            }
+            return null;
+        }
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> traveler = new LinkedHashMap<>();
+            map.forEach((key, fieldValue) -> traveler.put(String.valueOf(key), fieldValue));
+            return directSensitiveValue(traveler, TICKET_CERTIFICATE_KEYS);
+        }
+        return null;
+    }
+
+    private Object contextValue(Map<String, Object> values, String key) {
+        String normalizedKey = normalizeContextKey(key);
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            if (normalizedKey.equals(normalizeContextKey(entry.getKey()))) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private String certificateNoFromTravelerSummary(String travelerSummary) {
+        if (!StringUtils.hasText(travelerSummary)) {
+            return null;
+        }
+        for (String part : travelerSummary.split("[/,，;；|\\s]+")) {
+            String candidate = trimToNull(part);
+            if (candidate != null && (MAINLAND_ID_CARD_PATTERN.matcher(candidate).matches()
+                    || LEGACY_MAINLAND_ID_CARD_PATTERN.matcher(candidate).matches())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private String firstToken(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        for (String part : value.split("[,，;；|\\s]+")) {
+            if (StringUtils.hasText(part)) {
+                return part.trim();
+            }
+        }
+        return null;
+    }
+
+    private Object sanitizeContextValue(String key, Object value, int depth) {
+        return sanitizeContextValue(value, sensitiveKind(key), depth);
+    }
+
+    private Object sanitizeContextValue(Object value, SensitiveKind inheritedKind, int depth) {
+        if (value == null || depth > 8) {
+            return "";
+        }
+        if (value instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> sanitized = new LinkedHashMap<>();
+            map.forEach((key, nestedValue) -> {
+                String textKey = String.valueOf(key);
+                SensitiveKind nestedKind = inheritedKind == SensitiveKind.NONE ? sensitiveKind(textKey) : inheritedKind;
+                sanitized.put(textKey, sanitizeContextValue(nestedValue, nestedKind, depth + 1));
+            });
+            return sanitized;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(item -> sanitizeContextValue(item, inheritedKind, depth + 1))
+                    .toList();
+        }
+        String text = String.valueOf(value);
+        if (inheritedKind == SensitiveKind.PHONE) {
+            return maskPhone(text);
+        }
+        if (inheritedKind == SensitiveKind.ID_CARD) {
+            return maskIdCard(text);
+        }
+        Object nestedJson = nestedJson(text);
+        if (nestedJson != null) {
+            return sanitizeContextValue(nestedJson, SensitiveKind.NONE, depth + 1);
+        }
+        return sanitizeSensitiveText(text);
+    }
+
+    private SensitiveKind sensitiveKind(String key) {
+        String normalized = normalizeContextKey(key);
+        if (!normalized.contains("countrycode")
+                && (PHONE_CONTEXT_KEYS.contains(normalized)
+                || normalized.endsWith("phone")
+                || normalized.endsWith("mobile")
+                || normalized.endsWith("telephone"))) {
+            return SensitiveKind.PHONE;
+        }
+        if (ID_CARD_CONTEXT_KEYS.contains(normalized)
+                || normalized.endsWith("idcard")
+                || normalized.endsWith("idcardno")
+                || normalized.endsWith("idno")
+                || normalized.endsWith("certificateno")
+                || normalized.endsWith("certificatenumber")) {
+            return SensitiveKind.ID_CARD;
+        }
+        return SensitiveKind.NONE;
+    }
+
+    private String normalizeContextKey(String key) {
+        return key == null ? "" : key.replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private String scalarText(Object value) {
+        if (value == null || value instanceof Map<?, ?> || value instanceof List<?>) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return StringUtils.hasText(text) ? text : null;
+    }
+
+    private Object nestedJson(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String normalized = value.trim();
+        if (!(normalized.startsWith("{") && normalized.endsWith("}"))
+                && !(normalized.startsWith("[") && normalized.endsWith("]"))) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(normalized, Object.class);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String sanitizeSensitiveText(String value) {
+        if (!StringUtils.hasText(value)) {
+            return value;
+        }
+        String idMasked = replaceSensitiveMatches(value, EMBEDDED_MAINLAND_ID_CARD_PATTERN, this::maskIdCard);
+        String legacyIdMasked = replaceSensitiveMatches(idMasked, EMBEDDED_LEGACY_MAINLAND_ID_CARD_PATTERN, this::maskIdCard);
+        return replaceSensitiveMatches(legacyIdMasked, EMBEDDED_MAINLAND_PHONE_PATTERN, this::maskPhone);
+    }
+
+    private String replaceSensitiveMatches(String value, Pattern pattern, java.util.function.Function<String, String> masker) {
+        Matcher matcher = pattern.matcher(value);
+        StringBuffer buffer = new StringBuffer();
+        while (matcher.find()) {
+            matcher.appendReplacement(buffer, Matcher.quoteReplacement(masker.apply(matcher.group())));
+        }
+        matcher.appendTail(buffer);
+        return buffer.toString();
+    }
+
+    private enum SensitiveKind {
+        NONE,
+        PHONE,
+        ID_CARD
     }
 
     private String limitText(String value, int maxLength) {
@@ -2832,6 +3244,14 @@ public class OrderAdminRepository {
             return null;
         }
         return normalizeRequired(value, allowed, code, message);
+    }
+
+    private String normalizeProductType(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        return normalizeRequired(value, ORDER_PRODUCT_TYPES,
+                "ADMIN_ORDER_PRODUCT_TYPE_INVALID", "订单商品类型不合法");
     }
 
     private List<String> normalizeBusinessTypes(List<String> values) {
@@ -2962,14 +3382,18 @@ public class OrderAdminRepository {
             endExclusive = end.plusMinutes(1);
         }
 
-        OffsetDateTime maxEndExclusive = start.plusDays(ORDER_LIST_MAX_DAYS).plusMinutes(1);
+        OffsetDateTime maxEndExclusive = start.plusYears(1).plusMinutes(1);
         if (endExclusive.isAfter(maxEndExclusive)) {
             throw new BizException(
                     "ADMIN_ORDER_TIME_RANGE_TOO_LARGE",
-                    "订单列表查询时间跨度不能超过 31 天；如需查询更早订单，请缩小时间范围或使用订单号详情查询"
+                    "订单列表查询时间跨度不能超过 1 年；如需查询更早订单，请缩小时间范围或使用订单号详情查询"
             );
         }
         return new TimeWindow(start, end, endExclusive);
+    }
+
+    private BigDecimal yuanAmount(long amountCent) {
+        return BigDecimal.valueOf(amountCent, 2);
     }
 
     private OffsetDateTime parseMinuteTime(String value, String code, String message) {

@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * 商米核销应用 Bearer JWT 鉴权过滤器，校验 admin-config 签发的 accessToken。
+ * 商米核销应用 Bearer JWT 鉴权过滤器。
  */
 @Component
 public class VerifierJwtAuthenticationFilter extends OncePerRequestFilter implements Ordered {

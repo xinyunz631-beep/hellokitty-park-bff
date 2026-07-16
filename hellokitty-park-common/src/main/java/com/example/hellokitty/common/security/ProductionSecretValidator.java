@@ -69,6 +69,10 @@ public class ProductionSecretValidator implements ApplicationRunner {
             if (secret.contains(DEFAULT_BFF_JWT_SECRET_MARKER)) {
                 violations.add("BFF_JWT_SECRET must be changed from the default placeholder");
             }
+            String verifierSecret = environment.getProperty("hellokitty.bff.verifier-auth.jwt.secret", "");
+            if (verifierSecret.contains(DEFAULT_ADMIN_JWT_SECRET_MARKER)) {
+                violations.add("VERIFIER_JWT_SECRET must be changed from the default placeholder");
+            }
         }
         if (ADMIN_CONFIG_SERVICE_NAME.equals(applicationName)) {
             String secret = environment.getProperty("hellokitty.admin.security.jwt.secret", "");

@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper.TicketInventoryRow;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Answers.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,6 +39,48 @@ class TicketAdminRepositoryTest {
             mapper,
             new ObjectMapper()
     );
+
+    @Test
+    void upsertProductShouldAcceptSameDayAndDoubleDayTypes() {
+        for (String productType : List.of("sameDay", "doubleDay")) {
+            TicketProductRow savedProduct = productRow(
+                    "HKP_TICKET_TYPE_001",
+                    productType,
+                    "ticket",
+                    "TICKET_VOUCHER",
+                    skuRulesJson("HKP_TICKET_TYPE_001", 6800L)
+            );
+            int[] lookupCount = {0};
+            String[] persistedProductType = {null};
+            TicketAdminMapper upsertMapper = mock(TicketAdminMapper.class, invocation -> {
+                if ("findProductRowByIdentity".equals(invocation.getMethod().getName())) {
+                    return lookupCount[0]++ == 0 ? null : savedProduct;
+                }
+                if ("upsertProduct".equals(invocation.getMethod().getName())) {
+                    persistedProductType[0] = invocation.getArgument(3, String.class);
+                    return 1;
+                }
+                return RETURNS_DEFAULTS.answer(invocation);
+            });
+            TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
+
+            var response = upsertRepository.upsertProduct(ticketProductRequest(productType));
+
+            assertThat(persistedProductType[0]).isEqualTo(productType);
+            assertThat(response.productType()).isEqualTo(productType);
+        }
+    }
+
+    @Test
+    void upsertProductShouldRejectDoubleDayWithoutZhiyoubaoVoucherFulfillment() {
+        assertThatThrownBy(() -> repository.upsertProduct(ticketProductRequest(
+                "doubleDay",
+                "LOCAL_FAST_PASS_VOUCHER"
+        )))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_DOUBLE_DAY_FULFILLMENT_INVALID");
+    }
 
     @Test
     void instancesReadsStorageAndMapsFrontendFields() {
@@ -424,6 +468,63 @@ class TicketAdminRepositoryTest {
 
     private TicketProductRow productRow(String productCode, String skuRules) {
         return productRow(productCode, "singleDay", "ticket", "TICKET_VOUCHER", skuRules);
+    }
+
+    private TicketProductUpsertRequest ticketProductRequest(String productType) {
+        return ticketProductRequest(productType, "TICKET_VOUCHER");
+    }
+
+    private TicketProductUpsertRequest ticketProductRequest(String productType, String fulfillmentType) {
+        return new TicketProductUpsertRequest(
+                "HKP_TICKET_TYPE_001",
+                "doubleDay".equals(productType) ? "双日票" : "当日票",
+                "票务商品类型保存测试",
+                productType,
+                "ticket",
+                "dateOnly",
+                "limited",
+                fulfillmentType,
+                true,
+                List.of("name", "mobile", "certificateNo"),
+                "perTicket",
+                List.of("ticketCode", "idCard"),
+                List.of("ticketCode", "idCard"),
+                null,
+                Map.of(),
+                List.of(),
+                List.of(productType),
+                "doubleDay".equals(productType) ? "双日票" : "当日票",
+                6800L,
+                6800L,
+                "daily",
+                null,
+                null,
+                "00:00",
+                "16:00",
+                null,
+                null,
+                List.of(),
+                "10:00-16:00",
+                "乐园主入口",
+                "400-668-2026",
+                "按购票规则入园",
+                "按票务规则退改",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of("ticketCode", "idCard"),
+                true,
+                false,
+                true,
+                List.of(),
+                List.of(),
+                "draft",
+                List.of("miniProgram"),
+                null,
+                null,
+                "tester"
+        );
     }
 
     private TicketProductRow productRow(

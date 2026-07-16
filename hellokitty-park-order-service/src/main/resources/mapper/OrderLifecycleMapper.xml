@@ -147,6 +147,16 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="AftersaleApplicationRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$AftersaleApplicationRow">
+        <constructor>
+            <arg column="record_id" javaType="java.lang.String"/>
+            <arg column="aftersale_status" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="LogisticsDetailRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$LogisticsDetailRow">
         <constructor>
             <arg column="status" javaType="java.lang.String"/>
@@ -311,6 +321,17 @@
         )
     </sql>
 
+    <sql id="ActiveRefundApplicationPredicate">
+        EXISTS (
+            SELECT 1
+              FROM admin_order_aftersale a
+             WHERE a.order_no = park_order.order_no
+               AND a.aftersale_type = 'refund'
+               AND a.aftersale_status IN ('pendingReview', 'processing', 'approved')
+               AND a.deleted = FALSE
+        )
+    </sql>
+
     <sql id="OrderListStatusPredicate">
         <if test="status != null and status != ''">
             <choose>
@@ -319,6 +340,7 @@
                 </when>
                 <when test="status == 'pendingReceive'">
                     AND order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
+                    AND NOT <include refid="ActiveRefundApplicationPredicate"/>
                 </when>
                 <when test="status == 'pendingReview'">
                     AND <include refid="PendingMallReviewPredicate"/>
@@ -327,6 +349,7 @@
                     AND (
                         order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
                         OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                        OR <include refid="ActiveRefundApplicationPredicate"/>
                     )
                 </when>
                 <otherwise>
@@ -525,9 +548,11 @@
                            WHEN (
                                order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
                                OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                               OR <include refid="ActiveRefundApplicationPredicate"/>
                            ) THEN 'aftersale'
                            WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
-                           WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED') THEN 'pendingReceive'
+                           WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
+                                AND NOT <include refid="ActiveRefundApplicationPredicate"/> THEN 'pendingReceive'
                            ELSE 'all'
                        END AS tab_key
                   FROM park_order
@@ -550,11 +575,17 @@
 
     <select id="countUserOrderStatusSummary" resultMap="OrderStatusCountsRowMap">
         SELECT COALESCE(SUM(CASE WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 1 ELSE 0 END), 0) AS pending_pay_count,
-               COALESCE(SUM(CASE WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED') THEN 1 ELSE 0 END), 0) AS pending_receive_count,
+               COALESCE(SUM(CASE
+                                WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED')
+                                     AND NOT <include refid="ActiveRefundApplicationPredicate"/>
+                                    THEN 1
+                                ELSE 0
+                            END), 0) AS pending_receive_count,
                COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
                COALESCE(SUM(CASE
                                 WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                                     OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                                    OR <include refid="ActiveRefundApplicationPredicate"/>
                                     THEN 1
                                 ELSE 0
                             END), 0) AS aftersale_count
@@ -569,6 +600,20 @@
                updated_at
           FROM admin_order_aftersale
          WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findLatestRefundApplication" resultMap="AftersaleApplicationRowMap">
+        SELECT record_id,
+               aftersale_status,
+               payload::text AS payload,
+               created_at,
+               updated_at
+          FROM admin_order_aftersale
+         WHERE order_no = #{orderNo}
+           AND aftersale_type = 'refund'
            AND deleted = FALSE
          ORDER BY updated_at DESC, id DESC
          LIMIT 1
@@ -734,7 +779,7 @@
                   AND CASE
                       WHEN i.attributes -&gt;&gt; 'visitDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
                       THEN (i.attributes -&gt;&gt; 'visitDate')::date
-                  END BETWEEN CURRENT_DATE - 2 AND CURRENT_DATE
+                  END BETWEEN #{startDate} AND #{endDate}
            )
          GROUP BY f.order_no
          ORDER BY MIN(f.updated_at) ASC, f.order_no ASC
@@ -802,6 +847,28 @@
             CAST(#{eventPayload} AS jsonb), CURRENT_TIMESTAMP
         )
     </insert>
+
+    <insert id="insertAftersaleApplication">
+        INSERT INTO admin_order_aftersale (
+            record_id, order_no, business_type, aftersale_type, aftersale_status, payload,
+            operator_name, created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{recordId}, #{orderNo}, #{businessType}, #{aftersaleType}, #{aftersaleStatus}, CAST(#{payload} AS jsonb),
+            #{operator}, #{operator}, #{operator}, #{now}, #{now}, FALSE, 0
+        )
+    </insert>
+
+    <update id="updateAftersaleApplication">
+        UPDATE admin_order_aftersale
+           SET aftersale_status = #{aftersaleStatus},
+               payload = CAST(#{payload} AS jsonb),
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE record_id = #{recordId}
+           AND deleted = FALSE
+    </update>
 
     <insert id="insertInventoryLock">
         INSERT INTO park_order_inventory_lock (

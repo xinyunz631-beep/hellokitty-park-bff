@@ -16,6 +16,7 @@
 
 ## 发布
 
-- 发布模块：`hellokitty-park-bff-service`。
-- 发布后使用一个尚未绑定小程序的迁移老会员验证：会员号保持 `LEGACY_`，历史订单可见，授权响应不包含新人礼。
-- 已经误发的新人礼券属于存量数据，需要单独撤销或在正式切换全量清理阶段清除。
+- 已发布模块：`hellokitty-park-bff-service`。
+- 生产已用 3 个迁移老会员完成手机授权，均保持 `LEGACY_` 档案且新人礼记录为 0，符合老会员不发券规则。
+- 2026-07-14 21:41 复核：普通新会员新人礼记录 2 条、2 条均 `success`，共生成 10 张券；`crm_member_coupon_instance=10`、`promotion_member_coupon=10`，其中 `LEGACY_` 记录为 0。
+- 活动运行态为 `published/running`，每个新会员配置 5 张券，有效期至 2099-07-31。

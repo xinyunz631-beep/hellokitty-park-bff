@@ -2,7 +2,7 @@ package com.example.hellokitty.order.runtime.ticket;
 
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchResponse;
-import com.example.hellokitty.order.runtime.verifier.CouponVerificationResponse;
+import com.example.hellokitty.order.runtime.verifier.TicketVerificationResponse;
 import com.example.hellokitty.order.runtime.verifier.VerifyCouponRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketInventoryBatchUpdateResponse;
@@ -71,6 +71,7 @@ public class TicketRuntimeRepository {
     private static final Set<String> PRODUCT_TYPES = Set.of(
             "singleDay",
             "sameDay",
+            "doubleDay",
             "annualPass",
             "combo",
             "night",
@@ -708,13 +709,15 @@ public class TicketRuntimeRepository {
         PageWindow window = pageWindow(page, size);
         String normalizedKeyword = trimToNull(keyword);
         String normalizedStatus = normalizeVerificationStatus(status);
-        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus, null);
+        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus, null, null, null);
         List<Map<String, Object>> list = ticketAdminMapper.findTicketVerificationRows(
-                        normalizedKeyword,
-                        normalizedStatus,
-                        null,
-                        window.limit(),
-                        window.offset()
+                normalizedKeyword,
+                normalizedStatus,
+                null,
+                null,
+                null,
+                window.limit(),
+                window.offset()
                 )
                 .stream()
                 .map(this::toTicketVerificationRecord)
@@ -865,7 +868,7 @@ public class TicketRuntimeRepository {
         return toTicketInstance(updatedRow, true);
     }
 
-    public CouponVerificationResponse deviceVerify(VerifyCouponRequest request) {
+    public TicketVerificationResponse deviceVerify(VerifyCouponRequest request) {
         String ticketNo = requireText(text(request.couponCode()), "couponCode");
         String deviceNo = requireText(text(request.deviceNo()), "deviceNo");
         String operator = resolveOperatorName(request, deviceNo);
@@ -880,25 +883,36 @@ public class TicketRuntimeRepository {
         );
         TicketVerificationRow row = ticketAdminMapper.findLatestTicketVerificationRow(updatedRow.ticketNo(), deviceNo);
         return row == null
-                ? new CouponVerificationResponse(
+                ? new TicketVerificationResponse(
                 updatedRow.ticketNo(),
                 updatedRow.ticketNo(),
                 firstText(updatedRow.productName(), "快速通票码"),
                 "SUCCESS",
                 operator,
                 OffsetDateTime.now(DEFAULT_ZONE).toInstant().toEpochMilli(),
-                "核销成功"
+                "核销成功",
+                "SUCCESS"
         )
                 : toDeviceVerificationRecord(row);
     }
 
-    public List<CouponVerificationResponse> deviceVerificationRecords(String deviceNo, int page, int pageSize) {
+    public List<TicketVerificationResponse> deviceVerificationRecords(
+            String deviceNo,
+            LocalDate verificationDate,
+            int page,
+            int pageSize
+    ) {
         String normalizedDeviceNo = requireText(trimToNull(deviceNo), "deviceNo");
+        LocalDate targetDate = verificationDate == null ? LocalDate.now(DEFAULT_ZONE) : verificationDate;
+        OffsetDateTime verifiedAtStart = targetDate.atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime verifiedAtEnd = targetDate.plusDays(1).atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
         PageWindow window = pageWindow(page, Math.min(pageSize, 100));
         return ticketAdminMapper.findTicketVerificationRows(
                         null,
                         null,
                         normalizedDeviceNo,
+                        verifiedAtStart,
+                        verifiedAtEnd,
                         window.limit(),
                         window.offset()
                 )
@@ -1349,15 +1363,16 @@ public class TicketRuntimeRepository {
         }
     }
 
-    private CouponVerificationResponse toDeviceVerificationRecord(TicketVerificationRow row) {
-        return new CouponVerificationResponse(
+    private TicketVerificationResponse toDeviceVerificationRecord(TicketVerificationRow row) {
+        return new TicketVerificationResponse(
                 row.logId(),
                 row.ticketNo(),
                 firstText(row.productName(), "快速通票码"),
                 toFrontendVerificationStatus(row.operationStatus()),
                 firstText(row.operatorName(), deviceOperatorName(row.verifyPoint())),
                 row.operatedAt() == null ? 0L : row.operatedAt().toInstant().toEpochMilli(),
-                firstText(row.remark(), row.reason(), "核销成功")
+                firstText(row.remark(), row.reason(), "核销成功"),
+                effectiveVerificationStatus(row)
         );
     }
 
@@ -2073,7 +2088,30 @@ public class TicketRuntimeRepository {
         };
     }
 
-    private String toFrontendVerificationStatus(String value) {
+    static String effectiveVerificationStatus(TicketVerificationRow row) {
+        if (isVerificationState(row.fulfillmentStatus(), "REFUNDED")
+                || isVerificationState(row.orderStatus(), "REFUNDED")
+                || isVerificationState(row.orderRefundStatus(), "REFUNDED")
+                || isVerificationState(row.ticketStatus(), "refunded")
+                || isVerificationState(row.ticketRefundStatus(), "refunded")
+                || isVerificationState(row.ticketRefundStatus(), "success")
+                || isVerificationState(row.ticketRefundStatus(), "succeeded")) {
+            return "REFUNDED";
+        }
+        if (isVerificationState(row.ticketStatus(), "voided")) {
+            return "VOIDED";
+        }
+        if (isVerificationState(row.ticketStatus(), "expired")) {
+            return "EXPIRED";
+        }
+        return toFrontendVerificationStatus(row.operationStatus());
+    }
+
+    private static boolean isVerificationState(String actual, String expected) {
+        return StringUtils.hasText(actual) && expected.equalsIgnoreCase(actual.trim());
+    }
+
+    private static String toFrontendVerificationStatus(String value) {
         if (!StringUtils.hasText(value)) {
             return "SUCCESS";
         }

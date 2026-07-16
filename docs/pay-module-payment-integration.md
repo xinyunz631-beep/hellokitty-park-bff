@@ -133,6 +133,10 @@ WECHAT_PAY_PRIVATE_KEY_PATH=/secure/path/apiclient_key.pem
 WECHAT_PAY_API_V3_KEY=微信支付APIv3密钥
 WECHAT_PAY_NOTIFY_URL=https://api.example.com/api/pay/callback/wechat
 
+# 商户使用“微信支付公钥”验签时配置；PUBLIC_KEY 和 PUBLIC_KEY_PATH 二选一。
+WECHAT_PAY_PUBLIC_KEY_PATH=/secure/path/wechatpay_public_key.pem
+WECHAT_PAY_PUBLIC_KEY_ID=PUB_KEY_ID_微信支付公钥ID
+
 # 场景商户覆盖。门票 TICKET 默认商户号为 1483212702，也可以显式配置：
 WECHAT_PAY_TICKET_MCH_ID=1483212702
 WECHAT_PAY_TICKET_APP_ID=门票支付使用的小程序appId，不配则继承WECHAT_PAY_APP_ID
@@ -147,3 +151,22 @@ ALIPAY_PAY_PRIVATE_KEY=支付宝应用私钥
 ALIPAY_PAY_PUBLIC_KEY=支付宝公钥
 ALIPAY_PAY_NOTIFY_URL=https://api.example.com/api/pay/callback/alipay
 ```
+
+多商户场景可在 Nacos 中独立覆盖。下单、支付查询、退款、退款查询都会按照原支付流水的
+`sceneType` 选择同一套商户配置，避免酒店退款回退到默认商户：
+
+```yaml
+hellokitty:
+  pay:
+    scenes:
+      HOTEL:
+        mch-id: "酒店商户号"
+        merchant-serial-number: "酒店商户API证书序列号"
+        private-key: "酒店商户API私钥内容"
+        public-key: "微信支付公钥内容"
+        public-key-id: "PUB_KEY_ID_微信支付公钥ID"
+        api-v3-key: "酒店商户APIv3密钥"
+```
+
+当 `public-key/public-key-path` 与 `public-key-id` 同时存在时，支付服务使用微信支付公钥模式；
+否则继续使用原有的微信支付平台证书自动更新模式。

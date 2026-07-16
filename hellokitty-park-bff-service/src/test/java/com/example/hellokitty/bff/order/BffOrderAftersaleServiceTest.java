@@ -13,7 +13,7 @@ import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderItemView;
-import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderView;
 import feign.FeignException;
@@ -31,7 +31,9 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -198,6 +200,57 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
+    void listShouldPreferRefundedTerminalStatusOverApprovedAftersaleContext() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderAftersaleService service = service(orderClient, memberClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView refundedTicket = buildOrder(
+                "TKT202607151220093639J222Q",
+                "TICKET",
+                "REFUNDED",
+                OffsetDateTime.parse("2026-07-15T12:21:02+08:00"),
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "aftersaleStatus", "approved",
+                        "payRefundStatus", "SUCCESS"
+                )
+        );
+
+        when(memberClient.findProfile(new CrmMemberIdentity("WECHAT", "wx72b9e08ce45d3e79", "external-user-1")))
+                .thenReturn(ApiResponse.ok(profile("1260701000000261", "13451896732")));
+        when(orderClient.listForScope(
+                "external-user-1",
+                "1260701000000261",
+                "13451896732",
+                true,
+                "ALL",
+                "aftersale",
+                null,
+                null,
+                1,
+                100
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(
+                1,
+                List.of(refundedTicket),
+                1,
+                100
+        )));
+
+        AftersaleListData data = service.list(user);
+
+        assertThat(data.records()).singleElement()
+                .satisfies(record -> {
+                    assertThat(record.statusText()).isEqualTo("已退款");
+                    assertThat(record.tabKey()).isEqualTo("refund");
+                });
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::key)
+                .containsExactly("all", "processing", "refund");
+        assertThat(data.tabs()).extracting(BffOrderAftersaleRecords.FilterTab::count)
+                .containsExactly(1, 0, 1);
+    }
+
+    @Test
     void progressShouldPreferThirdPartyFailureReasonOverSubmitReason() {
         OrderClient orderClient = mock(OrderClient.class);
         BffOrderAftersaleService service = service(orderClient);
@@ -334,9 +387,9 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
-    void submitShouldWrapOrderRefundFeignFailureAsBusinessError() {
+    void submitShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
         OrderClient orderClient = mock(OrderClient.class);
-        BffOrderAftersaleService service = service(orderClient);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
         AuthenticatedUser user = authenticatedUser();
         OrderView mallOrder = buildOrder(
                 "MAL2026062601003176B4B176",
@@ -346,7 +399,47 @@ class BffOrderAftersaleServiceTest {
         );
         when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
                 .thenReturn(ApiResponse.ok(mallOrder));
-        when(orderClient.refund(eq("MAL2026062601003176B4B176"), eq("external-user-1"), any(OrderRefundRequest.class)))
+        when(orderClient.createRefundApplication(
+                eq("MAL2026062601003176B4B176"),
+                eq("external-user-1"),
+                eq("mini-program-aftersale"),
+                argThat(request -> Long.valueOf(100L).equals(request.refundAmountCent())
+                        && request.reason().contains("售后类型：仅退款")
+                        && request.reason().contains("申请原因：不想要了"))
+        )).thenReturn(ApiResponse.ok(new OrderOperationResponse(
+                "MAL2026062601003176B4B176",
+                "REFUND_APPLY",
+                "PENDING_REVIEW",
+                "退款申请已提交，等待后台审核",
+                Map.of("aftersale", Map.of("aftersaleStatus", "pendingReview")),
+                OffsetDateTime.parse("2026-07-15T11:15:00+08:00")
+        )));
+
+        var response = service.submit(
+                user,
+                "MAL2026062601003176B4B176",
+                new AftersaleSubmitRequest("仅退款", "不想要了", "测试", List.of())
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(orderClient, never()).refund(any(), any(), any());
+    }
+
+    @Test
+    void submitShouldWrapAftersaleApplicationFeignFailureAsBusinessError() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL2026062601003176B4B176",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-06-26T01:10:00+08:00")
+        );
+        when(orderClient.detail("MAL2026062601003176B4B176", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+        when(orderClient.createRefundApplication(eq("MAL2026062601003176B4B176"), eq("external-user-1"), eq("mini-program-aftersale"), any()))
                 .thenThrow(feignError(500, "{\"code\":\"ORDER_REFUND_FAILED\",\"message\":\"订单退款失败\"}"));
 
         assertThatThrownBy(() -> service.submit(
@@ -439,6 +532,16 @@ class BffOrderAftersaleServiceTest {
     }
 
     private OrderView buildOrder(String orderNo, String sceneType, String orderStatus, OffsetDateTime time) {
+        return buildOrder(orderNo, sceneType, orderStatus, time, Map.of("merchantName", "Hello Kitty Park"));
+    }
+
+    private OrderView buildOrder(
+            String orderNo,
+            String sceneType,
+            String orderStatus,
+            OffsetDateTime time,
+            Map<String, String> context
+    ) {
         return new OrderView(
                 orderNo,
                 "external-user-1",
@@ -459,7 +562,7 @@ class BffOrderAftersaleServiceTest {
                 "张三",
                 "13800000000",
                 null,
-                Map.of("merchantName", "Hello Kitty Park"),
+                context,
                 List.of(new OrderItemView(
                         "1",
                         orderNo + "-ITEM",

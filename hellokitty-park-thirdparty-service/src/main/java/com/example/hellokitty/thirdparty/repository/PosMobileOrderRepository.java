@@ -7,6 +7,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +56,20 @@ public class PosMobileOrderRepository {
     public List<PosMobileOrderRecord> findRecentUnreturnedOrders(String userId,
                                                                  String productStoreId,
                                                                  String storeType) {
+        return findRecentUnreturnedOrders(userId, productStoreId, storeType, Duration.ofDays(30));
+    }
+
+    /**
+     * 在指定窗口内查询尚未整单退货的 POS 原单。
+     */
+    public List<PosMobileOrderRecord> findRecentUnreturnedOrders(String userId,
+                                                                 String productStoreId,
+                                                                 String storeType,
+                                                                 Duration lookback) {
+        long lookbackSeconds = Math.max(
+                1L,
+                lookback == null ? Duration.ofMinutes(5).toSeconds() : lookback.toSeconds()
+        );
         return jdbcTemplate.query(
                 """
                         SELECT o.order_id, o.member_no, o.user_id, o.party_id,
@@ -66,7 +81,7 @@ public class PosMobileOrderRepository {
                          WHERE o.user_id = ?
                            AND o.product_store_id = ?
                            AND o.store_type = ?
-                           AND o.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                           AND o.created_at >= CURRENT_TIMESTAMP - CAST(? AS BIGINT) * INTERVAL '1 second'
                            AND NOT EXISTS (
                                SELECT 1
                                  FROM thirdparty_pos_mobile_return r
@@ -79,7 +94,8 @@ public class PosMobileOrderRepository {
                 (rs, rowNum) -> readOrder(rs),
                 userId,
                 productStoreId,
-                storeType
+                storeType,
+                lookbackSeconds
         );
     }
 
@@ -156,6 +172,28 @@ public class PosMobileOrderRepository {
                     return Optional.of(readMap(rs.getString("response_payload")));
                 },
                 requestHash
+        );
+    }
+
+    /**
+     * 通过 POS 退单流水号复用已完成结果，避免 confirmOrder 重试被识别为新销售。
+     */
+    public Optional<Map<String, Object>> findReturnResponseBySourceReturnBillNo(String sourceReturnBillNo) {
+        return jdbcTemplate.query(
+                """
+                        SELECT response_payload::text AS response_payload
+                          FROM thirdparty_pos_mobile_return
+                         WHERE response_payload ->> 'sourceReturnBillNo' = ?
+                         ORDER BY created_at DESC
+                         LIMIT 1
+                        """,
+                rs -> {
+                    if (!rs.next()) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(readMap(rs.getString("response_payload")));
+                },
+                sourceReturnBillNo
         );
     }
 

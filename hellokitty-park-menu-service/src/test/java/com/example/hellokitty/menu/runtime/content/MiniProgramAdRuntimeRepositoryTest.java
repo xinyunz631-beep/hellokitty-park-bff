@@ -39,6 +39,8 @@ class MiniProgramAdRuntimeRepositoryTest {
             assertThat(ad.backgroundImage()).isEqualTo("https://cdn.example.com/rafting-background.jpg");
             assertThat(ad.materialImage()).isEqualTo("https://cdn.example.com/rafting-material.jpg");
             assertThat(ad.iconImage()).isEqualTo("https://cdn.example.com/rafting-icon.jpg");
+            assertThat(ad.adName()).isEqualTo("运营 Happy Rafting");
+            assertThat(ad.title()).isEqualTo("Happy Rafting");
         });
         verify(mapper).countAdLikes("AD001");
     }
@@ -64,11 +66,11 @@ class MiniProgramAdRuntimeRepositoryTest {
                 "AD001",
                 null,
                 null,
-                "餐饮详情",
+                "运营餐饮详情",
                 "index",
                 null,
                 "index_play_life",
-                "餐饮详情",
+                "端侧餐饮详情",
                 null,
                 null,
                 null,
@@ -98,7 +100,8 @@ class MiniProgramAdRuntimeRepositoryTest {
                 eq("AD001"),
                 eq("index"),
                 eq("index_play_life"),
-                eq("餐饮详情"),
+                eq("运营餐饮详情"),
+                eq("端侧餐饮详情"),
                 isNull(),
                 isNull(),
                 isNull(),
@@ -165,6 +168,7 @@ class MiniProgramAdRuntimeRepositoryTest {
                 "index_hot_project",
                 "SLOT001",
                 "Hot Project",
+                "运营 Happy Rafting",
                 "Happy Rafting",
                 "Happy Rafting",
                 "Open status follows on-site notices",

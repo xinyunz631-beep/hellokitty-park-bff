@@ -38,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,7 +57,7 @@ public class BffOrderAftersaleService {
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
+    private static final Set<String> AFTERSALE_PROCESSING_STATUSES = Set.of("PENDING_REVIEW", "REFUND_REQUESTED", "REFUNDING", "AFTER_SALE");
 
     private static final Set<String> AFTERSALE_FINISHED_STATUSES = Set.of("PART_REFUNDED", "REFUNDED", "CANCELED", "CANCELLED", "CLOSED");
 
@@ -65,7 +66,11 @@ public class BffOrderAftersaleService {
             "REFUNDING",
             "PART_REFUNDED",
             "REFUNDED",
-            "AFTER_SALE"
+            "AFTER_SALE",
+            "PENDING_REVIEW",
+            "CANCELED",
+            "CANCELLED",
+            "CLOSED"
     );
 
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
@@ -131,7 +136,7 @@ public class BffOrderAftersaleService {
     }
 
     /**
-     * 提交商城售后申请，当前统一收口到真实退款接口。
+     * 提交商城售后申请，统一登记后台待审核退款申请。
      */
     public OrderOperationResponse submit(AuthenticatedUser user, String orderNo, AftersaleSubmitRequest request) {
         OrderView order = loadMallOrder(user, orderNo);
@@ -145,7 +150,12 @@ public class BffOrderAftersaleService {
         String reasonPayload = buildReasonPayload(resolvedTypeText, resolvedReasonText, resolvedRemarkText, imageUrls);
         try {
             return requireOk(
-                    orderClient.refund(order.orderNo(), user.externalUserId(), new OrderRefundRequest(null, null, reasonPayload)),
+                    orderClient.createRefundApplication(
+                            order.orderNo(),
+                            user.externalUserId(),
+                            "mini-program-aftersale",
+                            new OrderRefundRequest(order.payableAmountCent(), null, reasonPayload)
+                    ),
                     "订单售后提交失败",
                     "BFF_ORDER_AFTERSALE_SUBMIT_FAILED"
             );
@@ -389,14 +399,38 @@ public class BffOrderAftersaleService {
             return false;
         }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
-        return AFTERSALE_RECORD_STATUSES.contains(status);
+        return AFTERSALE_RECORD_STATUSES.contains(status) || hasActiveAftersale(order);
     }
 
     private boolean canApplyMallRefund(OrderView order) {
         if (order == null || !"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
             return false;
         }
+        if (hasActiveAftersale(order)) {
+            return false;
+        }
         return MALL_REFUNDABLE_STATUSES.contains(firstText(order.orderStatus()).toUpperCase(Locale.ROOT));
+    }
+
+    private boolean hasActiveAftersale(OrderView order) {
+        if (order == null) {
+            return false;
+        }
+        String orderStatus = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
+        if (AFTERSALE_FINISHED_STATUSES.contains(orderStatus)) {
+            return false;
+        }
+        Map<String, String> context = order == null ? null : order.context();
+        String status = firstText(
+                context == null ? null : context.get("aftersaleStatus"),
+                context == null ? null : context.get("refundApplyStatus"),
+                context == null ? null : context.get("aftersaleStatusRaw"),
+                context == null ? null : context.get("refundApplyStatusRaw")
+        ).replace("-", "_").toUpperCase(Locale.ROOT);
+        return "PENDING_REVIEW".equals(status)
+                || "PENDINGREVIEW".equals(status)
+                || "PROCESSING".equals(status)
+                || "APPROVED".equals(status);
     }
 
     private boolean isAnnualCardOrder(OrderView order) {
@@ -446,7 +480,14 @@ public class BffOrderAftersaleService {
         if ("CLOSED".equals(status)) {
             return "已关闭";
         }
-        if ("REFUNDING".equals(status) || "REFUND_REQUESTED".equals(status)) {
+        String activeAftersaleText = activeAftersaleStatusText(order);
+        if (StringUtils.hasText(activeAftersaleText)) {
+            return activeAftersaleText;
+        }
+        if ("REFUND_REQUESTED".equals(status)) {
+            return "退款申请中";
+        }
+        if ("REFUNDING".equals(status)) {
             return "退款处理中";
         }
         if ("AFTER_SALE".equals(status)) {
@@ -479,13 +520,39 @@ public class BffOrderAftersaleService {
         if ("REFUNDING".equals(status) || "REFUND_REQUESTED".equals(status) || "AFTER_SALE".equals(status)) {
             return "退款申请已提交，平台会结合订单状态、支付状态和履约状态继续处理。";
         }
+        if (hasActiveAftersale(order)) {
+            return "退款申请已提交，平台会结合订单状态、支付状态和履约状态继续处理。";
+        }
         if (MALL_REFUNDABLE_STATUSES.contains(status)) {
             return "当前小程序商城只支持发起退款申请，退货/换货需由商家或客服线下协助处理。";
         }
         return "当前订单暂无可展示的商城售后处理记录。";
     }
 
+    private String activeAftersaleStatusText(OrderView order) {
+        if (order == null || !hasActiveAftersale(order)) {
+            return "";
+        }
+        Map<String, String> context = order.context();
+        String status = firstText(
+                context == null ? null : context.get("aftersaleStatus"),
+                context == null ? null : context.get("refundApplyStatus"),
+                context == null ? null : context.get("aftersaleStatusRaw"),
+                context == null ? null : context.get("refundApplyStatusRaw")
+        ).replace("-", "_").toUpperCase(Locale.ROOT);
+        if ("PENDING_REVIEW".equals(status) || "PENDINGREVIEW".equals(status)) {
+            return "退款申请中";
+        }
+        if ("PROCESSING".equals(status) || "APPROVED".equals(status)) {
+            return "退款处理中";
+        }
+        return "";
+    }
+
     private String resolveAftersaleTabKey(OrderView order) {
+        if (hasActiveAftersale(order)) {
+            return "processing";
+        }
         String status = firstText(order.orderStatus()).toUpperCase(Locale.ROOT);
         if (AFTERSALE_FINISHED_STATUSES.contains(status)) {
             return "refund";

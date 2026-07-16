@@ -40,6 +40,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -129,6 +131,7 @@ public class BffOrderController {
 
     private final ObjectMapper objectMapper;
 
+    @Autowired
     public BffOrderController(
             OrderClient orderClient,
             PromotionClient promotionClient,
@@ -319,18 +322,18 @@ public class BffOrderController {
     }
 
     @PostMapping("/{orderNo}/refunds")
-    @Operation(summary = "订单退款", description = "发起订单退款，票务订单同步调用三方退票。")
+    @Operation(summary = "提交订单退款申请", description = "小程序提交退款申请后进入后台售后待审核流程，审核通过后再执行支付退款。")
     @RateLimited(resource = "bff-order-refund")
     public ApiResponse<OrderOperationResponse> refund(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable String orderNo,
             @RequestBody(required = false) OrderRefundRequest request
     ) {
-        log.info("bff.order.refund orderNo={}", orderNo);
+        log.info("bff.order.refund.application orderNo={}", orderNo);
         return orderResponse(
-                () -> orderClient.refund(orderNo, user.externalUserId(), request == null ? new OrderRefundRequest(null, null, null) : request),
-                "ORDER_REFUND_FAILED",
-                "订单退款失败"
+                () -> ApiResponse.ok(submitRefundApplication(user, orderNo, request, "mini-program-order-refund")),
+                "ORDER_REFUND_APPLICATION_FAILED",
+                "退款申请提交失败"
         );
     }
 
@@ -656,6 +659,21 @@ public class BffOrderController {
         return response.data();
     }
 
+    private OrderOperationResponse submitRefundApplication(
+            AuthenticatedUser user,
+            String orderNo,
+            OrderRefundRequest request,
+            String source
+    ) {
+        OrderRefundRequest resolvedRequest = request == null
+                ? new OrderRefundRequest(null, null, null)
+                : request;
+        return requireOk(
+                orderClient.createRefundApplication(orderNo, user.externalUserId(), source, resolvedRequest),
+                "ORDER_REFUND_APPLICATION_FAILED"
+        );
+    }
+
     private <T> ApiResponse<T> orderResponse(
             Supplier<ApiResponse<T>> supplier,
             String fallbackCode,
@@ -783,9 +801,9 @@ public class BffOrderController {
                 return null;
             }
             return response.data();
-        } catch (FeignException exception) {
-            log.warn("bff.order.detail.coupon-facts-failed orderNo={} message={}",
-                    order.orderNo(), exception.getMessage());
+        } catch (FeignException | NoFallbackAvailableException exception) {
+            log.warn("bff.order.detail.coupon-facts-unavailable orderNo={} type={} message={}",
+                    order.orderNo(), exception.getClass().getSimpleName(), exception.getMessage());
             return null;
         }
     }

@@ -63,18 +63,22 @@ public class AdminOperationAuditInterceptor implements HandlerInterceptor {
             errorMessage = exception.getMessage();
         }
         int status = response.getStatus();
+        OrderSensitiveRevealAudit.Target sensitiveRevealTarget = OrderSensitiveRevealAudit.resolve(
+                request.getMethod(),
+                request.getRequestURI()
+        );
         adminGovernanceService.recordAudit(
                 user,
-                request.getMethod(),
-                objectType(request.getRequestURI()),
-                objectId(request.getRequestURI()),
+                sensitiveRevealTarget == null ? request.getMethod() : OrderSensitiveRevealAudit.ACTION,
+                sensitiveRevealTarget == null ? objectType(request.getRequestURI()) : "orders",
+                sensitiveRevealTarget == null ? objectId(request.getRequestURI()) : sensitiveRevealTarget.orderId(),
                 request.getMethod(),
                 request.getRequestURI(),
-                request.getQueryString(),
+                sensitiveRevealTarget == null ? request.getQueryString() : null,
                 status,
                 exception == null && status < 400,
                 errorCode,
-                errorMessage,
+                sensitiveRevealTarget == null ? errorMessage : null,
                 clientIp(request),
                 request.getHeader("User-Agent"),
                 response.getHeader(TraceIdConstants.TRACE_ID_HEADER),

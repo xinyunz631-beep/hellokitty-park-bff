@@ -5,6 +5,9 @@ import com.example.hellokitty.bff.hotel.BffHotelProfileView;
 import com.example.hellokitty.bff.hotel.BffHotelRoomView;
 import com.example.hellokitty.bff.ticket.BffTicketRecords;
 import com.example.hellokitty.bff.verifier.BffCouponVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffTicketVerificationResponse;
+import com.example.hellokitty.bff.verifier.BffVerifierLoginRequest;
+import com.example.hellokitty.bff.verifier.BffVerifierSessionView;
 import com.example.hellokitty.bff.verifier.BffVerifyCouponRequest;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
@@ -76,6 +79,14 @@ public interface OrderClient extends ModuleStatusClient {
             @PathVariable("orderNo") String orderNo,
             @RequestParam("userId") String userId,
             @RequestBody OrderRefundRequest request
+    );
+
+    @PostMapping("/orders/{orderNo}/refund-applications")
+    ApiResponse<OrderOperationResponse> createRefundApplication(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "source", required = false) String source,
+            @RequestBody(required = false) OrderRefundRequest request
     );
 
     @PostMapping("/orders/{orderNo}/confirm-receive")
@@ -284,6 +295,9 @@ public interface OrderClient extends ModuleStatusClient {
     @PostMapping("/runtime/orders/reviews")
     ApiResponse<Map<String, Object>> createMiniProgramOrderReview(@RequestBody Map<String, Object> request);
 
+    @PostMapping("/runtime/verifier/auth/login")
+    ApiResponse<BffVerifierSessionView> verifierLogin(@RequestBody BffVerifierLoginRequest request);
+
     @PostMapping("/runtime/verifier/coupon-verifications/verify")
     ApiResponse<BffCouponVerificationResponse> verifyCoupon(@RequestBody BffVerifyCouponRequest request);
 
@@ -295,12 +309,13 @@ public interface OrderClient extends ModuleStatusClient {
     );
 
     @PostMapping("/runtime/verifier/ticket-verifications/verify")
-    ApiResponse<BffCouponVerificationResponse> verifyTicket(@RequestBody BffVerifyCouponRequest request);
+    ApiResponse<BffTicketVerificationResponse> verifyTicket(@RequestBody BffVerifyCouponRequest request);
 
     @GetMapping("/runtime/verifier/ticket-verifications")
-    ApiResponse<List<BffCouponVerificationResponse>> ticketVerificationRecords(
+    ApiResponse<List<BffTicketVerificationResponse>> ticketVerificationRecords(
             @RequestParam("page") int page,
             @RequestParam("pageSize") int pageSize,
-            @RequestParam("deviceNo") String deviceNo
+            @RequestParam("deviceNo") String deviceNo,
+            @RequestParam("verificationDate") String verificationDate
     );
 }

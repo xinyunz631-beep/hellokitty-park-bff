@@ -48,14 +48,14 @@ class BffMiniProgramAdControllerTest {
                                         "AD001",
                                         "1780600100001",
                                         "1780600100001",
-                                        "夏日乐园活动",
+                                        "7月夜游运营投放",
                                         "PAGE_INDEX",
                                         "index",
                                         "首页",
                                         "SLOT_BANNER",
                                         "index_top_banner",
                                         "顶部 Banner",
-                                        "夏日乐园活动",
+                                        "烟花夜游",
                                         "限时福利",
                                         "乐园福利",
                                         "乐园福利",
@@ -111,6 +111,10 @@ class BffMiniProgramAdControllerTest {
         assertThat(response.data().get("index_nav_grid")).isEmpty();
         assertThat(response.data().get("index_top_banner")).singleElement().satisfies(ad -> {
             assertThat(ad.adNo()).isEqualTo("1780600100001");
+            assertThat(ad.adName()).isEqualTo("7月夜游运营投放");
+            assertThat(ad.title()).isEqualTo("烟花夜游");
+            assertThat(ad.subTitle()).isEqualTo("限时福利");
+            assertThat(ad.subtitle()).isEqualTo("限时福利");
             assertThat(ad.detailAdNo()).isEqualTo("1780600100001");
             assertThat(ad.jumpPath()).isEqualTo("/pkg-ticket/pages/ticket-booking/index?scene=index_banner");
             assertThat(ad.jumpUrl()).isEqualTo("/pkg-ticket/pages/ticket-booking/index");
@@ -135,7 +139,7 @@ class BffMiniProgramAdControllerTest {
                         "AD002",
                         "1780600100002",
                         "1780600100002",
-                        "烟花夜游",
+                        "7月夜游运营投放",
                         "PAGE_INDEX",
                         "index",
                         "首页",
@@ -179,6 +183,10 @@ class BffMiniProgramAdControllerTest {
         assertThat(response.data()).containsOnlyKeys("index_hot_project");
         assertThat(response.data().get("index_hot_project")).singleElement().satisfies(ad -> {
             assertThat(ad.slotCode()).isEqualTo("index_hot_project");
+            assertThat(ad.adName()).isEqualTo("7月夜游运营投放");
+            assertThat(ad.title()).isEqualTo("烟花夜游");
+            assertThat(ad.subTitle()).isEqualTo("夜场限定");
+            assertThat(ad.subtitle()).isEqualTo("夜场限定");
             assertThat(ad.detailAdNo()).isEqualTo("1780600100002");
             assertThat(ad.jumpUrl()).isEqualTo("/pkg-ticket/pages/park-detail/index");
             assertThat(ad.jumpParams()).containsEntry("adNo", "1780600100002");
@@ -215,7 +223,7 @@ class BffMiniProgramAdControllerTest {
                         "AD002",
                         "1780600100002",
                         "1780600100002",
-                        "烟花夜游",
+                        "7月夜游运营投放",
                         "PAGE_INDEX",
                         "index",
                         "首页",
@@ -258,6 +266,10 @@ class BffMiniProgramAdControllerTest {
         assertThat(response.success()).isTrue();
         assertThat(response.data()).satisfies(ad -> {
             assertThat(ad.adNo()).isEqualTo("1780600100002");
+            assertThat(ad.adName()).isEqualTo("7月夜游运营投放");
+            assertThat(ad.title()).isEqualTo("烟花夜游");
+            assertThat(ad.subTitle()).isEqualTo("夜场限定");
+            assertThat(ad.subtitle()).isEqualTo("夜场限定");
             assertThat(ad.slotCode()).isEqualTo("index_hot_project");
             assertThat(ad.jumpUrl()).isEqualTo("/pkg-ticket/pages/park-detail/index");
             assertThat(ad.jumpParams()).containsEntry("adNo", "1780600100002");

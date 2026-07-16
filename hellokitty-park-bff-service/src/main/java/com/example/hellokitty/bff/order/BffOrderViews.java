@@ -8,6 +8,8 @@ import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Maps internal order-service DTOs to front-facing BFF DTOs.
@@ -29,7 +31,7 @@ public final class BffOrderViews {
         return new BffOrderView(
                 sanitizedView.orderNo(),
                 sanitizedView.sceneType(),
-                sanitizedView.orderStatus(),
+                frontOrderStatus(sanitizedView),
                 sanitizedView.paymentChannel(),
                 sanitizedView.channel(),
                 sanitizedView.originalAmountCent(),
@@ -64,6 +66,71 @@ public final class BffOrderViews {
                 sanitizedView.createdAt(),
                 sanitizedView.updatedAt()
         );
+    }
+
+    private static String frontOrderStatus(OrderView view) {
+        String orderStatus = firstText(view.orderStatus()).toUpperCase(Locale.ROOT);
+        String terminalStatusText = terminalRefundStatusText(orderStatus);
+        if (!terminalStatusText.isBlank()) {
+            return terminalStatusText;
+        }
+        Map<String, String> context = view.context();
+        String status = firstText(
+                context == null ? null : context.get("aftersaleStatus"),
+                context == null ? null : context.get("refundApplyStatus"),
+                context == null ? null : context.get("aftersaleStatusRaw"),
+                context == null ? null : context.get("refundApplyStatusRaw")
+        );
+        String activeStatusText = activeAftersaleStatusText(status);
+        if (!activeStatusText.isBlank()) {
+            return activeStatusText;
+        }
+        String refundStatusText = refundOrderStatusText(orderStatus);
+        if (!refundStatusText.isBlank()) {
+            return refundStatusText;
+        }
+        return view.orderStatus();
+    }
+
+    private static String terminalRefundStatusText(String status) {
+        return switch (status) {
+            case "REFUNDED" -> "已退款";
+            case "PART_REFUNDED" -> "部分退款";
+            case "CANCELED", "CANCELLED" -> "已取消";
+            case "CLOSED" -> "已关闭";
+            default -> "";
+        };
+    }
+
+    private static String activeAftersaleStatusText(String status) {
+        String normalized = firstText(status).replace("-", "_").toLowerCase(Locale.ROOT);
+        if ("pending_review".equals(normalized) || "pendingreview".equals(normalized)) {
+            return "退款申请中";
+        }
+        if ("processing".equals(normalized) || "approved".equals(normalized)) {
+            return "退款处理中";
+        }
+        return "";
+    }
+
+    private static String refundOrderStatusText(String status) {
+        return switch (status) {
+            case "REFUND_REQUESTED" -> "退款申请中";
+            case "REFUNDING", "AFTER_SALE" -> "退款处理中";
+            default -> "";
+        };
+    }
+
+    private static String firstText(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private static List<BffOrderCouponView> mapCoupons(List<OrderCouponFactView> coupons, List<String> fallbackCouponNos) {

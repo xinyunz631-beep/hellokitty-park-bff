@@ -551,6 +551,7 @@ final class AdminDisplayLabels {
             case "system" -> "系统";
             case "user", "member" -> "用户";
             case "device" -> "设备";
+            case "thirdparty", "thirdpartysystem" -> "三方系统";
             default -> fallback(value);
         };
     }

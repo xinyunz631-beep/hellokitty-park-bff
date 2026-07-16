@@ -18,10 +18,12 @@ import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
 import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderAggregateCountsView;
+import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
 import com.example.hellokitty.common.order.OrderPaymentStartedRequest;
 import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderSubmitItem;
@@ -33,6 +35,7 @@ import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 import org.junit.jupiter.api.Test;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
@@ -166,6 +169,52 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 argThat(request -> "PAY-1".equals(request.payNo()) && "WECHAT".equals(request.paymentChannel()))
         );
+    }
+
+    @Test
+    void refundShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-15T03:10:00Z")
+        );
+        when(orderClient.createRefundApplication(
+                eq("TKT20260715111002860852227"),
+                eq("external-user-1"),
+                eq("mini-program-order-refund"),
+                argThat(request -> request.refundAmountCent() == null
+                        && "用户申请退款".equals(request.reason()))
+        )).thenReturn(ApiResponse.ok(new OrderOperationResponse(
+                "TKT20260715111002860852227",
+                "REFUND_APPLY",
+                "PENDING_REVIEW",
+                "退款申请已提交，等待后台审核",
+                Map.of("aftersale", Map.of("aftersaleStatus", "pendingReview")),
+                OffsetDateTime.parse("2026-07-15T11:12:00+08:00")
+        )));
+
+        ApiResponse<OrderOperationResponse> response = controller.refund(
+                user,
+                "TKT20260715111002860852227",
+                new OrderRefundRequest(null, null, "用户申请退款")
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.data().status()).isEqualTo("PENDING_REVIEW");
+        verify(orderClient, never()).refund(any(), any(), any());
     }
 
     @Test
@@ -1207,6 +1256,48 @@ class BffOrderControllerTest {
                 .extracting(card -> card.get("cardId"))
                 .containsExactly("AC202606250001");
         verify(promotionClient).orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1");
+    }
+
+    @Test
+    void detailShouldDegradeWhenCouponFactsCircuitBreakerHasNoFallback() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PromotionClient promotionClient = mock(PromotionClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                promotionClient,
+                mock(PayClient.class),
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-15T01:29:00Z")
+        );
+        OrderView order = buildOrder(
+                "TKT202607101737421099J222A",
+                "TICKET",
+                OffsetDateTime.parse("2026-07-10T17:37:42+08:00"),
+                OffsetDateTime.parse("2026-07-10T17:38:00+08:00")
+        );
+        when(orderClient.detailForScope("TKT202607101737421099J222A", "external-user-1", "", "", true))
+                .thenReturn(ApiResponse.ok(order));
+        when(promotionClient.orderCouponFacts("external-user-1", "TKT202607101737421099J222A", "promotion-1"))
+                .thenThrow(new NoFallbackAvailableException(
+                        "PROMOTION_SNAPSHOT_USER_NOT_MATCH",
+                        new IllegalStateException("promotion snapshot does not belong to current user")
+                ));
+
+        ApiResponse<BffOrderView> response = controller.detail(user, "TKT202607101737421099J222A");
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().orderNo()).isEqualTo("TKT202607101737421099J222A");
+        assertThat(response.data().appliedCouponNos()).isNull();
+        verify(promotionClient).orderCouponFacts("external-user-1", "TKT202607101737421099J222A", "promotion-1");
     }
 
     @Test

@@ -159,6 +159,12 @@ public class PayProperties {
 
         private String privateKeyPath = "";
 
+        private String publicKey = "";
+
+        private String publicKeyPath = "";
+
+        private String publicKeyId = "";
+
         private String apiV3Key = "";
 
         private String notifyUrl = "";
@@ -221,6 +227,30 @@ public class PayProperties {
             this.privateKeyPath = privateKeyPath;
         }
 
+        public String getPublicKey() {
+            return publicKey;
+        }
+
+        public void setPublicKey(String publicKey) {
+            this.publicKey = publicKey;
+        }
+
+        public String getPublicKeyPath() {
+            return publicKeyPath;
+        }
+
+        public void setPublicKeyPath(String publicKeyPath) {
+            this.publicKeyPath = publicKeyPath;
+        }
+
+        public String getPublicKeyId() {
+            return publicKeyId;
+        }
+
+        public void setPublicKeyId(String publicKeyId) {
+            this.publicKeyId = publicKeyId;
+        }
+
         public String getApiV3Key() {
             return apiV3Key;
         }
@@ -257,6 +287,9 @@ public class PayProperties {
             merged.setMerchantSerialNumber(firstText(override.getMerchantSerialNumber(), merchantSerialNumber));
             merged.setPrivateKey(firstText(override.getPrivateKey(), privateKey));
             merged.setPrivateKeyPath(firstText(override.getPrivateKeyPath(), privateKeyPath));
+            merged.setPublicKey(firstText(override.getPublicKey(), publicKey));
+            merged.setPublicKeyPath(firstText(override.getPublicKeyPath(), publicKeyPath));
+            merged.setPublicKeyId(firstText(override.getPublicKeyId(), publicKeyId));
             merged.setApiV3Key(firstText(override.getApiV3Key(), apiV3Key));
             merged.setNotifyUrl(firstText(override.getNotifyUrl(), notifyUrl));
             merged.setApps(override.getApps().isEmpty() ? apps : override.getApps());
