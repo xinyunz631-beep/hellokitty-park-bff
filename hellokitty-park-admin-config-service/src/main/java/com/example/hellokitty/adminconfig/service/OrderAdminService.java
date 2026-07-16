@@ -128,8 +128,19 @@ public class OrderAdminService {
 
     @Transactional
     @RateLimited(resource = "admin-config-order-aftersale-audit")
-    public Map<String, Object> auditAftersale(String id, Map<String, Object> request) {
-        return orderAdminRepository.auditAftersale(id, request);
+    public Map<String, Object> auditAftersale(
+            AdminConsoleUser user,
+            String id,
+            Map<String, Object> request
+    ) {
+        if (user == null) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "未获取到当前登录账号");
+        }
+        return orderAdminRepository.auditAftersale(
+                id,
+                request,
+                AdminConsoleOperators.operatorName(user)
+        );
     }
 
     @RateLimited(resource = "admin-config-order-logistics-list")

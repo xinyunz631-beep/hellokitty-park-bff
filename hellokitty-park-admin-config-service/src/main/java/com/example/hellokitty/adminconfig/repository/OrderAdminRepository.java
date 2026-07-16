@@ -93,6 +93,13 @@ public class OrderAdminRepository {
             "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "refunded", "closed"
     );
 
+    private static final Map<String, String> AFTERSALE_SYSTEM_OPERATOR_DISPLAYS = Map.of(
+            "zhiyoubao-callback", "智游宝回调",
+            "order-service", "订单服务",
+            "mini-program", "小程序",
+            "system", "系统"
+    );
+
     private static final Set<String> ORDER_PRODUCT_TYPES = Set.of(
             "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
             "multiUseCard", "fastPass", "combo", "night", "channel"
@@ -330,17 +337,31 @@ public class OrderAdminRepository {
         return new PageResult<>(total, list);
     }
 
-    public Map<String, Object> auditAftersale(String identity, Map<String, Object> request) {
+    public Map<String, Object> auditAftersale(
+            String identity,
+            Map<String, Object> request,
+            String authenticatedOperator
+    ) {
         AftersaleRow row = resolveAftersale(identity);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         Map<String, Object> payload = payload(row.payload());
+        Object persistedProgress = payload.get("progress");
         payload.putAll(mutable(request));
+        if (persistedProgress == null) {
+            payload.remove("progress");
+        } else {
+            payload.put("progress", persistedProgress);
+        }
         String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
                 "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
         String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
         validateApprovedAmount(payload);
         validateApprovedQuantity(payload);
-        String operator = operator(payload);
+        String operator = requireText(
+                authenticatedOperator,
+                "ADMIN_AUTH_ACCESS_DENIED",
+                "未获取到当前登录账号"
+        );
         payload.putIfAbsent("id", row.recordId());
         payload.putIfAbsent("orderId", row.orderNo());
         payload.put("aftersaleNo", row.recordId());
@@ -348,7 +369,9 @@ public class OrderAdminRepository {
         payload.put("businessType", row.businessType());
         payload.put("aftersaleType", row.aftersaleType());
         payload.put("aftersaleStatus", status);
+        payload.put("operator", operator);
         payload.put("processor", operator);
+        payload.put("reviewedBy", operator);
         payload.put("updatedAt", formatTime(now));
         appendLog(payload, "progress", statusAction(status), operator, remark, now);
         applyAftersaleRefund(row, payload, status, remark);
@@ -1946,8 +1969,44 @@ public class OrderAdminRepository {
         view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.putIfAbsent("progress", List.of());
+        normalizeAftersaleOperatorDisplays(view);
         AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
+    }
+
+    private void normalizeAftersaleOperatorDisplays(Map<String, Object> view) {
+        replaceAftersaleOperatorDisplay(view, "operator");
+        replaceAftersaleOperatorDisplay(view, "processor");
+        replaceAftersaleOperatorDisplay(view, "reviewedBy");
+        Object progressValue = view.get("progress");
+        if (!(progressValue instanceof List<?> progress)) {
+            return;
+        }
+        List<Object> normalizedProgress = new ArrayList<>(progress.size());
+        for (Object item : progress) {
+            if (item instanceof Map<?, ?> itemMap) {
+                Map<String, Object> normalizedItem = new LinkedHashMap<>();
+                itemMap.forEach((key, value) -> normalizedItem.put(String.valueOf(key), value));
+                replaceAftersaleOperatorDisplay(normalizedItem, "operator");
+                normalizedProgress.add(normalizedItem);
+            } else {
+                normalizedProgress.add(item);
+            }
+        }
+        view.put("progress", normalizedProgress);
+    }
+
+    private void replaceAftersaleOperatorDisplay(Map<String, Object> target, String field) {
+        String rawOperator = text(target.get(field));
+        if (!StringUtils.hasText(rawOperator)) {
+            return;
+        }
+        String display = AFTERSALE_SYSTEM_OPERATOR_DISPLAYS.get(rawOperator.toLowerCase(Locale.ROOT));
+        if (!StringUtils.hasText(display)) {
+            return;
+        }
+        target.putIfAbsent(field + "Code", rawOperator);
+        target.put(field, display);
     }
 
     private Map<String, Object> toLogistics(LogisticsRow row) {

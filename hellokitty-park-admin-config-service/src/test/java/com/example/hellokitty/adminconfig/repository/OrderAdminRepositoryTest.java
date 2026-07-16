@@ -52,6 +52,8 @@ import static org.mockito.Mockito.when;
 
 class OrderAdminRepositoryTest {
 
+    private static final String HKP_ADMIN_OPERATOR = "HKP_ACC_ADMIN_UAT/admin";
+
     private final OrderAdminMapper mapper = mock(OrderAdminMapper.class);
 
     private final AdminOrderClient orderClient = mock(AdminOrderClient.class);
@@ -525,7 +527,7 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 200,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        )))
+        ), HKP_ADMIN_OPERATOR))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_ORDER_AMOUNT_INVALID");
@@ -547,7 +549,7 @@ class OrderAdminRepositoryTest {
                 null,
                 null
         ));
-        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenThrow(feignBadRequest("""
                         {"success":false,"code":"ORDER_REFUND_NOT_ALLOWED","message":"当前订单状态不允许退款"}
                         """));
@@ -557,7 +559,7 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 100,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        )))
+        ), HKP_ADMIN_OPERATOR))
                 .isInstanceOf(BizException.class)
                 .satisfies(exception -> {
                     BizException bizException = (BizException) exception;
@@ -581,7 +583,7 @@ class OrderAdminRepositoryTest {
                 null,
                 null
         ));
-        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq("当前用户"), any()))
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(ApiResponse.ok(Map.of(
                         "orderNo", "ORD-1",
                         "operation", "REFUND",
@@ -597,7 +599,7 @@ class OrderAdminRepositoryTest {
                                 "thirdpartyRefundWarning", "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
                         )
                 )));
-        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq("当前用户"), any()))
+        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(1);
 
         repository.auditAftersale("AS-1", Map.of(
@@ -605,22 +607,60 @@ class OrderAdminRepositoryTest {
                 "approvedAmount", 10000,
                 "approvedQuantity", 1,
                 "remark", "同意退款"
-        ));
+        ), HKP_ADMIN_OPERATOR);
 
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateAftersale(
                 eq("AS-1"),
                 eq("approved"),
                 payloadCaptor.capture(),
-                eq("当前用户"),
+                eq(HKP_ADMIN_OPERATOR),
                 any()
         );
         assertThat(payloadCaptor.getValue())
+                .contains("\"operator\":\"" + HKP_ADMIN_OPERATOR + "\"")
+                .contains("\"processor\":\"" + HKP_ADMIN_OPERATOR + "\"")
+                .contains("\"reviewedBy\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"thirdpartyCompensationRequired\":true")
                 .contains("\"thirdpartyRefundStatus\":\"pendingCompensation\"")
                 .contains("智游宝退票失败，支付退款已继续")
                 .contains("智游宝退票待人工处理")
                 .contains("PFR-HKP-001");
+    }
+
+    @Test
+    void aftersalesDisplaysSystemOperatorsInChineseAndKeepsCodes() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-07-16T14:06:20+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "AFTERSALE_HKP_UAT_002",
+                        "TKT_HKP_UAT_002",
+                        "ticket",
+                        "refund",
+                        "approved",
+                        "{\"processor\":\"zhiyoubao-callback\",\"reviewedBy\":\"zhiyoubao-callback\","
+                                + "\"progress\":[{\"action\":\"审核通过\",\"operator\":\"zhiyoubao-callback\"}]}",
+                        "zhiyoubao-callback",
+                        updatedAt
+                )));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("processor", "智游宝回调")
+                .containsEntry("processorCode", "zhiyoubao-callback")
+                .containsEntry("reviewedBy", "智游宝回调")
+                .containsEntry("reviewedByCode", "zhiyoubao-callback");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> progress = (List<Map<String, Object>>) aftersale.get("progress");
+        assertThat(progress).singleElement().satisfies(item -> assertThat(item)
+                .containsEntry("operator", "智游宝回调")
+                .containsEntry("operatorCode", "zhiyoubao-callback"));
     }
 
     @Test

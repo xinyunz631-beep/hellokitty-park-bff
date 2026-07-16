@@ -116,11 +116,12 @@ public class OrderAdminController {
     @Operation(summary = "审核售后记录", description = "更新售后状态、核准金额、退款方式和处理进度。")
     @RateLimited(resource = "admin-config-http-order-aftersale-audit")
     public ApiResponse<Map<String, Object>> auditAftersale(
+            @AuthenticationPrincipal AdminConsoleUser user,
             @PathVariable String id,
             @RequestBody(required = false) Map<String, Object> request
     ) {
         log.info("审核后台售后 id={}", id);
-        return ApiResponse.ok(orderAdminService.auditAftersale(id, request));
+        return ApiResponse.ok(orderAdminService.auditAftersale(user, id, request));
     }
 
     @GetMapping("/orders/logistics")
