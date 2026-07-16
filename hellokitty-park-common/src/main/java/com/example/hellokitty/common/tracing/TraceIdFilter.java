@@ -38,15 +38,26 @@ public class TraceIdFilter extends OncePerRequestFilter {
         try {
             filterChain.doFilter(request, response);
         } finally {
-            log.info(
-                    "request finished method={} uri={} status={} costMs={}",
-                    request.getMethod(),
-                    request.getRequestURI(),
-                    response.getStatus(),
-                    System.currentTimeMillis() - startTime
-            );
+            if (!isMonitoringRequest(request)) {
+                log.info(
+                        "request finished method={} uri={} status={} costMs={}",
+                        request.getMethod(),
+                        request.getRequestURI(),
+                        response.getStatus(),
+                        System.currentTimeMillis() - startTime
+                );
+            }
             MDC.remove(TraceIdConstants.TRACE_ID_MDC_KEY);
         }
+    }
+
+    private boolean isMonitoringRequest(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isBlank() && uri.startsWith(contextPath)) {
+            uri = uri.substring(contextPath.length());
+        }
+        return "/actuator".equals(uri) || uri.startsWith("/actuator/");
     }
 
     private String resolveTraceId(HttpServletRequest request) {
