@@ -82,7 +82,7 @@
     <logger name="org.apache.hc.client5.http.headers" level="OFF"/>
     <logger name="org.apache.hc.client5.http.wire" level="OFF"/>
 
-    <root level="DEBUG">
+    <root level="INFO">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="INFO_FILE"/>
         <appender-ref ref="DEBUG_FILE"/>
