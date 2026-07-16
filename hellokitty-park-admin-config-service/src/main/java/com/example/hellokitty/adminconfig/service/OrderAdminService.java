@@ -228,6 +228,26 @@ public class OrderAdminService {
     }
 
     @Transactional
+    @RateLimited(resource = "admin-config-order-system-remark")
+    public Map<String, Object> updateSystemRemark(AdminConsoleUser user, String id, Map<String, Object> request) {
+        return orderAdminRepository.updateSystemRemark(
+                id,
+                withOperator(user, request),
+                roleLimitedBusinessTypes(user, null)
+        );
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-order-room-notice-action")
+    public Map<String, Object> recordRoomNoticeAction(AdminConsoleUser user, String id, Map<String, Object> request) {
+        return orderAdminRepository.recordRoomNoticeAction(
+                id,
+                withOperator(user, request),
+                roleLimitedBusinessTypes(user, null)
+        );
+    }
+
+    @Transactional
     @RateLimited(resource = "admin-config-order-cancel")
     public Map<String, Object> cancelOrder(String id, Map<String, Object> request) {
         return orderAdminRepository.cancelOrder(id, request);
