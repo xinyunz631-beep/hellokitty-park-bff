@@ -7,6 +7,7 @@ WITH placeholder_aftersales AS (
        AND a.aftersale_status IN ('approved', 'rejected', 'completed')
        AND (
            a.operator_name IN ('当前用户', 'mini-program')
+           OR a.created_by = '当前用户'
            OR a.payload ->> 'operator' IN ('当前用户', 'mini-program')
            OR a.payload ->> 'processor' IN ('当前用户', 'mini-program')
            OR EXISTS (
@@ -92,6 +93,10 @@ WITH placeholder_aftersales AS (
 UPDATE admin_order_aftersale a
    SET operator_name = repaired.operator_name,
        payload = repaired.payload,
+       created_by = CASE
+           WHEN a.created_by = '当前用户' THEN repaired.operator_name
+           ELSE a.created_by
+       END,
        updated_by = repaired.operator_name,
        version = a.version + 1
   FROM repaired_payloads repaired
