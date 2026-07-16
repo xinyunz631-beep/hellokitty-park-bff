@@ -30,6 +30,12 @@ EXPECTED_HEADERS = {
     "accounts": ["会员编号", "账户类型", "状态", "开始时间", "结束时间", "实际余额", "可用余额"],
 }
 
+MEMBER_HEADER_LAYOUTS = [
+    EXPECTED_HEADERS["members"],
+    ["会员编号", "姓名", "昵称", "性别", "生日", "手机号", "注册时间", "积分余额", "会员等级"],
+]
+MEMBER_FIELD_NAMES = MEMBER_HEADER_LAYOUTS[1]
+
 ACCOUNT_HEADER_LAYOUTS = {
     "legacy_account_export": {
         "headers": ["会员编号", "账户类型", "状态", "开始时间", "结束时间", "实际余额", "可用余额"],
@@ -59,6 +65,8 @@ GENDER_MAP = {"M": "MALE", "男": "MALE", "F": "FEMALE", "女": "FEMALE"}
 MOBILE_RE = re.compile(r"^1\d{10}$")
 CELL_CONTROL_RE = re.compile(r"[\r\n\t]+")
 KCOIN_IMPORTED_ACCOUNT_TYPE = "卡币账户"
+MEMBER_DUPLICATE_POLICY = "last_occurrence_wins"
+ACCOUNT_TYPES_EXCLUDED_FROM_IMPORT = {"公益账户"}
 
 PROFILE_COLUMNS = [
     "member_no",
@@ -98,6 +106,8 @@ PROFILE_COLUMNS = [
     "card_balance_cent",
     "principal_balance_cent",
     "gift_balance_cent",
+    "card_coin_balance_cent",
+    "activity_balance_cent",
     "frozen_balance_cent",
     "member_tags",
     "segment_tags",
@@ -221,10 +231,11 @@ def normalize_header(row: list[str]) -> list[str]:
 
 
 def require_header(kind: str, row: list[str]) -> None:
-    expected = EXPECTED_HEADERS[kind]
-    actual = normalize_header(row[: len(expected)])
-    if actual != expected:
-        raise SystemExit(f"{kind} header mismatch: expected={expected}, actual={actual}")
+    expected_layouts = MEMBER_HEADER_LAYOUTS if kind == "members" else [EXPECTED_HEADERS[kind]]
+    actual = normalize_header(row)
+    if any(actual[: len(expected)] == expected for expected in expected_layouts):
+        return
+    raise SystemExit(f"{kind} header mismatch: expected one of={expected_layouts}, actual={actual}")
 
 
 def resolve_account_columns(row: list[str]) -> tuple[str, dict[str, int]]:
@@ -313,18 +324,101 @@ def write_csv(path: Path, columns: list[str], rows) -> int:
     return count
 
 
-def load_members(path: Path, issues: list[dict]) -> dict[str, dict]:
+def select_last_member_rows(path: Path) -> tuple[dict[str, int], dict[str, list[int]], dict]:
+    rows = iter_xlsx_rows(path)
+    require_header("members", next(rows))
+    last_rows: dict[str, int] = {}
+    duplicate_member_rows: dict[str, list[int]] = {}
+    source_rows = 0
+    empty_member_no_rows = 0
+    for row_no, row in enumerate(rows, start=2):
+        source_rows += 1
+        old_no = text(row, 0)
+        if not old_no:
+            empty_member_no_rows += 1
+            continue
+        if old_no in last_rows:
+            duplicate_member_rows.setdefault(old_no, [last_rows[old_no]]).append(row_no)
+        last_rows[old_no] = row_no
+    return last_rows, duplicate_member_rows, {
+        "source_rows": source_rows,
+        "selected_rows": len(last_rows),
+        "duplicate_member_ids": len(duplicate_member_rows),
+        "duplicate_rows_dropped": source_rows - empty_member_no_rows - len(last_rows),
+        "empty_member_no_rows": empty_member_no_rows,
+        "deduplication_policy": MEMBER_DUPLICATE_POLICY,
+    }
+
+
+def audit_duplicate_member_rows(
+        selected_member_rows: dict[str, int],
+        duplicate_values: dict[str, list[tuple[int, list[str]]]],
+        issues: list[dict],
+) -> dict[str, int]:
+    counts = {
+        "exact_duplicate_rows": 0,
+        "points_conflict_duplicate_rows": 0,
+        "field_conflict_duplicate_rows": 0,
+    }
+    for old_no, snapshots in duplicate_values.items():
+        selected_row_no = selected_member_rows[old_no]
+        selected_values = next(values for row_no, values in snapshots if row_no == selected_row_no)
+        for row_no, values in snapshots:
+            if row_no == selected_row_no:
+                continue
+            differing_indexes = [idx for idx, value in enumerate(values) if value != selected_values[idx]]
+            if not differing_indexes:
+                counts["exact_duplicate_rows"] += 1
+                issues.append({
+                    "source": "members",
+                    "row": row_no,
+                    "severity": "INFO",
+                    "code": "MEMBER_NO_DUPLICATE_EXACT_LAST_WINS",
+                    "message": f"{old_no}: dropped_row={row_no}, selected_row={selected_row_no}",
+                })
+            elif differing_indexes == [7]:
+                counts["points_conflict_duplicate_rows"] += 1
+                issues.append({
+                    "source": "members",
+                    "row": row_no,
+                    "severity": "WARN",
+                    "code": "MEMBER_NO_DUPLICATE_POINTS_LAST_WINS",
+                    "message": (
+                        f"{old_no}: dropped_row={row_no}, selected_row={selected_row_no}, "
+                        f"points={values[7]}->{selected_values[7]}"
+                    ),
+                })
+            else:
+                counts["field_conflict_duplicate_rows"] += 1
+                differing_fields = [MEMBER_FIELD_NAMES[idx] for idx in differing_indexes]
+                issues.append({
+                    "source": "members",
+                    "row": row_no,
+                    "severity": "ERROR",
+                    "code": "MEMBER_NO_DUPLICATE_FIELD_CONFLICT",
+                    "message": (
+                        f"{old_no}: dropped_row={row_no}, selected_row={selected_row_no}, "
+                        f"differing_fields={','.join(differing_fields)}"
+                    ),
+                })
+    return counts
+
+
+def load_members(path: Path, issues: list[dict]) -> tuple[dict[str, dict], dict]:
+    selected_member_rows, duplicate_member_rows, member_summary = select_last_member_rows(path)
     rows = iter_xlsx_rows(path)
     require_header("members", next(rows))
     members: dict[str, dict] = {}
     phone_seen: dict[str, str] = {}
+    duplicate_values: dict[str, list[tuple[int, list[str]]]] = {}
     for row_no, row in enumerate(rows, start=2):
         old_no = text(row, 0)
         if not old_no:
             issues.append({"source": "members", "row": row_no, "severity": "ERROR", "code": "MEMBER_NO_EMPTY", "message": "会员编号为空"})
             continue
-        if old_no in members:
-            issues.append({"source": "members", "row": row_no, "severity": "ERROR", "code": "MEMBER_NO_DUPLICATE", "message": old_no})
+        if old_no in duplicate_member_rows:
+            duplicate_values.setdefault(old_no, []).append((row_no, [text(row, idx) for idx in range(9)]))
+        if selected_member_rows.get(old_no) != row_no:
             continue
         name = text(row, 1)
         nickname = text(row, 2)
@@ -361,7 +455,8 @@ def load_members(path: Path, issues: list[dict]) -> dict[str, dict]:
             "frozen_balance_cent": 0,
             "other_balance_cent": 0,
         }
-    return members
+    member_summary.update(audit_duplicate_member_rows(selected_member_rows, duplicate_values, issues))
+    return members, member_summary
 
 
 def apply_orders(path: Path, members: dict[str, dict], issues: list[dict]) -> dict:
@@ -433,7 +528,10 @@ def apply_accounts(path: Path, members: dict[str, dict], issues: list[dict]) -> 
         amount_total["count"] += 1
         amount_total["actual_balance_cent"] += actual_cent
         amount_total["available_balance_cent"] += available_cent
+        excluded = account_type in ACCOUNT_TYPES_EXCLUDED_FROM_IMPORT
         if layout_name == "kcoin_account_export" and account_type != KCOIN_IMPORTED_ACCOUNT_TYPE:
+            excluded = True
+        if excluded:
             excluded_type_counts[account_type] = excluded_type_counts.get(account_type, 0) + 1
             continue
         imported_rows += 1
@@ -471,6 +569,7 @@ def apply_accounts(path: Path, members: dict[str, dict], issues: list[dict]) -> 
             issues.append({"source": "accounts", "row": row_no, "severity": "WARN", "code": "ACCOUNT_TYPE_UNKNOWN", "message": f"{old_no}:{account_type}"})
     return {
         "source_layout": layout_name,
+        "explicitly_excluded_account_types": sorted(ACCOUNT_TYPES_EXCLUDED_FROM_IMPORT),
         "total_rows": total_rows,
         "imported_rows": imported_rows,
         "excluded_rows": total_rows - imported_rows,
@@ -490,6 +589,7 @@ def profile_asset_summary(members: dict[str, dict]) -> dict:
         "principal_balance_cent": 0,
         "gift_balance_cent": 0,
         "card_coin_balance_cent": 0,
+        "activity_balance_cent": 0,
         "card_balance_cent": 0,
         "frozen_balance_cent": 0,
         "other_balance_cent": 0,
@@ -501,6 +601,7 @@ def profile_asset_summary(members: dict[str, dict]) -> dict:
         summary["principal_balance_cent"] += member["principal_balance_cent"]
         summary["gift_balance_cent"] += member["gift_balance_cent"]
         summary["card_coin_balance_cent"] += member["card_coin_balance_cent"]
+        summary["activity_balance_cent"] += member["gift_balance_cent"]
         summary["card_balance_cent"] += member["principal_balance_cent"] + member["gift_balance_cent"] + member["card_coin_balance_cent"]
         summary["frozen_balance_cent"] += member["frozen_balance_cent"]
         summary["other_balance_cent"] += member["other_balance_cent"]
@@ -557,6 +658,8 @@ def profile_rows(members: dict[str, dict], batch_code: str, import_time: str):
             "card_balance_cent": card_total,
             "principal_balance_cent": principal,
             "gift_balance_cent": gift,
+            "card_coin_balance_cent": card_coin,
+            "activity_balance_cent": gift,
             "frozen_balance_cent": member["frozen_balance_cent"],
             "member_tags": json_text(["legacyImport"]),
             "segment_tags": json_text([]),
@@ -640,6 +743,7 @@ def account_summary_rows(members: dict[str, dict]):
             "principal_balance_cent": member["principal_balance_cent"],
             "gift_balance_cent": member["gift_balance_cent"],
             "card_coin_balance_cent": member["card_coin_balance_cent"],
+            "activity_balance_cent": member["gift_balance_cent"],
             "card_balance_cent": member["principal_balance_cent"] + member["gift_balance_cent"] + member["card_coin_balance_cent"],
             "frozen_balance_cent": member["frozen_balance_cent"],
             "other_balance_cent": member["other_balance_cent"],
@@ -665,10 +769,10 @@ SET TIME ZONE 'Asia/Shanghai';
 BEGIN;
 
 CREATE TEMP TABLE tmp_legacy_crm_member_profile (LIKE crm_member_profile INCLUDING DEFAULTS);
-\\copy tmp_legacy_crm_member_profile (member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version) FROM 'crm_member_profile.csv' WITH (FORMAT csv, HEADER true, NULL '');
+\\copy tmp_legacy_crm_member_profile (member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,card_coin_balance_cent,activity_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version) FROM 'crm_member_profile.csv' WITH (FORMAT csv, HEADER true, NULL '');
 
-INSERT INTO crm_member_profile (member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version)
-SELECT member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version
+INSERT INTO crm_member_profile (member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,card_coin_balance_cent,activity_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version)
+SELECT member_no,platform,app_id,external_user_id,nick_name,avatar_url,phone_country_code,phone,id_card_no,birthday,gender,region_code,region_name,car_plate_no,online_store_url,level_code,growth_value,status,member_type,email,address,id_card_type,birthday_updated_at,source_channel,join_store_id,join_store_name,first_card_brand_name,remark,points_balance,pending_points,expiring_points,points_expire_at,order_count,paid_amount_cent,card_balance_cent,principal_balance_cent,gift_balance_cent,card_coin_balance_cent,activity_balance_cent,frozen_balance_cent,member_tags,segment_tags,risk_flags,blacklist_flag,last_visit_at,last_order_at,registered_at,member_scheme_id,member_scheme_name,primary_card_no,created_at,updated_at,deleted,version
 FROM tmp_legacy_crm_member_profile
 ON CONFLICT (member_no) DO UPDATE SET
   nick_name = EXCLUDED.nick_name,
@@ -688,6 +792,8 @@ ON CONFLICT (member_no) DO UPDATE SET
   card_balance_cent = EXCLUDED.card_balance_cent,
   principal_balance_cent = EXCLUDED.principal_balance_cent,
   gift_balance_cent = EXCLUDED.gift_balance_cent,
+  card_coin_balance_cent = EXCLUDED.card_coin_balance_cent,
+  activity_balance_cent = EXCLUDED.activity_balance_cent,
   frozen_balance_cent = EXCLUDED.frozen_balance_cent,
   member_tags = EXCLUDED.member_tags,
   segment_tags = EXCLUDED.segment_tags,
@@ -751,7 +857,7 @@ def main(argv: list[str]) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
 
     issues: list[dict] = []
-    members = load_members(args.members, issues)
+    members, member_summary = load_members(args.members, issues)
     order_summary = apply_orders(args.orders, members, issues)
     account_summary, account_details = apply_accounts(args.accounts, members, issues)
     profile_summary = profile_asset_summary(members)
@@ -763,7 +869,7 @@ def main(argv: list[str]) -> int:
         "admin_member_growth_record": write_csv(args.out / "admin_member_growth_record.csv", GROWTH_COLUMNS, growth_rows(members, batch_code, import_time)),
         "legacy_account_summary": write_csv(
             args.out / "legacy_account_summary.csv",
-            ["legacy_member_no", "member_no", "principal_balance_cent", "gift_balance_cent", "card_coin_balance_cent", "card_balance_cent", "frozen_balance_cent", "other_balance_cent"],
+            ["legacy_member_no", "member_no", "principal_balance_cent", "gift_balance_cent", "card_coin_balance_cent", "activity_balance_cent", "card_balance_cent", "frozen_balance_cent", "other_balance_cent"],
             account_summary_rows(members),
         ),
         "legacy_account_detail": write_csv(
@@ -788,6 +894,7 @@ def main(argv: list[str]) -> int:
         "batch_code": batch_code,
         "generated_at": import_time,
         "counts": counts,
+        "members": member_summary,
         "orders": order_summary,
         "accounts": account_summary,
         "profile_asset_summary": profile_summary,
@@ -810,6 +917,16 @@ def main(argv: list[str]) -> int:
     ]
     for key, value in counts.items():
         md.append(f"- `{key}`: {value}")
+    md.extend(["", "## 会员去重"])
+    md.append(f"- 原始会员行数: {member_summary['source_rows']}")
+    md.append(f"- 选中会员行数: {member_summary['selected_rows']}")
+    md.append(f"- 重复会员编号数: {member_summary['duplicate_member_ids']}")
+    md.append(f"- 丢弃重复行数: {member_summary['duplicate_rows_dropped']}")
+    md.append(f"- 完全相同重复行: {member_summary['exact_duplicate_rows']}")
+    md.append(f"- 仅积分冲突重复行: {member_summary['points_conflict_duplicate_rows']}")
+    md.append(f"- 其他字段冲突重复行: {member_summary['field_conflict_duplicate_rows']}")
+    md.append(f"- 空会员编号行数: {member_summary['empty_member_no_rows']}")
+    md.append(f"- 去重策略: `{member_summary['deduplication_policy']}`")
     md.extend(["", "## 订单汇总"])
     md.append(f"- 原始订单行数: {order_summary['total_rows']}")
     md.append(f"- 有效消费行数: {order_summary['valid_rows']}")
@@ -819,6 +936,7 @@ def main(argv: list[str]) -> int:
     md.append(f"- 原始账户行数: {account_summary['total_rows']}")
     md.append(f"- 实际导入账户行数: {account_summary['imported_rows']}")
     md.append(f"- 排除账户行数: {account_summary['excluded_rows']}")
+    md.append(f"- 明确排除账户类型: `{json_text(account_summary['explicitly_excluded_account_types'])}`")
     md.append(f"- 排除账户类型: `{json_text(account_summary['excluded_type_counts'])}`")
     md.append(f"- 账户会员缺失引用: {account_summary['missing_member_refs']}")
     md.append(f"- 账户类型: `{json_text(account_summary['type_counts'])}`")
@@ -837,6 +955,7 @@ def main(argv: list[str]) -> int:
     md.append(f"- 本金余额合计: {cent_to_yuan_text(profile_summary['principal_balance_cent'])} 元 / {profile_summary['principal_balance_cent']} 分")
     md.append(f"- 活动币余额合计: {cent_to_yuan_text(profile_summary['gift_balance_cent'])} 元 / {profile_summary['gift_balance_cent']} 分")
     md.append(f"- 卡币余额合计: {cent_to_yuan_text(profile_summary['card_coin_balance_cent'])} 元 / {profile_summary['card_coin_balance_cent']} 分")
+    md.append(f"- 活动币拆分列合计: {cent_to_yuan_text(profile_summary['activity_balance_cent'])} 元 / {profile_summary['activity_balance_cent']} 分")
     md.append(f"- 会员卡总余额合计: {cent_to_yuan_text(profile_summary['card_balance_cent'])} 元 / {profile_summary['card_balance_cent']} 分")
     md.append(f"- 冻结余额合计: {cent_to_yuan_text(profile_summary['frozen_balance_cent'])} 元 / {profile_summary['frozen_balance_cent']} 分")
     md.append(f"- 未写入画像的其他余额合计: {cent_to_yuan_text(profile_summary['other_balance_cent'])} 元 / {profile_summary['other_balance_cent']} 分")
