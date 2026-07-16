@@ -10,8 +10,11 @@ import com.example.hellokitty.pay.dto.PaymentQueryResult;
 import com.example.hellokitty.pay.dto.RefundRequest;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAAutoCertificateConfig;
+import com.wechat.pay.java.core.RSAPublicKeyConfig;
 import com.wechat.pay.java.core.notification.AutoCertificateNotificationConfig;
+import com.wechat.pay.java.core.notification.NotificationConfig;
 import com.wechat.pay.java.core.notification.NotificationParser;
+import com.wechat.pay.java.core.notification.RSAPublicKeyNotificationConfig;
 import com.wechat.pay.java.core.notification.RequestParam;
 import com.wechat.pay.java.service.payments.jsapi.JsapiServiceExtension;
 import com.wechat.pay.java.service.payments.jsapi.model.Amount;
@@ -63,7 +66,8 @@ public class WechatPaymentProvider implements PaymentProvider {
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         String appId = wechat.getAppId();
         assertConfigured(wechat, record.getSceneType(), appId);
-        log.info("wechat.prepay sceneType={} mchId={} appId={}", record.getSceneType(), wechat.getMchId(), appId);
+        log.info("wechat.prepay sceneType={} mchId={} appId={} configMode={}",
+                record.getSceneType(), wechat.getMchId(), appId, configMode(wechat));
         JsapiServiceExtension service = new JsapiServiceExtension.Builder()
                 .config(wechatConfig(wechat))
                 .build();
@@ -106,8 +110,8 @@ public class WechatPaymentProvider implements PaymentProvider {
     public ChannelRefundResult refund(PaymentRecord record, RefundRequest request) {
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
-        log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={}",
-                record.getSceneType(), wechat.getMchId(), record.getPayNo(), request.refundNo());
+        log.info("wechat.refund sceneType={} mchId={} payNo={} refundNo={} configMode={}",
+                record.getSceneType(), wechat.getMchId(), record.getPayNo(), request.refundNo(), configMode(wechat));
 
         CreateRequest createRequest = new CreateRequest();
         if (StringUtils.hasText(record.getChannelTradeNo())) {
@@ -142,8 +146,8 @@ public class WechatPaymentProvider implements PaymentProvider {
     public ChannelRefundResult queryRefund(PaymentRecord record, String refundNo) {
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         assertConfigured(wechat, record.getSceneType(), wechat.getAppId());
-        log.info("wechat.refund.query sceneType={} mchId={} payNo={} refundNo={}",
-                record.getSceneType(), wechat.getMchId(), record.getPayNo(), refundNo);
+        log.info("wechat.refund.query sceneType={} mchId={} payNo={} refundNo={} configMode={}",
+                record.getSceneType(), wechat.getMchId(), record.getPayNo(), refundNo, configMode(wechat));
 
         QueryByOutRefundNoRequest queryRequest = new QueryByOutRefundNoRequest();
         queryRequest.setOutRefundNo(refundNo);
@@ -246,7 +250,25 @@ public class WechatPaymentProvider implements PaymentProvider {
         );
     }
 
-    private Config wechatConfig(PayProperties.Wechat wechat) {
+    Config wechatConfig(PayProperties.Wechat wechat) {
+        if (usesPublicKeyMode(wechat)) {
+            RSAPublicKeyConfig.Builder builder = new RSAPublicKeyConfig.Builder()
+                    .merchantId(wechat.getMchId())
+                    .merchantSerialNumber(wechat.getMerchantSerialNumber())
+                    .apiV3Key(wechat.getApiV3Key())
+                    .publicKeyId(wechat.getPublicKeyId());
+            if (StringUtils.hasText(wechat.getPrivateKeyPath())) {
+                builder.privateKeyFromPath(wechat.getPrivateKeyPath());
+            } else {
+                builder.privateKey(wechat.getPrivateKey());
+            }
+            if (StringUtils.hasText(wechat.getPublicKeyPath())) {
+                builder.publicKeyFromPath(wechat.getPublicKeyPath());
+            } else {
+                builder.publicKey(wechat.getPublicKey());
+            }
+            return builder.build();
+        }
         RSAAutoCertificateConfig.Builder builder = new RSAAutoCertificateConfig.Builder()
                 .merchantId(wechat.getMchId())
                 .merchantSerialNumber(wechat.getMerchantSerialNumber())
@@ -259,7 +281,18 @@ public class WechatPaymentProvider implements PaymentProvider {
         return builder.build();
     }
 
-    private AutoCertificateNotificationConfig notificationConfig(PayProperties.Wechat wechat) {
+    NotificationConfig notificationConfig(PayProperties.Wechat wechat) {
+        if (usesPublicKeyMode(wechat)) {
+            RSAPublicKeyNotificationConfig.Builder builder = new RSAPublicKeyNotificationConfig.Builder()
+                    .publicKeyId(wechat.getPublicKeyId())
+                    .apiV3Key(wechat.getApiV3Key());
+            if (StringUtils.hasText(wechat.getPublicKeyPath())) {
+                builder.publicKeyFromPath(wechat.getPublicKeyPath());
+            } else {
+                builder.publicKey(wechat.getPublicKey());
+            }
+            return builder.build();
+        }
         AutoCertificateNotificationConfig.Builder builder = new AutoCertificateNotificationConfig.Builder()
                 .merchantId(wechat.getMchId())
                 .merchantSerialNumber(wechat.getMerchantSerialNumber())
@@ -310,7 +343,23 @@ public class WechatPaymentProvider implements PaymentProvider {
                 && StringUtils.hasText(wechat.getMchId())
                 && StringUtils.hasText(wechat.getMerchantSerialNumber())
                 && StringUtils.hasText(wechat.getApiV3Key())
-                && (StringUtils.hasText(wechat.getPrivateKey()) || StringUtils.hasText(wechat.getPrivateKeyPath()));
+                && (StringUtils.hasText(wechat.getPrivateKey()) || StringUtils.hasText(wechat.getPrivateKeyPath()))
+                && (!usesPublicKeyMode(wechat) || publicKeyConfigured(wechat));
+    }
+
+    private boolean usesPublicKeyMode(PayProperties.Wechat wechat) {
+        return wechat != null && (StringUtils.hasText(wechat.getPublicKey())
+                || StringUtils.hasText(wechat.getPublicKeyPath())
+                || StringUtils.hasText(wechat.getPublicKeyId()));
+    }
+
+    private boolean publicKeyConfigured(PayProperties.Wechat wechat) {
+        return StringUtils.hasText(wechat.getPublicKeyId())
+                && (StringUtils.hasText(wechat.getPublicKey()) || StringUtils.hasText(wechat.getPublicKeyPath()));
+    }
+
+    private String configMode(PayProperties.Wechat wechat) {
+        return usesPublicKeyMode(wechat) ? "PUBLIC_KEY" : "PLATFORM_CERTIFICATE";
     }
 
     private String extractPrepayId(String packageValue) {
