@@ -247,6 +247,12 @@ public interface OrderAdminMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateOrderSystemRemark(
+            @Param("orderNo") String orderNo,
+            @Param("systemRemark") String systemRemark,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertOrderRemark(
             @Param("remarkId") String remarkId,
             @Param("orderNo") String orderNo,
@@ -485,6 +491,7 @@ public interface OrderAdminMapper {
             String contactName,
             String contactPhone,
             String remark,
+            String systemRemark,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt,
             OffsetDateTime paidAt,

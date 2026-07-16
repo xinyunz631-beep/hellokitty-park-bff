@@ -266,12 +266,7 @@ public class OrderAdminRepository {
     }
 
     public Map<String, Object> order(String identity, List<String> businessTypes) {
-        OrderRow order = resolveOrder(identity);
-        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
-        if (normalizedBusinessTypes != null && !normalizedBusinessTypes.contains(order.businessType())) {
-            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "当前账号无权查看该业态订单");
-        }
-        return toOrder(order);
+        return toOrder(resolveOrder(identity, businessTypes));
     }
 
     public OrderSensitiveInfoRevealView revealSensitiveInfo(String identity, String field) {
@@ -880,6 +875,7 @@ public class OrderAdminRepository {
         if (remark.length() > 512) {
             throw new BizException("ADMIN_ORDER_REMARK_TOO_LONG", "订单备注不能超过 512 个字符");
         }
+        validateUnsupportedTags(payload.get("tags"));
         List<String> tags = stringList(payload.get("tags"));
         String visibility = firstText(normalizeOptional(text(payload.get("visibility")), REMARK_VISIBILITIES,
                 "ADMIN_ORDER_REMARK_VISIBILITY_INVALID", "备注可见范围不合法"), "internal");
@@ -894,6 +890,47 @@ public class OrderAdminRepository {
         Map<String, Object> log = operationLog(remarkId, "添加订单备注", operator, now, remark);
         log.put("visibility", visibility);
         log.put("tags", tags);
+        return log;
+    }
+
+    // 更新后台系统备注，独立写入 park_order.system_remark，避免覆盖订单原 remark。
+    public Map<String, Object> updateSystemRemark(String identity, Map<String, Object> request, List<String> businessTypes) {
+        OrderRow order = resolveOrder(identity, businessTypes);
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        String systemRemark = trimToNull(firstText(text(payload.get("systemRemark")), text(payload.get("remark"))));
+        if (systemRemark != null && systemRemark.length() > 512) {
+            throw new BizException("ADMIN_ORDER_SYSTEM_REMARK_TOO_LONG", "系统备注不能超过 512 个字符");
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        int affected = orderAdminMapper.updateOrderSystemRemark(order.orderNo(), systemRemark, now);
+        if (affected <= 0) {
+            throw new BizException("ADMIN_ORDER_NOT_FOUND", "订单不存在");
+        }
+        String operator = operator(payload);
+        String eventRemark = firstText(systemRemark, "清空系统备注");
+        String remarkId = orderAuditRemarkId("ORDER_SYSTEM_REMARK", now);
+        orderAdminMapper.insertOrderRemark(remarkId, order.orderNo(), "internal", writeJson(List.of()), eventRemark, operator, now);
+        Map<String, Object> log = operationLog(remarkId, "更新系统备注", operator, now, eventRemark);
+        log.put("systemRemark", firstText(systemRemark, ""));
+        return log;
+    }
+
+    // 记录客房通知单下载或打印动作，只写时间线，不修改订单备注字段。
+    public Map<String, Object> recordRoomNoticeAction(String identity, Map<String, Object> request, List<String> businessTypes) {
+        OrderRow order = resolveOrder(identity, businessTypes);
+        if (!"hotel".equals(order.businessType())) {
+            throw new BizException("ADMIN_ORDER_ROOM_NOTICE_BUSINESS_TYPE_INVALID", "客房通知单仅支持酒店订单");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>(mutable(request));
+        String action = normalizeRoomNoticeAction(text(payload.get("action")));
+        String actionName = "download".equals(action) ? "下载客房通知单" : "打印客房通知单";
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        String operator = operator(payload);
+        String remarkId = orderAuditRemarkId("download".equals(action) ? "ROOM_NOTICE_DOWNLOAD" : "ROOM_NOTICE_PRINT", now);
+        String remark = firstText(text(payload.get("remark")), actionName + " PDF");
+        orderAdminMapper.insertOrderRemark(remarkId, order.orderNo(), "internal", writeJson(List.of()), remark, operator, now);
+        Map<String, Object> log = operationLog(remarkId, actionName, operator, now, remark);
+        log.put("roomNoticeAction", action);
         return log;
     }
 
@@ -1853,6 +1890,7 @@ public class OrderAdminRepository {
         view.put("memberPhone", memberDisplayPhone(row));
         view.put("contactName", row.contactName());
         view.put("contactPhone", maskPhone(row.contactPhone()));
+        view.put("systemRemark", firstText(row.systemRemark(), ""));
         view.put("ticketIdCardMasked", "ticket".equals(row.businessType())
                 ? maskIdCard(ticketIdCard(row, itemRows))
                 : "");
@@ -2327,6 +2365,15 @@ public class OrderAdminRepository {
             throw new BizException("ADMIN_ORDER_NOT_FOUND", "订单不存在");
         }
         return row;
+    }
+
+    private OrderRow resolveOrder(String identity, List<String> businessTypes) {
+        OrderRow order = resolveOrder(identity);
+        List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
+        if (normalizedBusinessTypes != null && !normalizedBusinessTypes.contains(order.businessType())) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "当前账号无权查看该业态订单");
+        }
+        return order;
     }
 
     private AftersaleRow resolveAftersale(String identity) {
@@ -3320,6 +3367,19 @@ public class OrderAdminRepository {
 
     private String operator(Map<String, Object> payload) {
         return firstText(text(payload.get("operator")), text(payload.get("processor")), "当前用户");
+    }
+
+    private String orderAuditRemarkId(String prefix, OffsetDateTime now) {
+        return prefix + "_" + now.toInstant().toEpochMilli() + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+    }
+
+    private String normalizeRoomNoticeAction(String action) {
+        String normalized = trimToNull(action);
+        normalized = normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
+        if ("download".equals(normalized) || "print".equals(normalized)) {
+            return normalized;
+        }
+        throw new BizException("ADMIN_ORDER_ROOM_NOTICE_ACTION_INVALID", "客房通知单操作仅支持 download 或 print");
     }
 
     private String requireIdentity(String value) {

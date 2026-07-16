@@ -799,6 +799,67 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void updateSystemRemarkPersistsIndependentFieldAndTimeline() {
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PAID",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.updateOrderSystemRemark(eq("ORD-1"), eq("请安排高楼层"), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.updateSystemRemark("ORD-1", Map.of(
+                "systemRemark", "请安排高楼层",
+                "operator", "运营A"
+        ), null);
+
+        ArgumentCaptor<String> remarkIdCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateOrderSystemRemark(eq("ORD-1"), eq("请安排高楼层"), any());
+        verify(mapper, never()).updateOrderRemark(anyString(), anyString(), any());
+        verify(mapper).insertOrderRemark(
+                remarkIdCaptor.capture(),
+                eq("ORD-1"),
+                eq("internal"),
+                eq("[]"),
+                eq("请安排高楼层"),
+                eq("运营A"),
+                any()
+        );
+        assertThat(remarkIdCaptor.getValue()).startsWith("ORDER_SYSTEM_REMARK_");
+        assertThat(response.get("action")).isEqualTo("更新系统备注");
+        assertThat(response.get("systemRemark")).isEqualTo("请安排高楼层");
+    }
+
+    @Test
+    void recordRoomNoticeActionWritesTimelineOnlyForHotelOrder() {
+        when(mapper.findOrderByIdentity("HTL-1")).thenReturn(hotelOrderRow("HTL-1", "13800138000", "13900139000"));
+
+        Map<String, Object> response = repository.recordRoomNoticeAction("HTL-1", Map.of(
+                "action", "download",
+                "operator", "酒店运营"
+        ), List.of("hotel"));
+
+        ArgumentCaptor<String> remarkIdCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insertOrderRemark(
+                remarkIdCaptor.capture(),
+                eq("HTL-1"),
+                eq("internal"),
+                eq("[]"),
+                eq("下载客房通知单 PDF"),
+                eq("酒店运营"),
+                any()
+        );
+        verify(mapper, never()).updateOrderRemark(anyString(), anyString(), any());
+        verify(mapper, never()).updateOrderSystemRemark(anyString(), anyString(), any());
+        assertThat(remarkIdCaptor.getValue()).startsWith("ROOM_NOTICE_DOWNLOAD_");
+        assertThat(response.get("action")).isEqualTo("下载客房通知单");
+        assertThat(response.get("roomNoticeAction")).isEqualTo("download");
+    }
+
+    @Test
     void updateRiskUpsertsManualRiskRecord() {
         when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
                 "PAID",
@@ -1343,6 +1404,7 @@ class OrderAdminRepositoryTest {
                 "张三",
                 "13800138000",
                 "退款中",
+                "",
                 now.minusDays(1),
                 now,
                 now.minusHours(23),
@@ -1398,6 +1460,7 @@ class OrderAdminRepositoryTest {
                 contactName,
                 contactPhone,
                 "退款中",
+                "",
                 now.minusDays(1),
                 now,
                 now.minusHours(23),
@@ -1446,6 +1509,7 @@ class OrderAdminRepositoryTest {
                 "购票联系人",
                 contactPhone,
                 remark,
+                "",
                 now.minusHours(1),
                 now,
                 now.minusMinutes(50),
@@ -1487,6 +1551,7 @@ class OrderAdminRepositoryTest {
                 memberPhone,
                 "入住联系人",
                 contactPhone,
+                "",
                 "",
                 now.minusHours(1),
                 now,
