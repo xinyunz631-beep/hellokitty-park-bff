@@ -29,7 +29,7 @@ public class ParkGuideRuntimeController {
     }
 
     @GetMapping("/park-guide")
-    @Operation(summary = "查询园区导览页模型", description = "BFF 使用，把管理端 parkGuide 内容配置转换为小程序页面模型。")
+    @Operation(summary = "查询园区导览页模型", description = "BFF 使用。优先读取小程序广告位 park_guide，无广告时兼容旧 CMS parkGuide 内容配置。")
     @RateLimited(resource = "content-runtime-http-park-guide")
     public ApiResponse<ParkGuidePageView> parkGuide() {
         log.info("content.runtime.park-guide");
