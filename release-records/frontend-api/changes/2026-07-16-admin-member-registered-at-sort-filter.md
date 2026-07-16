@@ -35,7 +35,7 @@
 - 数据行为：
   - `registeredAt`：历史空值按 `createdAt` 回填展示/导出
   - 列表默认排序改为注册时间倒序
-  - Flyway `V97` 回填库内 `registered_at = created_at`（`registered_at IS NULL`）
+  - Flyway `V102` 回填库内 `registered_at = created_at`（`registered_at IS NULL`）
   - 小程序新建档写入 `registered_at`
 
 ## 前端改造
