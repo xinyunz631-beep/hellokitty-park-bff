@@ -4,7 +4,7 @@
 
 - 日期：2026-07-17
 - 分支：fix/admin-order-transaction-no
-- 提交：dd965323
+- 提交：80fda49b
 - 发布环境：uat -> prod
 - 影响端：后端管理平台 / hkp-admin
 - 变更类型：字段补齐 / 行为修复
