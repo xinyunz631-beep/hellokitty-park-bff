@@ -17,6 +17,7 @@
             <arg column="fulfillment_status" javaType="java.lang.String"/>
             <arg column="payment_channel" javaType="java.lang.String"/>
             <arg column="pay_no" javaType="java.lang.String"/>
+            <arg column="channel_trade_no" javaType="java.lang.String"/>
             <arg column="refund_status" javaType="java.lang.String"/>
             <arg column="refund_amount_cent" javaType="_long"/>
             <arg column="refund_no" javaType="java.lang.String"/>
@@ -444,6 +445,7 @@
         END AS fulfillment_status,
         o.payment_channel,
         o.pay_no,
+        payment_trade.channel_trade_no AS channel_trade_no,
         COALESCE(o.refund_status, 'NONE') AS refund_status,
         COALESCE(refund_summary.refund_amount_cent, 0) AS refund_amount_cent,
         refund_summary.refund_no,
@@ -476,6 +478,26 @@
         o.updated_at,
         o.paid_at,
         o.canceled_at
+    </sql>
+
+    <sql id="OrderPaymentTradeJoin">
+          LEFT JOIN LATERAL (
+              SELECT p.channel_trade_no
+                FROM pay_payment_record p
+               WHERE (
+                        (NULLIF(o.pay_no, '') IS NOT NULL AND p.pay_no = o.pay_no)
+                        OR p.order_no = o.order_no
+                     )
+                 AND NULLIF(p.channel_trade_no, '') IS NOT NULL
+               ORDER BY CASE
+                            WHEN NULLIF(o.pay_no, '') IS NOT NULL AND p.pay_no = o.pay_no THEN 0
+                            ELSE 1
+                        END,
+                        CASE WHEN p.status = 'PAID' THEN 0 ELSE 1 END,
+                        p.paid_at DESC NULLS LAST,
+                        p.id DESC
+               LIMIT 1
+          ) payment_trade ON TRUE
     </sql>
 
     <sql id="OrderFilters">
@@ -673,6 +695,7 @@
                 FROM park_order_refund r
                WHERE r.order_no = o.order_no
           ) refund_summary ON TRUE
+          <include refid="OrderPaymentTradeJoin"/>
         <include refid="OrderFilters"/>
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT #{limit} OFFSET #{offset}
@@ -729,6 +752,7 @@
                 FROM park_order_refund r
                WHERE r.order_no = o.order_no
           ) refund_summary ON TRUE
+          <include refid="OrderPaymentTradeJoin"/>
          WHERE o.deleted = FALSE
            AND (o.order_no = #{identity} OR o.id::text = #{identity})
          ORDER BY o.created_at DESC, o.id DESC
