@@ -5,12 +5,15 @@ import com.example.hellokitty.common.crm.CrmMemberCodeResolveRequest;
 import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
+import com.example.hellokitty.common.order.PosReturnConfirmedMessage;
+import com.example.hellokitty.common.order.PosSaleConfirmedMessage;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.thirdparty.mq.PosOrderSyncPublisher;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -48,6 +51,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class PosMobileApiServiceTest {
+
+    private final PosOrderSyncPublisher posOrderSyncPublisher = mock(PosOrderSyncPublisher.class);
 
     @Test
     void confirmOrderIdempotentResponseShouldHideInternalShendaSnapshots() {
@@ -1559,6 +1564,97 @@ class PosMobileApiServiceTest {
         assertThat(requestCaptor.getValue().orderNo()).isEqualTo("HKPPOSKCO260712120000001");
     }
 
+    @Test
+    void confirmOrderPublishesPosSaleConfirmedEvent() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("HKPPOSYNC26071700000001")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(quote()));
+        when(promotionClient.lock(any()))
+                .thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-SYNC-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        PosMobileApiService service = service(sessionRepository, orderRepository, memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("storeType", "retail");
+        form.set("productStoreId", "001007");
+        form.add("billNum", "HKPPOSYNC26071700000001");
+
+        Map<String, Object> response = service.confirmOrder(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
+        ArgumentCaptor<PosSaleConfirmedMessage> messageCaptor = ArgumentCaptor.forClass(PosSaleConfirmedMessage.class);
+        verify(posOrderSyncPublisher).publishSale(messageCaptor.capture());
+        PosSaleConfirmedMessage message = messageCaptor.getValue();
+        assertThat(message.orderNo()).isEqualTo("HKPPOSYNC26071700000001");
+        assertThat(message.memberNo()).isEqualTo("MBR_1");
+        assertThat(message.externalUserId()).isEqualTo("openid-1");
+        assertThat(message.memberLevel()).isEqualTo("L2");
+        assertThat(message.sceneType()).isEqualTo("MALL");
+        assertThat(message.storeId()).isEqualTo("001007");
+        assertThat(message.storeType()).isEqualTo("retail");
+        assertThat(message.paymentChannel()).isEqualTo("POS");
+        assertThat(message.originalAmountCent()).isEqualTo(10000L);
+        assertThat(message.discountAmountCent()).isEqualTo(6000L);
+        assertThat(message.payableAmountCent()).isEqualTo(4000L);
+        assertThat(message.cashAmountCent()).isEqualTo(4000L);
+        assertThat(message.quoteSnapshotNo()).isEqualTo("QUOTE-1");
+        assertThat(message.promotionSnapshotNo()).isEqualTo("PROMO-SYNC-1");
+        assertThat(message.items()).singleElement().satisfies(item -> {
+            assertThat(item.itemId()).isEqualTo("20100066527");
+            assertThat(item.itemType()).isEqualTo("SKU");
+            assertThat(item.itemName()).isEqualTo("冰激凌2支组合套餐");
+            assertThat(item.quantity()).isEqualTo(2);
+            assertThat(item.unitPriceCent()).isEqualTo(5000L);
+            assertThat(item.amountCent()).isEqualTo(4000L);
+        });
+    }
+
+    @Test
+    void confirmReturnGoodsPublishesPosReturnConfirmedEvent() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        when(orderRepository.findOrder("CYPOS-1")).thenReturn(Optional.of(orderRecord()));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("675M9FKD"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                mock(PosMemberClient.class), promotionClient);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("orderId", "CYPOS-1");
+        form.add("productInfo", "20300015905,1,1");
+
+        Map<String, Object> response = service.confirmReturnGoods(form);
+
+        assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("退货成功！");
+        ArgumentCaptor<PosReturnConfirmedMessage> messageCaptor =
+                ArgumentCaptor.forClass(PosReturnConfirmedMessage.class);
+        verify(posOrderSyncPublisher).publishReturn(messageCaptor.capture());
+        PosReturnConfirmedMessage message = messageCaptor.getValue();
+        assertThat(message.orderNo()).isEqualTo("CYPOS-1");
+        assertThat(message.returnId()).startsWith("RET");
+        assertThat(message.isFull()).isEqualTo("Y");
+        assertThat(message.refundAmountCent()).isEqualTo(1440L);
+        assertThat(message.refundList()).singleElement().satisfies(item -> {
+            assertThat(item.productId()).isEqualTo("20300015905");
+            assertThat(item.quantity()).isEqualTo(1);
+            assertThat(item.amountCent()).isEqualTo(1440L);
+        });
+    }
+
     private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
                                         PosMobileOrderRepository orderRepository,
                                         PosMemberClient memberClient,
@@ -1614,7 +1710,8 @@ class PosMobileApiServiceTest {
                 shendaMobileApiClient,
                 callLogRepository,
                 new PosMobileRequestMapper(),
-                new PosMemberClientExceptionTranslator(JsonMapper.builder().findAndAddModules().build())
+                new PosMemberClientExceptionTranslator(JsonMapper.builder().findAndAddModules().build()),
+                posOrderSyncPublisher
         );
     }
 

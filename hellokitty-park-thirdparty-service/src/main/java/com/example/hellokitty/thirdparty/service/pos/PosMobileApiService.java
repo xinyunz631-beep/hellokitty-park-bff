@@ -7,12 +7,16 @@ import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.PosReturnConfirmedMessage;
+import com.example.hellokitty.common.order.PosSaleConfirmedMessage;
+import com.example.hellokitty.common.tracing.TraceIdConstants;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.thirdparty.mq.PosOrderSyncPublisher;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -23,6 +27,7 @@ import com.example.hellokitty.thirdparty.repository.PosShendaRefundTaskStatus;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
@@ -93,6 +98,8 @@ public class PosMobileApiService {
 
     private final PosMemberClientExceptionTranslator memberExceptionTranslator;
 
+    private final PosOrderSyncPublisher posOrderSyncPublisher;
+
     private final String shendaRefundWorkerId = "thirdparty-" + UUID.randomUUID();
 
     public PosMobileApiService(
@@ -105,7 +112,8 @@ public class PosMobileApiService {
             ShendaMobileApiClient shendaMobileApiClient,
             ThirdPartyApiCallLogRepository callLogRepository,
             PosMobileRequestMapper requestMapper,
-            PosMemberClientExceptionTranslator memberExceptionTranslator
+            PosMemberClientExceptionTranslator memberExceptionTranslator,
+            PosOrderSyncPublisher posOrderSyncPublisher
     ) {
         this.properties = properties;
         this.sessionRepository = sessionRepository;
@@ -117,6 +125,7 @@ public class PosMobileApiService {
         this.callLogRepository = callLogRepository;
         this.requestMapper = requestMapper;
         this.memberExceptionTranslator = memberExceptionTranslator;
+        this.posOrderSyncPublisher = posOrderSyncPublisher;
     }
 
     public Map<String, Object> login(MultiValueMap<String, String> form) {
@@ -282,6 +291,7 @@ public class PosMobileApiService {
                 posQuote,
                 response
         ));
+        publishPosSaleConfirmed(orderId, member, form, posQuote, quoteSnapshotNo, promotionSnapshotNo);
         log.info("thirdparty.pos.mobileapi.confirm-order.success orderId={}", orderId);
         return publicConfirmResponse(response);
     }
@@ -358,8 +368,101 @@ public class PosMobileApiService {
         response.put("returnId", returnId);
         response.put("_EVENT_MESSAGE_", "退货成功！");
         orderRepository.saveReturn(returnId, orderId, operationHash, productInfo, response);
+        publishPosReturnConfirmed(orderId, response);
         log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={}", orderId, returnId);
         return response;
+    }
+
+    /**
+     * 组装并发布 POS 销售成交同步事件，order-service 消费后落 park_order 线下已履约单；
+     * 任何异常都只告警，不影响已成交的 POS 收银响应。
+     */
+    private void publishPosSaleConfirmed(String orderId,
+                                         CrmMemberCodeResolveView member,
+                                         MultiValueMap<String, String> form,
+                                         Map<String, Object> posQuote,
+                                         String quoteSnapshotNo,
+                                         String promotionSnapshotNo) {
+        try {
+            String storeType = first(form, "storeType");
+            boolean dining = "dinRoom".equalsIgnoreCase(String.valueOf(storeType));
+            String itemType = dining ? "DISH" : "SKU";
+            List<PosSaleConfirmedMessage.Item> items = listValue(posQuote.get("productList")).stream()
+                    .map(line -> new PosSaleConfirmedMessage.Item(
+                            text(line.get("shendaRowNo")),
+                            text(line.get("productId")),
+                            itemType,
+                            text(line.get("productName")),
+                            amountCentOrZero(line.get("price")),
+                            intValue(line.get("quantity"), 0),
+                            amountCentOrZero(line.get("itemAmount")),
+                            text(line.get("shendaRowNo"))
+                    ))
+                    .toList();
+            long kcoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
+            long actCoinCent = amountCentOrZero(posQuote.get("yetActCoin"));
+            long cashCent = amountCentOrZero(posQuote.get("amount"));
+            String couponNo = first(form, "productPromoCodeId");
+            posOrderSyncPublisher.publishSale(new PosSaleConfirmedMessage(
+                    orderId,
+                    member.memberNo(),
+                    member.externalUserId(),
+                    member.levelCode(),
+                    dining ? "DINING" : "MALL",
+                    first(form, "productStoreId"),
+                    storeType,
+                    amountCentOrZero(posQuote.get("productAmount")),
+                    amountCentOrZero(posQuote.get("favorable")),
+                    kcoinCent + actCoinCent + cashCent,
+                    kcoinCent,
+                    actCoinCent,
+                    cashCent,
+                    "POS",
+                    text(posQuote.get("checkOutPaymentId")),
+                    quoteSnapshotNo,
+                    promotionSnapshotNo,
+                    StringUtils.hasText(couponNo) ? List.of(couponNo.trim()) : List.of(),
+                    items,
+                    OffsetDateTime.now().toString(),
+                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY)
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.order.sync.sale.failed orderId={} stage=build errorType={} error={}",
+                    orderId, exception.getClass().getSimpleName(), exception.getMessage());
+        }
+    }
+
+    /**
+     * 组装并发布 POS 退货成交同步事件，order-service 消费后落 park_order_refund 退款台账；
+     * 任何异常都只告警，不影响已完成的 POS 退货响应。
+     */
+    private void publishPosReturnConfirmed(String orderId, Map<String, Object> response) {
+        try {
+            List<PosReturnConfirmedMessage.RefundItem> refundItems = listValue(response.get("refundList")).stream()
+                    .map(line -> new PosReturnConfirmedMessage.RefundItem(
+                            text(line.get("shendaRowNo")),
+                            text(line.get("productId")),
+                            Math.abs(intValue(line.get("quantity"), 0)),
+                            amountCentOrZero(line.get("amount"))
+                    ))
+                    .toList();
+            posOrderSyncPublisher.publishReturn(new PosReturnConfirmedMessage(
+                    text(response.get("returnId")),
+                    orderId,
+                    amountCentOrZero(response.get("nowReturnAmount")),
+                    amountCentOrZero(response.get("totalAmount")),
+                    text(response.get("isFull")),
+                    text(response.get("sourceReturnBillNo")),
+                    amountCentOrZero(response.get("cardCoin")),
+                    amountCentOrZero(response.get("actCoin")),
+                    refundItems,
+                    OffsetDateTime.now().toString(),
+                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY)
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.order.sync.return.failed orderId={} stage=build errorType={} error={}",
+                    orderId, exception.getClass().getSimpleName(), exception.getMessage());
+        }
     }
 
     /**
@@ -927,6 +1030,7 @@ public class PosMobileApiService {
                     task.leaseToken(),
                     response
             );
+            publishPosReturnConfirmed(task.orderId(), response);
             log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={} recovery=true",
                     task.orderId(), task.returnId());
             return response;

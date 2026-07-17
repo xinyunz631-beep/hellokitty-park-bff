@@ -25,6 +25,8 @@ import com.example.hellokitty.common.order.OrderSubmitItem;
 import com.example.hellokitty.common.order.OrderTabCountView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.order.PosReturnConfirmedMessage;
+import com.example.hellokitty.common.order.PosSaleConfirmedMessage;
 import com.example.hellokitty.common.order.ZhiyoubaoCallbackBusinessType;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
@@ -2974,6 +2976,238 @@ public class UnifiedOrderService {
             log.error("order.fulfillment.failed orderNo={} sceneType={} error={}",
                     orderNo, sceneType, errorMessage, exception);
         }
+    }
+
+    /**
+     * 记录申达 POS 线下销售成交单：促销确认、K 币扣减和收款已在 POS 链路完成，
+     * 这里只做台账落库，直接落成已支付已履约的线下单，不再触发库存锁、促销和支付网关。
+     */
+    @Transactional
+    public void recordOfflinePosSale(PosSaleConfirmedMessage message) {
+        String orderNo = message.orderNo() == null ? "" : message.orderNo().trim();
+        if (orderNo.isEmpty() || orderNo.length() > 64) {
+            throw new BizException("POS_ORDER_NO_INVALID", "POS 订单号为空或超过 64 位");
+        }
+        if (!"MALL".equals(message.sceneType()) && !"DINING".equals(message.sceneType())) {
+            throw new BizException("POS_SCENE_TYPE_INVALID", "POS 订单场景仅支持 MALL/DINING");
+        }
+        if (lifecycleMapper.findOrderByOrderNo(orderNo) != null) {
+            log.info("order.pos.sale.sync.skip orderNo={} reason=exists", orderNo);
+            return;
+        }
+        List<PosSaleConfirmedMessage.Item> items = message.items() == null ? List.of() : message.items();
+        if (items.isEmpty()) {
+            throw new BizException("POS_ORDER_ITEMS_EMPTY", "POS 订单明细为空");
+        }
+        OffsetDateTime paidAt = OffsetDateTime.now();
+        if (StringUtils.hasText(message.paidAt())) {
+            try {
+                paidAt = OffsetDateTime.parse(message.paidAt());
+            } catch (DateTimeParseException exception) {
+                log.warn("order.pos.sale.sync.paid-at-invalid orderNo={} paidAt={}", orderNo, message.paidAt());
+            }
+        }
+        String payNo = posBypassPayNo(orderNo);
+        Map<String, Object> context = jsonPayload(
+                "storeId", message.storeId(),
+                "storeType", message.storeType(),
+                "source", "POS_LEGACY_MOBILEAPI",
+                "checkOutPaymentId", message.checkOutPaymentId(),
+                "kcoinAmountCent", message.kcoinAmountCent(),
+                "actCoinAmountCent", message.actCoinAmountCent(),
+                "cashAmountCent", message.cashAmountCent(),
+                "memberNo", message.memberNo(),
+                "traceId", message.traceId()
+        );
+        lifecycleMapper.insertOrder(
+                orderNo,
+                message.externalUserId(),
+                null,
+                null,
+                message.externalUserId(),
+                message.sceneType(),
+                "PENDING_PAYMENT",
+                "POS",
+                "OFFLINE",
+                message.memberLevel(),
+                Math.max(0L, message.originalAmountCent()),
+                0L,
+                Math.max(0L, message.discountAmountCent()),
+                0L,
+                Math.max(0L, message.payableAmountCent()),
+                message.quoteSnapshotNo(),
+                message.promotionSnapshotNo(),
+                toJson(message.selectedCouponNos() == null ? List.of() : message.selectedCouponNos()),
+                toJson(context),
+                null,
+                null,
+                "申达 POS 线下收银同步"
+        );
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "CREATE",
+                null,
+                "PENDING_PAYMENT",
+                "SYSTEM",
+                "pos-order-sync",
+                toJson(jsonPayload("source", "POS_LEGACY_MOBILEAPI", "storeId", message.storeId()))
+        );
+        for (PosSaleConfirmedMessage.Item item : items) {
+            // park_order_item 有单价/金额/数量 >0 约束；全额券把行金额摊到 0 时跳过该行并告警，不伪造金额。
+            if (item.unitPriceCent() <= 0L || item.amountCent() <= 0L || item.quantity() <= 0) {
+                log.warn("order.pos.sale.sync.item-skipped orderNo={} lineNo={} reason=non-positive-amount",
+                        orderNo, item.lineNo());
+                continue;
+            }
+            lifecycleMapper.insertOrderItem(
+                    orderNo,
+                    firstNonBlank(item.lineNo(), item.shendaRowNo()),
+                    item.itemId(),
+                    item.itemType(),
+                    firstNonBlank(item.itemName(), item.itemId()),
+                    null,
+                    null,
+                    item.unitPriceCent(),
+                    item.quantity(),
+                    item.amountCent(),
+                    toJson(jsonPayload(
+                            "storeType", message.storeType() == null ? "" : message.storeType(),
+                            "shendaRowNo", item.shendaRowNo() == null ? "" : item.shendaRowNo()
+                    ))
+            );
+        }
+        int paid = lifecycleMapper.updatePaid(orderNo, payNo, "POS", paidAt);
+        if (paid != 1) {
+            throw new BizException("POS_ORDER_PAID_FAILED", "POS 订单标记支付失败");
+        }
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "PAID",
+                "PENDING_PAYMENT",
+                "PAID",
+                "SYSTEM",
+                "pos-order-sync",
+                toJson(jsonPayload("payNo", payNo, "paymentChannel", "POS"))
+        );
+        lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "FULFILLED", null, null);
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "FULFILLED",
+                "PAID",
+                "FULFILLED",
+                "SYSTEM",
+                "pos-order-sync",
+                toJson(jsonPayload("fulfillmentType", "OFFLINE_POS"))
+        );
+        lifecycleMapper.insertFulfillment(
+                nextBusinessNo("FF"),
+                orderNo,
+                null,
+                message.sceneType(),
+                "OFFLINE_POS",
+                "SUCCESS",
+                "SHENDA_POS",
+                orderNo,
+                null,
+                toJson(jsonPayload(
+                        "storeId", message.storeId(),
+                        "storeType", message.storeType(),
+                        "checkOutPaymentId", message.checkOutPaymentId()
+                )),
+                null
+        );
+    }
+
+    /**
+     * 记录申达 POS 线下退货：退款已在线下原路完成，这里只补 park_order_refund 退款台账
+     * 并推进订单退款状态；payNo 为 BYPASS 前缀，支付网关退款链路天然跳过。
+     */
+    @Transactional
+    public void recordOfflinePosReturn(PosReturnConfirmedMessage message) {
+        String orderNo = message.orderNo() == null ? "" : message.orderNo().trim();
+        if (orderNo.isEmpty()) {
+            throw new BizException("POS_ORDER_NO_INVALID", "POS 退货订单号为空");
+        }
+        if (!StringUtils.hasText(message.returnId())) {
+            throw new BizException("POS_RETURN_ID_INVALID", "POS 退货流水号为空");
+        }
+        OrderLifecycleMapper.OrderRow order = lifecycleMapper.findOrderByOrderNo(orderNo);
+        if (order == null) {
+            // 销售事件可能尚未消费完成，拒绝后由 DLQ 人工重放，不在这里静默成功。
+            throw new BizException("POS_ORDER_NOT_FOUND", "POS 原单尚未同步，退货无法落账");
+        }
+        String refundNo = "POSRET" + message.returnId().trim();
+        if (refundNo.length() > 64) {
+            refundNo = refundNo.substring(0, 64);
+        }
+        if (lifecycleMapper.findRefundByNo(refundNo) != null) {
+            log.info("order.pos.return.sync.skip orderNo={} refundNo={} reason=exists", orderNo, refundNo);
+            return;
+        }
+        boolean fullReturn = "Y".equalsIgnoreCase(message.isFull());
+        List<PosReturnConfirmedMessage.RefundItem> refundList =
+                message.refundList() == null ? List.of() : message.refundList();
+        List<String> lineNos = refundList.stream()
+                .map(PosReturnConfirmedMessage.RefundItem::shendaRowNo)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<String, Object> payload = jsonPayload(
+                "vendor", "SHENDA_POS",
+                "returnId", message.returnId(),
+                "sourceReturnBillNo", message.sourceReturnBillNo(),
+                "isFull", fullReturn ? "Y" : "N",
+                "refundMethod", "OFFLINE_ORIGINAL",
+                "returnedKcoinCent", message.returnedKcoinCent(),
+                "returnedActCoinCent", message.returnedActCoinCent(),
+                "refundList", refundList,
+                "traceId", message.traceId()
+        );
+        lifecycleMapper.insertRefund(
+                refundNo,
+                orderNo,
+                order.payNo(),
+                order.sceneType(),
+                Math.max(0L, message.refundAmountCent()),
+                "PROCESSING",
+                fullReturn ? "POS 线下整单退货" : "POS 线下退货",
+                toJson(lineNos),
+                toJson(payload)
+        );
+        lifecycleMapper.updateRefund(refundNo, "SUCCESS", null, toJson(payload), null);
+        String toStatus = fullReturn ? "REFUNDED" : "PART_REFUNDED";
+        int updated = lifecycleMapper.updateStatus(
+                orderNo,
+                List.of("PAID", "FULFILLED", "COMPLETED", "USED", "WAIT_USE", "PART_REFUNDED"),
+                toStatus,
+                null,
+                toStatus,
+                null
+        );
+        if (updated != 1) {
+            throw new BizException("POS_ORDER_REFUND_STATUS_FAILED", "POS 订单当前状态不允许退货落账");
+        }
+        lifecycleMapper.insertStatusEvent(
+                orderNo,
+                "REFUND_SUCCEEDED",
+                order.orderStatus(),
+                toStatus,
+                "SYSTEM",
+                "pos-order-sync",
+                toJson(jsonPayload(
+                        "refundNo", refundNo,
+                        "returnId", message.returnId(),
+                        "refundAmountCent", Math.max(0L, message.refundAmountCent()),
+                        "refundMethod", "OFFLINE_ORIGINAL"
+                ))
+        );
+    }
+
+    /**
+     * POS 线下单的支付单号固定取 BYPASS 前缀，标记为免支付网关单，退款链路据此跳过网关。
+     */
+    private String posBypassPayNo(String orderNo) {
+        String payNo = "BYPASSPOS" + orderNo;
+        return payNo.length() <= 64 ? payNo : payNo.substring(0, 64);
     }
 
     private void fulfillTicket(String orderNo) {
