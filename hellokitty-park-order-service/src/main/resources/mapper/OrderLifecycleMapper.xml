@@ -997,6 +997,17 @@
          LIMIT 1
     </select>
 
+    <select id="findRefundByNo" resultMap="RefundRowMap">
+        SELECT refund_no,
+               refund_status,
+               refund_amount_cent,
+               reason,
+               error_message,
+               thirdparty_payload::text AS thirdparty_payload
+          FROM park_order_refund
+         WHERE refund_no = #{refundNo}
+    </select>
+
     <select id="findLatestRelevantStatusEvent" resultMap="StatusEventRowMap">
         SELECT event_type,
                event_payload::text AS event_payload,
