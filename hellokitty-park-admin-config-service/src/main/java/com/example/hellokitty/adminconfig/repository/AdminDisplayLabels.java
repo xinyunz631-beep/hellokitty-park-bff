@@ -528,6 +528,7 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "malldelivery" -> "商城配送";
             case "ticketvoucher" -> "票务凭证";
+            case "ticketcode" -> "门票出票";
             case "annualcardasset" -> "年卡资产";
             case "localfastpassvoucher" -> "快速通凭证";
             case "mallpickup" -> "商城自提";
