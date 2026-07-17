@@ -25,6 +25,8 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.fulfillmentType("TICKET_CODE")).isEqualTo("门票出票");
         assertThat(AdminDisplayLabels.fulfillmentType("TICKET_VOUCHER")).isEqualTo("票务凭证");
         assertThat(AdminDisplayLabels.fulfillmentType("LOCAL_FAST_PASS_VOUCHER")).isEqualTo("快速通凭证");
+        assertThat(AdminDisplayLabels.orderStatusEventName("FULFILLMENT", "订单状态变更")).isEqualTo("票务出票");
+        assertThat(AdminDisplayLabels.orderStatusEventName("PAYMENT_PAID", "订单状态变更")).isEqualTo("支付成功");
     }
 
     @Test
