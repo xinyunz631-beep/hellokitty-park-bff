@@ -46,6 +46,20 @@ class OrderAdminMapperXmlTest {
     }
 
     @Test
+    void orderDetailShouldJoinPayPaymentRecordChannelTradeNo() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("<sql id=\"OrderPaymentTradeJoin\">");
+            assertThat(xml).contains("FROM pay_payment_record p");
+            assertThat(xml).contains("payment_trade.channel_trade_no AS channel_trade_no");
+            assertThat(xml).contains("<arg column=\"channel_trade_no\" javaType=\"java.lang.String\"/>");
+            assertThat(xml).contains("<include refid=\"OrderPaymentTradeJoin\"/>");
+        }
+    }
+
+    @Test
     void orderListShouldReturnWholeFilterSummaryOutsidePagination() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
             assertThat(stream).isNotNull();

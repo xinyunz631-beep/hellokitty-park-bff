@@ -1869,7 +1869,7 @@ public class OrderAdminRepository {
 
         LinkedHashMap<String, Object> paymentSnapshot = new LinkedHashMap<>();
         paymentSnapshot.put("paymentNo", row.payNo());
-        paymentSnapshot.put("transactionNo", null);
+        paymentSnapshot.put("transactionNo", firstText(row.channelTradeNo(), null));
         paymentSnapshot.put("paymentChannel", paymentChannelName(row.paymentChannel()));
         paymentSnapshot.put("refundNo", firstText(row.payRefundNo(), row.refundNo()));
         paymentSnapshot.put("refundChannel", row.refundAmountCent() > 0 ? paymentChannelName(row.paymentChannel()) : null);

@@ -470,6 +470,7 @@ public interface OrderAdminMapper {
             String fulfillmentStatus,
             String paymentChannel,
             String payNo,
+            String channelTradeNo,
             String refundStatus,
             long refundAmountCent,
             String refundNo,
