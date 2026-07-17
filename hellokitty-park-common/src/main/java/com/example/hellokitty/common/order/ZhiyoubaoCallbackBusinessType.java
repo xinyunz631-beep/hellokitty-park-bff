@@ -39,11 +39,30 @@ public enum ZhiyoubaoCallbackBusinessType {
         if (containsAny(status, "REFUND", "RETURN", "RETREAT", "退票", "退单")) {
             return TICKET_RETURN;
         }
-        if ((usedNum != null && usedNum > 0)
-                || containsAny(status, "CHECK", "VERIFY", "USE", "SUCCESS", "核销")) {
+        // 仅在真实核销进度或明确核销态时判定为核销；避免 un_check/WAIT_USE/SUCCESS 等状态被 CHECK/USE 子串误伤。
+        if (usedNum != null && usedNum > 0) {
+            return TICKET_VERIFY;
+        }
+        // 不用 CHECKING：智游宝 checking 常为出票/待用中间态，会被误标成核销。
+        if (containsAny(status, "CHECKED", "VERIFY", "VERIFIED", "核销")
+                || statusEqualsAny(status, "USED", "PART_USED", "SUCCESS")) {
             return TICKET_VERIFY;
         }
         return STATUS_SYNC;
+    }
+
+    private static boolean statusEqualsAny(String combinedStatus, String... candidates) {
+        if (combinedStatus == null || combinedStatus.isBlank()) {
+            return false;
+        }
+        for (String token : combinedStatus.trim().split("\\s+")) {
+            for (String candidate : candidates) {
+                if (token.equals(candidate)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static String combinedStatuses(String... statuses) {

@@ -4103,6 +4103,15 @@ class UnifiedOrderServiceTest {
                 eq(null),
                 eq(null)
         );
+        verify(lifecycleMapper, never()).insertStatusEvent(
+                eq("TKT202606220001"),
+                eq("ZHIYOUBAO_ORDER_STATUS_CALLBACK"),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()
+        );
     }
 
     @Test

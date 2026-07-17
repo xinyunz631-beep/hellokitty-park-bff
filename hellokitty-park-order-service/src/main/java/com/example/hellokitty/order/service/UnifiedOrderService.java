@@ -1700,29 +1700,31 @@ public class UnifiedOrderService {
         );
         String voucherCode = firstNonBlank(ticketCode, request.voucherCode(), fulfillment.voucherCode());
         if (zhiyoubaoRefundedTerminal(row, fulfillment) && !"REFUNDED".equals(transition.orderStatus())) {
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
-                    row.orderStatus(),
-                    row.orderStatus(),
-                    "SYSTEM",
-                    "thirdparty-service",
-                    toJson(jsonPayload(
-                            "vendor", "ZHIYOUBAO",
-                            "reason", "REFUNDED_ORDER_TERMINAL",
-                            "orderCode", orderCode,
-                            "subOrderCode", subOrderCode,
-                            "ticketCode", ticketCode,
-                            "voucherCode", voucherCode,
-                            "usedNum", usedNum,
-                            "totalNum", totalNum,
-                            "returnNum", returnNum,
-                            "callbackType", callbackType.code(),
-                            "callbackTypeDisplay", callbackType.displayName(),
-                            "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
-                            "incomingFulfillmentStatus", transition.fulfillmentStatus()
-                    ))
-            );
+            if (!isZhiyoubaoActiveQuery(callbackFields)) {
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                        row.orderStatus(),
+                        row.orderStatus(),
+                        "SYSTEM",
+                        "thirdparty-service",
+                        toJson(jsonPayload(
+                                "vendor", "ZHIYOUBAO",
+                                "reason", "REFUNDED_ORDER_TERMINAL",
+                                "orderCode", orderCode,
+                                "subOrderCode", subOrderCode,
+                                "ticketCode", ticketCode,
+                                "voucherCode", voucherCode,
+                                "usedNum", usedNum,
+                                "totalNum", totalNum,
+                                "returnNum", returnNum,
+                                "callbackType", callbackType.code(),
+                                "callbackTypeDisplay", callbackType.displayName(),
+                                "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                                "incomingFulfillmentStatus", transition.fulfillmentStatus()
+                        ))
+                );
+            }
             return new OrderOperationResponse(
                     row.orderNo(),
                     "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
@@ -1756,27 +1758,29 @@ public class UnifiedOrderService {
             );
         }
         if (zhiyoubaoUsageRegression(fulfillment, transition, usedNum)) {
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
-                    row.orderStatus(),
-                    row.orderStatus(),
-                    "SYSTEM",
-                    "thirdparty-service",
-                    toJson(jsonPayload(
-                            "vendor", "ZHIYOUBAO",
-                            "reason", "USAGE_STATUS_REGRESSION",
-                            "orderCode", orderCode,
-                            "subOrderCode", subOrderCode,
-                            "ticketCode", ticketCode,
-                            "voucherCode", voucherCode,
-                            "usedNum", usedNum,
-                            "totalNum", totalNum,
-                            "returnNum", returnNum,
-                            "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
-                            "incomingFulfillmentStatus", transition.fulfillmentStatus()
-                    ))
-            );
+            if (!isZhiyoubaoActiveQuery(callbackFields)) {
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                        row.orderStatus(),
+                        row.orderStatus(),
+                        "SYSTEM",
+                        "thirdparty-service",
+                        toJson(jsonPayload(
+                                "vendor", "ZHIYOUBAO",
+                                "reason", "USAGE_STATUS_REGRESSION",
+                                "orderCode", orderCode,
+                                "subOrderCode", subOrderCode,
+                                "ticketCode", ticketCode,
+                                "voucherCode", voucherCode,
+                                "usedNum", usedNum,
+                                "totalNum", totalNum,
+                                "returnNum", returnNum,
+                                "incomingStatus", firstNonBlank(request.status(), request.ticketStatus(), request.orderStatus()),
+                                "incomingFulfillmentStatus", transition.fulfillmentStatus()
+                        ))
+                );
+            }
             return new OrderOperationResponse(
                     row.orderNo(),
                     "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
@@ -1868,7 +1872,8 @@ public class UnifiedOrderService {
         boolean changed = !Objects.equals(row.orderStatus(), orderTransition.orderStatus())
                 || !Objects.equals(fulfillment.fulfillmentStatus(), transition.fulfillmentStatus())
                 || (StringUtils.hasText(voucherCode) && !Objects.equals(voucherCode, fulfillment.voucherCode()));
-        if (changed) {
+        // 主动查询只同步履约状态，不写订单时间线；时间线仅保留真实智游宝回调。
+        if (changed && !isZhiyoubaoActiveQuery(callbackFields)) {
             lifecycleMapper.insertStatusEvent(
                     row.orderNo(),
                     "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
@@ -1881,6 +1886,7 @@ public class UnifiedOrderService {
                             "eventName", callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                                     ? OrderRefundSource.ZHIYOUBAO.displayName()
                                     : callbackType.displayName(),
+                            "source", firstNonBlank(callbackFields.get("source"), "CALLBACK"),
                             "refundSource", callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                                     ? OrderRefundSource.ZHIYOUBAO.code()
                                     : null,
@@ -2000,23 +2006,25 @@ public class UnifiedOrderService {
                 .mapToInt(this::currentZhiyoubaoUsedNum)
                 .sum();
         if (callbackType != ZhiyoubaoCallbackBusinessType.TICKET_RETURN && currentUsedNum > resolvedUsedNum) {
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
-                    row.orderStatus(),
-                    row.orderStatus(),
-                    "SYSTEM",
-                    "thirdparty-service",
-                    toJson(jsonPayload(
-                            "vendor", "ZHIYOUBAO",
-                            "reason", "USAGE_STATUS_REGRESSION",
-                            "orderCode", orderCode,
-                            "subOrderCode", subOrderCode,
-                            "usedNum", usedNum,
-                            "totalNum", totalNum,
-                            "aggregateQuantity", aggregateQuantity
-                    ))
-            );
+            if (!isZhiyoubaoActiveQuery(callbackFields)) {
+                lifecycleMapper.insertStatusEvent(
+                        row.orderNo(),
+                        "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
+                        row.orderStatus(),
+                        row.orderStatus(),
+                        "SYSTEM",
+                        "thirdparty-service",
+                        toJson(jsonPayload(
+                                "vendor", "ZHIYOUBAO",
+                                "reason", "USAGE_STATUS_REGRESSION",
+                                "orderCode", orderCode,
+                                "subOrderCode", subOrderCode,
+                                "usedNum", usedNum,
+                                "totalNum", totalNum,
+                                "aggregateQuantity", aggregateQuantity
+                        ))
+                );
+            }
             return new OrderOperationResponse(
                     row.orderNo(),
                     "ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED",
@@ -2146,30 +2154,38 @@ public class UnifiedOrderService {
                 orderTransition.refundStatus(),
                 orderTransition.canceledAt()
         );
-        lifecycleMapper.insertStatusEvent(
-                row.orderNo(),
-                "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
-                row.orderStatus(),
-                orderTransition.orderStatus(),
-                "THIRDPARTY",
-                "zhiyoubao",
-                toJson(jsonPayload(
-                        "vendor", "ZHIYOUBAO",
-                        "eventName", callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
-                                ? OrderRefundSource.ZHIYOUBAO.displayName()
-                                : callbackType.displayName(),
-                        "callbackType", callbackType.code(),
-                        "callbackTypeDisplay", callbackType.displayName(),
-                        "orderCode", orderCode,
-                        "subOrderCode", subOrderCode,
-                        "ticketCode", ticketCode,
-                        "usedNum", usedNum,
-                        "totalNum", totalNum,
-                        "returnNum", returnNum,
-                        "aggregateQuantity", aggregateQuantity,
-                        "orderFulfillmentStatus", orderTransition.orderFulfillmentStatus()
-                ))
-        );
+        boolean aggregateChanged = !Objects.equals(row.orderStatus(), orderTransition.orderStatus())
+                || !Objects.equals(anchor.fulfillmentStatus(), orderTransition.orderFulfillmentStatus())
+                || currentUsedNum != resolvedUsedNum
+                || resolvedReturnNum > 0;
+        // 主动查询只同步履约状态，不写订单时间线；聚合单同样仅记录真实回调。
+        if (aggregateChanged && !isZhiyoubaoActiveQuery(callbackFields)) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                    row.orderStatus(),
+                    orderTransition.orderStatus(),
+                    "THIRDPARTY",
+                    "zhiyoubao",
+                    toJson(jsonPayload(
+                            "vendor", "ZHIYOUBAO",
+                            "eventName", callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                                    ? OrderRefundSource.ZHIYOUBAO.displayName()
+                                    : callbackType.displayName(),
+                            "source", firstNonBlank(callbackFields.get("source"), "CALLBACK"),
+                            "callbackType", callbackType.code(),
+                            "callbackTypeDisplay", callbackType.displayName(),
+                            "orderCode", orderCode,
+                            "subOrderCode", subOrderCode,
+                            "ticketCode", ticketCode,
+                            "usedNum", usedNum,
+                            "totalNum", totalNum,
+                            "returnNum", returnNum,
+                            "aggregateQuantity", aggregateQuantity,
+                            "orderFulfillmentStatus", orderTransition.orderFulfillmentStatus()
+                    ))
+            );
+        }
         if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 && resolvedUsedNum == 0
                 && resolvedReturnNum >= aggregateQuantity) {
@@ -2479,6 +2495,11 @@ public class UnifiedOrderService {
             return "checking";
         }
         return "un_check";
+    }
+
+    private boolean isZhiyoubaoActiveQuery(Map<String, String> callbackFields) {
+        String source = callbackFields == null ? null : callbackFields.get("source");
+        return "ACTIVE_QUERY".equalsIgnoreCase(normalizeBlank(source));
     }
 
     private boolean zhiyoubaoRefundedTerminal(
