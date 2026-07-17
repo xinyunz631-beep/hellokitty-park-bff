@@ -1719,6 +1719,16 @@
                      COALESCE(NULLIF(e.event_payload-&gt;&gt;'remark', ''), NULLIF(e.event_payload-&gt;&gt;'message', '')) AS remark
                 FROM park_order_status_event e
                WHERE e.order_no = #{orderNo}
+                 AND NOT (
+                     e.event_type IN ('ZHIYOUBAO_ORDER_STATUS_CALLBACK', 'ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED')
+                     AND UPPER(COALESCE(e.event_payload -&gt;&gt; 'source', '')) = 'ACTIVE_QUERY'
+                 )
+                 AND NOT (
+                     e.event_type = 'ZHIYOUBAO_ORDER_STATUS_CALLBACK'
+                     AND COALESCE(e.from_status, '') = COALESCE(e.to_status, '')
+                     AND COALESCE(NULLIF(e.event_payload -&gt;&gt; 'usedNum', ''), '0') = '0'
+                     AND COALESCE(NULLIF(e.event_payload -&gt;&gt; 'returnNum', ''), '0') = '0'
+                 )
               UNION ALL
               SELECT CONCAT('refund_', r.id::text) AS event_id,
                      'refund' AS event_type,
