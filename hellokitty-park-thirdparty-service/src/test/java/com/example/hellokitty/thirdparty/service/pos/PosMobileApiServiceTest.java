@@ -1507,7 +1507,8 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("77.42");
+            // 旧 POS 付款页按 itemAmount 收款；GIFT 全额兑换必须为 0，不能加回券前基数。
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> selectedCoupons =
@@ -1517,6 +1518,39 @@ class PosMobileApiServiceTest {
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("77.42");
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("77.42");
             assertThat(coupon).doesNotContainKey("price");
+        });
+    }
+
+    @Test
+    void tryCalcOrderShouldExposeZeroValueGiftOriginalPriceForPosSelection() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(zeroValueGiftCouponAvailableQuote()));
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient);
+        MultiValueMap<String, String> form = orderForm("");
+        form.set("productInfo", "10816033345,1,10.00");
+        form.set("productStoreId", "001019");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("9.80");
+        assertThat((List<?>) response.get("productPromoCode")).isEmpty();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> availableCoupons =
+                (List<Map<String, Object>>) response.get("productPromoCodeList");
+        assertThat(availableCoupons).singleElement().satisfies(coupon -> {
+            assertThat(coupon.get("promoCodeType")).isEqualTo(4);
+            // 选券窗“价值金额”读 value；0 元 GIFT 回落兑换商品原价 10.00。
+            assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("10.00");
+            assertThat(coupon).doesNotContainKeys("amount", "price");
         });
     }
 
@@ -2146,6 +2180,40 @@ class PosMobileApiServiceTest {
                                 "couponNo", "6260704000001973"
                         )
                 )
+        );
+    }
+
+    private Map<String, Object> zeroValueGiftCouponAvailableQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-GIFT-ZERO-AVAILABLE-1",
+                "originalAmountCent", 1000L,
+                "discountAmountCent", 20L,
+                "payableAmountCent", 980L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemId", "10816033345",
+                        "itemName", "MO精灵森林丛林探险纪念3D明信片",
+                        "originalAmountCent", 1000L,
+                        "discountAmountCent", 20L,
+                        "payableAmountCent", 980L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "6260718748183547",
+                        "templateNo", "5260701050000394",
+                        "couponName", "新人礼-小礼物",
+                        "sceneType", "ALL",
+                        "couponType", "GIFT",
+                        "targetScope", "ITEM",
+                        "targetIds", List.of("10816033345"),
+                        "discountAmountCent", 0L,
+                        "available", true,
+                        "selected", false
+                )),
+                "appliedDiscounts", List.of(Map.of(
+                        "discountCode", "ACT_MALL_MEMBER_L1_98",
+                        "discountName", "初级会员购物9.8折",
+                        "discountAmountCent", 20L
+                ))
         );
     }
 
