@@ -3053,8 +3053,17 @@ public class UnifiedOrderService {
                 toJson(jsonPayload("source", "POS_LEGACY_MOBILEAPI", "storeId", message.storeId()))
         );
         for (PosSaleConfirmedMessage.Item item : items) {
-            // park_order_item 有单价/金额/数量 >0 约束；全额券把行金额摊到 0 时跳过该行并告警，不伪造金额。
-            if (item.unitPriceCent() <= 0L || item.amountCent() <= 0L || item.quantity() <= 0) {
+            // park_order_item 要求单价/金额/数量 >0。礼品券全额兑换后 POS 试算 itemAmount=0，
+            // 用单价×数量回落商品行展示金额，订单应付仍以 message.payableAmountCent 为准。
+            long unitPriceCent = item.unitPriceCent();
+            int quantity = item.quantity();
+            long amountCent = item.amountCent();
+            if (amountCent <= 0L && unitPriceCent > 0L && quantity > 0) {
+                amountCent = unitPriceCent * (long) quantity;
+                log.info("order.pos.sale.sync.item-amount-fallback orderNo={} lineNo={} amountCent={}",
+                        orderNo, item.lineNo(), amountCent);
+            }
+            if (unitPriceCent <= 0L || amountCent <= 0L || quantity <= 0) {
                 log.warn("order.pos.sale.sync.item-skipped orderNo={} lineNo={} reason=non-positive-amount",
                         orderNo, item.lineNo());
                 continue;
@@ -3067,9 +3076,9 @@ public class UnifiedOrderService {
                     firstNonBlank(item.itemName(), item.itemId()),
                     null,
                     null,
-                    item.unitPriceCent(),
-                    item.quantity(),
-                    item.amountCent(),
+                    unitPriceCent,
+                    quantity,
+                    amountCent,
                     toJson(jsonPayload(
                             "storeType", message.storeType() == null ? "" : message.storeType(),
                             "shendaRowNo", item.shendaRowNo() == null ? "" : item.shendaRowNo()

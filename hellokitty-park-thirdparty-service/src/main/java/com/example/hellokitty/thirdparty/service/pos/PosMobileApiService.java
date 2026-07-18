@@ -388,16 +388,25 @@ public class PosMobileApiService {
             boolean dining = "dinRoom".equalsIgnoreCase(String.valueOf(storeType));
             String itemType = dining ? "DISH" : "SKU";
             List<PosSaleConfirmedMessage.Item> items = listValue(posQuote.get("productList")).stream()
-                    .map(line -> new PosSaleConfirmedMessage.Item(
-                            text(line.get("shendaRowNo")),
-                            text(line.get("productId")),
-                            itemType,
-                            text(line.get("productName")),
-                            amountCentOrZero(line.get("price")),
-                            intValue(line.get("quantity"), 0),
-                            amountCentOrZero(line.get("itemAmount")),
-                            text(line.get("shendaRowNo"))
-                    ))
+                    .map(line -> {
+                        long unitPriceCent = amountCentOrZero(line.get("price"));
+                        int quantity = intValue(line.get("quantity"), 0);
+                        // 礼品券全额兑换后 itemAmount=0；同步 park_order_item 需用原价展示商品行。
+                        long amountCent = amountCentOrZero(line.get("itemAmount"));
+                        if (amountCent <= 0L && unitPriceCent > 0L && quantity != 0) {
+                            amountCent = unitPriceCent * Math.abs((long) quantity);
+                        }
+                        return new PosSaleConfirmedMessage.Item(
+                                text(line.get("shendaRowNo")),
+                                text(line.get("productId")),
+                                itemType,
+                                text(line.get("productName")),
+                                unitPriceCent,
+                                quantity,
+                                amountCent,
+                                text(line.get("shendaRowNo"))
+                        );
+                    })
                     .toList();
             long kcoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
             long actCoinCent = amountCentOrZero(posQuote.get("yetActCoin"));
