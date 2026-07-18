@@ -7,16 +7,20 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -262,6 +266,80 @@ class ShendaMallInventorySyncServiceTest {
     ) {
         return new ShendaMallInventorySyncService(properties, client, mapper,
                 JsonMapper.builder().findAndAddModules().build());
+    }
+
+    @Test
+    void syncMallShouldPaginateStorageCountUntilShortPage() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setStorageCode("001041");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+                .thenReturn(storageCountRows("HKPG", 1, 100));
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100")))
+                .thenReturn(storageCountRows("HKPG", 101, 200));
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200")))
+                .thenReturn(storageCountRows("HKPG", 201, 250));
+        when(mapper.countMatchingLocalItem(any(), any(), any(), any())).thenReturn(1);
+        when(mapper.updateInventoryRecord(any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isEqualTo(250);
+        assertThat(result.mallMatchedCount()).isEqualTo(250);
+        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041"));
+        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100"));
+        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200"));
+        verify(client, times(3)).callMethod(eq("getStorageCountInfo"), any());
+    }
+
+    @Test
+    void syncMallShouldStopPaginationWhenShendaWrapsPages() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setStorageCode("001041");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+                .thenReturn(storageCountRows("HKPG", 1, 100));
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100")))
+                .thenReturn(storageCountRows("HKPG", 101, 200));
+        // 深大翻页到底后会回卷重复第一页，必须识别并停止，避免死循环和重复计数。
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200")))
+                .thenReturn(storageCountRows("HKPG", 1, 100));
+        when(mapper.countMatchingLocalItem(any(), any(), any(), any())).thenReturn(1);
+        when(mapper.updateInventoryRecord(any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
+
+        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+
+        assertThat(result.mallFetchedCount()).isEqualTo(200);
+        assertThat(result.mallMatchedCount()).isEqualTo(200);
+        verify(client, times(3)).callMethod(eq("getStorageCountInfo"), any());
+    }
+
+    private Map<String, Object> storageCountRows(String prefix, int fromInclusive, int toInclusive) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int index = fromInclusive; index <= toInclusive; index++) {
+            rows.add(Map.of(
+                    "FID", "291048",
+                    "GOODSCODE", prefix + index,
+                    "STORAGECODE", "001041",
+                    "LEFTCOUNT", "1"
+            ));
+        }
+        return Map.of(
+                "SUCCESS", "True",
+                "DATA", Map.of(
+                        "v_sRet", "True",
+                        "v_sMsg", "访问成功",
+                        "DATA", rows
+                )
+        );
     }
 
     private Map<String, Object> storageCountResponse(String goodsCode, int leftCount) {

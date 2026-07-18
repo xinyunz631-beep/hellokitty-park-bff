@@ -42,6 +42,10 @@ public class ShendaMallInventorySyncService {
 
     private static final String STORAGE_COUNT_METHOD = "getStorageCountInfo";
 
+    private static final int SHENDA_PAGE_SIZE = 100;
+
+    private static final int SHENDA_MAX_PAGES = 50;
+
     private static final String GOODS_DETAIL_METHOD = "getJxcGoodsInfoByGoodsCode";
 
     private static final String DISABLED_METHOD = "disabled";
@@ -215,7 +219,55 @@ public class ShendaMallInventorySyncService {
                 methodName,
                 client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, ""))
         );
-        return extractMallItems(fields, methodName, locationCode);
+        List<ShendaMallInventoryItem> firstPage = extractMallItems(fields, methodName, locationCode);
+        if (firstPage.size() < SHENDA_PAGE_SIZE) {
+            return firstPage;
+        }
+        return mallItemsPaged(methodName, storageCode, locationCode, firstPage);
+    }
+
+    /**
+     * 深大库存类 METHOD 单页最多 100 行，且翻页到底后会回卷重复老页；
+     * 用 v_nStartIndex 逐页翻页，首页不带偏移参数保持与旧调用一致，
+     * 页不满或某页首行与已见页首行重复（回卷）时停止，并按商品行去重。
+     */
+    private List<ShendaMallInventoryItem> mallItemsPaged(String methodName,
+                                                         String storageCode,
+                                                         String locationCode,
+                                                         List<ShendaMallInventoryItem> firstPage) {
+        List<ShendaMallInventoryItem> items = new ArrayList<>();
+        Set<String> pageFirstRowKeys = new HashSet<>();
+        Set<String> seenItemKeys = new HashSet<>();
+        List<ShendaMallInventoryItem> pageItems = firstPage;
+        for (int pageIndex = 0; pageIndex < SHENDA_MAX_PAGES; pageIndex++) {
+            if (pageIndex > 0) {
+                Map<String, Object> params = mallMethodParams(methodName, storageCode, locationCode, "");
+                params.put("v_nStartIndex", String.valueOf(pageIndex * SHENDA_PAGE_SIZE));
+                Map<String, Object> fields = successfulFields(methodName, client.callMethod(methodName, params));
+                pageItems = extractMallItems(fields, methodName, locationCode);
+            }
+            if (pageItems.isEmpty()) {
+                break;
+            }
+            if (!pageFirstRowKeys.add(itemKey(pageItems.get(0)))) {
+                log.info("shenda.inventory.sync.page-wrap methodName={} pageIndex={} reason=duplicate-first-row",
+                        methodName, pageIndex);
+                break;
+            }
+            for (ShendaMallInventoryItem item : pageItems) {
+                if (seenItemKeys.add(itemKey(item))) {
+                    items.add(item);
+                }
+            }
+            if (pageItems.size() < SHENDA_PAGE_SIZE) {
+                break;
+            }
+        }
+        return items;
+    }
+
+    private String itemKey(ShendaMallInventoryItem item) {
+        return text(item.productCode()) + "|" + text(item.skuId()) + "|" + text(item.barcode()) + "|" + text(item.inventoryId());
     }
 
     private boolean matchesLocalItem(ShendaMallInventoryItem item) {
