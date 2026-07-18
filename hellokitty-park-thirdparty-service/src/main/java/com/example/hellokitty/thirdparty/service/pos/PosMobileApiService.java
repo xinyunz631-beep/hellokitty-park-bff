@@ -656,7 +656,9 @@ public class PosMobileApiService {
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
         Map<String, Object> storedCouponAllocations = mapValue(response.remove(INTERNAL_COUPON_ALLOCATION_KEY));
-        Map<String, Long> selectedCouponPaymentAmounts = storedCouponAllocations.isEmpty()
+        boolean giftOrder = hasGiftPromoCode(order.quoteResponse());
+        // GIFT 原单 itemAmount 已是 0；退货不能再把券额加回，否则 POS 按 itemAmount 弹出应退现金。
+        Map<String, Long> selectedCouponPaymentAmounts = giftOrder || storedCouponAllocations.isEmpty()
                 ? Map.of()
                 : selectedCouponPaymentAmounts(order.quoteResponse().get("productPromoCode"));
         response.put("productPromoCodeList", normalizeCouponCodeProtocol(
@@ -673,9 +675,9 @@ public class PosMobileApiService {
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
             Map<String, Object> item = new LinkedHashMap<>(original);
             item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
-            long couponAmountCent = Math.abs(amountCentOrZero(
-                    storedCouponAllocations.get(text(original.get("shendaRowNo")))
-            ));
+            long couponAmountCent = giftOrder
+                    ? 0L
+                    : Math.abs(amountCentOrZero(storedCouponAllocations.get(text(original.get("shendaRowNo")))));
             item.put("itemAmount", yuan(-Math.abs(
                     amountCentOrZero(original.get("itemAmount")) + couponAmountCent
             )));
@@ -1379,10 +1381,10 @@ public class PosMobileApiService {
         boolean returnCalculation = lines.stream().anyMatch(line -> line.quantity() < 0);
         boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
         Map<String, Long> selectedCouponAllocations = selectedCouponAllocations(quote);
-        // 旧 POS 付款页直接按 productList.itemAmount 收款。金额券可把券额加回商品行再靠
-        // productPromoCode.amount 拆支付；GIFT 全额兑换若也加回，现场仍会弹出剩余应收。
+        // 旧 POS 付款/退款页直接按 productList.itemAmount 收退款。金额券可把券额加回商品行再靠
+        // productPromoCode.amount 拆支付；GIFT 全额兑换销售和退货都不能加回，否则现场仍会弹出剩余应收/应退。
         Map<String, Long> displayCouponAmounts = Map.of();
-        if (preserveReturnSign && (returnCalculation || !hasSelectedGiftCoupon(quote))) {
+        if (preserveReturnSign && !hasSelectedGiftCoupon(quote)) {
             displayCouponAmounts = selectedCouponAllocations;
         }
         Map<String, Allocation> allocations = allocations(quote, displayCouponAmounts);
@@ -1813,6 +1815,22 @@ public class PosMobileApiService {
     private boolean hasSelectedGiftCoupon(Map<String, Object> quote) {
         for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
             if (Boolean.TRUE.equals(coupon.get("selected")) && isGiftCoupon(coupon)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasGiftPromoCode(Map<String, Object> quoteResponse) {
+        for (Map<String, Object> coupon : listValue(quoteResponse.get("productPromoCode"))) {
+            if (intValue(coupon.get("promoCodeType"), 0) == 4
+                    || "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim())) {
+                return true;
+            }
+        }
+        for (Map<String, Object> coupon : listValue(quoteResponse.get("productPromoCodeList"))) {
+            if (intValue(coupon.get("promoCodeType"), 0) == 4
+                    || "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim())) {
                 return true;
             }
         }
