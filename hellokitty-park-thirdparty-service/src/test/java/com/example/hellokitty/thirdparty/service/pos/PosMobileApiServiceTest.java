@@ -1350,6 +1350,16 @@ class PosMobileApiServiceTest {
         });
         assertThat(request.payInfo()).singleElement().satisfies(pay ->
                 assertThat(pay.get("PaySum")).isEqualTo("79.00"));
+        ArgumentCaptor<PosSaleConfirmedMessage> saleCaptor = ArgumentCaptor.forClass(PosSaleConfirmedMessage.class);
+        verify(posOrderSyncPublisher).publishSale(saleCaptor.capture());
+        assertThat(saleCaptor.getValue().payableAmountCent()).isEqualTo(0L);
+        assertThat(saleCaptor.getValue().items()).singleElement().satisfies(item -> {
+            assertThat(item.itemId()).isEqualTo("10701049157");
+            assertThat(item.unitPriceCent()).isEqualTo(7900L);
+            // itemAmount=0 时同步仍带原价，避免 park_order_item 被跳过导致管理端无商品
+            assertThat(item.amountCent()).isEqualTo(7900L);
+            assertThat(item.quantity()).isEqualTo(1);
+        });
     }
 
     @Test
