@@ -909,7 +909,9 @@ public class PosMobileApiService {
                                                         String productInfo,
                                                         Map<String, Object> returnResponse,
                                                         List<String> couponNos) {
-        String refundBillNo = stableShendaRefundBillNo(originalBill.billNo());
+        // 有 POS 退货单号时，深大退单复用该单号（与销售 uploadBill 复用 POS 销售单号一致），
+        // 避免再生成 POSR 导致 POS 列表出现「营销系统退单 + POS 本机 0 元退单」两行。
+        String refundBillNo = resolveShendaRefundBillNo(originalBill.billNo(), sourceReturnBillNo);
         ShendaBillUploadRequest candidateRefundBill = shendaRefundBillRequest(originalBill, refundBillNo);
         String payloadHash = shendaRefundPayloadHash(candidateRefundBill);
         Map<String, Object> context = new LinkedHashMap<>();
@@ -1282,6 +1284,13 @@ public class PosMobileApiService {
             }
         }
         return List.copyOf(couponNos);
+    }
+
+    private String resolveShendaRefundBillNo(String originalShendaBillNo, String sourceReturnBillNo) {
+        if (StringUtils.hasText(sourceReturnBillNo)) {
+            return sourceReturnBillNo.trim();
+        }
+        return stableShendaRefundBillNo(originalShendaBillNo);
     }
 
     private String stableShendaRefundBillNo(String originalShendaBillNo) {

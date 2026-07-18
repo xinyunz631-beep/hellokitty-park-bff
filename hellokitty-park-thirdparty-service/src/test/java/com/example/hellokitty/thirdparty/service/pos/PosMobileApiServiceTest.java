@@ -1041,15 +1041,15 @@ class PosMobileApiServiceTest {
         ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
         PosShendaRefundTaskRepository taskRepository =
                 statefulShendaTaskRepository(PosShendaRefundStage.PENDING);
-        String shendaRefundBillNo = shendaRefundBillNo(originalOrder.orderId());
-        when(callLogRepository.findSuccessfulShendaBillPayload(shendaRefundBillNo))
+        String sourceReturnBillNo = "HKP_POS_RETAIL_260713_12";
+        when(callLogRepository.findSuccessfulShendaBillPayload(sourceReturnBillNo))
                 .thenReturn(Optional.empty());
         PosMobileApiService service = service(sessionRepository, orderRepository, taskRepository, memberClient,
                 promotionClient, shendaClient, callLogRepository);
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("externalLoginKey", "EL-token");
         form.add("partyId", "MEMBER_CODE_TOKEN:abc");
-        form.add("billNum", "HKP_POS_RETAIL_260713_12");
+        form.add("billNum", sourceReturnBillNo);
         form.add("productInfo", "10701039786,-1,159.00");
         form.add("productStoreId", "001007");
         form.add("storeType", "retail");
@@ -1057,13 +1057,13 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.confirmOrder(form);
 
         assertThat(response.get("shendaRefundBillUploaded")).isEqualTo(true);
-        assertThat(response.get("shendaRefundBillNo")).isEqualTo(shendaRefundBillNo);
-        assertThat(response.get("sourceReturnBillNo")).isEqualTo("HKP_POS_RETAIL_260713_12");
+        assertThat(response.get("shendaRefundBillNo")).isEqualTo(sourceReturnBillNo);
+        assertThat(response.get("sourceReturnBillNo")).isEqualTo(sourceReturnBillNo);
         ArgumentCaptor<ShendaBillUploadRequest> shendaCaptor =
                 ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
         verify(shendaClient).uploadBill(shendaCaptor.capture());
         ShendaBillUploadRequest refundBill = shendaCaptor.getValue();
-        assertThat(refundBill.billNo()).isEqualTo(shendaRefundBillNo);
+        assertThat(refundBill.billNo()).isEqualTo(sourceReturnBillNo);
         assertThat(refundBill.locationCode()).isEqualTo("001007");
         assertThat(refundBill.storageCode()).isEqualTo("001007");
         assertThat(refundBill.goodsInfo()).singleElement().satisfies(goods -> {
@@ -1253,7 +1253,8 @@ class PosMobileApiServiceTest {
                 "msg", "单号已存在，请勿重复上送"
         )));
         ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
-        when(callLogRepository.findSuccessfulShendaBillPayload(shendaRefundBillNo(originalOrder.orderId())))
+        String sourceReturnBillNo = "HKP_POS_RETAIL_260713_12";
+        when(callLogRepository.findSuccessfulShendaBillPayload(sourceReturnBillNo))
                 .thenReturn(Optional.empty());
         PosShendaRefundTaskRepository taskRepository =
                 statefulShendaTaskRepository(PosShendaRefundStage.PENDING);
@@ -1262,7 +1263,7 @@ class PosMobileApiServiceTest {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("externalLoginKey", "EL-token");
         form.add("partyId", "MEMBER_CODE_TOKEN:abc");
-        form.add("billNum", "HKP_POS_RETAIL_260713_12");
+        form.add("billNum", sourceReturnBillNo);
         form.add("productInfo", "10701039786,-1,159.00");
         form.add("productStoreId", "001007");
         form.add("storeType", "retail");
@@ -1270,7 +1271,8 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.confirmOrder(form);
 
         assertThat(response.get("shendaRefundBillUploaded")).isEqualTo(true);
-        assertThat(response.get("sourceReturnBillNo")).isEqualTo("HKP_POS_RETAIL_260713_12");
+        assertThat(response.get("shendaRefundBillNo")).isEqualTo(sourceReturnBillNo);
+        assertThat(response.get("sourceReturnBillNo")).isEqualTo(sourceReturnBillNo);
         verify(promotionClient).refundReturnCoupons(any());
         verify(taskRepository).saveReturnAndComplete(eq("HKP_POS_RETAIL_260713_11"), anyString(), any());
     }
@@ -1491,8 +1493,8 @@ class PosMobileApiServiceTest {
         ShendaMobileApiClient shendaClient = mock(ShendaMobileApiClient.class);
         when(shendaClient.uploadBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
         ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
-        String expectedRefundBillNo = shendaRefundBillNo(fallbackBillNo);
-        when(callLogRepository.findSuccessfulShendaBillPayload(expectedRefundBillNo))
+        String sourceReturnBillNo = "WXS_DN0001_20260713102823_14";
+        when(callLogRepository.findSuccessfulShendaBillPayload(sourceReturnBillNo))
                 .thenReturn(Optional.empty());
         PosShendaRefundTaskRepository taskRepository =
                 statefulShendaTaskRepository(PosShendaRefundStage.PENDING);
@@ -1501,7 +1503,7 @@ class PosMobileApiServiceTest {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("externalLoginKey", "EL-token");
         form.add("partyId", "MEMBER_CODE_TOKEN:abc");
-        form.add("billNum", "WXS_DN0001_20260713102823_14");
+        form.add("billNum", sourceReturnBillNo);
         form.add("productInfo", "10701039786,-1,159.00");
         form.add("productStoreId", "001007");
         form.add("storeType", "retail");
@@ -1509,13 +1511,13 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.confirmOrder(form);
 
         assertThat(response.get("shendaRefundBillUploaded")).isEqualTo(true);
-        assertThat(response.get("shendaRefundBillNo")).isEqualTo(expectedRefundBillNo);
-        assertThat(response.get("sourceReturnBillNo")).isEqualTo("WXS_DN0001_20260713102823_14");
+        assertThat(response.get("shendaRefundBillNo")).isEqualTo(sourceReturnBillNo);
+        assertThat(response.get("sourceReturnBillNo")).isEqualTo(sourceReturnBillNo);
         ArgumentCaptor<ShendaBillUploadRequest> shendaCaptor =
                 ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
         verify(shendaClient).uploadBill(shendaCaptor.capture());
         ShendaBillUploadRequest refundBill = shendaCaptor.getValue();
-        assertThat(refundBill.billNo()).isEqualTo(expectedRefundBillNo);
+        assertThat(refundBill.billNo()).isEqualTo(sourceReturnBillNo);
         assertThat(refundBill.goodsInfo()).singleElement().satisfies(goods -> {
             assertThat(goods.get("goodscode")).isEqualTo("10701039786");
             assertThat(goods.get("GoodsCount")).isEqualTo(-1);
