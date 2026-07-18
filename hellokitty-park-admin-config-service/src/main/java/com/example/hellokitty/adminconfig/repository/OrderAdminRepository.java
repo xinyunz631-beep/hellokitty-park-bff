@@ -81,7 +81,8 @@ public class OrderAdminRepository {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter API_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter API_MINUTE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final int ORDER_LIST_DEFAULT_DAYS = 7;
 
@@ -858,6 +859,7 @@ public class OrderAdminRepository {
         }
         orderAdminMapper.findOrderTimelineEvents(order.orderNo())
                 .stream()
+                .filter(this::includeTimelineStatusEvent)
                 .map(this::toTimelineEvent)
                 .forEach(events::add);
         events.sort(Comparator.comparing(item -> String.valueOf(item.get("occurredAt")), Comparator.reverseOrder()));
@@ -1581,6 +1583,8 @@ public class OrderAdminRepository {
         String eventName = row.eventName();
         if ("fulfillment".equalsIgnoreCase(row.eventType()) && StringUtils.hasText(eventName)) {
             eventName = AdminDisplayLabels.fulfillmentType(eventName);
+        } else if (!StringUtils.hasText(eventName) || "订单状态变更".equals(eventName)) {
+            eventName = AdminDisplayLabels.orderStatusEventName(row.eventType(), eventName);
         }
         return timelineEvent(
                 row.eventId(),
@@ -1594,6 +1598,20 @@ public class OrderAdminRepository {
                 row.amountCent(),
                 row.remark()
         );
+    }
+
+    /**
+     * 订单主档已合成「订单创建 / 支付成功」，对应 CREATE / PAYMENT_* 状态事件不再重复展示。
+     */
+    private boolean includeTimelineStatusEvent(TimelineEventRow row) {
+        if (row == null || !StringUtils.hasText(row.eventId()) || !row.eventId().startsWith("status_")) {
+            return true;
+        }
+        String type = row.eventType() == null ? "" : row.eventType().trim().toLowerCase(Locale.ROOT).replace("_", "");
+        return switch (type) {
+            case "create", "paymentstarted", "paymentpaid", "payment", "pay" -> false;
+            default -> true;
+        };
     }
 
     private Map<String, Object> timelineEvent(
@@ -1869,7 +1887,7 @@ public class OrderAdminRepository {
 
         LinkedHashMap<String, Object> paymentSnapshot = new LinkedHashMap<>();
         paymentSnapshot.put("paymentNo", row.payNo());
-        paymentSnapshot.put("transactionNo", null);
+        paymentSnapshot.put("transactionNo", firstText(row.channelTradeNo(), null));
         paymentSnapshot.put("paymentChannel", paymentChannelName(row.paymentChannel()));
         paymentSnapshot.put("refundNo", firstText(row.payRefundNo(), row.refundNo()));
         paymentSnapshot.put("refundChannel", row.refundAmountCent() > 0 ? paymentChannelName(row.paymentChannel()) : null);
@@ -3461,15 +3479,18 @@ public class OrderAdminRepository {
             return null;
         }
         String normalized = value.trim();
-        try {
-            LocalDateTime localDateTime = LocalDateTime.parse(normalized, API_TIME_FORMATTER);
-            return localDateTime.atZone(DEFAULT_ZONE).toOffsetDateTime();
-        } catch (DateTimeParseException exception) {
+        for (DateTimeFormatter formatter : List.of(API_TIME_FORMATTER, API_MINUTE_TIME_FORMATTER)) {
             try {
-                return OffsetDateTime.parse(normalized);
+                LocalDateTime localDateTime = LocalDateTime.parse(normalized, formatter);
+                return localDateTime.atZone(DEFAULT_ZONE).toOffsetDateTime();
             } catch (DateTimeParseException ignored) {
-                throw new BizException(code, message + "，请使用 yyyy-MM-dd HH:mm");
+                // try next formatter
             }
+        }
+        try {
+            return OffsetDateTime.parse(normalized);
+        } catch (DateTimeParseException ignored) {
+            throw new BizException(code, message + "，请使用 yyyy-MM-dd HH:mm 或 yyyy-MM-dd HH:mm:ss");
         }
     }
 

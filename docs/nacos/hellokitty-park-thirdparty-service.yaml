@@ -48,6 +48,11 @@ hellokitty:
       shenda-refund-retry-max-attempts: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_MAX_ATTEMPTS:8}
       shenda-refund-retry-initial-backoff: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_INITIAL_BACKOFF:1m}
       shenda-refund-retry-max-backoff: ${POS_MOBILE_API_SHENDA_REFUND_RETRY_MAX_BACKOFF:1h}
+    mq:
+      # POS 销售/退货成交同步事件发往的订单域交换机与路由键，order-service 按路由键消费落 park_order。
+      exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
+      pos-sale-confirmed-routing-key: ${POS_SALE_CONFIRMED_ROUTING_KEY:order.pos.sale.confirmed}
+      pos-return-confirmed-routing-key: ${POS_RETURN_CONFIRMED_ROUTING_KEY:order.pos.return.confirmed}
     shenda:
       enabled: true
       # 深大不再用于票务订单；仅保留商城、酒店、CRM 券等非票务定稿/上报能力。

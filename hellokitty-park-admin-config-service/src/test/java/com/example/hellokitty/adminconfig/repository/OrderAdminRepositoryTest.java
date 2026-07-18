@@ -96,6 +96,7 @@ class OrderAdminRepositoryTest {
         assertThat(amount.get("paidAmount")).isEqualTo(10000L);
         assertThat(amount.get("refundAmount")).isEqualTo(8800L);
         assertThat(paymentSnapshot.get("paymentNo")).isEqualTo("PAY-1");
+        assertThat(paymentSnapshot.get("transactionNo")).isEqualTo("4200003140202607169036357052");
         assertThat(paymentSnapshot.get("refundNo")).isEqualTo("PAY-RF-1");
         assertThat(paymentSnapshot.get("refundChannel")).isEqualTo("微信支付");
         assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("processing");
@@ -1383,6 +1384,7 @@ class OrderAdminRepositoryTest {
                 "shipping",
                 "WECHAT",
                 "PAY-1",
+                "4200003140202607169036357052",
                 refundStatus,
                 refundAmountCent,
                 refundNo,
@@ -1439,6 +1441,7 @@ class OrderAdminRepositoryTest {
                 "shipping",
                 "WECHAT",
                 "PAY-1",
+                "4200003140202607169036357052",
                 refundStatus,
                 refundAmountCent,
                 refundNo,
@@ -1488,6 +1491,7 @@ class OrderAdminRepositoryTest {
                 "pendingVerification",
                 "WECHAT",
                 "PAY-TICKET-1",
+                "4200003140202607169036357052",
                 "NONE",
                 0L,
                 null,
@@ -1531,6 +1535,7 @@ class OrderAdminRepositoryTest {
                 "fulfilled",
                 "WECHAT",
                 "PAY-HOTEL-1",
+                "4200003140202607169036357052",
                 "NONE",
                 0L,
                 null,

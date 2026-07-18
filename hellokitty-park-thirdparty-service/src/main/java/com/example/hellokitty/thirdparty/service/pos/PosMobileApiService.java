@@ -7,12 +7,16 @@ import com.example.hellokitty.common.crm.CrmMemberCodeResolveView;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.PosReturnConfirmedMessage;
+import com.example.hellokitty.common.order.PosSaleConfirmedMessage;
+import com.example.hellokitty.common.tracing.TraceIdConstants;
 import com.example.hellokitty.thirdparty.client.member.PosMemberClient;
 import com.example.hellokitty.thirdparty.client.promotion.PosPromotionClient;
 import com.example.hellokitty.thirdparty.client.shenda.ShendaMobileApiClient;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.thirdparty.mq.PosOrderSyncPublisher;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -23,6 +27,7 @@ import com.example.hellokitty.thirdparty.repository.PosShendaRefundTaskStatus;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
@@ -93,6 +98,8 @@ public class PosMobileApiService {
 
     private final PosMemberClientExceptionTranslator memberExceptionTranslator;
 
+    private final PosOrderSyncPublisher posOrderSyncPublisher;
+
     private final String shendaRefundWorkerId = "thirdparty-" + UUID.randomUUID();
 
     public PosMobileApiService(
@@ -105,7 +112,8 @@ public class PosMobileApiService {
             ShendaMobileApiClient shendaMobileApiClient,
             ThirdPartyApiCallLogRepository callLogRepository,
             PosMobileRequestMapper requestMapper,
-            PosMemberClientExceptionTranslator memberExceptionTranslator
+            PosMemberClientExceptionTranslator memberExceptionTranslator,
+            PosOrderSyncPublisher posOrderSyncPublisher
     ) {
         this.properties = properties;
         this.sessionRepository = sessionRepository;
@@ -117,6 +125,7 @@ public class PosMobileApiService {
         this.callLogRepository = callLogRepository;
         this.requestMapper = requestMapper;
         this.memberExceptionTranslator = memberExceptionTranslator;
+        this.posOrderSyncPublisher = posOrderSyncPublisher;
     }
 
     public Map<String, Object> login(MultiValueMap<String, String> form) {
@@ -282,6 +291,7 @@ public class PosMobileApiService {
                 posQuote,
                 response
         ));
+        publishPosSaleConfirmed(orderId, member, form, posQuote, quoteSnapshotNo, promotionSnapshotNo);
         log.info("thirdparty.pos.mobileapi.confirm-order.success orderId={}", orderId);
         return publicConfirmResponse(response);
     }
@@ -358,8 +368,110 @@ public class PosMobileApiService {
         response.put("returnId", returnId);
         response.put("_EVENT_MESSAGE_", "退货成功！");
         orderRepository.saveReturn(returnId, orderId, operationHash, productInfo, response);
+        publishPosReturnConfirmed(orderId, response);
         log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={}", orderId, returnId);
         return response;
+    }
+
+    /**
+     * 组装并发布 POS 销售成交同步事件，order-service 消费后落 park_order 线下已履约单；
+     * 任何异常都只告警，不影响已成交的 POS 收银响应。
+     */
+    private void publishPosSaleConfirmed(String orderId,
+                                         CrmMemberCodeResolveView member,
+                                         MultiValueMap<String, String> form,
+                                         Map<String, Object> posQuote,
+                                         String quoteSnapshotNo,
+                                         String promotionSnapshotNo) {
+        try {
+            String storeType = first(form, "storeType");
+            boolean dining = "dinRoom".equalsIgnoreCase(String.valueOf(storeType));
+            String itemType = dining ? "DISH" : "SKU";
+            List<PosSaleConfirmedMessage.Item> items = listValue(posQuote.get("productList")).stream()
+                    .map(line -> {
+                        long unitPriceCent = amountCentOrZero(line.get("price"));
+                        int quantity = intValue(line.get("quantity"), 0);
+                        // 礼品券全额兑换后 itemAmount=0；同步 park_order_item 需用原价展示商品行。
+                        long amountCent = amountCentOrZero(line.get("itemAmount"));
+                        if (amountCent <= 0L && unitPriceCent > 0L && quantity != 0) {
+                            amountCent = unitPriceCent * Math.abs((long) quantity);
+                        }
+                        return new PosSaleConfirmedMessage.Item(
+                                text(line.get("shendaRowNo")),
+                                text(line.get("productId")),
+                                itemType,
+                                text(line.get("productName")),
+                                unitPriceCent,
+                                quantity,
+                                amountCent,
+                                text(line.get("shendaRowNo"))
+                        );
+                    })
+                    .toList();
+            long kcoinCent = amountCentOrZero(posQuote.get("yetCardCoin"));
+            long actCoinCent = amountCentOrZero(posQuote.get("yetActCoin"));
+            long cashCent = amountCentOrZero(posQuote.get("amount"));
+            String couponNo = first(form, "productPromoCodeId");
+            posOrderSyncPublisher.publishSale(new PosSaleConfirmedMessage(
+                    orderId,
+                    member.memberNo(),
+                    member.externalUserId(),
+                    member.levelCode(),
+                    dining ? "DINING" : "MALL",
+                    first(form, "productStoreId"),
+                    storeType,
+                    amountCentOrZero(posQuote.get("productAmount")),
+                    amountCentOrZero(posQuote.get("favorable")),
+                    kcoinCent + actCoinCent + cashCent,
+                    kcoinCent,
+                    actCoinCent,
+                    cashCent,
+                    "POS",
+                    text(posQuote.get("checkOutPaymentId")),
+                    quoteSnapshotNo,
+                    promotionSnapshotNo,
+                    StringUtils.hasText(couponNo) ? List.of(couponNo.trim()) : List.of(),
+                    items,
+                    OffsetDateTime.now().toString(),
+                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY)
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.order.sync.sale.failed orderId={} stage=build errorType={} error={}",
+                    orderId, exception.getClass().getSimpleName(), exception.getMessage());
+        }
+    }
+
+    /**
+     * 组装并发布 POS 退货成交同步事件，order-service 消费后落 park_order_refund 退款台账；
+     * 任何异常都只告警，不影响已完成的 POS 退货响应。
+     */
+    private void publishPosReturnConfirmed(String orderId, Map<String, Object> response) {
+        try {
+            List<PosReturnConfirmedMessage.RefundItem> refundItems = listValue(response.get("refundList")).stream()
+                    .map(line -> new PosReturnConfirmedMessage.RefundItem(
+                            text(line.get("shendaRowNo")),
+                            text(line.get("productId")),
+                            Math.abs(intValue(line.get("quantity"), 0)),
+                            amountCentOrZero(line.get("amount"))
+                    ))
+                    .toList();
+            posOrderSyncPublisher.publishReturn(new PosReturnConfirmedMessage(
+                    text(response.get("returnId")),
+                    orderId,
+                    amountCentOrZero(response.get("nowReturnAmount")),
+                    amountCentOrZero(response.get("totalAmount")),
+                    text(response.get("isFull")),
+                    text(response.get("sourceReturnBillNo")),
+                    amountCentOrZero(response.get("cardCoin")),
+                    amountCentOrZero(response.get("actCoin")),
+                    refundItems,
+                    OffsetDateTime.now().toString(),
+                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY)
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.order.sync.return.failed orderId={} stage=build errorType={} error={}",
+                    orderId, exception.getClass().getSimpleName(), exception.getMessage());
+        }
     }
 
     /**
@@ -544,7 +656,9 @@ public class PosMobileApiService {
         }
         Map<String, Long> originalUnitPriceByLine = originalUnitPriceByLine(order);
         Map<String, Object> storedCouponAllocations = mapValue(response.remove(INTERNAL_COUPON_ALLOCATION_KEY));
-        Map<String, Long> selectedCouponPaymentAmounts = storedCouponAllocations.isEmpty()
+        boolean giftOrder = hasGiftPromoCode(order.quoteResponse());
+        // GIFT 原单 itemAmount 已是 0；退货不能再把券额加回，否则 POS 按 itemAmount 弹出应退现金。
+        Map<String, Long> selectedCouponPaymentAmounts = giftOrder || storedCouponAllocations.isEmpty()
                 ? Map.of()
                 : selectedCouponPaymentAmounts(order.quoteResponse().get("productPromoCode"));
         response.put("productPromoCodeList", normalizeCouponCodeProtocol(
@@ -561,9 +675,9 @@ public class PosMobileApiService {
         for (Map<String, Object> original : listValue(order.quoteResponse().get("productList"))) {
             Map<String, Object> item = new LinkedHashMap<>(original);
             item.put("quantity", -Math.abs(intValue(original.get("quantity"), 0)));
-            long couponAmountCent = Math.abs(amountCentOrZero(
-                    storedCouponAllocations.get(text(original.get("shendaRowNo")))
-            ));
+            long couponAmountCent = giftOrder
+                    ? 0L
+                    : Math.abs(amountCentOrZero(storedCouponAllocations.get(text(original.get("shendaRowNo")))));
             item.put("itemAmount", yuan(-Math.abs(
                     amountCentOrZero(original.get("itemAmount")) + couponAmountCent
             )));
@@ -795,7 +909,9 @@ public class PosMobileApiService {
                                                         String productInfo,
                                                         Map<String, Object> returnResponse,
                                                         List<String> couponNos) {
-        String refundBillNo = stableShendaRefundBillNo(originalBill.billNo());
+        // 有 POS 退货单号时，深大退单复用该单号（与销售 uploadBill 复用 POS 销售单号一致），
+        // 避免再生成 POSR 导致 POS 列表出现「营销系统退单 + POS 本机 0 元退单」两行。
+        String refundBillNo = resolveShendaRefundBillNo(originalBill.billNo(), sourceReturnBillNo);
         ShendaBillUploadRequest candidateRefundBill = shendaRefundBillRequest(originalBill, refundBillNo);
         String payloadHash = shendaRefundPayloadHash(candidateRefundBill);
         Map<String, Object> context = new LinkedHashMap<>();
@@ -927,6 +1043,7 @@ public class PosMobileApiService {
                     task.leaseToken(),
                     response
             );
+            publishPosReturnConfirmed(task.orderId(), response);
             log.info("thirdparty.pos.mobileapi.return.success orderId={} returnId={} recovery=true",
                     task.orderId(), task.returnId());
             return response;
@@ -1169,6 +1286,13 @@ public class PosMobileApiService {
         return List.copyOf(couponNos);
     }
 
+    private String resolveShendaRefundBillNo(String originalShendaBillNo, String sourceReturnBillNo) {
+        if (StringUtils.hasText(sourceReturnBillNo)) {
+            return sourceReturnBillNo.trim();
+        }
+        return stableShendaRefundBillNo(originalShendaBillNo);
+    }
+
     private String stableShendaRefundBillNo(String originalShendaBillNo) {
         String billHash = PosMobileHash.sha256(originalShendaBillNo);
         return "POSR" + billHash.substring(0, Math.min(28, billHash.length())).toUpperCase(Locale.ROOT);
@@ -1266,10 +1390,13 @@ public class PosMobileApiService {
         boolean returnCalculation = lines.stream().anyMatch(line -> line.quantity() < 0);
         boolean publicSaleQuote = preserveReturnSign && !returnCalculation;
         Map<String, Long> selectedCouponAllocations = selectedCouponAllocations(quote);
-        Map<String, Allocation> allocations = allocations(
-                quote,
-                preserveReturnSign ? selectedCouponAllocations : Map.of()
-        );
+        // 旧 POS 付款/退款页直接按 productList.itemAmount 收退款。金额券可把券额加回商品行再靠
+        // productPromoCode.amount 拆支付；GIFT 全额兑换销售和退货都不能加回，否则现场仍会弹出剩余应收/应退。
+        Map<String, Long> displayCouponAmounts = Map.of();
+        if (preserveReturnSign && !hasSelectedGiftCoupon(quote)) {
+            displayCouponAmounts = selectedCouponAllocations;
+        }
+        Map<String, Allocation> allocations = allocations(quote, displayCouponAmounts);
         Map<String, Object> response = new LinkedHashMap<>();
         long productAmountCent = Math.abs(longValue(
                 quote.get("originalAmountCent"),
@@ -1670,7 +1797,11 @@ public class PosMobileApiService {
             item.put("promoCodeType", promoCodeType(coupon));
             item.put("isOfflinePromo", "Y");
             String couponNo = text(coupon.get("couponNo"));
+            // 深大选券窗读 value 作“价值金额”；0 元 GIFT 面额为 0，需回落兑换商品原价，否则现场显示 0.00。
             long faceValueCent = Math.max(0L, longValue(coupon.get("discountAmountCent"), 0L));
+            if (faceValueCent <= 0L && isGiftCoupon(coupon)) {
+                faceValueCent = giftCouponDisplayValueCent(quote, coupon);
+            }
             long appliedValueCent = selectedCouponAmounts.getOrDefault(couponNo, faceValueCent);
             long couponValueCent = selected ? appliedValueCent : faceValueCent;
             item.put("value", yuan(returnCalculation
@@ -1684,6 +1815,64 @@ public class PosMobileApiService {
             coupons.add(item);
         }
         return coupons;
+    }
+
+    private boolean isGiftCoupon(Map<String, Object> coupon) {
+        return "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim());
+    }
+
+    private boolean hasSelectedGiftCoupon(Map<String, Object> quote) {
+        for (Map<String, Object> coupon : listValue(quote.get("availableCoupons"))) {
+            if (Boolean.TRUE.equals(coupon.get("selected")) && isGiftCoupon(coupon)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasGiftPromoCode(Map<String, Object> quoteResponse) {
+        for (Map<String, Object> coupon : listValue(quoteResponse.get("productPromoCode"))) {
+            if (intValue(coupon.get("promoCodeType"), 0) == 4
+                    || "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim())) {
+                return true;
+            }
+        }
+        for (Map<String, Object> coupon : listValue(quoteResponse.get("productPromoCodeList"))) {
+            if (intValue(coupon.get("promoCodeType"), 0) == 4
+                    || "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 0 元礼品券没有券面额，选券列表用兑换目标商品原价展示价值金额（对齐金额券返回券面的口径）。
+     */
+    private long giftCouponDisplayValueCent(Map<String, Object> quote, Map<String, Object> coupon) {
+        List<String> targetIds = stringListValue(firstNonNull(
+                coupon.get("targetIds"),
+                coupon.get("applicableObjectIds"),
+                coupon.get("applicableProductIds"),
+                coupon.get("productIds")
+        )).stream()
+                .map(this::normalizeShendaGoodsCode)
+                .filter(StringUtils::hasText)
+                .toList();
+        long matchedOriginalCent = 0L;
+        for (Map<String, Object> item : listValue(quote.get("itemAllocations"))) {
+            String itemId = normalizeShendaGoodsCode(text(item.get("itemId")));
+            if (!StringUtils.hasText(itemId)) {
+                continue;
+            }
+            if (targetIds.isEmpty() || targetIds.contains(itemId)) {
+                matchedOriginalCent += Math.max(0L, longValue(item.get("originalAmountCent"), 0L));
+            }
+        }
+        if (matchedOriginalCent > 0L) {
+            return matchedOriginalCent;
+        }
+        return Math.max(0L, longValue(quote.get("originalAmountCent"), 0L));
     }
 
     private int promoCodeType(Map<String, Object> coupon) {

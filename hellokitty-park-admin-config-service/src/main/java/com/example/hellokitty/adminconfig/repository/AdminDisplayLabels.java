@@ -528,11 +528,26 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "malldelivery" -> "商城配送";
             case "ticketvoucher" -> "票务凭证";
+            case "ticketcode" -> "门票出票";
             case "annualcardasset" -> "年卡资产";
             case "localfastpassvoucher" -> "快速通凭证";
             case "mallpickup" -> "商城自提";
             case "hotelexchange" -> "酒店兑换";
             default -> fallback(value);
+        };
+    }
+
+    static String orderStatusEventName(String eventType, String fallbackName) {
+        return switch (key(eventType)) {
+            case "create" -> "订单创建";
+            case "paymentstarted" -> "发起支付";
+            case "paymentpaid", "payment", "pay" -> "支付成功";
+            case "fulfillment" -> "票务出票";
+            case "zhiyoubaoorderstatuscallback" -> "智游宝回调";
+            case "zhiyoubaoorderstatuscallbackignored" -> "智游宝回调已忽略";
+            case "cancel", "canceled", "cancelled" -> "订单取消";
+            case "refund", "refunded" -> "退款处理";
+            default -> StringUtils.hasText(fallbackName) ? fallbackName : "订单状态变更";
         };
     }
 

@@ -82,4 +82,45 @@ class ParkGuideRuntimeViewsTest {
             assertThat(section.targetValue()).isEqualTo("/pkg-ticket/pages/park-guide/index?route=rainy");
         });
     }
+
+    @Test
+    void fromAdShouldMapParkGuideSlotAdsIntoPageModel() {
+        var objectMapper = JsonMapper.builder().findAndAddModules().build();
+        ParkGuidePageView page = ParkGuideRuntimeViews.toPage(List.of(
+                ParkGuideRuntimeViews.fromAd(
+                        "200",
+                        "MP_AD_park_guide_map",
+                        "导览地图",
+                        "乐园导览",
+                        "查看园区地图和服务分区",
+                        "{\"placement\":\"导览地图\",\"targetType\":\"parkGuideArea\",\"targetValue\":\"area_full_map\"}",
+                        null,
+                        1,
+                        "https://cdn.example.com/map.jpg",
+                        "custom",
+                        null,
+                        objectMapper
+                ),
+                ParkGuideRuntimeViews.fromAd(
+                        "201",
+                        "MP_AD_park_guide_family",
+                        "亲子服务区",
+                        "亲子服务区",
+                        "母婴室、童车租赁",
+                        "{\"placement\":\"服务分区\",\"targetType\":\"parkGuideArea\",\"targetValue\":\"area_family\"}",
+                        null,
+                        2,
+                        "https://cdn.example.com/family.jpg",
+                        "custom",
+                        null,
+                        objectMapper
+                )
+        ), objectMapper);
+
+        assertThat(page.title()).isEqualTo("乐园导览");
+        assertThat(page.imageSrc()).isEqualTo("https://cdn.example.com/map.jpg");
+        assertThat(page.description()).isEqualTo("查看园区地图和服务分区");
+        assertThat(page.sections()).extracting("title").containsExactly("亲子服务区");
+        assertThat(page.sections().get(0).targetValue()).isEqualTo("area_family");
+    }
 }
