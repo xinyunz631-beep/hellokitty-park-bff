@@ -25,11 +25,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 管理后台商城配置仓库。
@@ -1776,7 +1778,11 @@ public class MallAdminRepository {
         if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
             return null;
         }
-        return normalizeProductType(value);
+        // 支持逗号多值（如 virtual,gift），供管理端业务分组一次过滤多个商品类型。
+        return Arrays.stream(value.split(","))
+                .map(this::normalizeProductType)
+                .distinct()
+                .collect(Collectors.joining(","));
     }
 
     private String normalizeBusinessScope(String value) {
@@ -1833,6 +1839,10 @@ public class MallAdminRepository {
             return null;
         }
         String normalized = value.trim();
+        // notReady 表示健康标记不含 ready 的待完善商品，供管理端业务分组使用。
+        if ("notReady".equalsIgnoreCase(normalized)) {
+            return "notReady";
+        }
         if (!HEALTH_FLAGS.contains(normalized)) {
             throw new BizException("ADMIN_MALL_HEALTH_FLAG_INVALID", "healthFlag 不合法");
         }
