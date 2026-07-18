@@ -4240,11 +4240,14 @@ class UnifiedOrderServiceTest {
 
     @Test
     void recordOfflinePosSaleShouldFallbackZeroLineAmountToUnitPrice() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         when(lifecycleMapper.findOrderByOrderNo("WXS_DN0052_20260617171559_20")).thenReturn(null);
         when(lifecycleMapper.updatePaid(eq("WXS_DN0052_20260617171559_20"), any(), eq("POS"), any()))
                 .thenReturn(1);
-        UnifiedOrderService service = service(lifecycleMapper);
+        when(catalogMapper.findPosCatalogItemName("10816033345"))
+                .thenReturn("MO精灵森林丛林探险纪念3D明信片");
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
 
         service.recordOfflinePosSale(new PosSaleConfirmedMessage(
                 "WXS_DN0052_20260617171559_20",
@@ -4284,7 +4287,7 @@ class UnifiedOrderServiceTest {
                 eq("1"),
                 eq("10816033345"),
                 eq("SKU"),
-                eq("10816033345"),
+                eq("MO精灵森林丛林探险纪念3D明信片"),
                 isNull(),
                 isNull(),
                 eq(1000L),

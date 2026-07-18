@@ -3073,7 +3073,7 @@ public class UnifiedOrderService {
                     firstNonBlank(item.lineNo(), item.shendaRowNo()),
                     item.itemId(),
                     item.itemType(),
-                    firstNonBlank(item.itemName(), item.itemId()),
+                    resolvePosItemName(item.itemId(), item.itemName()),
                     null,
                     null,
                     unitPriceCent,
@@ -3209,6 +3209,22 @@ public class UnifiedOrderService {
                         "refundMethod", "OFFLINE_ORIGINAL"
                 ))
         );
+    }
+
+    /**
+     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称。
+     */
+    private String resolvePosItemName(String itemId, String itemName) {
+        String normalizedId = itemId == null ? "" : itemId.trim();
+        String normalizedName = itemName == null ? "" : itemName.trim();
+        if (StringUtils.hasText(normalizedName) && !normalizedName.equals(normalizedId)) {
+            return normalizedName;
+        }
+        if (!StringUtils.hasText(normalizedId)) {
+            return firstNonBlank(normalizedName, normalizedId);
+        }
+        String catalogName = catalogMapper.findPosCatalogItemName(normalizedId);
+        return firstNonBlank(catalogName, normalizedName, normalizedId);
     }
 
     /**
