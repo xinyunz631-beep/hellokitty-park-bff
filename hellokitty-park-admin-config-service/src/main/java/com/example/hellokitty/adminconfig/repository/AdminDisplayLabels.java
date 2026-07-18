@@ -478,6 +478,7 @@ final class AdminDisplayLabels {
             case "bankcard", "card" -> "银行卡";
             case "balance", "storedvalue" -> "余额支付";
             case "kcoin", "points" -> "K币支付";
+            case "actcoin", "activitycoin" -> "活动币支付";
             case "pos" -> "POS支付";
             default -> fallback(value);
         };

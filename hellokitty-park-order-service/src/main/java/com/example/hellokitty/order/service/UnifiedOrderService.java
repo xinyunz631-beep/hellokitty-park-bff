@@ -3008,6 +3008,7 @@ public class UnifiedOrderService {
             }
         }
         String payNo = posBypassPayNo(orderNo);
+        String paymentChannel = posPaymentChannel(message.checkOutPaymentId());
         Map<String, Object> context = jsonPayload(
                 "storeId", message.storeId(),
                 "storeType", message.storeType(),
@@ -3027,7 +3028,7 @@ public class UnifiedOrderService {
                 message.externalUserId(),
                 message.sceneType(),
                 "PENDING_PAYMENT",
-                "POS",
+                paymentChannel,
                 "OFFLINE",
                 message.memberLevel(),
                 Math.max(0L, message.originalAmountCent()),
@@ -3085,7 +3086,7 @@ public class UnifiedOrderService {
                     ))
             );
         }
-        int paid = lifecycleMapper.updatePaid(orderNo, payNo, "POS", paidAt);
+        int paid = lifecycleMapper.updatePaid(orderNo, payNo, paymentChannel, paidAt);
         if (paid != 1) {
             throw new BizException("POS_ORDER_PAID_FAILED", "POS 订单标记支付失败");
         }
@@ -3096,7 +3097,7 @@ public class UnifiedOrderService {
                 "PAID",
                 "SYSTEM",
                 "pos-order-sync",
-                toJson(jsonPayload("payNo", payNo, "paymentChannel", "POS"))
+                toJson(jsonPayload("payNo", payNo, "paymentChannel", paymentChannel))
         );
         lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "FULFILLED", null, null);
         lifecycleMapper.insertStatusEvent(
@@ -3233,6 +3234,19 @@ public class UnifiedOrderService {
     private String posBypassPayNo(String orderNo) {
         String payNo = "BYPASSPOS" + orderNo;
         return payNo.length() <= 64 ? payNo : payNo.substring(0, 64);
+    }
+
+    /**
+     * POS 线下单的支付渠道：收银台收款无法区分现金/微信/支付宝时统一记 POS 支付；
+     * 使用 K 币/活动币抵扣的按真实抵扣方式记录，供管理端展示 K币支付/活动币支付。
+     */
+    private String posPaymentChannel(String checkOutPaymentId) {
+        String normalized = checkOutPaymentId == null ? "" : checkOutPaymentId.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "CARDCOIN_PAY" -> "KCOIN";
+            case "ACTCOIN_PAY" -> "ACTCOIN";
+            default -> "POS";
+        };
     }
 
     private void fulfillTicket(String orderNo) {
