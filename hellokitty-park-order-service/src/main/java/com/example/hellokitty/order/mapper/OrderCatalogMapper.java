@@ -39,6 +39,11 @@ public interface OrderCatalogMapper {
             @Param("categoryId") String categoryId
     );
 
+    /**
+     * POS 线下同步商品名回填：优先商城标题，其次深大商品主数据名称。
+     */
+    String findPosCatalogItemName(@Param("itemId") String itemId);
+
     int increaseMallProductSales(
             @Param("productCode") String productCode,
             @Param("quantity") int quantity

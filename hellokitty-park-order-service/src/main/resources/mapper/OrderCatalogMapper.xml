@@ -392,4 +392,27 @@
                 OR linked_biz_id = #{productCode}
            )
     </update>
+
+    <select id="findPosCatalogItemName" resultType="string">
+        SELECT name
+          FROM (
+                SELECT p.title AS name, 1 AS rank
+                  FROM admin_mall_product p
+                 WHERE p.deleted = FALSE
+                   AND #{itemId} IS NOT NULL
+                   AND #{itemId} != ''
+                   AND (p.spu_id = #{itemId} OR p.product_code = #{itemId})
+                   AND COALESCE(NULLIF(TRIM(p.title), ''), '') != ''
+                UNION ALL
+                SELECT g.goods_name AS name, 2 AS rank
+                  FROM admin_shenda_goods_master g
+                 WHERE g.deleted = FALSE
+                   AND #{itemId} IS NOT NULL
+                   AND #{itemId} != ''
+                   AND g.goods_code = #{itemId}
+                   AND COALESCE(NULLIF(TRIM(g.goods_name), ''), '') != ''
+          ) t
+         ORDER BY rank ASC
+         LIMIT 1
+    </select>
 </mapper>

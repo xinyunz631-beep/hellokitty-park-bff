@@ -3008,6 +3008,7 @@ public class UnifiedOrderService {
             }
         }
         String payNo = posBypassPayNo(orderNo);
+        String paymentChannel = posPaymentChannel(message.checkOutPaymentId());
         Map<String, Object> context = jsonPayload(
                 "storeId", message.storeId(),
                 "storeType", message.storeType(),
@@ -3027,7 +3028,7 @@ public class UnifiedOrderService {
                 message.externalUserId(),
                 message.sceneType(),
                 "PENDING_PAYMENT",
-                "POS",
+                paymentChannel,
                 "OFFLINE",
                 message.memberLevel(),
                 Math.max(0L, message.originalAmountCent()),
@@ -3053,8 +3054,17 @@ public class UnifiedOrderService {
                 toJson(jsonPayload("source", "POS_LEGACY_MOBILEAPI", "storeId", message.storeId()))
         );
         for (PosSaleConfirmedMessage.Item item : items) {
-            // park_order_item 有单价/金额/数量 >0 约束；全额券把行金额摊到 0 时跳过该行并告警，不伪造金额。
-            if (item.unitPriceCent() <= 0L || item.amountCent() <= 0L || item.quantity() <= 0) {
+            // park_order_item 要求单价/金额/数量 >0。礼品券全额兑换后 POS 试算 itemAmount=0，
+            // 用单价×数量回落商品行展示金额，订单应付仍以 message.payableAmountCent 为准。
+            long unitPriceCent = item.unitPriceCent();
+            int quantity = item.quantity();
+            long amountCent = item.amountCent();
+            if (amountCent <= 0L && unitPriceCent > 0L && quantity > 0) {
+                amountCent = unitPriceCent * (long) quantity;
+                log.info("order.pos.sale.sync.item-amount-fallback orderNo={} lineNo={} amountCent={}",
+                        orderNo, item.lineNo(), amountCent);
+            }
+            if (unitPriceCent <= 0L || amountCent <= 0L || quantity <= 0) {
                 log.warn("order.pos.sale.sync.item-skipped orderNo={} lineNo={} reason=non-positive-amount",
                         orderNo, item.lineNo());
                 continue;
@@ -3064,19 +3074,19 @@ public class UnifiedOrderService {
                     firstNonBlank(item.lineNo(), item.shendaRowNo()),
                     item.itemId(),
                     item.itemType(),
-                    firstNonBlank(item.itemName(), item.itemId()),
+                    resolvePosItemName(item.itemId(), item.itemName()),
                     null,
                     null,
-                    item.unitPriceCent(),
-                    item.quantity(),
-                    item.amountCent(),
+                    unitPriceCent,
+                    quantity,
+                    amountCent,
                     toJson(jsonPayload(
                             "storeType", message.storeType() == null ? "" : message.storeType(),
                             "shendaRowNo", item.shendaRowNo() == null ? "" : item.shendaRowNo()
                     ))
             );
         }
-        int paid = lifecycleMapper.updatePaid(orderNo, payNo, "POS", paidAt);
+        int paid = lifecycleMapper.updatePaid(orderNo, payNo, paymentChannel, paidAt);
         if (paid != 1) {
             throw new BizException("POS_ORDER_PAID_FAILED", "POS 订单标记支付失败");
         }
@@ -3087,7 +3097,7 @@ public class UnifiedOrderService {
                 "PAID",
                 "SYSTEM",
                 "pos-order-sync",
-                toJson(jsonPayload("payNo", payNo, "paymentChannel", "POS"))
+                toJson(jsonPayload("payNo", payNo, "paymentChannel", paymentChannel))
         );
         lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "FULFILLED", null, null);
         lifecycleMapper.insertStatusEvent(
@@ -3203,11 +3213,40 @@ public class UnifiedOrderService {
     }
 
     /**
+     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称。
+     */
+    private String resolvePosItemName(String itemId, String itemName) {
+        String normalizedId = itemId == null ? "" : itemId.trim();
+        String normalizedName = itemName == null ? "" : itemName.trim();
+        if (StringUtils.hasText(normalizedName) && !normalizedName.equals(normalizedId)) {
+            return normalizedName;
+        }
+        if (!StringUtils.hasText(normalizedId)) {
+            return firstNonBlank(normalizedName, normalizedId);
+        }
+        String catalogName = catalogMapper.findPosCatalogItemName(normalizedId);
+        return firstNonBlank(catalogName, normalizedName, normalizedId);
+    }
+
+    /**
      * POS 线下单的支付单号固定取 BYPASS 前缀，标记为免支付网关单，退款链路据此跳过网关。
      */
     private String posBypassPayNo(String orderNo) {
         String payNo = "BYPASSPOS" + orderNo;
         return payNo.length() <= 64 ? payNo : payNo.substring(0, 64);
+    }
+
+    /**
+     * POS 线下单的支付渠道：收银台收款无法区分现金/微信/支付宝时统一记 POS 支付；
+     * 使用 K 币/活动币抵扣的按真实抵扣方式记录，供管理端展示 K币支付/活动币支付。
+     */
+    private String posPaymentChannel(String checkOutPaymentId) {
+        String normalized = checkOutPaymentId == null ? "" : checkOutPaymentId.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "CARDCOIN_PAY" -> "KCOIN";
+            case "ACTCOIN_PAY" -> "ACTCOIN";
+            default -> "POS";
+        };
     }
 
     private void fulfillTicket(String orderNo) {

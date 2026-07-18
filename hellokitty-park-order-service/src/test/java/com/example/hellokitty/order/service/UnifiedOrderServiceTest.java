@@ -16,6 +16,7 @@ import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.common.order.OrderView;
+import com.example.hellokitty.common.order.PosSaleConfirmedMessage;
 import com.example.hellokitty.common.order.ZhiyoubaoCallbackBusinessType;
 import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
@@ -52,6 +53,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -4232,6 +4234,65 @@ class UnifiedOrderServiceTest {
                 any(),
                 any(String.class),
                 eq("order-service"),
+                any()
+        );
+    }
+
+    @Test
+    void recordOfflinePosSaleShouldFallbackZeroLineAmountToUnitPrice() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        when(lifecycleMapper.findOrderByOrderNo("WXS_DN0052_20260617171559_20")).thenReturn(null);
+        when(lifecycleMapper.updatePaid(eq("WXS_DN0052_20260617171559_20"), any(), eq("POS"), any()))
+                .thenReturn(1);
+        when(catalogMapper.findPosCatalogItemName("10816033345"))
+                .thenReturn("MO精灵森林丛林探险纪念3D明信片");
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper);
+
+        service.recordOfflinePosSale(new PosSaleConfirmedMessage(
+                "WXS_DN0052_20260617171559_20",
+                "LEGACY_10224",
+                "openid-gift",
+                "L1",
+                "MALL",
+                "001019",
+                "retail",
+                1000L,
+                1000L,
+                0L,
+                0L,
+                0L,
+                0L,
+                "POS",
+                "CASH",
+                "QUOTE-GIFT",
+                "PROMO-GIFT",
+                List.of("6260718748183547"),
+                List.of(new PosSaleConfirmedMessage.Item(
+                        "1",
+                        "10816033345",
+                        "SKU",
+                        "10816033345",
+                        1000L,
+                        1,
+                        0L,
+                        "1"
+                )),
+                OffsetDateTime.now().toString(),
+                "trace-gift"
+        ));
+
+        verify(lifecycleMapper).insertOrderItem(
+                eq("WXS_DN0052_20260617171559_20"),
+                eq("1"),
+                eq("10816033345"),
+                eq("SKU"),
+                eq("MO精灵森林丛林探险纪念3D明信片"),
+                isNull(),
+                isNull(),
+                eq(1000L),
+                eq(1),
+                eq(1000L),
                 any()
         );
     }
