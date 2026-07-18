@@ -290,7 +290,7 @@
            AND p.sale_status = #{saleStatus}
         </if>
         <if test="productType != null">
-           AND p.product_type = #{productType}
+           AND p.product_type = ANY(string_to_array(#{productType}, ','))
         </if>
         <if test="businessScope != null">
            AND COALESCE(p.business_scope, 'mall') = #{businessScope}
@@ -301,6 +301,7 @@
         <if test="healthFlag != null">
            AND (
                 jsonb_exists(COALESCE(p.health_flags, '[]'::jsonb), #{healthFlag})
+                OR (#{healthFlag} = 'notReady' AND NOT jsonb_exists(COALESCE(p.health_flags, '[]'::jsonb), 'ready'))
                 OR (#{healthFlag} = 'missingImage' AND COALESCE(NULLIF(p.main_image_url, ''), '') = '' AND jsonb_array_length(COALESCE(p.gallery_images, '[]'::jsonb)) = 0)
                 OR (#{healthFlag} = 'missingSku' AND jsonb_array_length(COALESCE(p.skus, '[]'::jsonb)) = 0)
                 OR (#{healthFlag} = 'missingShelf' AND COALESCE(p.shelf_status, 'missing') = 'missing')
