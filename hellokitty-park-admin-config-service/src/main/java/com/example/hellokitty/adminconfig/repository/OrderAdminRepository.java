@@ -2954,11 +2954,7 @@ public class OrderAdminRepository {
         if (!StringUtils.hasText(value)) {
             return "微信支付";
         }
-        return switch (value.trim().toUpperCase(Locale.ROOT)) {
-            case "ALIPAY" -> "支付宝";
-            case "BALANCE" -> "余额支付";
-            default -> "微信支付";
-        };
+        return AdminDisplayLabels.paymentChannel(value);
     }
 
     private String operatorByBusiness(String businessType) {
