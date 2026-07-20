@@ -349,7 +349,10 @@ class InternalMiniProgramTicketControllerTest {
                         "idCard",
                         "PST20141126001196",
                         true,
-                        "按票务规则处理"
+                        "按票务规则处理",
+                        null,
+                        null,
+                        null
                 )),
                 "published",
                 List.of("miniProgram"),

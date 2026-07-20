@@ -94,7 +94,10 @@ public final class BffTicketRecords {
             String qualificationRule,
             String verificationMethod,
             boolean offlineIdentityRequired,
-            String refundRule
+            String refundRule,
+            Integer packagePersonCount,
+            String packageComposition,
+            String dayMode
     ) {
     }
 
