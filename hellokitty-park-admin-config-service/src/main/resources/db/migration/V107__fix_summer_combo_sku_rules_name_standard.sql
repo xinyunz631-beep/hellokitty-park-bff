@@ -1,5 +1,5 @@
 -- 将暑期套餐四款 sku_rules[].name 统一为「标准票」（幂等）。
--- 说明：sku_rules[].name 与 title 相同时小程序会拼 `${title} ${skuName}` 导致标题重复。
+-- 说明：sku_rules[].name 与 title 相同时小程序会拼「title + skuName」导致标题重复。
 -- V106 已在 UAT 执行（仅截止日期纠正，checksum=771136774），不可再改 V106，故用 V107 修正 SKU 名称。
 
 UPDATE admin_ticket_product
