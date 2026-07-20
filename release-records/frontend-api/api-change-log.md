@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-20 | [小程序 combo 套餐按 visitDate 与 dayMode 分流](changes/2026-07-20-ticket-combo-daymode-visitdate-filter.md) | 小程序、hkp-mp | 行为修复/无字段变更 | `GET /api/bff/tickets/products`、票务确认/下单目录 | 列表与下单按 `visitDate` 对 combo `dayMode` 分流：当日套餐仅当天可见，2 日套餐仅非当天可见；前端无需改路径或入参 | 需发布 `order`（若尚未发 V105 则兼发 `admin-config`）；MapperXmlTest 定向通过 |
 | 2026-07-20 | [暑期 combo 套餐人数放大出票与 dayMode 藏码](changes/2026-07-20-ticket-combo-package-person-daymode.md) | 后端管理平台、hkp-admin、小程序、hkp-mp | 字段新增/出票行为变更/藏码兼容 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products**`、`/api/bff/orders**` | `skuRules` 新增 `packagePersonCount/packageComposition/dayMode`；combo 出票 quantity=份数×人数；`combo+dayMode=doubleDay` 订单不返回对应二维码；当日套餐继续 `badgeText=当日票` | 需发布 `admin-config,order,bff` 并执行 V105；运营补库存后发布 4 条暑期套餐 |
 | 2026-07-17 | [管理端订单详情回填微信交易流水号](changes/2026-07-17-admin-order-payment-transaction-no.md) | 后端管理平台、hkp-admin | 字段补齐/行为修复 | `GET /api/admin-config/orders/{id}` | `paymentSnapshot.transactionNo` 读取 `pay_payment_record.channel_trade_no`；控制台“交易流水”不再恒为空；前端无需改字段 | 需发布 `admin-config` 后复验 `TKT202607161921413269J222V` |
 | 2026-07-16 | [管理端会员档案注册时间筛选与列表口径](changes/2026-07-16-admin-member-registered-at-sort-filter.md) | 后端管理平台、hkp-admin | 行为变更/列表展示变更 | `GET /api/admin-config/members/profiles`、会员档案导出 | 列表默认按注册时间倒序；筛选对历史空 `registered_at` 按 `created_at` 生效；会员池列改为展示 `registeredAt` | 需发布 `admin-config,member,hkp-admin`；执行 V102 回填后复验筛选/排序/导出 |

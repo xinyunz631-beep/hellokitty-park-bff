@@ -41,6 +41,10 @@ class TicketRuntimeMapperXmlTest {
             assertThat(xml).contains("#{visitDate} = CURRENT_DATE");
             assertThat(xml).contains("#{visitDate} &lt;&gt; CURRENT_DATE");
             assertThat(xml).contains("p.product_type NOT IN ('singleDay', 'doubleDay', 'night')");
+            assertThat(xml).contains("p.product_type = 'combo'");
+            assertThat(xml).contains("jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb))");
+            assertThat(xml).contains("COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'");
+            assertThat(xml).contains("COALESCE(rule -&gt;&gt; 'dayMode', '') = 'doubleDay'");
         }
     }
 
