@@ -9,6 +9,7 @@ import java.util.Map;
 public record TicketProductView(
         String id,
         String productCode,
+        int sortOrder,
         String title,
         String subtitle,
         String productType,

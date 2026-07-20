@@ -6,6 +6,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateReq
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -84,6 +86,21 @@ public class TicketAdminController {
     public ApiResponse<TicketProductView> product(@PathVariable String id) {
         log.info("查询票务商品详情 id={}", id);
         return ApiResponse.ok(ticketAdminService.product(id));
+    }
+
+    @PostMapping("/products/sort")
+    @Operation(
+            summary = "批量调整门票商品展示排序",
+            description = "orderedIds 必须覆盖全部未删除门票商品数据库 ID；排序属于展示编排，允许已发布商品调整且不触发正文写保护。"
+    )
+    @RateLimited(resource = "admin-config-http-ticket-product-sort")
+    public ApiResponse<TicketProductSortResponse> sortProducts(
+            @Valid @RequestBody TicketProductSortRequest request,
+            @AuthenticationPrincipal AdminConsoleUser user
+    ) {
+        int count = request == null || request.orderedIds() == null ? 0 : request.orderedIds().size();
+        log.info("调整门票商品排序 count={} operator={}", count, operator(user));
+        return ApiResponse.ok(ticketAdminService.sortProducts(request, operator(user)));
     }
 
     @PostMapping("/products")

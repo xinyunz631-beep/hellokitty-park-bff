@@ -288,6 +288,7 @@ class InternalMiniProgramTicketControllerTest {
         return new TicketProductView(
                 productCode,
                 productCode,
+                1,
                 title,
                 "副标题",
                 "annualPass",

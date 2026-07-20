@@ -49,6 +49,47 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
+    void sortProductsShouldRejectEmptyOrderedIds() {
+        assertThatThrownBy(() -> repository.sortProducts(List.of(), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_IDS_REQUIRED");
+    }
+
+    @Test
+    void sortProductsShouldRejectDuplicatedIds() {
+        assertThatThrownBy(() -> repository.sortProducts(List.of("1", "1"), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_IDS_DUPLICATED");
+    }
+
+    @Test
+    void sortProductsShouldRejectPartialScope() {
+        when(mapper.findAllActiveProductIds()).thenReturn(List.of("1", "2", "3"));
+
+        assertThatThrownBy(() -> repository.sortProducts(List.of("1", "2"), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH");
+    }
+
+    @Test
+    void sortProductsShouldNormalizeConsecutiveSortOrders() {
+        when(mapper.findAllActiveProductIds()).thenReturn(List.of("1", "2", "3"));
+        when(mapper.updateProductSortOrder(anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString(), any()))
+                .thenReturn(1);
+
+        var response = repository.sortProducts(List.of("3", "1", "2"), "admin");
+
+        assertThat(response.updatedCount()).isEqualTo(3);
+        assertThat(response.orderedIds()).containsExactly("3", "1", "2");
+        verify(mapper).updateProductSortOrder(eq("3"), eq(1), eq("admin"), any());
+        verify(mapper).updateProductSortOrder(eq("1"), eq(2), eq("admin"), any());
+        verify(mapper).updateProductSortOrder(eq("2"), eq(3), eq("admin"), any());
+    }
+
+    @Test
     void upsertProductShouldAcceptComboWithPackageFieldsAndSameDayBadge() {
         TicketProductRow savedProduct = productRow(
                 "HKP-PKG-SUMMER-PC-SAME",
@@ -661,6 +702,7 @@ class TicketAdminRepositoryTest {
         return new TicketProductRow(
                 productCode,
                 productCode,
+                1,
                 productCode + "标题",
                 "副标题",
                 productType,

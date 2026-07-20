@@ -10,6 +10,8 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateReq
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -107,6 +109,15 @@ public class TicketAdminService {
     @RateLimited(resource = "admin-config-ticket-product-update")
     public TicketProductView updateProduct(String id, TicketProductUpsertRequest request) {
         return ticketAdminRepository.upsertProduct(id, request);
+    }
+
+    @Transactional
+    @RateLimited(resource = "admin-config-ticket-product-sort")
+    public TicketProductSortResponse sortProducts(TicketProductSortRequest request, String operator) {
+        return ticketAdminRepository.sortProducts(
+                request == null ? null : request.orderedIds(),
+                operator
+        );
     }
 
     @Transactional

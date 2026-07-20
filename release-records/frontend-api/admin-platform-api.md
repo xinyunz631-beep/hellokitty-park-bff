@@ -461,6 +461,7 @@
 | 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、每日售卖时间、入园时间、加购和审计记录 |
 | 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
 | 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
+| 票务商品 | POST | `/api/admin-config/ticket/products/sort` | `{ "orderedIds": ["商品数据库ID", "..."] }` | `{ "updatedCount": 2, "orderedIds": ["..."] }` | 批量调整展示排序；`orderedIds` 必须覆盖全部未删除商品且不可重复；已发布商品允许排序，不触发正文写保护 |
 | 票务商品 | PATCH | `/api/admin-config/ticket/products/{id}/status` | `{ "publishStatus": "pendingReview", "operator": "admin" }` | `TicketProductView` | 提交审核、审核通过、下线或归档 |
 | 票务审核 | POST | `/api/admin-config/ticket/products/{id}/submit-review` | `{ "operator": "admin", "remark": "提交审核" }` | `TicketProductView` | 独立提交发布审核路径，推进 `pendingReview` 并追加 `auditRecords` |
 | 票务审核 | GET | `/api/admin-config/ticket/audits` | query `keyword?`, `auditStatus=pending/approved/rejected/offline/archived/draft?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductAuditView>` | 查询票务发布审核队列，返回商品、检查项、提交人、审核人和驳回原因 |
@@ -482,7 +483,9 @@
 
 字段和枚举：
 
-- `TicketProductView` 对齐前端 `TicketProduct`：包含 `productCode/title/productType/categorySection/admissionMode/capacityMode/fulfillmentType/realNameRequired/requiredFields/travelerSlotMode/verificationMethods/entryMethods/usageInstructionHtml/cardRule/coverImages/tags/minPrice/maxPrice/stockMode/saleStartAt/saleEndAt/dailySaleStartTime/dailySaleEndTime/visitStartAt/visitEndAt/blackoutDates/entryTimeText/entryAddress/notice/refundRule/offlineSaleEnabled/offlineIssueMode/posTerminalScope/gateDeviceScope/verificationChannels/idCardVerificationRequired/memberCodeVerificationRequired/manualFallbackEnabled/addons/auditRecords/skuRules/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `TicketProductView` 对齐前端 `TicketProduct`：包含 `productCode/sortOrder/title/productType/categorySection/admissionMode/capacityMode/fulfillmentType/realNameRequired/requiredFields/travelerSlotMode/verificationMethods/entryMethods/usageInstructionHtml/cardRule/coverImages/tags/minPrice/maxPrice/stockMode/saleStartAt/saleEndAt/dailySaleStartTime/dailySaleEndTime/visitStartAt/visitEndAt/blackoutDates/entryTimeText/entryAddress/notice/refundRule/offlineSaleEnabled/offlineIssueMode/posTerminalScope/gateDeviceScope/verificationChannels/idCardVerificationRequired/memberCodeVerificationRequired/manualFallbackEnabled/addons/auditRecords/skuRules/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
+- `sortOrder` 为展示排序整数，从 1 开始；列表/详情/创建/编辑响应均返回。默认查询顺序为 `sortOrder ASC, updatedAt DESC, id ASC`。
+- `POST /api/admin-config/ticket/products/sort` 按 `orderedIds` 全量覆盖排序；空列表返回 `ADMIN_TICKET_PRODUCT_SORT_IDS_REQUIRED`，重复 ID 返回 `ADMIN_TICKET_PRODUCT_SORT_IDS_DUPLICATED`，缺失/未知/越权返回 `ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH`。排序属于展示编排元数据，允许调整已发布商品，不触发 `TICKET_PRODUCT_PUBLISHED_LOCKED`。
 - `dailySaleStartTime` 和 `dailySaleEndTime` 为每日售卖时间，格式 `HH:mm`，新增/编辑时为空默认 `00:00` 和 `16:00`，后端校验开始时间必须早于截止时间；`entryTimeText` 为空默认 `10:00-16:00`。
 - 新增/编辑商品时 `productCode` 可不传；后端生成形如 `TICKET_yyyyMMddHHmmss_xxxxxxxx` 的唯一编码。`skuRules[].variantCode` 可不传，后端按 SKU 生成并保证本商品内唯一；显式重复会返回业务错误。
 - 已发布票务商品不允许通过 `PUT /ticket/products/{id}` 修改商品正文，返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；价格库存仍通过 `/ticket/inventory/**` 维护。
