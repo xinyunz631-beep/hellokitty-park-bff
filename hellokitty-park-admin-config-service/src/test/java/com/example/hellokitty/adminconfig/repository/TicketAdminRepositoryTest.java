@@ -569,6 +569,7 @@ class TicketAdminRepositoryTest {
                 "成人×1,儿童×1",
                 "combo",
                 "combo",
+                "暑期套餐",
                 "dateOnly",
                 "limited",
                 "TICKET_VOUCHER",
@@ -645,6 +646,7 @@ class TicketAdminRepositoryTest {
                 "票务商品类型保存测试",
                 productType,
                 "ticket",
+                "标准门票",
                 "dateOnly",
                 "limited",
                 fulfillmentType,
@@ -707,6 +709,9 @@ class TicketAdminRepositoryTest {
                 "副标题",
                 productType,
                 categorySection,
+                "combo".equals(productType) || "combo".equals(categorySection) ? "暑期套餐"
+                        : ("fastPass".equals(productType) || "fastPass".equals(categorySection) ? "快速通"
+                        : (("annualPass".equals(productType) || "annualCard".equals(categorySection)) ? "年卡" : "标准门票")),
                 "single",
                 "daily",
                 fulfillmentType,

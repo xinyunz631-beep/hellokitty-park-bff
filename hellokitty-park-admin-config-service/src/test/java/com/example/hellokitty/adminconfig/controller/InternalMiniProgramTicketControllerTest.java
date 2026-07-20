@@ -293,6 +293,7 @@ class InternalMiniProgramTicketControllerTest {
                 "副标题",
                 "annualPass",
                 "annualCard",
+                "年卡",
                 "single",
                 "daily",
                 "ANNUAL_CARD_ASSET",

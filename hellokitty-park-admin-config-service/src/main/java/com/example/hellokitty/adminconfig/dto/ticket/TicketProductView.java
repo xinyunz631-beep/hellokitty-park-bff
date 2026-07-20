@@ -14,6 +14,7 @@ public record TicketProductView(
         String subtitle,
         String productType,
         String categorySection,
+        String classifyName,
         String admissionMode,
         String capacityMode,
         String fulfillmentType,

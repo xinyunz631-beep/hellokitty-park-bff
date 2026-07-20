@@ -320,6 +320,7 @@ public class TicketRuntimeRepository {
                 trimToNull(request.subtitle()),
                 productType,
                 categorySection,
+                requireText(request.classifyName(), "classifyName"),
                 defaultText(request.admissionMode(), "dateOnly"),
                 defaultText(request.capacityMode(), "limited"),
                 fulfillmentType,
@@ -1075,7 +1076,8 @@ public class TicketRuntimeRepository {
                 row.subtitle(),
                 row.productType(),
                 row.categorySection(),
-                TicketProductView.resolveDisplaySection(row.productType(), row.categorySection()),
+                row.classifyName(),
+                TicketProductView.resolveDisplaySection(row.productType(), row.categorySection(), row.classifyName()),
                 row.admissionMode(),
                 row.capacityMode(),
                 row.fulfillmentType(),
@@ -1838,6 +1840,9 @@ public class TicketRuntimeRepository {
     private void validateProductReadyForPublish(TicketProductRow product, String publishStatus) {
         if (!Set.of("pendingReview", "published").contains(publishStatus)) {
             return;
+        }
+        if (!StringUtils.hasText(product.classifyName())) {
+            throw new BizException("ADMIN_TICKET_CLASSIFY_NAME_MISSING", "票务商品发布前必须配置分类名称 classifyName");
         }
         if (!requiresZhiyoubaoGoodsCode(product.productType(), product.categorySection(), product.fulfillmentType())) {
             return;

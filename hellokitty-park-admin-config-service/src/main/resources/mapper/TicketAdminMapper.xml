@@ -13,6 +13,7 @@
             <arg column="subtitle" javaType="java.lang.String"/>
             <arg column="product_type" javaType="java.lang.String"/>
             <arg column="category_section" javaType="java.lang.String"/>
+            <arg column="classify_name" javaType="java.lang.String"/>
             <arg column="admission_mode" javaType="java.lang.String"/>
             <arg column="capacity_mode" javaType="java.lang.String"/>
             <arg column="fulfillment_type" javaType="java.lang.String"/>
@@ -162,6 +163,7 @@
         p.subtitle,
         p.product_type,
         p.category_section,
+        p.classify_name,
         p.admission_mode,
         p.capacity_mode,
         COALESCE(p.fulfillment_type, CASE
@@ -327,6 +329,7 @@
             subtitle,
             product_type,
             category_section,
+            classify_name,
             admission_mode,
             capacity_mode,
             fulfillment_type,
@@ -388,6 +391,7 @@
             #{subtitle},
             #{productType},
             #{categorySection},
+            #{classifyName},
             #{admissionMode},
             #{capacityMode},
             #{fulfillmentType},
@@ -444,6 +448,7 @@
             subtitle = EXCLUDED.subtitle,
             product_type = EXCLUDED.product_type,
             category_section = EXCLUDED.category_section,
+            classify_name = EXCLUDED.classify_name,
             admission_mode = EXCLUDED.admission_mode,
             capacity_mode = EXCLUDED.capacity_mode,
             fulfillment_type = EXCLUDED.fulfillment_type,

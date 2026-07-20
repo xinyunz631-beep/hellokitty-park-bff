@@ -56,6 +56,7 @@
                         'productCode', p.product_code,
                         'productType', p.product_type,
                         'categorySection', p.category_section,
+                        'classifyName', p.classify_name,
                         'fulfillmentType', COALESCE(p.fulfillment_type, CASE
                             WHEN p.product_type = 'annualPass' THEN 'ANNUAL_CARD_ASSET'
                             WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'LOCAL_FAST_PASS_VOUCHER'
