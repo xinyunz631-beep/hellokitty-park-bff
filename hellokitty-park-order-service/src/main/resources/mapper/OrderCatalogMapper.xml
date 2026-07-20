@@ -123,6 +123,27 @@
                                 OR rule ->> 'variantCode' = i.sku_id
                              LIMIT 1
                         ), ''),
+                        'packagePersonCount', COALESCE((
+                            SELECT NULLIF(rule ->> 'packagePersonCount', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
+                        'packageComposition', COALESCE((
+                            SELECT NULLIF(rule ->> 'packageComposition', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
+                        'dayMode', COALESCE((
+                            SELECT NULLIF(rule ->> 'dayMode', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
                         'visitDate', i.inventory_date::text,
                         'inventoryNo', i.inventory_no,
                         'dailySaleStartTime', COALESCE(p.daily_sale_start_time, '00:00'),
@@ -143,12 +164,47 @@
                   AND i.inventory_date = #{visitDate}
                   AND (
                       (
-                          (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                          (
+                              p.product_type = 'sameDay'
+                              OR COALESCE(p.badge_text, '') = '当日票'
+                              OR (
+                                  p.product_type = 'combo'
+                                  AND EXISTS (
+                                      SELECT 1
+                                        FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                       WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                                  )
+                              )
+                          )
                           AND #{visitDate} = CURRENT_DATE
                       )
                       OR (
-                          NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
-                          AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'doubleDay', 'night'))
+                          NOT (
+                              p.product_type = 'sameDay'
+                              OR COALESCE(p.badge_text, '') = '当日票'
+                              OR (
+                                  p.product_type = 'combo'
+                                  AND EXISTS (
+                                      SELECT 1
+                                        FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                       WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                                  )
+                              )
+                          )
+                          AND (
+                              #{visitDate} &lt;&gt; CURRENT_DATE
+                              OR (
+                                  p.product_type NOT IN ('singleDay', 'doubleDay', 'night')
+                                  AND NOT (
+                                      p.product_type = 'combo'
+                                      AND EXISTS (
+                                          SELECT 1
+                                            FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                           WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'doubleDay'
+                                      )
+                                  )
+                              )
+                          )
                       )
                   )
                   AND p.product_code = #{productCode}

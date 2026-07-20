@@ -10,6 +10,7 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateReq
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -275,6 +276,14 @@ public class TicketAdminRepository {
                 defaultEntryMethods(productType, categorySection, fulfillmentType)
         );
         Map<String, Object> cardRule = defaultCardRule(request.cardRule(), productType, fulfillmentType, entryMethods);
+        List<TicketProductView.SkuRule> normalizedSkuRules = normalizeSkuRules(
+                productCode,
+                request.skuRules(),
+                productType,
+                categorySection,
+                fulfillmentType
+        );
+        String badgeText = resolveComboBadgeText(productType, trimToNull(request.badgeText()), normalizedSkuRules);
         List<TicketProductView.AuditRecord> audits = existing == null
                 ? new ArrayList<>()
                 : new ArrayList<>(readList(existing.auditRecords(), AUDIT_LIST_TYPE, List.of()));
@@ -303,7 +312,7 @@ public class TicketAdminRepository {
                 writeJson(cardRule, Map.of()),
                 writeJson(request.coverImages(), List.of()),
                 writeJson(request.tags(), List.of()),
-                trimToNull(request.badgeText()),
+                badgeText,
                 value(request.minPrice()),
                 Math.max(value(request.maxPrice()), value(request.minPrice())),
                 defaultText(request.stockMode(), "daily"),
@@ -329,7 +338,7 @@ public class TicketAdminRepository {
                 request.manualFallbackEnabled() == null || request.manualFallbackEnabled(),
                 writeJson(request.addons(), List.of()),
                 writeJson(audits, List.of()),
-                writeJson(normalizeSkuRules(productCode, request.skuRules(), productType, categorySection, fulfillmentType), List.of()),
+                writeJson(normalizedSkuRules, List.of()),
                 normalizePublishStatus(request.publishStatus()),
                 writeJson(defaultList(request.channels(), List.of("miniProgram")), List.of("miniProgram")),
                 parseApiTime(firstText(request.effectiveAt(), request.saleStartAt())),
@@ -341,6 +350,39 @@ public class TicketAdminRepository {
             throw new IllegalStateException("保存票务商品失败");
         }
         return findProduct(productCode);
+    }
+
+    /**
+     * 按完整商品 ID 列表原子重排展示顺序；排序不触发已发布正文写保护。
+     */
+    public TicketProductSortResponse sortProducts(List<String> orderedIds, String operator) {
+        List<String> normalizedIds = normalizeOrderedIds(orderedIds);
+        if (normalizedIds.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_IDS_REQUIRED", "orderedIds 不能为空");
+        }
+        if (normalizedIds.size() != new HashSet<>(normalizedIds).size()) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_IDS_DUPLICATED", "orderedIds 存在重复 ID");
+        }
+        List<String> activeIds = ticketAdminMapper.findAllActiveProductIds();
+        if (activeIds == null) {
+            activeIds = List.of();
+        }
+        if (normalizedIds.size() != activeIds.size() || !new HashSet<>(activeIds).equals(new HashSet<>(normalizedIds))) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH", "orderedIds 必须覆盖全部未删除门票商品且不能包含未知商品");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        String resolvedOperator = normalizeOperator(operator);
+        int sortOrder = 1;
+        int updatedCount = 0;
+        for (String id : normalizedIds) {
+            int affected = ticketAdminMapper.updateProductSortOrder(id, sortOrder, resolvedOperator, now);
+            if (affected <= 0) {
+                throw new BizException("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH", "orderedIds 必须覆盖全部未删除门票商品且不能包含未知商品");
+            }
+            updatedCount += affected;
+            sortOrder++;
+        }
+        return new TicketProductSortResponse(updatedCount, List.copyOf(normalizedIds));
     }
 
     public TicketProductView updateProductStatus(String identity, TicketProductStatusUpdateRequest request) {
@@ -1044,6 +1086,7 @@ public class TicketAdminRepository {
         return new TicketProductView(
                 row.id(),
                 row.productCode(),
+                row.sortOrder(),
                 row.title(),
                 row.subtitle(),
                 row.productType(),
@@ -1743,6 +1786,9 @@ public class TicketAdminRepository {
                 variantCode = generateVariantCode(productCode, index, variantCodes);
             }
             variantCodes.add(variantCode);
+            Integer packagePersonCount = normalizePackagePersonCount(productType, rule.packagePersonCount());
+            String packageComposition = normalizePackageComposition(productType, rule.packageComposition());
+            String dayMode = normalizeComboDayMode(productType, rule.dayMode());
             normalized.add(new TicketProductView.SkuRule(
                     id,
                     productCode,
@@ -1762,11 +1808,74 @@ public class TicketAdminRepository {
                     defaultText(rule.verificationMethod(), "idCard"),
                     trimToNull(rule.zhiyoubaoGoodsCode()),
                     rule.offlineIdentityRequired(),
-                    defaultText(rule.refundRule(), "按乐园票务退改规则处理")
+                    defaultText(rule.refundRule(), "按乐园票务退改规则处理"),
+                    packagePersonCount,
+                    packageComposition,
+                    dayMode
             ));
             index++;
         }
         return normalized;
+    }
+
+    private Integer normalizePackagePersonCount(String productType, Integer packagePersonCount) {
+        if (!"combo".equals(productType)) {
+            return packagePersonCount == null || packagePersonCount <= 0 ? null : packagePersonCount;
+        }
+        if (packagePersonCount == null || packagePersonCount < 2) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID",
+                    "套票 packagePersonCount 必填，且必须为 ≥2 的正整数"
+            );
+        }
+        return packagePersonCount;
+    }
+
+    private String normalizePackageComposition(String productType, String packageComposition) {
+        String normalized = trimToNull(packageComposition);
+        if (!"combo".equals(productType)) {
+            return normalized;
+        }
+        if (normalized == null) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_PACKAGE_COMPOSITION_INVALID",
+                    "套票 packageComposition 必填，例如：成人×1,儿童×1"
+            );
+        }
+        return normalized;
+    }
+
+    private String normalizeComboDayMode(String productType, String dayMode) {
+        String normalized = trimToNull(dayMode);
+        if (!"combo".equals(productType)) {
+            return normalized;
+        }
+        if (normalized == null) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
+                    "套票 dayMode 必填，仅支持 sameDay 或 doubleDay"
+            );
+        }
+        if (!Set.of("sameDay", "doubleDay").contains(normalized)) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
+                    "套票 dayMode 仅支持 sameDay 或 doubleDay"
+            );
+        }
+        return normalized;
+    }
+
+    private String resolveComboBadgeText(
+            String productType,
+            String badgeText,
+            List<TicketProductView.SkuRule> skuRules
+    ) {
+        if (!"combo".equals(productType) || StringUtils.hasText(badgeText)) {
+            return badgeText;
+        }
+        boolean sameDayCombo = skuRules != null && skuRules.stream()
+                .anyMatch(rule -> "sameDay".equalsIgnoreCase(rule.dayMode()));
+        return sameDayCombo ? "当日票" : badgeText;
     }
 
     private void validateProductReadyForPublish(TicketProductRow product, String publishStatus) {
@@ -1929,7 +2038,10 @@ public class TicketAdminRepository {
                 "idCard",
                 null,
                 true,
-                "按乐园票务退改规则处理"
+                "按乐园票务退改规则处理",
+                null,
+                null,
+                null
         ));
     }
 
@@ -2282,6 +2394,20 @@ public class TicketAdminRepository {
             );
         }
         return List.copyOf(normalized);
+    }
+
+    private List<String> normalizeOrderedIds(List<String> orderedIds) {
+        if (orderedIds == null || orderedIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> normalized = new ArrayList<>(orderedIds.size());
+        for (String id : orderedIds) {
+            String candidate = trimToNull(id);
+            if (candidate != null) {
+                normalized.add(candidate);
+            }
+        }
+        return normalized;
     }
 
     private String trimToNull(String value) {

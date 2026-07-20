@@ -9,6 +9,7 @@ import java.util.Map;
 public record TicketProductView(
         String id,
         String productCode,
+        int sortOrder,
         String title,
         String subtitle,
         String productType,
@@ -87,7 +88,10 @@ public record TicketProductView(
             String verificationMethod,
             String zhiyoubaoGoodsCode,
             boolean offlineIdentityRequired,
-            String refundRule
+            String refundRule,
+            Integer packagePersonCount,
+            String packageComposition,
+            String dayMode
     ) {
     }
 

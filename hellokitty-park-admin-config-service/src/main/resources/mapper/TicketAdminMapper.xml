@@ -8,6 +8,7 @@
         <constructor>
             <arg column="id" javaType="java.lang.String"/>
             <arg column="product_code" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
             <arg column="title" javaType="java.lang.String"/>
             <arg column="subtitle" javaType="java.lang.String"/>
             <arg column="product_type" javaType="java.lang.String"/>
@@ -156,6 +157,7 @@
     <sql id="TicketProductColumns">
         p.id::text AS id,
         p.product_code,
+        COALESCE(p.sort_order, 0) AS sort_order,
         p.title,
         p.subtitle,
         p.product_type,
@@ -267,7 +269,7 @@
         SELECT <include refid="TicketProductColumns"/>
           FROM admin_ticket_product p
         <include refid="TicketProductFilters"/>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -278,7 +280,7 @@
         <if test="productCode != null">
            AND p.product_code = #{productCode}
         </if>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductsForInventoryBatch" resultMap="TicketProductRowMap">
@@ -289,7 +291,7 @@
            <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
                #{productCode}
            </foreach>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">
@@ -299,9 +301,28 @@
            AND p.deleted = FALSE
     </select>
 
+    <select id="findAllActiveProductIds" resultType="java.lang.String">
+        SELECT p.id::text
+          FROM admin_ticket_product p
+         WHERE p.deleted = FALSE
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
+    </select>
+
+    <update id="updateProductSortOrder">
+        UPDATE admin_ticket_product
+           SET sort_order = #{sortOrder},
+               operator_name = #{operator},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE id::text = #{id}
+           AND deleted = FALSE
+    </update>
+
     <insert id="upsertProduct">
         INSERT INTO admin_ticket_product (
             product_code,
+            sort_order,
             title,
             subtitle,
             product_type,
@@ -358,6 +379,11 @@
             version
         ) VALUES (
             #{productCode},
+            (
+                SELECT COALESCE(MAX(existing.sort_order), 0) + 1
+                  FROM admin_ticket_product existing
+                 WHERE existing.deleted = FALSE
+            ),
             #{title},
             #{subtitle},
             #{productType},

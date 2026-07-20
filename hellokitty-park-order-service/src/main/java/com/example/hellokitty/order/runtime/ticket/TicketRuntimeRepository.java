@@ -1075,6 +1075,7 @@ public class TicketRuntimeRepository {
                 row.subtitle(),
                 row.productType(),
                 row.categorySection(),
+                TicketProductView.resolveDisplaySection(row.productType(), row.categorySection()),
                 row.admissionMode(),
                 row.capacityMode(),
                 row.fulfillmentType(),
@@ -1755,6 +1756,9 @@ public class TicketRuntimeRepository {
                 variantCode = generateVariantCode(productCode, index, variantCodes);
             }
             variantCodes.add(variantCode);
+            Integer packagePersonCount = normalizePackagePersonCount(productType, rule.packagePersonCount());
+            String packageComposition = normalizePackageComposition(productType, rule.packageComposition());
+            String dayMode = normalizeComboDayMode(productType, rule.dayMode());
             normalized.add(new TicketProductView.SkuRule(
                     id,
                     productCode,
@@ -1774,9 +1778,59 @@ public class TicketRuntimeRepository {
                     defaultText(rule.verificationMethod(), "idCard"),
                     trimToNull(rule.zhiyoubaoGoodsCode()),
                     rule.offlineIdentityRequired(),
-                    defaultText(rule.refundRule(), "按乐园票务退改规则处理")
+                    defaultText(rule.refundRule(), "按乐园票务退改规则处理"),
+                    packagePersonCount,
+                    packageComposition,
+                    dayMode
             ));
             index++;
+        }
+        return normalized;
+    }
+
+    private Integer normalizePackagePersonCount(String productType, Integer packagePersonCount) {
+        if (!"combo".equals(productType)) {
+            return packagePersonCount == null || packagePersonCount <= 0 ? null : packagePersonCount;
+        }
+        if (packagePersonCount == null || packagePersonCount < 2) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID",
+                    "套票 packagePersonCount 必填，且必须为 ≥2 的正整数"
+            );
+        }
+        return packagePersonCount;
+    }
+
+    private String normalizePackageComposition(String productType, String packageComposition) {
+        String normalized = trimToNull(packageComposition);
+        if (!"combo".equals(productType)) {
+            return normalized;
+        }
+        if (normalized == null) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_PACKAGE_COMPOSITION_INVALID",
+                    "套票 packageComposition 必填，例如：成人×1,儿童×1"
+            );
+        }
+        return normalized;
+    }
+
+    private String normalizeComboDayMode(String productType, String dayMode) {
+        String normalized = trimToNull(dayMode);
+        if (!"combo".equals(productType)) {
+            return normalized;
+        }
+        if (normalized == null) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
+                    "套票 dayMode 必填，仅支持 sameDay 或 doubleDay"
+            );
+        }
+        if (!Set.of("sameDay", "doubleDay").contains(normalized)) {
+            throw new BizException(
+                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
+                    "套票 dayMode 仅支持 sameDay 或 doubleDay"
+            );
         }
         return normalized;
     }
@@ -1941,7 +1995,10 @@ public class TicketRuntimeRepository {
                 "idCard",
                 null,
                 true,
-                "按乐园票务退改规则处理"
+                "按乐园票务退改规则处理",
+                null,
+                null,
+                null
         ));
     }
 

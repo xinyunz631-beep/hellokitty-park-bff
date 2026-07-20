@@ -266,12 +266,47 @@
            AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), #{visitDate}::text)
            AND (
                (
-                   (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
+                   (
+                       p.product_type = 'sameDay'
+                       OR COALESCE(p.badge_text, '') = '当日票'
+                       OR (
+                           p.product_type = 'combo'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                           )
+                       )
+                   )
                    AND #{visitDate} = CURRENT_DATE
                )
                OR (
-                   NOT (p.product_type = 'sameDay' OR COALESCE(p.badge_text, '') = '当日票')
-                   AND (#{visitDate} &lt;&gt; CURRENT_DATE OR p.product_type NOT IN ('singleDay', 'doubleDay', 'night'))
+                   NOT (
+                       p.product_type = 'sameDay'
+                       OR COALESCE(p.badge_text, '') = '当日票'
+                       OR (
+                           p.product_type = 'combo'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                           )
+                       )
+                   )
+                   AND (
+                       #{visitDate} &lt;&gt; CURRENT_DATE
+                       OR (
+                           p.product_type NOT IN ('singleDay', 'doubleDay', 'night')
+                           AND NOT (
+                               p.product_type = 'combo'
+                               AND EXISTS (
+                                   SELECT 1
+                                     FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                    WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'doubleDay'
+                               )
+                           )
+                       )
+                   )
                )
            )
            AND EXISTS (
@@ -300,7 +335,7 @@
         SELECT <include refid="TicketProductColumns"/>
           FROM admin_ticket_product p
         <include refid="TicketProductFilters"/>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -311,7 +346,7 @@
         <if test="productCode != null">
            AND p.product_code = #{productCode}
         </if>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductsForInventoryBatch" resultMap="TicketProductRowMap">
@@ -322,7 +357,7 @@
            <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
                #{productCode}
            </foreach>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">

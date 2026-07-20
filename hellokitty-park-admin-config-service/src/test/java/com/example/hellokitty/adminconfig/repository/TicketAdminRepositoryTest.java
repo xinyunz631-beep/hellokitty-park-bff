@@ -41,6 +41,90 @@ class TicketAdminRepositoryTest {
     );
 
     @Test
+    void upsertProductShouldRejectComboWithoutPackagePersonCount() {
+        assertThatThrownBy(() -> repository.upsertProduct(comboProductRequest(null, "成人×1,儿童×1", "sameDay")))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID");
+    }
+
+    @Test
+    void sortProductsShouldRejectEmptyOrderedIds() {
+        assertThatThrownBy(() -> repository.sortProducts(List.of(), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_IDS_REQUIRED");
+    }
+
+    @Test
+    void sortProductsShouldRejectDuplicatedIds() {
+        assertThatThrownBy(() -> repository.sortProducts(List.of("1", "1"), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_IDS_DUPLICATED");
+    }
+
+    @Test
+    void sortProductsShouldRejectPartialScope() {
+        when(mapper.findAllActiveProductIds()).thenReturn(List.of("1", "2", "3"));
+
+        assertThatThrownBy(() -> repository.sortProducts(List.of("1", "2"), "admin"))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH");
+    }
+
+    @Test
+    void sortProductsShouldNormalizeConsecutiveSortOrders() {
+        when(mapper.findAllActiveProductIds()).thenReturn(List.of("1", "2", "3"));
+        when(mapper.updateProductSortOrder(anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString(), any()))
+                .thenReturn(1);
+
+        var response = repository.sortProducts(List.of("3", "1", "2"), "admin");
+
+        assertThat(response.updatedCount()).isEqualTo(3);
+        assertThat(response.orderedIds()).containsExactly("3", "1", "2");
+        verify(mapper).updateProductSortOrder(eq("3"), eq(1), eq("admin"), any());
+        verify(mapper).updateProductSortOrder(eq("1"), eq(2), eq("admin"), any());
+        verify(mapper).updateProductSortOrder(eq("2"), eq(3), eq("admin"), any());
+    }
+
+    @Test
+    void upsertProductShouldAcceptComboWithPackageFieldsAndSameDayBadge() {
+        TicketProductRow savedProduct = productRow(
+                "HKP-PKG-SUMMER-PC-SAME",
+                "combo",
+                "combo",
+                "TICKET_VOUCHER",
+                """
+                [{"id":"HKP-PKG-SUMMER-PC-SAME_standard","productId":"HKP-PKG-SUMMER-PC-SAME","variantCode":"HKP-PKG-SUMMER-PC-SAME_standard","name":"暑期亲子票(当日)","audience":"亲子","basePrice":29900,"marketPrice":47000,"minQuantity":1,"maxQuantity":4,"travelerSlotMode":"singleTraveler","travelerRoles":["adult","child"],"requiredFields":["travelerName","travelerIdCard","travelerPhone"],"mobileRequired":true,"certificateRequired":true,"qualificationRule":"按票务规则购买","verificationMethod":"idCard","zhiyoubaoGoodsCode":"PST20240911970231","offlineIdentityRequired":true,"refundRule":"按乐园票务退改规则处理","packagePersonCount":2,"packageComposition":"成人×1,儿童×1","dayMode":"sameDay"}]
+                """
+        );
+        int[] lookupCount = {0};
+        String[] persistedBadgeText = {null};
+        String[] persistedSkuRules = {null};
+        TicketAdminMapper upsertMapper = mock(TicketAdminMapper.class, invocation -> {
+            if ("findProductRowByIdentity".equals(invocation.getMethod().getName())) {
+                return lookupCount[0]++ == 0 ? null : savedProduct;
+            }
+            if ("upsertProduct".equals(invocation.getMethod().getName())) {
+                persistedBadgeText[0] = invocation.getArgument(17, String.class);
+                persistedSkuRules[0] = invocation.getArgument(43, String.class);
+                return 1;
+            }
+            return RETURNS_DEFAULTS.answer(invocation);
+        });
+        TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
+
+        var response = upsertRepository.upsertProduct(comboProductRequest(2, "成人×1,儿童×1", "sameDay"));
+
+        assertThat(response.productType()).isEqualTo("combo");
+        assertThat(persistedBadgeText[0]).isEqualTo("当日票");
+        assertThat(persistedSkuRules[0]).contains("\"packagePersonCount\":2");
+        assertThat(persistedSkuRules[0]).contains("\"dayMode\":\"sameDay\"");
+    }
+
+    @Test
     void upsertProductShouldAcceptSameDayAndDoubleDayTypes() {
         for (String productType : List.of("sameDay", "doubleDay")) {
             TicketProductRow savedProduct = productRow(
@@ -474,6 +558,86 @@ class TicketAdminRepositoryTest {
         return ticketProductRequest(productType, "TICKET_VOUCHER");
     }
 
+    private TicketProductUpsertRequest comboProductRequest(
+            Integer packagePersonCount,
+            String packageComposition,
+            String dayMode
+    ) {
+        return new TicketProductUpsertRequest(
+                "HKP-PKG-SUMMER-PC-SAME",
+                "暑期亲子票(当日)",
+                "成人×1,儿童×1",
+                "combo",
+                "combo",
+                "dateOnly",
+                "limited",
+                "TICKET_VOUCHER",
+                true,
+                List.of("travelerName", "travelerIdCard", "travelerPhone"),
+                "singleTraveler",
+                List.of("ID_CARD", "QR_CODE"),
+                List.of("ID_CARD", "QR_CODE"),
+                null,
+                Map.of(),
+                List.of(),
+                List.of("暑期", "亲子"),
+                null,
+                29900L,
+                47000L,
+                "daily",
+                null,
+                null,
+                "00:00",
+                "16:00",
+                null,
+                null,
+                List.of(),
+                "10:00-16:00",
+                "乐园主入口",
+                "400-668-2026",
+                "按购票规则入园",
+                "按票务规则退改",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of("ID_CARD", "QR_CODE"),
+                true,
+                false,
+                true,
+                List.of(),
+                List.of(new com.example.hellokitty.adminconfig.dto.ticket.TicketProductView.SkuRule(
+                        "HKP-PKG-SUMMER-PC-SAME_standard",
+                        "HKP-PKG-SUMMER-PC-SAME",
+                        "HKP-PKG-SUMMER-PC-SAME_standard",
+                        "暑期亲子票(当日)",
+                        "亲子",
+                        29900L,
+                        47000L,
+                        1,
+                        4,
+                        "singleTraveler",
+                        List.of("adult", "child"),
+                        List.of("travelerName", "travelerIdCard", "travelerPhone"),
+                        true,
+                        true,
+                        "按票务规则购买",
+                        "idCard",
+                        "PST20240911970231",
+                        true,
+                        "按乐园票务退改规则处理",
+                        packagePersonCount,
+                        packageComposition,
+                        dayMode
+                )),
+                "draft",
+                List.of("miniProgram"),
+                null,
+                null,
+                "tester"
+        );
+    }
+
     private TicketProductUpsertRequest ticketProductRequest(String productType, String fulfillmentType) {
         return new TicketProductUpsertRequest(
                 "HKP_TICKET_TYPE_001",
@@ -538,6 +702,7 @@ class TicketAdminRepositoryTest {
         return new TicketProductRow(
                 productCode,
                 productCode,
+                1,
                 productCode + "标题",
                 "副标题",
                 productType,
