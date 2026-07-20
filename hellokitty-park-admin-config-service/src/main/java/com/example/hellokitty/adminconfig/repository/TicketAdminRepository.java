@@ -829,14 +829,16 @@ public class TicketAdminRepository {
         String operator = normalizeOperator(firstText(currentOperator, text(payload.get("operator"))));
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         Map<String, Object> cardRule = mapValue(before.get("cardRuleSnapshot"));
-        OffsetDateTime validTo = annualCardValidTo(now, cardRule);
+        // 年卡有效期按自然日计算：从激活当天 00:00:00 起，至有效截止日 23:59:59
+        OffsetDateTime validFrom = now.toLocalDate().atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime validTo = annualCardValidTo(validFrom, cardRule);
         int affected = ticketAdminMapper.activateAnnualCard(
                 identity,
                 trimToNull(text(payload.get("physicalCardNo"))),
                 trimToNull(text(payload.get("activationStoreId"))),
                 trimToNull(text(payload.get("activationStoreName"))),
                 operator,
-                now,
+                validFrom,
                 validTo,
                 trimToNull(text(payload.get("remark"))),
                 now
@@ -2230,16 +2232,24 @@ public class TicketAdminRepository {
         return counts;
     }
 
+    /**
+     * 按年卡规则计算有效期截止时刻：有效期按自然日计，截止日为起始日加有效天数/月数/年后的前一天，
+     * 返回该截止日的 23:59:59（如 2026-07-20 激活、默认一年，则有效期至 2027-07-19 23:59:59）。
+     */
     private OffsetDateTime annualCardValidTo(OffsetDateTime validFrom, Map<String, Object> cardRule) {
         int validDays = intValue(cardRule.get("validDays"));
         if (validDays > 0) {
-            return validFrom.plusDays(validDays);
+            return endOfDay(validFrom.plusDays(validDays - 1L));
         }
         int validMonths = intValue(cardRule.get("validMonths"));
         if (validMonths > 0) {
-            return validFrom.plusMonths(validMonths);
+            return endOfDay(validFrom.plusMonths(validMonths).minusDays(1));
         }
-        return validFrom.plusYears(1);
+        return endOfDay(validFrom.plusYears(1).minusDays(1));
+    }
+
+    private OffsetDateTime endOfDay(OffsetDateTime dateTime) {
+        return dateTime.withHour(23).withMinute(59).withSecond(59).withNano(0);
     }
 
     private Map<String, Object> mapValue(Object value) {
