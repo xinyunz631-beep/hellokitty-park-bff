@@ -320,7 +320,7 @@ public class TicketRuntimeRepository {
                 trimToNull(request.subtitle()),
                 productType,
                 categorySection,
-                requireText(request.classifyName(), "classifyName"),
+                resolveClassifyName(request.classifyName(), existing == null ? null : existing.classifyName(), productType, categorySection),
                 defaultText(request.admissionMode(), "dateOnly"),
                 defaultText(request.capacityMode(), "limited"),
                 fulfillmentType,
@@ -2365,6 +2365,34 @@ public class TicketRuntimeRepository {
             return request.operatorName().trim();
         }
         return deviceOperatorName(deviceNo);
+    }
+
+
+    /**
+     * 管理端旧版表单尚未提交 classifyName 时：更新保留原值，新建按分区种子；
+     * 发布前仍由 publish 校验强制非空。
+     */
+    private String resolveClassifyName(String requested, String existingClassifyName, String productType, String categorySection) {
+        if (StringUtils.hasText(requested)) {
+            return requested.trim();
+        }
+        if (StringUtils.hasText(existingClassifyName)) {
+            return existingClassifyName.trim();
+        }
+        String section = categorySection == null ? "" : categorySection.trim();
+        String type = productType == null ? "" : productType.trim();
+        if ("combo".equalsIgnoreCase(type) || "combo".equalsIgnoreCase(section)) {
+            return "套票";
+        }
+        if ("annualPass".equalsIgnoreCase(type)
+                || "annualPass".equalsIgnoreCase(section)
+                || "annualCard".equalsIgnoreCase(section)) {
+            return "年卡";
+        }
+        if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
+            return "快速通";
+        }
+        return "标准门票";
     }
 
     private String requireText(String value, String field) {
