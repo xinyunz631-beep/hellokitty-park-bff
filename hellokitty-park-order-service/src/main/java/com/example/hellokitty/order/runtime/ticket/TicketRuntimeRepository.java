@@ -1075,6 +1075,7 @@ public class TicketRuntimeRepository {
                 row.subtitle(),
                 row.productType(),
                 row.categorySection(),
+                TicketProductView.resolveDisplaySection(row.productType(), row.categorySection()),
                 row.admissionMode(),
                 row.capacityMode(),
                 row.fulfillmentType(),

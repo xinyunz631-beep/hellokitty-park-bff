@@ -20,6 +20,7 @@ public final class BffTicketRecords {
             String subtitle,
             String productType,
             String categorySection,
+            DisplaySection displaySection,
             String admissionMode,
             String capacityMode,
             String fulfillmentType,
@@ -66,6 +67,22 @@ public final class BffTicketRecords {
             String operator,
             String updatedAt
     ) {
+    }
+
+    /**
+     * 门票预订页 Tab 分区元数据，小程序按 key 去重、按 sortOrder 排序并原样展示 title/badge。
+     */
+    public record DisplaySection(
+            String key,
+            String title,
+            int sortOrder,
+            Badge badge
+    ) {
+        public record Badge(
+                String text,
+                String color
+        ) {
+        }
     }
 
     public record ImageAsset(
