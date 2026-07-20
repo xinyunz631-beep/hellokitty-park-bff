@@ -123,6 +123,27 @@
                                 OR rule ->> 'variantCode' = i.sku_id
                              LIMIT 1
                         ), ''),
+                        'packagePersonCount', COALESCE((
+                            SELECT NULLIF(rule ->> 'packagePersonCount', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
+                        'packageComposition', COALESCE((
+                            SELECT NULLIF(rule ->> 'packageComposition', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
+                        'dayMode', COALESCE((
+                            SELECT NULLIF(rule ->> 'dayMode', '')
+                              FROM jsonb_array_elements(p.sku_rules) rule
+                             WHERE rule ->> 'id' = i.sku_id
+                                OR rule ->> 'variantCode' = i.sku_id
+                             LIMIT 1
+                        ), ''),
                         'visitDate', i.inventory_date::text,
                         'inventoryNo', i.inventory_no,
                         'dailySaleStartTime', COALESCE(p.daily_sale_start_time, '00:00'),

@@ -3491,7 +3491,6 @@ public class UnifiedOrderService {
         List<ZhiyoubaoTicketIssueUnit> units = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : items) {
             Map<String, String> attributes = attributesOf(item.attributes());
-            BigDecimal price = yuan(item.unitPriceCent());
             LocalDate visitDate = localDate(attributes.get("visitDate"), "票务履约缺少 visitDate");
             String goodsCode = firstNonBlank(
                     attributes.get("zhiyoubaoGoodsCode"),
@@ -3504,17 +3503,28 @@ public class UnifiedOrderService {
                         "票务商品未配置智游宝商品编码：" + item.itemName()
                 );
             }
-            int quantity = positiveQuantity(item.quantity());
+            int purchaseQuantity = positiveQuantity(item.quantity());
+            int packagePersonCount = comboPackagePersonCount(attributes);
+            int issueQuantity = Math.multiplyExact(purchaseQuantity, packagePersonCount);
+            BigDecimal packageUnitPrice = yuan(item.unitPriceCent());
+            BigDecimal lineTotalPrice = packageUnitPrice.multiply(BigDecimal.valueOf(purchaseQuantity));
+            // 套票按人数放大 quantity 时，单价按行应付均分到每人，保证 totalPrice 与订单行金额一致。
+            BigDecimal issueUnitPrice = lineTotalPrice.divide(
+                    BigDecimal.valueOf(issueQuantity),
+                    2,
+                    RoundingMode.HALF_UP
+            );
             String subOrderCode = zhiyoubaoSubOrderCode(row.orderNo(), item.lineNo());
-            for (int index = 1; index <= quantity; index++) {
+            for (int index = 1; index <= issueQuantity; index++) {
                 units.add(new ZhiyoubaoTicketIssueUnit(
                         nextBusinessNo("FF"),
                         item,
                         index,
                         subOrderCode,
-                        zhiyoubaoLocalTicketCode(subOrderCode, quantity, index),
-                        quantity,
-                        price,
+                        zhiyoubaoLocalTicketCode(subOrderCode, issueQuantity, index),
+                        issueQuantity,
+                        issueUnitPrice,
+                        lineTotalPrice,
                         visitDate,
                         goodsCode
                 ));
@@ -3539,6 +3549,7 @@ public class UnifiedOrderService {
             String localTicketCode,
             int aggregateQuantity,
             BigDecimal price,
+            BigDecimal lineTotalPrice,
             LocalDate visitDate,
             String goodsCode
     ) {
@@ -4382,11 +4393,17 @@ public class UnifiedOrderService {
                 .map(units -> {
                     ZhiyoubaoTicketIssueUnit unit = units.get(0);
                     int quantity = units.size();
+                    BigDecimal totalPrice = unit.lineTotalPrice() == null
+                            ? unit.price().multiply(BigDecimal.valueOf(quantity))
+                            : unit.lineTotalPrice();
+                    BigDecimal price = quantity <= 0
+                            ? unit.price()
+                            : totalPrice.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
                     return new ZhiyoubaoTicketOrder(
                             unit.subOrderCode(),
-                            unit.price(),
+                            price,
                             quantity,
-                            unit.price().multiply(BigDecimal.valueOf(quantity)),
+                            totalPrice,
                             unit.visitDate(),
                             unit.goodsCode(),
                             unit.item().itemName(),
@@ -5703,8 +5720,35 @@ public class UnifiedOrderService {
     }
 
     private boolean isDoubleDayItem(OrderLifecycleMapper.OrderItemRow item) {
-        return item != null
-                && "doubleDay".equalsIgnoreCase(attributesOf(item.attributes()).get("productType"));
+        if (item == null) {
+            return false;
+        }
+        Map<String, String> attributes = attributesOf(item.attributes());
+        if ("doubleDay".equalsIgnoreCase(attributes.get("productType"))) {
+            return true;
+        }
+        // combo 套餐通过下单快照 dayMode=doubleDay 沿用双日票短信凭证/藏二维码规则。
+        return "combo".equalsIgnoreCase(attributes.get("productType"))
+                && "doubleDay".equalsIgnoreCase(attributes.get("dayMode"));
+    }
+
+    /**
+     * combo 套餐且快照含 packagePersonCount 时，智游宝出票数量 = 购买份数 × 套餐人数；否则保持购买份数。
+     */
+    private int comboPackagePersonCount(Map<String, String> attributes) {
+        if (attributes == null || !"combo".equalsIgnoreCase(attributes.get("productType"))) {
+            return 1;
+        }
+        String raw = firstNonBlank(attributes.get("packagePersonCount"));
+        if (!StringUtils.hasText(raw)) {
+            return 1;
+        }
+        try {
+            int personCount = Integer.parseInt(raw.trim());
+            return personCount >= 2 ? personCount : 1;
+        } catch (NumberFormatException exception) {
+            return 1;
+        }
     }
 
     private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {

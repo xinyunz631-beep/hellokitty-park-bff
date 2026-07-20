@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-20 | [暑期 combo 套餐人数放大出票与 dayMode 藏码](changes/2026-07-20-ticket-combo-package-person-daymode.md) | 后端管理平台、hkp-admin、小程序、hkp-mp | 字段新增/出票行为变更/藏码兼容 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products**`、`/api/bff/orders**` | `skuRules` 新增 `packagePersonCount/packageComposition/dayMode`；combo 出票 quantity=份数×人数；`combo+dayMode=doubleDay` 订单不返回对应二维码；当日套餐继续 `badgeText=当日票` | 需发布 `admin-config,order,bff` 并执行 V105；运营补库存后发布 4 条暑期套餐 |
 | 2026-07-17 | [管理端订单详情回填微信交易流水号](changes/2026-07-17-admin-order-payment-transaction-no.md) | 后端管理平台、hkp-admin | 字段补齐/行为修复 | `GET /api/admin-config/orders/{id}` | `paymentSnapshot.transactionNo` 读取 `pay_payment_record.channel_trade_no`；控制台“交易流水”不再恒为空；前端无需改字段 | 需发布 `admin-config` 后复验 `TKT202607161921413269J222V` |
 | 2026-07-16 | [管理端会员档案注册时间筛选与列表口径](changes/2026-07-16-admin-member-registered-at-sort-filter.md) | 后端管理平台、hkp-admin | 行为变更/列表展示变更 | `GET /api/admin-config/members/profiles`、会员档案导出 | 列表默认按注册时间倒序；筛选对历史空 `registered_at` 按 `created_at` 生效；会员池列改为展示 `registeredAt` | 需发布 `admin-config,member,hkp-admin`；执行 V102 回填后复验筛选/排序/导出 |
 | 2026-07-16 | [生产管理员账号编号去除 UAT 标识](changes/2026-07-16-rename-legacy-uat-admin-account.md) | 后端管理平台、hkp-admin | 生产账号治理/历史审计迁移 | 管理端登录及所有返回操作人字段 | 登录名密码不变；操作人由 `ACC_ADMIN_UAT/admin` 调整为 `ACC_ADMIN/admin`；旧会话失效后需重新登录 | V101 已在生产备份、演练并执行，`ACC_ADMIN_UAT` 引用归零；需发布 `admin-config` 记录迁移 |

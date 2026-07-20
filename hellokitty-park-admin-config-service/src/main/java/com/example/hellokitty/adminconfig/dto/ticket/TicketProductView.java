@@ -87,7 +87,10 @@ public record TicketProductView(
             String verificationMethod,
             String zhiyoubaoGoodsCode,
             boolean offlineIdentityRequired,
-            String refundRule
+            String refundRule,
+            Integer packagePersonCount,
+            String packageComposition,
+            String dayMode
     ) {
     }
 
