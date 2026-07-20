@@ -3,18 +3,19 @@ package com.example.hellokitty.order.runtime.ticket;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TicketProductDisplaySectionTest {
 
     @Test
-    void shouldResolveKnownSectionsWithStableTitlesAndOrder() {
-        assertThat(TicketProductView.resolveDisplaySection("singleDay", "ticket"))
-                .isEqualTo(new TicketProductView.DisplaySection("ticket", "门票", 10, null));
-        assertThat(TicketProductView.resolveDisplaySection("combo", "combo"))
-                .isEqualTo(new TicketProductView.DisplaySection("combo", "套餐", 20, null));
-        assertThat(TicketProductView.resolveDisplaySection("annualPass", "annualCard"))
+    void shouldCopyPersistedClassifyNameIntoDisplaySectionTitle() {
+        assertThat(TicketProductView.resolveDisplaySection("singleDay", "ticket", "标准门票"))
+                .isEqualTo(new TicketProductView.DisplaySection("ticket", "标准门票", 10, null));
+        assertThat(TicketProductView.resolveDisplaySection("combo", "combo", "暑期套餐"))
+                .isEqualTo(new TicketProductView.DisplaySection("combo", "暑期套餐", 20, null));
+        assertThat(TicketProductView.resolveDisplaySection("annualPass", "annualCard", "年卡"))
                 .isEqualTo(new TicketProductView.DisplaySection("annualPass", "年卡", 30, null));
-        assertThat(TicketProductView.resolveDisplaySection("fastPass", "fastPass"))
+        assertThat(TicketProductView.resolveDisplaySection("fastPass", "fastPass", "快速通"))
                 .isEqualTo(new TicketProductView.DisplaySection("fastPass", "快速通", 40, null));
     }
 
@@ -26,11 +27,21 @@ class TicketProductDisplaySectionTest {
     }
 
     @Test
-    void shouldPreserveUnknownSectionKeyWithoutGuessingTicketTitle() {
-        TicketProductView.DisplaySection section = TicketProductView.resolveDisplaySection("singleDay", "summerSpecial");
+    void shouldPreserveUnknownSectionKeyWithPersistedClassifyName() {
+        TicketProductView.DisplaySection section = TicketProductView.resolveDisplaySection(
+                "singleDay",
+                "summerSpecial",
+                "夏日特辑"
+        );
         assertThat(section.key()).isEqualTo("summerSpecial");
-        assertThat(section.title()).isEqualTo("summerSpecial");
+        assertThat(section.title()).isEqualTo("夏日特辑");
         assertThat(section.sortOrder()).isEqualTo(900);
         assertThat(section.badge()).isNull();
+    }
+
+    @Test
+    void shouldRejectBlankClassifyName() {
+        assertThatThrownBy(() -> TicketProductView.resolveDisplaySection("combo", "combo", "  "))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

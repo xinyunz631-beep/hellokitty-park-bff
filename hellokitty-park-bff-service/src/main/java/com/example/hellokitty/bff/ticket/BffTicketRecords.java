@@ -20,6 +20,7 @@ public final class BffTicketRecords {
             String subtitle,
             String productType,
             String categorySection,
+            String classifyName,
             DisplaySection displaySection,
             String admissionMode,
             String capacityMode,
@@ -70,7 +71,8 @@ public final class BffTicketRecords {
     }
 
     /**
-     * 门票预订页 Tab 分区元数据，小程序按 key 去重、按 sortOrder 排序并原样展示 title/badge。
+     * 门票预订页 Tab 分区元数据；小程序按 key 去重、按 sortOrder 排序，Tab 文案读商品级 classifyName。
+     * title 兼容旧版，必须与 classifyName 完全一致。
      */
     public record DisplaySection(
             String key,

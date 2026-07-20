@@ -32,6 +32,7 @@ class TicketAdminMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
 
             assertThat(xml).contains("COALESCE(p.sort_order, 0) AS sort_order");
+            assertThat(xml).contains("p.classify_name");
             assertThat(xml).contains("ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC");
             assertThat(xml).contains("<select id=\"findAllActiveProductIds\"");
             assertThat(xml).contains("<update id=\"updateProductSortOrder\">");

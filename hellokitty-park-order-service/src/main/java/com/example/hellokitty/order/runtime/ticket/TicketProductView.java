@@ -13,6 +13,7 @@ public record TicketProductView(
         String subtitle,
         String productType,
         String categorySection,
+        String classifyName,
         DisplaySection displaySection,
         String admissionMode,
         String capacityMode,
@@ -134,17 +135,22 @@ public record TicketProductView(
     }
 
     /**
-     * 将商品类型/分区编码归一为小程序 Tab 分区元数据。
+     * 组装分区元数据：key/sortOrder 仅做分区编码与顺序，title 必须直接复制持久化 classifyName。
      */
-    public static DisplaySection resolveDisplaySection(String productType, String categorySection) {
+    public static DisplaySection resolveDisplaySection(String productType, String categorySection, String classifyName) {
+        String name = classifyName == null ? "" : classifyName.trim();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("classifyName must be non-blank persisted classification name");
+        }
         String key = normalizeDisplaySectionKey(productType, categorySection);
-        return switch (key) {
-            case "ticket" -> new DisplaySection("ticket", "门票", 10, null);
-            case "combo" -> new DisplaySection("combo", "套餐", 20, null);
-            case "annualPass" -> new DisplaySection("annualPass", "年卡", 30, null);
-            case "fastPass" -> new DisplaySection("fastPass", "快速通", 40, null);
-            default -> new DisplaySection(key, key, 900, null);
+        int sortOrder = switch (key) {
+            case "ticket" -> 10;
+            case "combo" -> 20;
+            case "annualPass" -> 30;
+            case "fastPass" -> 40;
+            default -> 900;
         };
+        return new DisplaySection(key, name, sortOrder, null);
     }
 
     static String normalizeDisplaySectionKey(String productType, String categorySection) {
