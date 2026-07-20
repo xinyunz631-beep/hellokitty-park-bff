@@ -13,6 +13,7 @@ public record TicketProductView(
         String subtitle,
         String productType,
         String categorySection,
+        DisplaySection displaySection,
         String admissionMode,
         String capacityMode,
         String fulfillmentType,
@@ -59,6 +60,22 @@ public record TicketProductView(
         String operator,
         String updatedAt
 ) {
+
+    /**
+     * 小程序门票预订 Tab 分区元数据；同一 key 在列表内必须归一。
+     */
+    public record DisplaySection(
+            String key,
+            String title,
+            int sortOrder,
+            Badge badge
+    ) {
+        public record Badge(
+                String text,
+                String color
+        ) {
+        }
+    }
 
     public record ImageAsset(
             String id,
@@ -114,5 +131,55 @@ public record TicketProductView(
             String operatedAt,
             String remark
     ) {
+    }
+
+    /**
+     * 将商品类型/分区编码归一为小程序 Tab 分区元数据。
+     */
+    public static DisplaySection resolveDisplaySection(String productType, String categorySection) {
+        String key = normalizeDisplaySectionKey(productType, categorySection);
+        return switch (key) {
+            case "ticket" -> new DisplaySection("ticket", "门票", 10, null);
+            case "combo" -> new DisplaySection("combo", "套餐", 20, null);
+            case "annualPass" -> new DisplaySection("annualPass", "年卡", 30, null);
+            case "fastPass" -> new DisplaySection("fastPass", "快速通", 40, null);
+            default -> new DisplaySection(key, key, 900, null);
+        };
+    }
+
+    static String normalizeDisplaySectionKey(String productType, String categorySection) {
+        String type = productType == null ? "" : productType.trim();
+        String section = categorySection == null ? "" : categorySection.trim();
+        if ("combo".equalsIgnoreCase(type) || "combo".equalsIgnoreCase(section)) {
+            return "combo";
+        }
+        if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
+            return "fastPass";
+        }
+        if ("annualPass".equalsIgnoreCase(type)
+                || "annualCard".equalsIgnoreCase(type)
+                || "annualPass".equalsIgnoreCase(section)
+                || "annualCard".equalsIgnoreCase(section)) {
+            return "annualPass";
+        }
+        if (!section.isEmpty()
+                && !isTicketLikeSection(section)) {
+            return section;
+        }
+        return "ticket";
+    }
+
+    private static boolean isTicketLikeSection(String section) {
+        return "ticket".equalsIgnoreCase(section)
+                || "sameDay".equalsIgnoreCase(section)
+                || "doubleDay".equalsIgnoreCase(section)
+                || "singleDay".equalsIgnoreCase(section)
+                || "night".equalsIgnoreCase(section)
+                || "channel".equalsIgnoreCase(section)
+                || "monthPass".equalsIgnoreCase(section)
+                || "activityPass".equalsIgnoreCase(section)
+                || "multiUseCard".equalsIgnoreCase(section)
+                || "parentChild".equalsIgnoreCase(section)
+                || "limitedOffer".equalsIgnoreCase(section);
     }
 }
