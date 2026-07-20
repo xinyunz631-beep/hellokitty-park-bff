@@ -49,6 +49,17 @@ class TicketRuntimeMapperXmlTest {
     }
 
     @Test
+    void miniProgramProductListShouldOrderByAdminSortOrder() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/TicketRuntimeMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(xml).contains("ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC");
+            assertThat(xml).doesNotContain("ORDER BY p.updated_at DESC, p.id DESC");
+        }
+    }
+
+    @Test
     void deviceVerificationRecordsShouldUseSingleDayRangeAndCurrentRefundFacts() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/TicketRuntimeMapper.xml")) {
             assertThat(stream).isNotNull();

@@ -335,7 +335,7 @@
         SELECT <include refid="TicketProductColumns"/>
           FROM admin_ticket_product p
         <include refid="TicketProductFilters"/>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -346,7 +346,7 @@
         <if test="productCode != null">
            AND p.product_code = #{productCode}
         </if>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductsForInventoryBatch" resultMap="TicketProductRowMap">
@@ -357,7 +357,7 @@
            <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
                #{productCode}
            </foreach>
-         ORDER BY p.updated_at DESC, p.id DESC
+         ORDER BY p.sort_order ASC, p.updated_at DESC, p.id ASC
     </select>
 
     <select id="findProductRowByIdentity" resultMap="TicketProductRowMap">

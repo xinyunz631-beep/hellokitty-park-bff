@@ -10,6 +10,7 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateReq
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditActionRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductAuditView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductSortResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
@@ -349,6 +350,39 @@ public class TicketAdminRepository {
             throw new IllegalStateException("保存票务商品失败");
         }
         return findProduct(productCode);
+    }
+
+    /**
+     * 按完整商品 ID 列表原子重排展示顺序；排序不触发已发布正文写保护。
+     */
+    public TicketProductSortResponse sortProducts(List<String> orderedIds, String operator) {
+        List<String> normalizedIds = normalizeOrderedIds(orderedIds);
+        if (normalizedIds.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_IDS_REQUIRED", "orderedIds 不能为空");
+        }
+        if (normalizedIds.size() != new HashSet<>(normalizedIds).size()) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_IDS_DUPLICATED", "orderedIds 存在重复 ID");
+        }
+        List<String> activeIds = ticketAdminMapper.findAllActiveProductIds();
+        if (activeIds == null) {
+            activeIds = List.of();
+        }
+        if (normalizedIds.size() != activeIds.size() || !new HashSet<>(activeIds).equals(new HashSet<>(normalizedIds))) {
+            throw new BizException("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH", "orderedIds 必须覆盖全部未删除门票商品且不能包含未知商品");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        String resolvedOperator = normalizeOperator(operator);
+        int sortOrder = 1;
+        int updatedCount = 0;
+        for (String id : normalizedIds) {
+            int affected = ticketAdminMapper.updateProductSortOrder(id, sortOrder, resolvedOperator, now);
+            if (affected <= 0) {
+                throw new BizException("ADMIN_TICKET_PRODUCT_SORT_SCOPE_MISMATCH", "orderedIds 必须覆盖全部未删除门票商品且不能包含未知商品");
+            }
+            updatedCount += affected;
+            sortOrder++;
+        }
+        return new TicketProductSortResponse(updatedCount, List.copyOf(normalizedIds));
     }
 
     public TicketProductView updateProductStatus(String identity, TicketProductStatusUpdateRequest request) {
@@ -1052,6 +1086,7 @@ public class TicketAdminRepository {
         return new TicketProductView(
                 row.id(),
                 row.productCode(),
+                row.sortOrder(),
                 row.title(),
                 row.subtitle(),
                 row.productType(),
@@ -2359,6 +2394,20 @@ public class TicketAdminRepository {
             );
         }
         return List.copyOf(normalized);
+    }
+
+    private List<String> normalizeOrderedIds(List<String> orderedIds) {
+        if (orderedIds == null || orderedIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> normalized = new ArrayList<>(orderedIds.size());
+        for (String id : orderedIds) {
+            String candidate = trimToNull(id);
+            if (candidate != null) {
+                normalized.add(candidate);
+            }
+        }
+        return normalized;
     }
 
     private String trimToNull(String value) {

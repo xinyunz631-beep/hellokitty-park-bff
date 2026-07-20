@@ -39,6 +39,15 @@ public interface TicketAdminMapper {
 
     TicketProductRow findProductRowByIdentity(@Param("identity") String identity);
 
+    List<String> findAllActiveProductIds();
+
+    int updateProductSortOrder(
+            @Param("id") String id,
+            @Param("sortOrder") int sortOrder,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int upsertProduct(
             @Param("productCode") String productCode,
             @Param("title") String title,
@@ -298,6 +307,7 @@ public interface TicketAdminMapper {
     record TicketProductRow(
             String id,
             String productCode,
+            int sortOrder,
             String title,
             String subtitle,
             String productType,
