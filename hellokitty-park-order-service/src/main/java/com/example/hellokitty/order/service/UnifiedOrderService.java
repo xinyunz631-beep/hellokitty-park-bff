@@ -7118,24 +7118,26 @@ public class UnifiedOrderService {
             return null;
         }
         Map<String, String> orderContext = attributesOf(row.contextPayload());
+        // 购买人只按下单归属判定（账号/会员号/会员手机号）；联系人手机号在赠送场景填的是被赠送人，不能作为购买人依据。
         boolean buyer = StringUtils.hasText(viewer.userId()) && viewer.userId().equals(row.userId());
         if (!buyer && StringUtils.hasText(viewer.memberNo())) {
             buyer = viewer.memberNo().equals(orderContext.get("memberNo"));
         }
         if (!buyer && StringUtils.hasText(viewer.phone())) {
-            buyer = viewer.phone().equals(orderContext.get("memberPhone"))
-                    || viewer.phone().equals(row.contactPhone());
+            buyer = viewer.phone().equals(orderContext.get("memberPhone"));
         }
-        boolean holder = cards.stream().anyMatch(card ->
-                (StringUtils.hasText(viewer.phone()) && viewer.phone().equals(card.holderMobile()))
-                        || (StringUtils.hasText(viewer.idCard()) && viewer.idCard().equals(card.holderIdCard())));
-        if (buyer && holder) {
+        // 角色以手机号为准：自用=购买侧且持卡人手机号一致；身份证匹配只让被赠送人可见并显示赠送人，不升级为自用。
+        boolean holderByPhone = cards.stream().anyMatch(card ->
+                StringUtils.hasText(viewer.phone()) && viewer.phone().equals(card.holderMobile()));
+        boolean holderByIdCard = cards.stream().anyMatch(card ->
+                StringUtils.hasText(viewer.idCard()) && viewer.idCard().equals(card.holderIdCard()));
+        if (buyer && holderByPhone) {
             return "SELF";
         }
         if (buyer) {
             return "BUYER";
         }
-        if (holder) {
+        if (holderByPhone || holderByIdCard) {
             return "GIFTEE";
         }
         return null;

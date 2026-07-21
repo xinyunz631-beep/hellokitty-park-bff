@@ -914,6 +914,131 @@ class UnifiedOrderServiceTest {
                 .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("GIFTEE"));
     }
 
+    @Test
+    void detailForScopeShouldMarkBuyerWhenHolderIdCardMatchesButPhoneDiffers() {
+        // 生产回归：购买人会员手机 15366055126，持卡人填 15618789180 但身份证与购买人档案一致，
+        // 手机号不一致即为赠送，购买人视角必须显示（购买人）而非（自用）。
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260721170457186852228",
+                "oJ5Oc5UMbUcTDRKo8tjXfbP2U14w",
+                "WECHAT",
+                "wx-test",
+                "oJ5Oc5UMbUcTDRKo8tjXfbP2U14w",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L1",
+                99900L,
+                0L,
+                0L,
+                0L,
+                99900L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY20260721170457",
+                "WAIT_USE",
+                "NONE",
+                "张信云",
+                "15618789180",
+                "",
+                "{\"memberNo\":\"1260714777854448\",\"memberPhone\":\"15366055126\",\"certificateNo\":\"310230199610211466\"}",
+                OffsetDateTime.of(2026, 7, 21, 17, 4, 57, 0, ZoneOffset.ofHours(8)),
+                OffsetDateTime.of(2026, 7, 21, 17, 4, 50, 0, ZoneOffset.ofHours(8)),
+                OffsetDateTime.of(2026, 7, 21, 17, 4, 57, 0, ZoneOffset.ofHours(8))
+        );
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = new OrderLifecycleMapper.AnnualCardAssetRow(
+                "AC20260721170503",
+                "HKPYP2026072117050398785223J",
+                "TKT20260721170457186852228",
+                "1",
+                "11060",
+                "十周年限定单人年卡",
+                "11060_standard",
+                "标准票",
+                "PENDING_ACTIVATION",
+                "张信云",
+                "15618789180",
+                "310230199610211466",
+                "3102********1466",
+                null,
+                null,
+                null,
+                "[\"ID_CARD\",\"PHYSICAL_CARD\"]",
+                "<p>按年卡规则激活后使用。</p>"
+        );
+
+        when(lifecycleMapper.findScopedOrder("oJ5Oc5UMbUcTDRKo8tjXfbP2U14w", "1260714777854448", "15366055126", "310230199610211466", true, "TKT20260721170457186852228"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT20260721170457186852228")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT20260721170457186852228")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT20260721170457186852228", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("oJ5Oc5UMbUcTDRKo8tjXfbP2U14w", "1260714777854448", "15366055126", "310230199610211466", true, "TKT20260721170457186852228");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（购买人）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("BUYER"));
+    }
+
+    @Test
+    void detailForScopeShouldMarkGifteeWhenHolderPhoneEqualsOrderContactPhone() {
+        // 赠送场景联系人手机号填的就是被赠送人；被赠送人查看时不能因 contactPhone 相等被误判为购买人+自用。
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 20, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202606220001",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L1",
+                99900L,
+                0L,
+                0L,
+                0L,
+                99900L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY202606220001",
+                "WAIT_USE",
+                "NONE",
+                "李四",
+                "13900001111",
+                "",
+                "{\"memberNo\":\"MBR-TEST-001\",\"memberPhone\":\"13800000000\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = giftAnnualCardAssetRowForGiftee();
+
+        when(lifecycleMapper.findScopedOrder("external-user-9", "MBR-TEST-009", "13900001111", null, true, "TKT202606220001"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("external-user-9", "MBR-TEST-009", "13900001111", null, true, "TKT202606220001");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（赠送人）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("GIFTEE"));
+    }
+
     private OrderLifecycleMapper.OrderRow giftAnnualCardOrderRow() {
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 20, 10, 0, 0, 0, ZoneOffset.ofHours(8));
         return new OrderLifecycleMapper.OrderRow(
