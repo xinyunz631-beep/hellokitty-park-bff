@@ -222,11 +222,12 @@ public class OrderController {
             @RequestParam String userId,
             @RequestParam(required = false) String memberNo,
             @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String idCard,
             @RequestParam(required = false) Boolean includeNonMemberOrders
     ) {
         log.info("order.detail orderNo={} sceneTypeSource=detail", orderNo);
         if (hasOrderScope(memberNo, phone, includeNonMemberOrders)) {
-            return ApiResponse.ok(unifiedOrderService.detailForScope(userId, memberNo, phone, Boolean.TRUE.equals(includeNonMemberOrders), orderNo));
+            return ApiResponse.ok(unifiedOrderService.detailForScope(userId, memberNo, phone, idCard, Boolean.TRUE.equals(includeNonMemberOrders), orderNo));
         }
         return ApiResponse.ok(unifiedOrderService.detail(userId, orderNo));
     }
@@ -250,6 +251,7 @@ public class OrderController {
             @RequestParam String userId,
             @RequestParam(required = false) String memberNo,
             @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String idCard,
             @RequestParam(required = false) Boolean includeNonMemberOrders,
             @RequestParam(required = false) String sceneType,
             @RequestParam(required = false) String status,
@@ -264,6 +266,7 @@ public class OrderController {
                     userId,
                     memberNo,
                     phone,
+                    idCard,
                     Boolean.TRUE.equals(includeNonMemberOrders),
                     sceneType,
                     status,
@@ -282,6 +285,7 @@ public class OrderController {
             @RequestParam String userId,
             @RequestParam(required = false) String memberNo,
             @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String idCard,
             @RequestParam(required = false) Boolean includeNonMemberOrders,
             @RequestParam(required = false) String sceneType,
             @RequestParam(required = false) String startAt,
@@ -292,6 +296,7 @@ public class OrderController {
                 userId,
                 memberNo,
                 phone,
+                idCard,
                 Boolean.TRUE.equals(includeNonMemberOrders),
                 sceneType,
                 startAt,

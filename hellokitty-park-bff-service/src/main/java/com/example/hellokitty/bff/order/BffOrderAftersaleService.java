@@ -201,6 +201,7 @@ public class BffOrderAftersaleService {
                             userId,
                             resolvedScope.memberNo(),
                             resolvedScope.memberPhone(),
+                            resolvedScope.idCardNo(),
                             resolvedScope.includeNonMemberOrders(),
                             "ALL",
                             "aftersale",
@@ -357,6 +358,7 @@ public class BffOrderAftersaleService {
                         user.externalUserId(),
                         orderScope.memberNo(),
                         orderScope.memberPhone(),
+                        orderScope.idCardNo(),
                         orderScope.includeNonMemberOrders()
                 )
                 : orderClient.detail(orderNo.trim(), user.externalUserId());
@@ -382,7 +384,7 @@ public class BffOrderAftersaleService {
             if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
                 return MemberOrderScope.nonMember();
             }
-            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true, true);
+            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), firstText(profile.idCardNo()), true, true);
         } catch (RuntimeException exception) {
             log.warn("bff.order.aftersale.member-scope.resolve-failed externalUserId={} message={}",
                     user.externalUserId(), exception.getMessage());
@@ -841,10 +843,10 @@ public class BffOrderAftersaleService {
         return "";
     }
 
-    private record MemberOrderScope(String memberNo, String memberPhone, boolean includeNonMemberOrders, boolean memberScoped) {
+    private record MemberOrderScope(String memberNo, String memberPhone, String idCardNo, boolean includeNonMemberOrders, boolean memberScoped) {
 
         private static MemberOrderScope nonMember() {
-            return new MemberOrderScope("", "", true, false);
+            return new MemberOrderScope("", "", "", true, false);
         }
     }
 }

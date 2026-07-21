@@ -90,6 +90,7 @@ class BffOrderAftersaleServiceTest {
                 "external-user-1",
                 "1260701000000261",
                 "13451896732",
+                "",
                 true,
                 "ALL",
                 "aftersale",
@@ -124,6 +125,7 @@ class BffOrderAftersaleServiceTest {
                 "external-user-1",
                 "1260701000000261",
                 "13451896732",
+                "",
                 true,
                 "ALL",
                 "aftersale",
@@ -183,6 +185,7 @@ class BffOrderAftersaleServiceTest {
                 "current-openid",
                 "1260701000000261",
                 "13451896732",
+                "",
                 true
         )).thenReturn(ApiResponse.ok(refundedTicket));
 
@@ -195,6 +198,7 @@ class BffOrderAftersaleServiceTest {
                 "current-openid",
                 "1260701000000261",
                 "13451896732",
+                "",
                 true
         );
     }
@@ -223,6 +227,7 @@ class BffOrderAftersaleServiceTest {
                 "external-user-1",
                 "1260701000000261",
                 "13451896732",
+                "",
                 true,
                 "ALL",
                 "aftersale",

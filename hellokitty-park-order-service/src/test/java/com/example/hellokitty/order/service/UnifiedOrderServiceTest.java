@@ -668,6 +668,7 @@ class UnifiedOrderServiceTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                any(),
                 eq(true),
                 eq("ALL"),
                 any(),
@@ -677,6 +678,7 @@ class UnifiedOrderServiceTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                any(),
                 eq(true),
                 eq("ALL"),
                 any(),
@@ -693,6 +695,7 @@ class UnifiedOrderServiceTest {
                 "external-user-1",
                 "MBR-TEST-001",
                 "13800000000",
+                null,
                 true,
                 "ALL",
                 null,
@@ -715,6 +718,7 @@ class UnifiedOrderServiceTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                any(),
                 eq(true),
                 eq("ALL"),
                 any(),
@@ -731,6 +735,7 @@ class UnifiedOrderServiceTest {
                 "external-user-1",
                 "MBR-TEST-001",
                 "13800000000",
+                null,
                 true,
                 "ALL",
                 "2026-01-01 00:00",
@@ -764,7 +769,7 @@ class UnifiedOrderServiceTest {
                         tuple("pendingReview", "待评价", 1L),
                         tuple("aftersale", "退款/售后", 1L)
                 );
-        verify(lifecycleMapper, never()).findScopedUserOrderNos(any(), any(), any(), any(Boolean.class), any(), any(), any(), anyInt(), anyInt());
+        verify(lifecycleMapper, never()).findScopedUserOrderNos(any(), any(), any(), any(), any(Boolean.class), any(), any(), any(), anyInt(), anyInt());
         verify(lifecycleMapper, never()).findOrderByOrderNo(any());
     }
 
@@ -779,6 +784,7 @@ class UnifiedOrderServiceTest {
                 "external-user-1",
                 "MBR-TEST-001",
                 "13800000000",
+                null,
                 true,
                 "KT157475"
         )).thenReturn(legacyOrder);
@@ -788,6 +794,7 @@ class UnifiedOrderServiceTest {
                 "external-user-1",
                 "MBR-TEST-001",
                 "13800000000",
+                null,
                 true,
                 "KT157475"
         );
@@ -795,6 +802,211 @@ class UnifiedOrderServiceTest {
         assertThat(view.orderNo()).isEqualTo("KT157475");
         assertThat(view.userId()).isEqualTo("LP00435193");
         assertThat(view.context()).containsEntry("legacyImported", "true");
+    }
+
+    @Test
+    void detailForScopeShouldMarkAnnualCardAsGifteeWhenViewerMatchesHolderMobile() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OrderLifecycleMapper.OrderRow row = giftAnnualCardOrderRow();
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = giftAnnualCardAssetRowForGiftee();
+
+        when(lifecycleMapper.findScopedOrder("external-user-2", "MBR-TEST-002", "13900001111", null, true, "TKT202606220001"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("external-user-2", "MBR-TEST-002", "13900001111", null, true, "TKT202606220001");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（赠送人）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> {
+                    assertThat(annualCard.get("viewerRole")).isEqualTo("GIFTEE");
+                    assertThat(annualCard.get("viewerRoleText")).isEqualTo("赠送人");
+                });
+    }
+
+    @Test
+    void detailForScopeShouldMarkAnnualCardAsSelfWhenBuyerAndHolderAreSamePerson() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OrderLifecycleMapper.OrderRow row = giftAnnualCardOrderRow();
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = giftAnnualCardAssetRow();
+
+        when(lifecycleMapper.findScopedOrder("external-user-1", "MBR-TEST-001", "13800000000", null, true, "TKT202606220001"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("external-user-1", "MBR-TEST-001", "13800000000", null, true, "TKT202606220001");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（自用）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("SELF"));
+    }
+
+    @Test
+    void detailForScopeShouldMarkAnnualCardAsBuyerWhenViewerIsPurchaserOnly() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OrderLifecycleMapper.OrderRow row = giftAnnualCardOrderRow();
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = new OrderLifecycleMapper.AnnualCardAssetRow(
+                "AC202606250001",
+                "HKPYP202606250001",
+                "TKT202606220001",
+                "LINE-1",
+                "11060",
+                "十周年限定单人年卡",
+                "11060_standard",
+                "标准票",
+                "PENDING_ACTIVATION",
+                "李四",
+                "13900001111",
+                "310123199001019999",
+                "3101********9999",
+                null,
+                null,
+                null,
+                "[\"ID_CARD\",\"PHYSICAL_CARD\"]",
+                "<p>按年卡规则激活后使用。</p>"
+        );
+
+        when(lifecycleMapper.findScopedOrder("external-user-1", "MBR-TEST-001", "13800000000", null, true, "TKT202606220001"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("external-user-1", "MBR-TEST-001", "13800000000", null, true, "TKT202606220001");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（购买人）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("BUYER"));
+    }
+
+    @Test
+    void detailForScopeShouldMarkAnnualCardAsGifteeWhenViewerMatchesHolderIdCard() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OrderLifecycleMapper.OrderRow row = giftAnnualCardOrderRow();
+        OrderLifecycleMapper.OrderItemRow item = giftAnnualCardOrderItem();
+        OrderLifecycleMapper.AnnualCardAssetRow card = giftAnnualCardAssetRowForGiftee();
+
+        when(lifecycleMapper.findScopedOrder("external-user-2", "MBR-TEST-002", null, "310123199001015678", true, "TKT202606220001"))
+                .thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of());
+
+        OrderView view = service.detailForScope("external-user-2", "MBR-TEST-002", null, "310123199001015678", true, "TKT202606220001");
+
+        assertThat(view.items()).singleElement()
+                .satisfies(viewItem -> assertThat(viewItem.itemName()).isEqualTo("十周年限定单人年卡（赠送人）"));
+        assertThat(view.annualCards()).singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("viewerRole")).isEqualTo("GIFTEE"));
+    }
+
+    private OrderLifecycleMapper.OrderRow giftAnnualCardOrderRow() {
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 20, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        return new OrderLifecycleMapper.OrderRow(
+                "TKT202606220001",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "MINI_PROGRAM",
+                "L1",
+                99900L,
+                0L,
+                0L,
+                0L,
+                99900L,
+                "quote-1",
+                "promotion-1",
+                "[]",
+                "PAY202606220001",
+                "WAIT_USE",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"memberNo\":\"MBR-TEST-001\",\"memberPhone\":\"13800000000\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+    }
+
+    private OrderLifecycleMapper.OrderItemRow giftAnnualCardOrderItem() {
+        return new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年限定单人年卡",
+                "annualPass",
+                "brand",
+                99900L,
+                1,
+                99900L,
+                "{\"visitDate\":\"2026-07-20\",\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"zhiyoubaoGoodsCode\":\"PST20161110078615\"}"
+        );
+    }
+
+    private OrderLifecycleMapper.AnnualCardAssetRow giftAnnualCardAssetRow() {
+        return new OrderLifecycleMapper.AnnualCardAssetRow(
+                "AC202606250001",
+                "HKPYP202606250001",
+                "TKT202606220001",
+                "LINE-1",
+                "11060",
+                "十周年限定单人年卡",
+                "11060_standard",
+                "标准票",
+                "PENDING_ACTIVATION",
+                "张三",
+                "13800000000",
+                "310123199001015678",
+                "3101********5678",
+                null,
+                null,
+                null,
+                "[\"ID_CARD\",\"PHYSICAL_CARD\"]",
+                "<p>按年卡规则激活后使用。</p>"
+        );
+    }
+
+    private OrderLifecycleMapper.AnnualCardAssetRow giftAnnualCardAssetRowForGiftee() {
+        return new OrderLifecycleMapper.AnnualCardAssetRow(
+                "AC202606250002",
+                "HKPYP202606250002",
+                "TKT202606220001",
+                "LINE-1",
+                "11060",
+                "十周年限定单人年卡",
+                "11060_standard",
+                "标准票",
+                "PENDING_ACTIVATION",
+                "李四",
+                "13900001111",
+                "310123199001015678",
+                "3101********5678",
+                null,
+                null,
+                null,
+                "[\"ID_CARD\",\"PHYSICAL_CARD\"]",
+                "<p>按年卡规则激活后使用。</p>"
+        );
     }
 
     @Test
@@ -936,6 +1148,7 @@ class UnifiedOrderServiceTest {
                 "PENDING_ACTIVATION",
                 "张三",
                 "13800000000",
+                "310123199001015678",
                 "3101********5678",
                 null,
                 null,
@@ -1015,6 +1228,7 @@ class UnifiedOrderServiceTest {
                 "PENDING_ACTIVATION",
                 "张信云",
                 "15366055126",
+                "341181199001015615",
                 "3411********5615",
                 null,
                 null,

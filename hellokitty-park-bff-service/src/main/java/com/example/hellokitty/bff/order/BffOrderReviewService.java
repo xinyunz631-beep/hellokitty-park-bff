@@ -143,6 +143,8 @@ public class BffOrderReviewService {
                                 user.externalUserId(),
                                 scope.memberNo(),
                                 scope.phone(),
+                                // 评价链路仅服务商城订单，年卡赠送身份证匹配不参与。
+                                null,
                                 true
                         ),
                         "订单服务暂不可用",
