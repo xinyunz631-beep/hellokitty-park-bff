@@ -1745,15 +1745,9 @@ public class TicketAdminRepository {
     }
 
     private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
-        return "TICKET_VOUCHER".equals(fulfillmentType)
-                && !isAnnualPass(productType, categorySection)
+        // 年卡下单也要推送智游宝出票，与普通门票一样要求维护智游宝商品编码；仅快速通走本地票码豁免。
+        return ("TICKET_VOUCHER".equals(fulfillmentType) || "ANNUAL_CARD_ASSET".equals(fulfillmentType))
                 && !isFastPass(productType, categorySection);
-    }
-
-    private boolean isAnnualPass(String productType, String categorySection) {
-        return "annualPass".equals(productType)
-                || "annualPass".equals(categorySection)
-                || "annualCard".equals(categorySection);
     }
 
     private boolean isFastPass(String productType, String categorySection) {

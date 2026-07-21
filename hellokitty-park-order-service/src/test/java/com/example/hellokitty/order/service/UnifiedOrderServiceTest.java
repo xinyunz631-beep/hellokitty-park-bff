@@ -2545,7 +2545,9 @@ class UnifiedOrderServiceTest {
                         + "\"usageInstructionHtml\":\"<p>按老后台门票策略购买和使用。</p>\","
                         + "\"holderName\":\"微信用户\","
                         + "\"holderMobile\":\"13451896732\","
-                        + "\"holderIdCard\":\"321181198911295615\"}"
+                        + "\"holderIdCard\":\"321181198911295615\","
+                        + "\"visitDate\":\"2026-06-26\","
+                        + "\"zhiyoubaoGoodsCode\":\"PST20161110078615\"}"
         );
         ArgumentCaptor<String> cardRuleSnapshot = ArgumentCaptor.forClass(String.class);
 
@@ -2553,6 +2555,13 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.updatePaid("TKT202606220001", "PAYNO-1", "WECHAT", paidAt)).thenReturn(1);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
         when(lifecycleMapper.findMemberNo("openid-test", "13451896732")).thenReturn("MBR_A1330DA3B4AD4BF5");
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
 
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
                 "PAYNO-1",
@@ -2605,7 +2614,13 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 eq(null)
         );
-        verify(thirdPartyService, never()).sendZhiyoubaoCode(any());
+        // 年卡除本地资产履约外也要推送智游宝出票：买 1 件单人年卡推 1 张对应商品码。
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 1
+                        && request.ticketOrders().get(0).quantity() == 1
+                        && "TKT202606220001-LINE-1".equals(request.ticketOrders().get(0).orderCode())
+                        && "PST20161110078615".equals(request.ticketOrders().get(0).goodsCode())
+        ));
     }
 
     @Test
@@ -3528,7 +3543,7 @@ class UnifiedOrderServiceTest {
         verify(payClient).queryRefund(any(String.class));
         verify(lifecycleMapper).updateStatus(
                 eq("TKT2026070119454670285222J"),
-                eq(List.of("PAID", "FULFILLING", "WAIT_USE")),
+                eq(List.of("PAID", "FULFILLING", "WAIT_USE", "REFUNDING")),
                 eq("REFUNDED"),
                 eq("FAILED"),
                 eq("REFUNDED"),

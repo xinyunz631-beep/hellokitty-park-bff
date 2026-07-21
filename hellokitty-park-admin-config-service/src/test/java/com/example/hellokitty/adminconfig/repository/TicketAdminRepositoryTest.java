@@ -443,7 +443,7 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
-    void statusUpdateShouldAllowAnnualCardWithoutZhiyoubaoGoodsCode() {
+    void statusUpdateShouldRejectAnnualCardWithoutZhiyoubaoGoodsCode() {
         TicketProductRow product = productRow(
                 "ANNUAL_001",
                 "annualPass",
@@ -451,21 +451,20 @@ class TicketAdminRepositoryTest {
                 "TICKET_VOUCHER",
                 skuRulesJson("ANNUAL_001", 39900L)
         );
-        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product, product);
-        when(mapper.updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any()))
-                .thenReturn(1);
+        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product);
 
-        var response = repository.updateProductStatus(
+        assertThatThrownBy(() -> repository.updateProductStatus(
                 "ANNUAL_001",
                 new TicketProductStatusUpdateRequest(
                         "pendingReview",
                         "tester",
                         "提交审核"
                 )
-        );
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING");
 
-        assertThat(response.productType()).isEqualTo("annualPass");
-        verify(mapper).updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any());
+        verify(mapper, never()).updateProductStatus(anyString(), anyString(), anyString(), anyString(), any());
     }
 
     @Test
@@ -495,7 +494,7 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
-    void auditChecksShouldSkipZhiyoubaoForAnnualCard() {
+    void auditChecksShouldRequireZhiyoubaoForAnnualCard() {
         TicketProductRow product = productRow(
                 "ANNUAL_001",
                 "annualPass",
@@ -513,8 +512,8 @@ class TicketAdminRepositoryTest {
                 .filteredOn(check -> "zhiyoubao".equals(check.code()))
                 .singleElement()
                 .satisfies(check -> {
-                    assertThat(check.status()).isEqualTo("passed");
-                    assertThat(check.message()).isEqualTo("当前履约类型无需智游宝商品编码");
+                    assertThat(check.status()).isEqualTo("failed");
+                    assertThat(check.message()).isEqualTo("存在票种缺少智游宝商品编码");
                 });
     }
 

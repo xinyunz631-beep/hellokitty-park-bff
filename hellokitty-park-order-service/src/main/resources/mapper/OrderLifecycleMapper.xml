@@ -1252,6 +1252,18 @@
            AND deleted = FALSE
     </update>
 
+    <update id="failAnnualCardAssetFulfillments">
+        UPDATE park_order_fulfillment
+           SET fulfillment_status = 'FAILED',
+               error_message = '智游宝出票失败，年卡资产同步关闭',
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND scene_type = 'TICKET'
+           AND fulfillment_type = 'ANNUAL_CARD_ASSET'
+           AND fulfillment_status IN ('PROCESSING', 'WAIT_USE')
+    </update>
+
     <insert id="insertRefund">
         INSERT INTO park_order_refund (
             refund_no, order_no, pay_no, scene_type, refund_amount_cent, refund_status,

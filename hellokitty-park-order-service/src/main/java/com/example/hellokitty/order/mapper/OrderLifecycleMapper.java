@@ -409,6 +409,12 @@ public interface OrderLifecycleMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int failAnnualCardAssetFulfillments(
+            @Param("orderNo") String orderNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertRefund(
             @Param("refundNo") String refundNo,
             @Param("orderNo") String orderNo,
