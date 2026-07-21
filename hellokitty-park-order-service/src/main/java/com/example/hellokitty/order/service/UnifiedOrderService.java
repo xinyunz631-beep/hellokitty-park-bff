@@ -6716,20 +6716,7 @@ public class UnifiedOrderService {
         row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.OrderRow resolvedRow = row;
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
-        List<OrderItemView> items = itemRows.stream()
-                .map(item -> new OrderItemView(
-                        item.lineNo(),
-                        item.itemId(),
-                        item.itemType(),
-                        item.itemName(),
-                        item.categoryId(),
-                        item.brandId(),
-                        item.unitPriceCent(),
-                        item.quantity(),
-                        item.amountCent(),
-                        enrichOrderItemImage(resolvedRow.sceneType(), item, attributesOf(item.attributes()))
-                ))
-                .toList();
+        List<OrderItemView> items = toDisplayOrderItems(resolvedRow.sceneType(), itemRows);
         Map<String, String> context = enrichAftersaleFailureContext(
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
@@ -7006,6 +6993,106 @@ public class UnifiedOrderService {
             return "paid";
         }
         return "unpaid";
+    }
+
+
+    /**
+     * 套餐订单详情按 packageComposition 拆成多条展示项（如成人/儿童标题），二维码仍不返回。
+     * 例：成人×2,儿童×1 → 标题后缀 -成人、-成人、-儿童。
+     */
+    private List<OrderItemView> toDisplayOrderItems(String sceneType, List<OrderLifecycleMapper.OrderItemRow> itemRows) {
+        List<OrderItemView> items = new ArrayList<>();
+        for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            if (!"combo".equalsIgnoreCase(attributes.get("productType"))) {
+                items.add(new OrderItemView(
+                        item.lineNo(),
+                        item.itemId(),
+                        item.itemType(),
+                        item.itemName(),
+                        item.categoryId(),
+                        item.brandId(),
+                        item.unitPriceCent(),
+                        item.quantity(),
+                        item.amountCent(),
+                        enrichOrderItemImage(sceneType, item, attributes)
+                ));
+                continue;
+            }
+            List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
+            int purchaseQuantity = Math.max(item.quantity(), 1);
+            if (roles.isEmpty()) {
+                int personCount = comboPackagePersonCount(attributes);
+                for (int index = 0; index < purchaseQuantity * personCount; index++) {
+                    items.add(comboDisplayItem(sceneType, item, attributes, item.itemName(), index));
+                }
+                continue;
+            }
+            int index = 0;
+            for (int copy = 0; copy < purchaseQuantity; copy++) {
+                for (String role : roles) {
+                    String title = firstNonBlank(item.itemName()) + "-" + role;
+                    items.add(comboDisplayItem(sceneType, item, attributes, title, index));
+                    index++;
+                }
+            }
+        }
+        return items;
+    }
+
+    private OrderItemView comboDisplayItem(
+            String sceneType,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes,
+            String title,
+            int index
+    ) {
+        Map<String, String> displayAttributes = new LinkedHashMap<>(attributes == null ? Map.of() : attributes);
+        displayAttributes.put("comboDisplayIndex", String.valueOf(index));
+        displayAttributes.put("comboDisplayRoleTitle", title);
+        return new OrderItemView(
+                item.lineNo() + "#" + (index + 1),
+                item.itemId(),
+                item.itemType(),
+                title,
+                item.categoryId(),
+                item.brandId(),
+                item.unitPriceCent(),
+                1,
+                index == 0 ? item.amountCent() : 0L,
+                enrichOrderItemImage(sceneType, item, displayAttributes)
+        );
+    }
+
+    /**
+     * 解析套餐组成文案为角色序列，例如 {@code 成人×2,儿童×1} → [成人, 成人, 儿童]。
+     */
+    private List<String> expandPackageCompositionRoles(String packageComposition) {
+        String raw = normalizeBlank(packageComposition);
+        if (raw == null) {
+            return List.of();
+        }
+        List<String> roles = new ArrayList<>();
+        String normalized = raw.replace('×', 'x').replace('Ｘ', 'x').replace('＊', 'x').replace('*', 'x');
+        for (String part : normalized.split("[,，、;；]+")) {
+            String token = part == null ? "" : part.trim();
+            if (!StringUtils.hasText(token)) {
+                continue;
+            }
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("^(.+?)\\s*[xX]\\s*(\\d+)$")
+                    .matcher(token);
+            if (matcher.matches()) {
+                String role = matcher.group(1).trim();
+                int count = Math.max(Integer.parseInt(matcher.group(2)), 0);
+                for (int i = 0; i < count; i++) {
+                    roles.add(role);
+                }
+                continue;
+            }
+            roles.add(token);
+        }
+        return roles;
     }
 
     private Map<String, String> enrichOrderItemImage(
