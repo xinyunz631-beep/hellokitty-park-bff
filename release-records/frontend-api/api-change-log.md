@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-21 | [套票订单统一隐藏二维码](changes/2026-07-21-ticket-combo-hide-qr-all.md) | 小程序、hkp-mp | 行为收紧/藏码范围扩大 | `/api/bff/orders**` | 所有 `productType=combo` 套票订单项均不返回二维码（含当日套票），仍短信出票 | 定向单测通过；待发布 order |
 | 2026-07-20 | [票务商品 classifyName 保存兼容旧管理端](changes/2026-07-20-ticket-classify-name-upsert-compat.md) | 后端管理平台、hkp-admin | 请求必填性放宽/保存兼容 | `/api/admin-config/ticket/products**` | 旧管理端未传 `classifyName` 时：更新保留原值，新建按分区种子；发布前仍强制非空 | 本地 compile 通过；待发布 admin-config/order |
 | 2026-07-20 | [票务商品 classifyName 分类名称事实源](changes/2026-07-20-ticket-classify-name.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 字段新增/语义纠偏 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products**` | 新增非空 `classifyName`（持久化）；Tab 文案只读该字段；`displaySection.title` 兼容复制 `classifyName`，禁止枚举翻译 | 需发布 `admin-config,order,bff` 并执行 V110 |
 | 2026-07-20 | [门票预订 Tab 分区 displaySection](changes/2026-07-20-bff-ticket-display-section.md) | 小程序、hkp-mp | 响应字段新增 | `GET /api/bff/tickets/products`、`GET /api/bff/tickets/products/{productCode}` | 商品新增非空 `displaySection={key,title,sortOrder,badge}`；可据此渲染 Tab，无需猜枚举标题 | 需发布 `order,bff`；定向 DisplaySection 单测与编译通过 |

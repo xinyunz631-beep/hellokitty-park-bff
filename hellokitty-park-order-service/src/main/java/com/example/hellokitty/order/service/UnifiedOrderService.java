@@ -5727,9 +5727,8 @@ public class UnifiedOrderService {
         if ("doubleDay".equalsIgnoreCase(attributes.get("productType"))) {
             return true;
         }
-        // combo 套餐通过下单快照 dayMode=doubleDay 沿用双日票短信凭证/藏二维码规则。
-        return "combo".equalsIgnoreCase(attributes.get("productType"))
-                && "doubleDay".equalsIgnoreCase(attributes.get("dayMode"));
+        // 套票（含当日/双日）全部沿用双日票短信凭证/藏二维码规则，订单详情不返回对应二维码。
+        return "combo".equalsIgnoreCase(attributes.get("productType"));
     }
 
     /**
