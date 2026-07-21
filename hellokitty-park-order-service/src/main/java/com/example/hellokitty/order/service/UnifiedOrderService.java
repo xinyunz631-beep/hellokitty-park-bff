@@ -1909,7 +1909,9 @@ public class UnifiedOrderService {
                     ))
             );
         }
-        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN) {
+        // 主动查询 QUERY_ORDER 的 returnNum 不能当作退票成功依据，只有智游宝真实推送回调才自动退款。
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && !isZhiyoubaoActiveQuery(callbackFields)) {
             return autoApproveAndRefundZhiyoubaoReturn(
                     row,
                     callbackFields,
@@ -1931,7 +1933,9 @@ public class UnifiedOrderService {
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
                 orderTransition.orderStatus(),
                 callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
-                        ? "智游宝退票状态已同步"
+                        ? (isZhiyoubaoActiveQuery(callbackFields)
+                        ? "智游宝主动查询仅同步退票状态，不自动退款"
+                        : "智游宝退票状态已同步")
                         : "智游宝订单状态已同步",
                 jsonPayload(
                         "fulfillmentNo", fulfillment.fulfillmentNo(),
@@ -1940,7 +1944,9 @@ public class UnifiedOrderService {
                         "totalNum", totalNum,
                         "returnNum", returnNum,
                         "callbackType", callbackType.code(),
-                        "callbackTypeDisplay", callbackType.displayName()
+                        "callbackTypeDisplay", callbackType.displayName(),
+                        "autoRefundSkipped", isZhiyoubaoActiveQuery(callbackFields)
+                                && callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ),
                 OffsetDateTime.now()
         );
@@ -2188,7 +2194,9 @@ public class UnifiedOrderService {
                     ))
             );
         }
+        // 主动查询 QUERY_ORDER 的 returnNum 不能当作退票成功依据，只有智游宝真实推送回调才自动退款。
         if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && !isZhiyoubaoActiveQuery(callbackFields)
                 && resolvedUsedNum == 0
                 && resolvedReturnNum >= aggregateQuantity) {
             List<String> returnedLineNos = fulfillments.stream()
@@ -2219,7 +2227,9 @@ public class UnifiedOrderService {
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
                 orderTransition.orderStatus(),
                 callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
-                        ? "智游宝退票状态已同步"
+                        ? (isZhiyoubaoActiveQuery(callbackFields)
+                        ? "智游宝主动查询仅同步退票状态，不自动退款"
+                        : "智游宝退票状态已同步")
                         : "智游宝订单状态已同步",
                 jsonPayload(
                         "fulfillmentNo", anchor.fulfillmentNo(),
@@ -2229,7 +2239,9 @@ public class UnifiedOrderService {
                         "returnNum", returnNum,
                         "aggregateQuantity", aggregateQuantity,
                         "callbackType", callbackType.code(),
-                        "callbackTypeDisplay", callbackType.displayName()
+                        "callbackTypeDisplay", callbackType.displayName(),
+                        "autoRefundSkipped", isZhiyoubaoActiveQuery(callbackFields)
+                                && callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ),
                 OffsetDateTime.now()
         );

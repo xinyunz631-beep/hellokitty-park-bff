@@ -4247,6 +4247,84 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void zhiyoubaoActiveQueryReturnShouldNotAutoRefund() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                payClient,
+                thirdPartyService
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 10, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ACTIVE-RETURN-1",
+                "TKT202607210954404129J222H",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202607210954404129J222H-1",
+                "TKT202607210954404129J222H-1",
+                "{\"fields\":{\"orderCode\":\"TKT202607210954404129J222H\",\"usedNum\":\"0\",\"aggregateQuantity\":\"3\"}}",
+                null
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "AFTERSALE_20260721100008_2a3cfcd4",
+                "pendingReview",
+                "{\"requestedAmount\":39900,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"MINI_PROGRAM\"}",
+                updatedAt,
+                updatedAt
+        );
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202607210954404129J222H"))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "QUERY_ORDER_RES",
+                        "0",
+                        "成功",
+                        "",
+                        Map.of(
+                                "quantity", "3",
+                                "alreadyCheckNum", "0",
+                                "returnNum", "3",
+                                "orderCode", "20260721103707002711",
+                                "scenicThirdCode", "TKT202607210954404129J222H-1"
+                        )
+                ));
+        when(lifecycleMapper.findTicketFulfillmentForCallback(
+                "TKT202607210954404129J222H",
+                "TKT202607210954404129J222H-1",
+                "TKT202607210954404129J222H-1"
+        )).thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202607210954404129J222H")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202607210954404129J222H")).thenReturn(List.of());
+        when(lifecycleMapper.findLatestRefundApplication("TKT202607210954404129J222H")).thenReturn(application);
+        when(lifecycleMapper.findFulfillments("TKT202607210954404129J222H", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(fulfillment));
+
+        ZhiyoubaoGatewayResponse response = service.syncZhiyoubaoCheckStatus("TKT202607210954404129J222H");
+
+        assertThat(response.success()).isTrue();
+        verify(payClient, never()).refund(any());
+        verify(lifecycleMapper, never()).insertRefund(
+                any(), any(), any(), any(), anyLong(), any(), any(), any(), any()
+        );
+        verify(lifecycleMapper, never()).updateAftersaleApplication(
+                any(), eq("approved"), any(), any(), any()
+        );
+        verify(lifecycleMapper, never()).updateStatus(
+                eq("TKT202607210954404129J222H"),
+                any(),
+                eq("REFUNDED"),
+                any(),
+                any(),
+                any()
+        );
+    }
+
+    @Test
     void zhiyoubaoActiveSyncShouldUseOrderDetailAndMarkFullyCheckedOrderUsed() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);

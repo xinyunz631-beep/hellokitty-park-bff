@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-21 | [智游宝主动查询不再自动退款](changes/2026-07-21-zhiyoubao-active-query-no-auto-refund.md) | 小程序、hkp-mp、后端管理平台 | 退款触发条件收紧/无新增路径 | `/api/bff/orders**`、智游宝订单状态回调处理 | `QUERY_ORDER` 主动查询即使看到 returnNum 也不自动微信退款；仅真实推送退票回调才自动审核退款 | 定向单测通过；待发布 order |
 | 2026-07-21 | [套餐订单详情按成人/儿童拆条展示](changes/2026-07-21-ticket-combo-display-titles.md) | 小程序、hkp-mp | 响应展示拆分/无新增路径 | `/api/bff/orders**` | combo 订单 `items[]` 按 packageComposition 拆成 -成人/-儿童 等多条；仍不返回二维码 | 定向单测通过；待发布 order |
 | 2026-07-21 | [套票订单统一隐藏二维码](changes/2026-07-21-ticket-combo-hide-qr-all.md) | 小程序、hkp-mp | 行为收紧/藏码范围扩大 | `/api/bff/orders**` | 所有 `productType=combo` 套票订单项均不返回二维码（含当日套票），仍短信出票 | 定向单测通过；待发布 order |
 | 2026-07-20 | [票务商品 classifyName 保存兼容旧管理端](changes/2026-07-20-ticket-classify-name-upsert-compat.md) | 后端管理平台、hkp-admin | 请求必填性放宽/保存兼容 | `/api/admin-config/ticket/products**` | 旧管理端未传 `classifyName` 时：更新保留原值，新建按分区种子；发布前仍强制非空 | 本地 compile 通过；待发布 admin-config/order |
