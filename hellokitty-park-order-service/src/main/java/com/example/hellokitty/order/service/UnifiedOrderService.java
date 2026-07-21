@@ -4453,11 +4453,8 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 仅按智游宝侧实名要求传 credentials：
-     * - 商品码以 PFT 开头（官网实名分销票）
-     * - 或显式 zhiyoubaoRealNameRequired=true
-     * 本地 realNameRequired/identityRequired 表示小程序持卡人/游玩人采集，不等于智游宝票型实名
-     *（例如年卡 PST 需本地实名，但智游宝侧是非实名票，传 credentials 会失败）。
+     * 仅套票（productType=combo）向智游宝传 credentials；
+     * 年卡/单日票/双日票/快速通等其它票型一律不传，避免非实名票被拒。
      */
     private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
             OrderLifecycleMapper.OrderRow row,
@@ -4465,15 +4462,12 @@ public class UnifiedOrderService {
             int quantity
     ) {
         Map<String, String> attributes = attributesOf(item.attributes());
-        String goodsCode = firstNonBlank(
-                attributes.get("zhiyoubaoGoodsCode"),
-                attributes.get("goodsCode"),
+        boolean comboPackage = "combo".equalsIgnoreCase(firstNonBlank(
+                attributes.get("productType"),
+                item.categoryId(),
                 ""
-        );
-        boolean realNameRequired = "true".equalsIgnoreCase(
-                attributes.get("zhiyoubaoRealNameRequired")
-        ) || goodsCode.toUpperCase(Locale.ROOT).startsWith("PFT");
-        if (!realNameRequired) {
+        ));
+        if (!comboPackage) {
             return List.of();
         }
         List<ZhiyoubaoCredential> credentials =
