@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-21 | [智游宝实名票 SEND_CODE 补传 credentials](changes/2026-07-21-zhiyoubao-send-code-credentials.md) | 小程序、hkp-mp、后端管理平台 | 出票报文修复/无前端字段变更 | `/api/bff/orders**`、智游宝 SEND_CODE | 实名/PFT 票出票补传游玩人证件；前端无需改路径或字段 | 定向单测通过；待发布 order,thirdparty |
 | 2026-07-21 | [年卡订单推送智游宝出票](changes/2026-07-21-annual-card-zhiyoubao-push.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 履约链路扩展/校验收紧 | `/api/bff/orders**`、`/api/admin-config/ticket/products**` | 年卡下单除本地年卡资产外也推送智游宝出票（单人/双人/三人分别挂 PST20161110078615/PST20161110078508/PST20161110078507，prod 已维护）；年卡缺编码下单与发布均被阻断；出票失败整单退款并同步关闭年卡资产 | order 74 个定向用例、admin-config 年卡定向用例、编译与 XML 校验通过；待发布 admin-config,order |
 | 2026-07-21 | [出票失败自动退款收尾避免卡在退款中](changes/2026-07-21-ticket-issue-failure-refund-complete.md) | 小程序、hkp-mp、后端管理平台 | 出票失败自动退款收尾加强 | `/api/bff/orders**` | 智游宝出票失败后支付退款 PROCESSING 会继续收尾到已退款，不再长期停在退款中 | 定向单测通过；待发布 order |
 | 2026-07-21 | [combo 取消必填校验并切换官网 PFT 编码](changes/2026-07-21-combo-optional-fields-qty-one-pft-codes.md) | 后端管理平台、hkp-admin、小程序、hkp-mp | 校验放宽/出票数量收口/商品编码切换 | `/api/admin-config/ticket/products**`、`/api/bff/orders**` | combo 不再强制三人数字段；出票 quantity=购买份数；暑期家庭/亲子分别挂 PFT202605201166740 / PFT202511271135969 | 定向单测通过；待发布 admin-config(含V111),order |

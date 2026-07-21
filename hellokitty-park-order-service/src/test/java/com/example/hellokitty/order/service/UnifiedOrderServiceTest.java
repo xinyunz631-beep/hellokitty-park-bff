@@ -2206,6 +2206,8 @@ class UnifiedOrderServiceTest {
                         && request.ticketOrders().get(0).quantity() == 2
                         && request.ticketOrders().get(0).orderCode().equals("TKT202606220001-LINE-1")
                         && request.ticketOrders().get(0).totalPrice().compareTo(new BigDecimal("136.00")) == 0
+                        && (request.ticketOrders().get(0).credentials() == null
+                        || request.ticketOrders().get(0).credentials().isEmpty())
         ));
         verify(thirdPartyService).sendZhiyoubaoSms("TKT202606220001", null);
         verify(lifecycleMapper).insertTicketInstance(
@@ -2374,6 +2376,67 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 eq(null)
         );
+    }
+
+    @Test
+    void handlePaymentPaidShouldPassCredentialsForPftRealNameGoods() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 21, 11, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", paidAt.minusMinutes(5));
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-SUMMER-FAM-SAME",
+                "TICKET",
+                "当日暑期家庭票(1日升级2日)",
+                "combo",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"visitDate\":\"2026-07-21\",\"productType\":\"combo\",\"zhiyoubaoGoodsCode\":\"PFT202605201166740\",\"travelers\":[{\"name\":\"李四\",\"idCard\":\"310101199203034321\"}]}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(eq("TKT202606220001"), eq("PAYNO-1"), eq("WECHAT"), eq(paidAt))).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "sendSms",
+                        "0",
+                        "success",
+                        "",
+                        Map.of("orderCode", "TKT202606220001")
+                ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 1
+                        && "PFT202605201166740".equals(request.ticketOrders().get(0).goodsCode())
+                        && request.ticketOrders().get(0).credentials() != null
+                        && request.ticketOrders().get(0).credentials().size() == 1
+                        && "李四".equals(request.ticketOrders().get(0).credentials().get(0).name())
+                        && "id".equals(request.ticketOrders().get(0).credentials().get(0).idType())
+                        && "310101199203034321".equals(request.ticketOrders().get(0).credentials().get(0).id())
+        ));
     }
 
     @Test

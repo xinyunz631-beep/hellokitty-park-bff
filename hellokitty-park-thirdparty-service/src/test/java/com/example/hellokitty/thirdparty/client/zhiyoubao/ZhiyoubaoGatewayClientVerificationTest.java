@@ -88,4 +88,41 @@ class ZhiyoubaoGatewayClientVerificationTest {
         assertThatThrownBy(() -> client.verifyCoupon(new ZhiyoubaoVerifyCouponRequest("CODE-1", "SUNMI-T2")))
                 .hasMessage("智游宝网关地址未配置");
     }
+
+    @Test
+    void ticketOrderXmlShouldIncludeCredentialsForRealNameGoods() throws Exception {
+        ZhiyoubaoGatewayClient client = new ZhiyoubaoGatewayClient(
+                new ZhiyoubaoApiProperties(),
+                mock(ThirdPartyApiCallLogRepository.class)
+        );
+        var method = ZhiyoubaoGatewayClient.class.getDeclaredMethod(
+                "ticketOrderXml",
+                com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoTicketOrder.class
+        );
+        method.setAccessible(true);
+        String xml = (String) method.invoke(client, new com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoTicketOrder(
+                "TKT202607211130398609J2229-1",
+                new java.math.BigDecimal("136.00"),
+                1,
+                new java.math.BigDecimal("136.00"),
+                java.time.LocalDate.of(2026, 7, 21),
+                "PFT202605201166740",
+                "当日暑期家庭票(1日升级2日)",
+                null,
+                java.util.List.of(new com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoCredential(
+                        "张三",
+                        "id",
+                        "310123199001015678"
+                ))
+        ));
+
+        assertThat(xml)
+                .contains("<credentials>")
+                .contains("<credential>")
+                .contains("<name>张三</name>")
+                .contains("<idType>id</idType>")
+                .contains("<id>310123199001015678</id>")
+                .contains("<goodsCode>PFT202605201166740</goodsCode>");
+    }
+
 }
