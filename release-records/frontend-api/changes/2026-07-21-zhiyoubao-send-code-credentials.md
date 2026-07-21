@@ -10,7 +10,8 @@
 
 1. 智游宝 `SEND_CODE` 对实名制商品（`realNameRequired`/`identityRequired`，或商品码以 `PFT` 开头）在 `ticketOrder` 下补传 `credentials`（`name`/`idType`/`id`）。
 2. 证件优先取订单行 `travelers`，否则回退联系人 + 订单证件号；数量不足时按出票份数复用已有证件。
-3. 旧 `PST` 非实名票仍不传 `credentials`，避免多余节点。
+3. **不要**用本地 `realNameRequired`/`identityRequired` 判断智游宝实名（年卡持卡人实名 ≠ 智游宝票型实名）；仅 `PFT*` 或 `zhiyoubaoRealNameRequired=true` 才传。
+4. 旧 `PST`（含年卡）不传 `credentials`。
 
 ## 发布
 

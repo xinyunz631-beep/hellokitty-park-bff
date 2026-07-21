@@ -4453,7 +4453,11 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 实名制票型需在 ticketOrder 下传 credentials；非实名（如旧 PST）不传，避免多余节点。
+     * 仅按智游宝侧实名要求传 credentials：
+     * - 商品码以 PFT 开头（官网实名分销票）
+     * - 或显式 zhiyoubaoRealNameRequired=true
+     * 本地 realNameRequired/identityRequired 表示小程序持卡人/游玩人采集，不等于智游宝票型实名
+     *（例如年卡 PST 需本地实名，但智游宝侧是非实名票，传 credentials 会失败）。
      */
     private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
             OrderLifecycleMapper.OrderRow row,
@@ -4466,11 +4470,9 @@ public class UnifiedOrderService {
                 attributes.get("goodsCode"),
                 ""
         );
-        boolean realNameRequired = "true".equalsIgnoreCase(firstNonBlank(
-                attributes.get("realNameRequired"),
-                valueFromContext(row, "identityRequired", ""),
-                ""
-        )) || goodsCode.toUpperCase(Locale.ROOT).startsWith("PFT");
+        boolean realNameRequired = "true".equalsIgnoreCase(
+                attributes.get("zhiyoubaoRealNameRequired")
+        ) || goodsCode.toUpperCase(Locale.ROOT).startsWith("PFT");
         if (!realNameRequired) {
             return List.of();
         }
