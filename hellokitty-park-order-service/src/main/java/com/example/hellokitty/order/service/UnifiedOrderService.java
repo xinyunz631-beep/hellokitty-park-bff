@@ -37,6 +37,7 @@ import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadReques
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCredential;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
@@ -4433,7 +4434,8 @@ public class UnifiedOrderService {
                             unit.visitDate(),
                             unit.goodsCode(),
                             unit.item().itemName(),
-                            row.remark()
+                            row.remark(),
+                            zhiyoubaoCredentials(row, unit.item(), quantity)
                     );
                 })
                 .toList();
@@ -4448,6 +4450,83 @@ public class UnifiedOrderService {
                 normalizeBlank(zhiyoubaoOrderStatusCallbackUrl),
                 ticketOrders
         );
+    }
+
+    /**
+     * 实名制票型需在 ticketOrder 下传 credentials；非实名（如旧 PST）不传，避免多余节点。
+     */
+    private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.OrderItemRow item,
+            int quantity
+    ) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        String goodsCode = firstNonBlank(
+                attributes.get("zhiyoubaoGoodsCode"),
+                attributes.get("goodsCode"),
+                ""
+        );
+        boolean realNameRequired = "true".equalsIgnoreCase(firstNonBlank(
+                attributes.get("realNameRequired"),
+                valueFromContext(row, "identityRequired", ""),
+                ""
+        )) || goodsCode.toUpperCase(Locale.ROOT).startsWith("PFT");
+        if (!realNameRequired) {
+            return List.of();
+        }
+        List<ZhiyoubaoCredential> credentials =
+                new ArrayList<>(zhiyoubaoCredentialsFromTravelers(attributes.get("travelers")));
+        if (credentials.isEmpty()) {
+            String certificateNo = zhiyoubaoCertificateNo(row, List.of(item));
+            String name = firstNonBlank(
+                    row.contactName(),
+                    valueFromContext(row, "contactName", null),
+                    "游客"
+            );
+            if (StringUtils.hasText(certificateNo)) {
+                credentials.add(new ZhiyoubaoCredential(name, "id", certificateNo));
+            }
+        }
+        if (credentials.isEmpty()) {
+            throw new BizException("ORDER_TICKET_CERTIFICATE_NO_MISSING", "实名票务履约缺少游玩人证件信息");
+        }
+        // 实名制按出票数量补齐证件条数；当前小程序套餐常只采一张证件，复用已有证件。
+        if (quantity > credentials.size()) {
+            ZhiyoubaoCredential seed = credentials.get(credentials.size() - 1);
+            while (credentials.size() < quantity) {
+                credentials.add(seed);
+            }
+        }
+        return List.copyOf(credentials);
+    }
+
+    private List<ZhiyoubaoCredential> zhiyoubaoCredentialsFromTravelers(String travelersJson) {
+        if (!StringUtils.hasText(travelersJson)) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> travelers = objectMapper.readValue(travelersJson, OBJECT_MAP_LIST_TYPE);
+            List<ZhiyoubaoCredential> credentials = new ArrayList<>();
+            for (Map<String, Object> traveler : travelers) {
+                Map<String, String> fields = toTextMap(traveler);
+                String certificateNo = firstNonBlank(
+                        fields.get("certificateNo"),
+                        fields.get("idCard"),
+                        fields.get("idNo"),
+                        fields.get("cardNo")
+                );
+                if (!StringUtils.hasText(certificateNo)) {
+                    continue;
+                }
+                String name = firstNonBlank(fields.get("name"), fields.get("travelerName"), "游客");
+                String idType = firstNonBlank(fields.get("idType"), fields.get("certificateType"), "id");
+                credentials.add(new ZhiyoubaoCredential(name, idType, certificateNo));
+            }
+            return credentials;
+        } catch (JacksonException exception) {
+            // travelers 可能因历史脏数据不可解析；回退到订单级证件，避免阻断出票。
+            return List.of();
+        }
     }
 
     private String zhiyoubaoCertificateNo(
@@ -7675,10 +7754,27 @@ public class UnifiedOrderService {
         try {
             Map<String, Object> raw = objectMapper.readValue(json, OBJECT_MAP_TYPE);
             Map<String, String> converted = new LinkedHashMap<>();
-            raw.forEach((key, value) -> converted.put(key, value == null ? null : String.valueOf(value)));
+            raw.forEach((key, value) -> converted.put(key, attributeText(value)));
             return converted;
         } catch (JacksonException exception) {
             throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+        }
+    }
+
+    private String attributeText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof String text) {
+            return text;
+        }
+        if (value instanceof Number || value instanceof Boolean) {
+            return String.valueOf(value);
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            return String.valueOf(value);
         }
     }
 
