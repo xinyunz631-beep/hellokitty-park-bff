@@ -17,6 +17,7 @@ import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.thirdparty.mq.PosOrderSyncPublisher;
+import com.example.hellokitty.thirdparty.repository.PosGoodsCatalogRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -100,6 +101,8 @@ public class PosMobileApiService {
 
     private final PosOrderSyncPublisher posOrderSyncPublisher;
 
+    private final PosGoodsCatalogRepository goodsCatalogRepository;
+
     private final String shendaRefundWorkerId = "thirdparty-" + UUID.randomUUID();
 
     public PosMobileApiService(
@@ -113,7 +116,8 @@ public class PosMobileApiService {
             ThirdPartyApiCallLogRepository callLogRepository,
             PosMobileRequestMapper requestMapper,
             PosMemberClientExceptionTranslator memberExceptionTranslator,
-            PosOrderSyncPublisher posOrderSyncPublisher
+            PosOrderSyncPublisher posOrderSyncPublisher,
+            PosGoodsCatalogRepository goodsCatalogRepository
     ) {
         this.properties = properties;
         this.sessionRepository = sessionRepository;
@@ -126,6 +130,7 @@ public class PosMobileApiService {
         this.requestMapper = requestMapper;
         this.memberExceptionTranslator = memberExceptionTranslator;
         this.posOrderSyncPublisher = posOrderSyncPublisher;
+        this.goodsCatalogRepository = goodsCatalogRepository;
     }
 
     public Map<String, Object> login(MultiValueMap<String, String> form) {
@@ -1691,12 +1696,26 @@ public class PosMobileApiService {
                     item.put("price", yuan(Math.abs(line.unitPriceCent())));
                     item.put("imageUrl", "");
                     item.put("isPromo", "N");
-                    item.put("productName", allocation == null || !StringUtils.hasText(allocation.itemName())
-                            ? line.productId()
-                            : allocation.itemName());
+                    item.put("productName", resolveProductName(line.productId(), allocation == null ? "" : allocation.itemName()));
                     return item;
                 })
                 .toList();
+    }
+
+    /**
+     * POS productInfo 不带名称。优先用促销分摊名，否则回填商城/深大主数据，避免 productName=商品编码。
+     */
+    private String resolveProductName(String productId, String allocationName) {
+        String normalizedId = text(productId);
+        String normalizedName = text(allocationName);
+        if (StringUtils.hasText(normalizedName) && !normalizedName.equals(normalizedId)) {
+            return normalizedName;
+        }
+        String catalogName = goodsCatalogRepository.findItemName(normalizedId);
+        if (StringUtils.hasText(catalogName) && !catalogName.equals(normalizedId)) {
+            return catalogName;
+        }
+        return StringUtils.hasText(normalizedId) ? normalizedId : normalizedName;
     }
 
     private long signedAmount(long amountCent, boolean returnCalculation) {

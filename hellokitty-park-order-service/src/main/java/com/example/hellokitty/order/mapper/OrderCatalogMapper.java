@@ -44,6 +44,22 @@ public interface OrderCatalogMapper {
      */
     String findPosCatalogItemName(@Param("itemId") String itemId);
 
+    /**
+     * POS 同步时主数据缺失，按深大商品详情补录名称，供后续订单明细回填。
+     */
+    int upsertPosShendaGoodsMaster(
+            @Param("goodsCode") String goodsCode,
+            @Param("goodsName") String goodsName,
+            @Param("goodsType") String goodsType,
+            @Param("externalFid") String externalFid,
+            @Param("model") String model,
+            @Param("sellPriceCent") Long sellPriceCent,
+            @Param("brandName") String brandName,
+            @Param("businessScene") String businessScene,
+            @Param("sourceMethod") String sourceMethod,
+            @Param("rawPayload") String rawPayload
+    );
+
     int increaseMallProductSales(
             @Param("productCode") String productCode,
             @Param("quantity") int quantity

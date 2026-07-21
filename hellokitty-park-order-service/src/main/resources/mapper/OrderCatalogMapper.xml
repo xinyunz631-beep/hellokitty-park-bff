@@ -472,4 +472,35 @@
          ORDER BY rank ASC
          LIMIT 1
     </select>
+
+    <insert id="upsertPosShendaGoodsMaster">
+        INSERT INTO admin_shenda_goods_master (
+            goods_code, goods_name, goods_type, external_fid, model, sell_price_cent, brand_name,
+            business_scene, source_method, source_trace_id, raw_payload, pulled_at, operator_name,
+            created_by, updated_by, created_at, updated_at, deleted, version
+        ) VALUES (
+            #{goodsCode}, #{goodsName}, #{goodsType}, #{externalFid}, #{model}, #{sellPriceCent}, #{brandName},
+            #{businessScene}, #{sourceMethod}, '', CAST(#{rawPayload} AS jsonb), CURRENT_TIMESTAMP, 'pos-order-sync',
+            'pos-order-sync', 'pos-order-sync', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, FALSE, 0
+        )
+        ON CONFLICT (goods_code) DO UPDATE SET
+            goods_name = EXCLUDED.goods_name,
+            goods_type = EXCLUDED.goods_type,
+            external_fid = EXCLUDED.external_fid,
+            model = EXCLUDED.model,
+            sell_price_cent = CASE
+                WHEN EXCLUDED.sell_price_cent &gt; 0 THEN EXCLUDED.sell_price_cent
+                ELSE admin_shenda_goods_master.sell_price_cent
+            END,
+            brand_name = EXCLUDED.brand_name,
+            business_scene = COALESCE(NULLIF(admin_shenda_goods_master.business_scene, ''), EXCLUDED.business_scene),
+            source_method = EXCLUDED.source_method,
+            raw_payload = EXCLUDED.raw_payload,
+            pulled_at = CURRENT_TIMESTAMP,
+            operator_name = EXCLUDED.operator_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = CURRENT_TIMESTAMP,
+            deleted = FALSE,
+            version = admin_shenda_goods_master.version + 1
+    </insert>
 </mapper>

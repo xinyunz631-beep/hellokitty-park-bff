@@ -5101,6 +5101,101 @@ class UnifiedOrderServiceTest {
         );
     }
 
+    @Test
+    void recordOfflinePosSaleShouldHydrateMissingCatalogNameFromShenda() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        when(lifecycleMapper.findOrderByOrderNo("WXS_DN0020_20260721090224_23")).thenReturn(null);
+        when(lifecycleMapper.updatePaid(eq("WXS_DN0020_20260721090224_23"), any(), eq("POS"), any()))
+                .thenReturn(1);
+        when(catalogMapper.findPosCatalogItemName("10816073281")).thenReturn(null);
+        when(thirdPartyService.callShendaMethod(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "SUCCESS", "True",
+                "DATA", Map.of(
+                        "v_sRet", "True",
+                        "DATA", List.of(Map.of(
+                                "GOODSCODE", "10816073281",
+                                "GOODSNAME", "YZ880727三丽鸥家族系列-大耳狗款-单肩补习袋",
+                                "GOODSTYPE", "10816",
+                                "SELLPRICE", "79",
+                                "FID", "63380373"
+                        ))
+                )
+        )));
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+
+        service.recordOfflinePosSale(new PosSaleConfirmedMessage(
+                "WXS_DN0020_20260721090224_23",
+                "LEGACY_12607",
+                "openid-pos",
+                "L1",
+                "MALL",
+                "001020",
+                "retail",
+                7900L,
+                0L,
+                7900L,
+                0L,
+                0L,
+                7900L,
+                "POS",
+                "CASH",
+                "QUOTE-POS",
+                "PROMO-POS",
+                List.of(),
+                List.of(new PosSaleConfirmedMessage.Item(
+                        "1",
+                        "10816073281",
+                        "SKU",
+                        "10816073281",
+                        7900L,
+                        1,
+                        7900L,
+                        "1"
+                )),
+                OffsetDateTime.now().toString(),
+                "trace-pos-name"
+        ));
+
+        verify(catalogMapper).upsertPosShendaGoodsMaster(
+                eq("10816073281"),
+                eq("YZ880727三丽鸥家族系列-大耳狗款-单肩补习袋"),
+                eq("10816"),
+                eq("63380373"),
+                eq(""),
+                eq(7900L),
+                eq(""),
+                eq("MALL"),
+                eq("getJxcGoodsInfoByGoodsCode"),
+                any()
+        );
+        verify(lifecycleMapper).insertOrderItem(
+                eq("WXS_DN0020_20260721090224_23"),
+                eq("1"),
+                eq("10816073281"),
+                eq("SKU"),
+                eq("YZ880727三丽鸥家族系列-大耳狗款-单肩补习袋"),
+                isNull(),
+                isNull(),
+                eq(7900L),
+                eq(1),
+                eq(7900L),
+                any()
+        );
+    }
+
     private UnifiedOrderService service(OrderLifecycleMapper lifecycleMapper) {
         return service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderThirdPartyService.class));
     }
