@@ -5813,7 +5813,8 @@ public class UnifiedOrderService {
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             if (isAnnualCardFulfillment(fulfillment)
                     || isFailedTicketFulfillment(fulfillment)
-                    || isDoubleDayVoucherFulfillment(fulfillment, items)) {
+                    || isDoubleDayVoucherFulfillment(fulfillment, items)
+                    || isAnnualPassVoucherFulfillment(fulfillment, items)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
@@ -5902,6 +5903,25 @@ public class UnifiedOrderService {
         return items.stream()
                 .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
                 .anyMatch(this::isDoubleDayItem);
+    }
+
+    /**
+     * 年卡除本地年卡资产外，还会推智游宝 TICKET_CODE；订单详情仍只展示年卡入口，不返回二维码。
+     */
+    private boolean isAnnualPassVoucherFulfillment(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (fulfillment == null || items == null || items.isEmpty()) {
+            return false;
+        }
+        String lineNo = normalizeBlank(fulfillment.lineNo());
+        if (lineNo == null) {
+            return false;
+        }
+        return items.stream()
+                .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
+                .anyMatch(this::isAnnualCardItem);
     }
 
     private boolean isDoubleDayItem(OrderLifecycleMapper.OrderItemRow item) {

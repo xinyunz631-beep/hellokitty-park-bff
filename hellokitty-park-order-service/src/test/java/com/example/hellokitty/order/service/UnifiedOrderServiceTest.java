@@ -959,6 +959,86 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldHideAnnualPassZhiyoubaoTicketCodeVoucher() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 13, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年限定单人年卡",
+                "annualPass",
+                "",
+                99900L,
+                1,
+                99900L,
+                "{\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"categorySection\":\"annualPass\",\"zhiyoubaoGoodsCode\":\"PST20161110078615\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow annualAsset = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-AC-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "ANNUAL_CARD_ASSET",
+                "WAIT_USE",
+                "MEMBER",
+                "HKPYP202607211314456989J223F",
+                "HKPYP202607211314456989J223F",
+                "{\"cardNo\":\"HKPYP202607211314456989J223F\"}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow zhiyoubaoCode = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-AC-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/QU5OVUFM=\"}}",
+                null
+        );
+        OrderLifecycleMapper.AnnualCardAssetRow card = new OrderLifecycleMapper.AnnualCardAssetRow(
+                "AC202607211314456989J222M",
+                "HKPYP202607211314456989J223F",
+                "TKT202606220001",
+                "LINE-1",
+                "11060",
+                "十周年限定单人年卡",
+                "11060_standard",
+                "标准票",
+                "PENDING_ACTIVATION",
+                "张信云",
+                "15366055126",
+                "3411********5615",
+                null,
+                null,
+                null,
+                "[\"ID_CARD\",\"PHYSICAL_CARD\"]",
+                "<p>按年卡规则激活后使用。</p>"
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(annualAsset, zhiyoubaoCode));
+        when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).isEmpty();
+        assertThat(view.annualCards())
+                .singleElement()
+                .satisfies(annualCard -> assertThat(annualCard.get("cardNo")).isEqualTo("HKPYP202607211314456989J223F"));
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void detailShouldNotRequireCodeImageForLocalFastPassFulfillment() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
