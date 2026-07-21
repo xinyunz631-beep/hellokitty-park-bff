@@ -3516,16 +3516,11 @@ public class UnifiedOrderService {
                 );
             }
             int purchaseQuantity = positiveQuantity(item.quantity());
-            int packagePersonCount = comboPackagePersonCount(attributes);
-            int issueQuantity = Math.multiplyExact(purchaseQuantity, packagePersonCount);
+            // 套票不再按 packagePersonCount 放大；智游宝出票 quantity 等于购买份数。
+            int issueQuantity = purchaseQuantity;
             BigDecimal packageUnitPrice = yuan(item.unitPriceCent());
             BigDecimal lineTotalPrice = packageUnitPrice.multiply(BigDecimal.valueOf(purchaseQuantity));
-            // 套票按人数放大 quantity 时，单价按行应付均分到每人，保证 totalPrice 与订单行金额一致。
-            BigDecimal issueUnitPrice = lineTotalPrice.divide(
-                    BigDecimal.valueOf(issueQuantity),
-                    2,
-                    RoundingMode.HALF_UP
-            );
+            BigDecimal issueUnitPrice = packageUnitPrice;
             String subOrderCode = zhiyoubaoSubOrderCode(row.orderNo(), item.lineNo());
             for (int index = 1; index <= issueQuantity; index++) {
                 units.add(new ZhiyoubaoTicketIssueUnit(
@@ -5744,7 +5739,7 @@ public class UnifiedOrderService {
     }
 
     /**
-     * combo 套餐且快照含 packagePersonCount 时，智游宝出票数量 = 购买份数 × 套餐人数；否则保持购买份数。
+     * 套餐组成人数，仅用于展示拆条等；智游宝出票不再按该值放大 quantity。
      */
     private int comboPackagePersonCount(Map<String, String> attributes) {
         if (attributes == null || !"combo".equalsIgnoreCase(attributes.get("productType"))) {
@@ -5756,7 +5751,7 @@ public class UnifiedOrderService {
         }
         try {
             int personCount = Integer.parseInt(raw.trim());
-            return personCount >= 2 ? personCount : 1;
+            return personCount >= 1 ? personCount : 1;
         } catch (NumberFormatException exception) {
             return 1;
         }

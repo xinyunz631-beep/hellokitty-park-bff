@@ -1793,43 +1793,24 @@ public class TicketRuntimeRepository {
     }
 
     private Integer normalizePackagePersonCount(String productType, Integer packagePersonCount) {
-        if (!"combo".equals(productType)) {
-            return packagePersonCount == null || packagePersonCount <= 0 ? null : packagePersonCount;
-        }
-        if (packagePersonCount == null || packagePersonCount < 2) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID",
-                    "套票 packagePersonCount 必填，且必须为 ≥2 的正整数"
-            );
+        // combo 不再强制 packagePersonCount；有值时仅保留正整数。
+        if (packagePersonCount == null || packagePersonCount <= 0) {
+            return null;
         }
         return packagePersonCount;
     }
 
     private String normalizePackageComposition(String productType, String packageComposition) {
-        String normalized = trimToNull(packageComposition);
-        if (!"combo".equals(productType)) {
-            return normalized;
-        }
-        if (normalized == null) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_PACKAGE_COMPOSITION_INVALID",
-                    "套票 packageComposition 必填，例如：成人×1,儿童×1"
-            );
-        }
-        return normalized;
+        // combo 不再强制 packageComposition。
+        return trimToNull(packageComposition);
     }
 
     private String normalizeComboDayMode(String productType, String dayMode) {
         String normalized = trimToNull(dayMode);
-        if (!"combo".equals(productType)) {
-            return normalized;
-        }
         if (normalized == null) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
-                    "套票 dayMode 必填，仅支持 sameDay 或 doubleDay"
-            );
+            return null;
         }
+        // 有值时仍限制枚举；combo 不再强制必填。
         if (!Set.of("sameDay", "doubleDay").contains(normalized)) {
             throw new BizException(
                     "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
