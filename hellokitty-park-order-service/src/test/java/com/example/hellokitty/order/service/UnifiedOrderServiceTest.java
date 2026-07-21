@@ -2379,7 +2379,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void handlePaymentPaidShouldPassCredentialsForPftRealNameGoods() {
+    void handlePaymentPaidShouldPassCredentialsForComboPackageOnly() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
