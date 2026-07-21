@@ -2440,6 +2440,77 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldOmitCredentialsForAnnualPassPstEvenIfLocalRealNameRequired() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 21, 13, 14, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", paidAt.minusMinutes(5));
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年限定单人年卡",
+                "annualPass",
+                "",
+                13600L,
+                1,
+                13600L,
+                "{\"skuId\":\"11060_standard\",\"skuName\":\"标准票\","
+                        + "\"cardRule\":\"{\\\"validMonths\\\":12,\\\"activationRequired\\\":true}\","
+                        + "\"entryMethods\":\"[\\\"ID_CARD\\\",\\\"PHYSICAL_CARD\\\"]\","
+                        + "\"fulfillmentType\":\"ANNUAL_CARD_ASSET\","
+                        + "\"productType\":\"annualPass\","
+                        + "\"categorySection\":\"annualPass\","
+                        + "\"productCode\":\"11060\","
+                        + "\"realNameRequired\":\"true\","
+                        + "\"holderName\":\"张信云\","
+                        + "\"holderMobile\":\"15366055126\","
+                        + "\"holderIdCard\":\"341181198811295615\","
+                        + "\"visitDate\":\"2026-07-21\","
+                        + "\"zhiyoubaoGoodsCode\":\"PST20161110078615\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(eq("TKT202606220001"), eq("PAYNO-1"), eq("WECHAT"), eq(paidAt))).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findMemberNo("openid-test", "15366055126")).thenReturn("MBR_HKP_ANNUAL_1");
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse(
+                        "sendSms",
+                        "0",
+                        "success",
+                        "",
+                        Map.of("orderCode", "TKT202606220001")
+                ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAYNO-1",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 1
+                        && "PST20161110078615".equals(request.ticketOrders().get(0).goodsCode())
+                        && (request.ticketOrders().get(0).credentials() == null
+                        || request.ticketOrders().get(0).credentials().isEmpty())
+        ));
+    }
+
+    @Test
     void handlePaymentPaidShouldKeepTicketIssuedWhenZhiyoubaoSmsThrows() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
@@ -2683,6 +2754,8 @@ class UnifiedOrderServiceTest {
                         && request.ticketOrders().get(0).quantity() == 1
                         && "TKT202606220001-LINE-1".equals(request.ticketOrders().get(0).orderCode())
                         && "PST20161110078615".equals(request.ticketOrders().get(0).goodsCode())
+                        && (request.ticketOrders().get(0).credentials() == null
+                        || request.ticketOrders().get(0).credentials().isEmpty())
         ));
     }
 
