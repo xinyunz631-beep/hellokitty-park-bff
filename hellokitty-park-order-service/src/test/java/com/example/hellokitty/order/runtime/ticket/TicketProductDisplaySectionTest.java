@@ -10,9 +10,9 @@ class TicketProductDisplaySectionTest {
     @Test
     void shouldCopyPersistedClassifyNameIntoDisplaySectionTitle() {
         assertThat(TicketProductView.resolveDisplaySection("singleDay", "ticket", "标准门票"))
-                .isEqualTo(new TicketProductView.DisplaySection("ticket", "标准门票", 10, null));
+                .isEqualTo(new TicketProductView.DisplaySection("ticket", "标准门票", 20, null));
         assertThat(TicketProductView.resolveDisplaySection("combo", "combo", "暑期套餐"))
-                .isEqualTo(new TicketProductView.DisplaySection("combo", "暑期套餐", 20, null));
+                .isEqualTo(new TicketProductView.DisplaySection("combo", "暑期套餐", 10, null));
         assertThat(TicketProductView.resolveDisplaySection("annualPass", "annualCard", "年卡"))
                 .isEqualTo(new TicketProductView.DisplaySection("annualPass", "年卡", 30, null));
         assertThat(TicketProductView.resolveDisplaySection("fastPass", "fastPass", "快速通"))
