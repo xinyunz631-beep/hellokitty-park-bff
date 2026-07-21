@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-21 | [出票失败自动退款收尾避免卡在退款中](changes/2026-07-21-ticket-issue-failure-refund-complete.md) | 小程序、hkp-mp、后端管理平台 | 出票失败自动退款收尾加强 | `/api/bff/orders**` | 智游宝出票失败后支付退款 PROCESSING 会继续收尾到已退款，不再长期停在退款中 | 定向单测通过；待发布 order |
 | 2026-07-21 | [combo 取消必填校验并切换官网 PFT 编码](changes/2026-07-21-combo-optional-fields-qty-one-pft-codes.md) | 后端管理平台、hkp-admin、小程序、hkp-mp | 校验放宽/出票数量收口/商品编码切换 | `/api/admin-config/ticket/products**`、`/api/bff/orders**` | combo 不再强制三人数字段；出票 quantity=购买份数；暑期家庭/亲子分别挂 PFT202605201166740 / PFT202511271135969 | 定向单测通过；待发布 admin-config(含V111),order |
 | 2026-07-21 | [智游宝主动查询不再自动退款](changes/2026-07-21-zhiyoubao-active-query-no-auto-refund.md) | 小程序、hkp-mp、后端管理平台 | 退款触发条件收紧/无新增路径 | `/api/bff/orders**`、智游宝订单状态回调处理 | `QUERY_ORDER` 主动查询即使看到 returnNum 也不自动微信退款；仅真实推送退票回调才自动审核退款 | 定向单测通过；待发布 order |
 | 2026-07-21 | [套餐订单详情按成人/儿童拆条展示](changes/2026-07-21-ticket-combo-display-titles.md) | 小程序、hkp-mp | 响应展示拆分/无新增路径 | `/api/bff/orders**` | combo 订单 `items[]` 按 packageComposition 拆成 -成人/-儿童 等多条；仍不返回二维码 | 定向单测通过；待发布 order |
