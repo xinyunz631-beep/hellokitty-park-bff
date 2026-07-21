@@ -505,7 +505,7 @@ X-Body-Sha256
 统一订单支付和售后：
 
 - `TICKET/MALL/HOTEL` 创建订单后都只返回订单和优惠锁，不自动支付；前端随后调用 `POST /api/bff/orders/{orderNo}/pay`。
-- `TICKET` 门票支付恢复真实微信支付链路：支付成功消息到达 order-service 后，后端才确认库存和优惠锁，并调用智游宝出票；出票成功后订单进入 `WAIT_USE`。普通智游宝票在订单详情的 `ticketVouchers` 返回真实凭证；订单项快照 `productType=doubleDay`，或 `productType=combo`（含 `sameDay/doubleDay`）的套票，仍正常出票并发送短信，但不返回对应 `ticketVouchers[]` 元素。套餐 `productType=combo` 的订单详情会按快照 `packageComposition` 把 `items[]` 拆成多条展示项（标题追加 `-成人`/`-儿童` 等），`ticketVouchers[]` 仍为空。combo 套餐存在 `packagePersonCount` 时智游宝出票 `quantity=购买份数×packagePersonCount`。
+- `TICKET` 门票支付恢复真实微信支付链路：支付成功消息到达 order-service 后，后端才确认库存和优惠锁，并调用智游宝出票；出票成功后订单进入 `WAIT_USE`。普通智游宝票在订单详情的 `ticketVouchers` 返回真实凭证；订单项快照 `productType=doubleDay`，或 `productType=combo`（含 `sameDay/doubleDay`）的套票，仍正常出票并发送短信，但不返回对应 `ticketVouchers[]` 元素。套餐 `productType=combo` 的订单详情会按快照 `packageComposition` 把 `items[]` 拆成多条展示项（标题追加 `-成人`/`-儿童` 等），`ticketVouchers[]` 仍为空。combo 套餐智游宝出票 `quantity` 等于购买份数，不再按 `packagePersonCount` 放大。
 - 统一订单场景枚举定义在后端 common 模块 `com.example.hellokitty.common.order.OrderSceneType`，前端请求 JSON 直接传枚举名字符串。
 - 订单号前缀：票务 `TKT`、商城 `MAL`、酒店 `HTL`。
 - 统一订单支付会由 BFF 把订单 `sceneType` 传给 pay-service，pay-service 按场景选择微信支付商户；门票支付使用门票场景微信商户配置。已支付、已出票或已完成等非待支付状态再次调用 `/pay` 时返回 `ORDER_PAYMENT_NOT_ALLOWED`。

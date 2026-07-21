@@ -2305,7 +2305,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void handlePaymentPaidShouldAmplifyZhiyoubaoQuantityForComboPackagePersonCount() {
+    void handlePaymentPaidShouldKeepPurchaseQuantityForComboWithoutPersonAmplify() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
@@ -2354,14 +2354,14 @@ class UnifiedOrderServiceTest {
                 Map.of()
         ));
 
-        // 买 1 份家庭套餐(人数=3) → 智游宝 quantity=3，totalPrice 保持订单行应付 136.00。
+        // 买 1 份家庭套餐不再按人数放大，智游宝 quantity=1，totalPrice 保持订单行应付 136.00。
         verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
                 request.ticketOrders().size() == 1
-                        && request.ticketOrders().get(0).quantity() == 3
+                        && request.ticketOrders().get(0).quantity() == 1
                         && request.ticketOrders().get(0).totalPrice().compareTo(new BigDecimal("136.00")) == 0
                         && "PST20240911970231".equals(request.ticketOrders().get(0).goodsCode())
         ));
-        verify(lifecycleMapper, times(3)).insertFulfillment(
+        verify(lifecycleMapper, times(1)).insertFulfillment(
                 any(String.class),
                 eq("TKT202606220001"),
                 eq("LINE-1"),
