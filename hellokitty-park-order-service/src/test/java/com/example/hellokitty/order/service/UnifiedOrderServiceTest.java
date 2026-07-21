@@ -1152,6 +1152,49 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldHideComboSameDayVoucherLikeDoubleDay() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 9, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-SUMMER-FAM-SAME",
+                "TICKET",
+                "当日暑期家庭票(1日升级2日)",
+                "combo",
+                "brand",
+                39900L,
+                1,
+                39900L,
+                "{\"visitDate\":\"2026-07-21\",\"productCode\":\"HKP-PKG-SUMMER-FAM-SAME\",\"productType\":\"combo\",\"dayMode\":\"sameDay\",\"packagePersonCount\":\"3\",\"packageComposition\":\"成人×2,儿童×1\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-COMBO-SAME-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/Q09NQk9TQU1F=\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).isEmpty();
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void statusSnapshotShouldRetainDoubleDayUsageWithoutVoucherCodes() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
