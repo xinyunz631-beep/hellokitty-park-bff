@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-21 | [年卡订单赠送人可见与角色后缀](changes/2026-07-21-annual-card-gift-order-visibility.md) | 小程序、hkp-mp | 可见性扩展/展示文案新增 | `/api/bff/orders**`（列表/分页/详情/计数）、`/api/order/orders**`（新增可选 idCard 参数） | 年卡赠送订单对被赠送人可见（按持卡人手机号或会员档案身份证匹配）；年卡商品名按查看者拼后缀（自用/购买人/赠送人）；`annualCards[]` 新增 `viewerRole/viewerRoleText` | order 81 用例、bff 96 用例、XML 测试与编译通过；待发布 order,bff,admin-config(含V112) |
 | 2026-07-21 | [智游宝实名票 SEND_CODE 补传 credentials](changes/2026-07-21-zhiyoubao-send-code-credentials.md) | 小程序、hkp-mp、后端管理平台 | 出票报文修复/无前端字段变更 | `/api/bff/orders**`、智游宝 SEND_CODE | **仅套票 combo** 出票补传游玩人证件；年卡及其它票型不传；前端无需改路径或字段 | 定向单测通过；待发布 order,thirdparty |
 | 2026-07-21 | [年卡订单隐藏智游宝二维码](changes/2026-07-21-ticket-annual-pass-hide-qr.md) | 小程序、hkp-mp | 行为收紧/藏码范围扩大 | `/api/bff/orders**` | 年卡订单不返回 ticketVouchers 二维码，仅保留 annualCards 入口 | 定向单测通过；待发布 order |
 | 2026-07-21 | [门票预订套餐分区排到标准门票前](changes/2026-07-21-ticket-combo-section-first.md) | 小程序、hkp-mp | Tab 分区顺序调整 | `/api/bff/tickets/products**` | displaySection.sortOrder：combo=10 在前，ticket=20 | 定向单测通过；待发布 order |

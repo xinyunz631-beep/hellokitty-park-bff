@@ -499,6 +499,7 @@ class BffOrderControllerTest {
                 "external-user-1",
                 "",
                 "",
+                "",
                 true,
                 "TICKET",
                 "2025-06-26 00:00",
@@ -517,6 +518,7 @@ class BffOrderControllerTest {
         assertThat(response.success()).isTrue();
         verify(orderClient).listForScope(
                 "external-user-1",
+                "",
                 "",
                 "",
                 true,
@@ -591,6 +593,19 @@ class BffOrderControllerTest {
                 Map.of("all", 5L, "pendingPay", 1L, "pendingReceive", 1L, "pendingReview", 1L, "aftersale", 1L),
                 Map.of("ALL", 5L, "TICKET", 1L, "MALL", 2L, "HOTEL", 2L)
         ));
+        when(orderClient.listForScope(
+                eq("external-user-1"),
+                eq(""),
+                eq(""),
+                eq(""),
+                eq(true),
+                eq("ALL"),
+                eq("pendingReview"),
+                any(),
+                any(),
+                eq(1),
+                eq(200)
+        )).thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(pendingReviewOrder), 1, 200)));
 
         ApiResponse<BffOrderController.BffOrderStatusCountsResponse> response = controller.statusCounts(user, "ALL", null, null);
 
@@ -641,6 +656,7 @@ class BffOrderControllerTest {
                 "external-user-1",
                 "",
                 "",
+                "",
                 true,
                 "ALL",
                 "2026-01-01 00:00",
@@ -658,7 +674,7 @@ class BffOrderControllerTest {
         assertThat(response.data().total()).isEqualTo(5);
         assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L);
         assertThat(response.data().sceneCounts()).containsEntry("MALL", 2L);
-        verify(orderClient, never()).listForScope(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt());
+        verify(orderClient, never()).listForScope(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -706,6 +722,7 @@ class BffOrderControllerTest {
                 "external-user-1",
                 "",
                 "",
+                "",
                 true,
                 "ALL",
                 "aftersale",
@@ -716,6 +733,7 @@ class BffOrderControllerTest {
         )).thenReturn(ApiResponse.ok(new OrderPageResult<>(1, List.of(refundedOrder), 1, 10)));
         when(orderClient.aggregateCountsForScope(
                 "external-user-1",
+                "",
                 "",
                 "",
                 true,
@@ -743,6 +761,7 @@ class BffOrderControllerTest {
         assertThat(response.data().tabCounts()).containsEntry("aftersale", 1L);
         verify(orderClient).aggregateCountsForScope(
                 "external-user-1",
+                "",
                 "",
                 "",
                 true,
@@ -1149,6 +1168,7 @@ class BffOrderControllerTest {
                 "external-user-1",
                 "",
                 "",
+                "",
                 true
         )).thenReturn(ApiResponse.ok(waiting), ApiResponse.ok(used));
         when(orderClient.syncZhiyoubaoStatus("TKT2026071116131648385222B"))
@@ -1162,6 +1182,7 @@ class BffOrderControllerTest {
         verify(orderClient, times(2)).detailForScope(
                 "TKT2026071116131648385222B",
                 "external-user-1",
+                "",
                 "",
                 "",
                 true
@@ -1233,7 +1254,7 @@ class BffOrderControllerTest {
                 List.of(new OrderCouponFactView("CP-RET-001", "退款返还券", "退款返还券")),
                 List.of(new OrderRejectedCouponView("CP-PEND-001", "退款返还待人工审核", "退款返还待人工审核", "pendingReview"))
         );
-        when(orderClient.detailForScope("TKT20260620150000ABCDEF01", "external-user-1", "", "", true))
+        when(orderClient.detailForScope("TKT20260620150000ABCDEF01", "external-user-1", "", "", "", true))
                 .thenReturn(ApiResponse.ok(order));
         when(promotionClient.orderCouponFacts("external-user-1", "TKT20260620150000ABCDEF01", "promotion-1"))
                 .thenReturn(ApiResponse.ok(facts));
@@ -1284,7 +1305,7 @@ class BffOrderControllerTest {
                 OffsetDateTime.parse("2026-07-10T17:37:42+08:00"),
                 OffsetDateTime.parse("2026-07-10T17:38:00+08:00")
         );
-        when(orderClient.detailForScope("TKT202607101737421099J222A", "external-user-1", "", "", true))
+        when(orderClient.detailForScope("TKT202607101737421099J222A", "external-user-1", "", "", "", true))
                 .thenReturn(ApiResponse.ok(order));
         when(promotionClient.orderCouponFacts("external-user-1", "TKT202607101737421099J222A", "promotion-1"))
                 .thenThrow(new NoFallbackAvailableException(
@@ -1477,6 +1498,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq(""),
                 eq(""),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 any(),
@@ -1491,6 +1513,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq(""),
                 eq(""),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 any(),
@@ -1503,6 +1526,7 @@ class BffOrderControllerTest {
     private void stubNonMemberOrderPage(OrderClient orderClient, String sceneType, String status, long total, List<OrderView> orders) {
         when(orderClient.listForScope(
                 eq("external-user-1"),
+                eq(""),
                 eq(""),
                 eq(""),
                 eq(true),
@@ -1520,6 +1544,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 eq(status),
@@ -1535,6 +1560,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq(""),
                 eq(""),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 any(),
@@ -1547,6 +1573,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 any(),
@@ -1580,6 +1607,7 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 eq("MBR-TEST-001"),
                 eq("13800000000"),
+                eq(""),
                 eq(true),
                 eq(sceneType),
                 any(),

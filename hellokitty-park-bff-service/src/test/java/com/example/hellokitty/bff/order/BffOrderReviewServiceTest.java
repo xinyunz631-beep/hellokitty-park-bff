@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,6 +43,7 @@ class BffOrderReviewServiceTest {
                 eq("HKP-OPENID-001"),
                 eq("MBR-HKP-001"),
                 eq("13400000000"),
+                isNull(),
                 eq(true)
         )).thenReturn(ApiResponse.ok(mallOrder(orderNo, itemId)));
         when(orderClient.miniProgramOrderReviews(
@@ -110,6 +112,7 @@ class BffOrderReviewServiceTest {
                 eq("HKP-OPENID-001"),
                 eq("MBRYA5XT3NEGJZ2PTRHY"),
                 eq("15366055126"),
+                isNull(),
                 eq(true)
         )).thenReturn(ApiResponse.ok(legacyMallOrder(orderNo, itemId)));
 
@@ -119,7 +122,7 @@ class BffOrderReviewServiceTest {
         assertThat(draft.itemId()).isEqualTo(itemId);
         assertThat(draft.productTitle()).isEqualTo("版权-城堡廊桥店");
         assertThat(draft.alreadySubmitted()).isFalse();
-        verify(orderClient).detailForScope(orderNo, "HKP-OPENID-001", "MBRYA5XT3NEGJZ2PTRHY", "15366055126", true);
+        verify(orderClient).detailForScope(orderNo, "HKP-OPENID-001", "MBRYA5XT3NEGJZ2PTRHY", "15366055126", null, true);
     }
 
     private List<String> recordComponentNames(Record record) {

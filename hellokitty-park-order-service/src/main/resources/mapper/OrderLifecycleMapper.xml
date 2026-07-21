@@ -81,6 +81,7 @@
             <arg column="status" javaType="java.lang.String"/>
             <arg column="holder_name" javaType="java.lang.String"/>
             <arg column="holder_mobile" javaType="java.lang.String"/>
+            <arg column="holder_id_card" javaType="java.lang.String"/>
             <arg column="holder_id_card_masked" javaType="java.lang.String"/>
             <arg column="valid_from" javaType="java.time.OffsetDateTime"/>
             <arg column="valid_to" javaType="java.time.OffsetDateTime"/>
@@ -250,6 +251,31 @@
                 AND app_id = 'LEGACY_IMPORT'
                 AND context_payload -&gt;&gt; 'legacyImported' = 'true'
                 AND contact_phone = #{phone,jdbcType=VARCHAR}
+            )
+            OR (
+                scene_type = 'TICKET'
+                AND (
+                    (
+                        #{phone,jdbcType=VARCHAR} IS NOT NULL
+                        AND #{phone,jdbcType=VARCHAR} &lt;&gt; ''
+                        AND EXISTS (
+                            SELECT 1 FROM member_annual_card ac
+                            WHERE ac.order_no = park_order.order_no
+                              AND ac.deleted = FALSE
+                              AND ac.holder_mobile = #{phone,jdbcType=VARCHAR}
+                        )
+                    )
+                    OR (
+                        #{idCard,jdbcType=VARCHAR} IS NOT NULL
+                        AND #{idCard,jdbcType=VARCHAR} &lt;&gt; ''
+                        AND EXISTS (
+                            SELECT 1 FROM member_annual_card ac
+                            WHERE ac.order_no = park_order.order_no
+                              AND ac.deleted = FALSE
+                              AND ac.holder_id_card = #{idCard,jdbcType=VARCHAR}
+                        )
+                    )
+                )
             )
         )
     </sql>
@@ -972,6 +998,7 @@
                status,
                holder_name,
                holder_mobile,
+               holder_id_card,
                holder_id_card_masked,
                valid_from,
                valid_to,

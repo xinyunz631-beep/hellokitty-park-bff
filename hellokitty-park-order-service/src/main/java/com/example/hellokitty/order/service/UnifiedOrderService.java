@@ -359,6 +359,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String orderNo
     ) {
@@ -366,17 +367,19 @@ public class UnifiedOrderService {
         String normalizedOrderNo = required(orderNo, "orderNo");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findScopedOrder(
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedOrderNo
         );
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        return loadOrder(row, true);
+        return loadOrder(row, true, viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard));
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
@@ -416,6 +419,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String startAt,
@@ -426,6 +430,7 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         int resolvedPage = resolvePage(page);
@@ -435,6 +440,7 @@ public class UnifiedOrderService {
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 timeWindow.startAt(),
@@ -444,6 +450,7 @@ public class UnifiedOrderService {
                         normalizedUserId,
                         normalizedMemberNo,
                         normalizedPhone,
+                        normalizedIdCard,
                         includeNonMemberOrders,
                         normalizedSceneType,
                         timeWindow.startAt(),
@@ -453,8 +460,9 @@ public class UnifiedOrderService {
                 )
                 .stream()
                 .toList();
+        ViewerIdentity viewer = viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard);
         List<OrderView> orders = orderNos.stream()
-                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false, viewer))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
@@ -463,6 +471,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String status,
@@ -474,6 +483,7 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         String normalizedStatus = normalizeOrderListStatus(status);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
@@ -484,6 +494,7 @@ public class UnifiedOrderService {
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 normalizedStatus,
@@ -494,6 +505,7 @@ public class UnifiedOrderService {
                         normalizedUserId,
                         normalizedMemberNo,
                         normalizedPhone,
+                        normalizedIdCard,
                         includeNonMemberOrders,
                         normalizedSceneType,
                         normalizedStatus,
@@ -504,8 +516,9 @@ public class UnifiedOrderService {
                 )
                 .stream()
                 .toList();
+        ViewerIdentity viewer = viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard);
         List<OrderView> orders = orderNos.stream()
-                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false, viewer))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
@@ -514,6 +527,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String startAt,
@@ -522,12 +536,14 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         List<OrderLifecycleMapper.OrderAggregateCountRow> rows = lifecycleMapper.aggregateScopedOrderCounts(
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 timeWindow.startAt(),
@@ -5955,15 +5971,16 @@ public class UnifiedOrderService {
         }
     }
 
-    private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
-        if (!"TICKET".equals(row.sceneType())) {
-            return List.of();
-        }
-        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
-        if (cards == null || cards.isEmpty()) {
+    private List<Map<String, Object>> annualCards(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.AnnualCardAssetRow> cards,
+            String viewerRole
+    ) {
+        if (!"TICKET".equals(row.sceneType()) || cards.isEmpty()) {
             return List.of();
         }
         List<Map<String, Object>> views = new ArrayList<>();
+        String viewerRoleLabel = annualCardRoleLabel(viewerRole);
         for (OrderLifecycleMapper.AnnualCardAssetRow card : cards) {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("cardId", card.cardId());
@@ -5979,6 +5996,10 @@ public class UnifiedOrderService {
             view.put("holderName", card.holderName());
             view.put("holderMobileMasked", maskedMobile(card.holderMobile()));
             view.put("holderIdCardMasked", firstNonBlank(card.holderIdCardMasked()));
+            if (viewerRole != null) {
+                view.put("viewerRole", viewerRole);
+                view.put("viewerRoleText", viewerRoleLabel);
+            }
             view.put("validFrom", card.validFrom());
             view.put("validTo", card.validTo());
             view.put("activatedAt", card.activatedAt());
@@ -6910,18 +6931,28 @@ public class UnifiedOrderService {
     }
 
     private OrderView loadOrderByOrderNo(String orderNo, boolean requireTicketVoucherImage) {
+        return loadOrderByOrderNo(orderNo, requireTicketVoucherImage, null);
+    }
+
+    private OrderView loadOrderByOrderNo(String orderNo, boolean requireTicketVoucherImage, ViewerIdentity viewer) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderByOrderNo(required(orderNo, "orderNo"));
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        return loadOrder(row, requireTicketVoucherImage);
+        return loadOrder(row, requireTicketVoucherImage, viewer);
     }
 
     private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage) {
+        return loadOrder(row, requireTicketVoucherImage, null);
+    }
+
+    private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage, ViewerIdentity viewer) {
         row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.OrderRow resolvedRow = row;
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
-        List<OrderItemView> items = toDisplayOrderItems(resolvedRow.sceneType(), itemRows);
+        List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
+        String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
+        List<OrderItemView> items = toDisplayOrderItems(resolvedRow.sceneType(), itemRows, annualCardRoleSuffix(annualCardRole));
         Map<String, String> context = enrichAftersaleFailureContext(
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
@@ -6951,12 +6982,86 @@ public class UnifiedOrderService {
                 context,
                 items,
                 ticketVouchers(row, requireTicketVoucherImage, itemRows),
-                annualCards(row),
+                annualCards(row, annualCardRows, annualCardRole),
                 row.paidAt(),
                 payExpireAt(row),
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    /**
+     * 年卡赠送订单的查看者身份：scope 查询带入的会员手机号/身份证，
+     * 用于可见性匹配后的商品名角色后缀与年卡视图角色标注。
+     */
+    private record ViewerIdentity(String userId, String memberNo, String phone, String idCard) {
+    }
+
+    private ViewerIdentity viewerIdentity(String userId, String memberNo, String phone, String idCard) {
+        return new ViewerIdentity(normalizeText(userId), normalizeText(memberNo), normalizeText(phone), normalizeText(idCard));
+    }
+
+    private List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardAssetRows(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"TICKET".equals(row.sceneType())) {
+            return List.of();
+        }
+        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
+        return cards == null ? List.of() : cards;
+    }
+
+    /**
+     * 年卡订单按查看者身份判定角色：下单手机号与持卡人一致为自用（SELF），
+     * 仅购买侧匹配为购买人（BUYER），仅持卡人（手机号或身份证）匹配为赠送人（GIFTEE）。
+     * 非年卡订单或无查看者身份返回 null，商品名与年卡视图保持原样。
+     */
+    private String annualCardViewerRole(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> itemRows,
+            List<OrderLifecycleMapper.AnnualCardAssetRow> cards,
+            ViewerIdentity viewer
+    ) {
+        if (viewer == null || cards.isEmpty() || itemRows.stream().noneMatch(this::isAnnualCardItem)) {
+            return null;
+        }
+        Map<String, String> orderContext = attributesOf(row.contextPayload());
+        boolean buyer = StringUtils.hasText(viewer.userId()) && viewer.userId().equals(row.userId());
+        if (!buyer && StringUtils.hasText(viewer.memberNo())) {
+            buyer = viewer.memberNo().equals(orderContext.get("memberNo"));
+        }
+        if (!buyer && StringUtils.hasText(viewer.phone())) {
+            buyer = viewer.phone().equals(orderContext.get("memberPhone"))
+                    || viewer.phone().equals(row.contactPhone());
+        }
+        boolean holder = cards.stream().anyMatch(card ->
+                (StringUtils.hasText(viewer.phone()) && viewer.phone().equals(card.holderMobile()))
+                        || (StringUtils.hasText(viewer.idCard()) && viewer.idCard().equals(card.holderIdCard())));
+        if (buyer && holder) {
+            return "SELF";
+        }
+        if (buyer) {
+            return "BUYER";
+        }
+        if (holder) {
+            return "GIFTEE";
+        }
+        return null;
+    }
+
+    private String annualCardRoleLabel(String role) {
+        if (role == null) {
+            return null;
+        }
+        return switch (role) {
+            case "SELF" -> "自用";
+            case "BUYER" -> "购买人";
+            case "GIFTEE" -> "赠送人";
+            default -> null;
+        };
+    }
+
+    private String annualCardRoleSuffix(String role) {
+        String label = annualCardRoleLabel(role);
+        return label == null ? null : "（" + label + "）";
     }
 
     private Map<String, String> enrichAftersaleContext(
@@ -7205,16 +7310,24 @@ public class UnifiedOrderService {
      * 套餐订单详情按 packageComposition 拆成多条展示项（如成人/儿童标题），二维码仍不返回。
      * 例：成人×2,儿童×1 → 标题后缀 -成人、-成人、-儿童。
      */
-    private List<OrderItemView> toDisplayOrderItems(String sceneType, List<OrderLifecycleMapper.OrderItemRow> itemRows) {
+    private List<OrderItemView> toDisplayOrderItems(
+            String sceneType,
+            List<OrderLifecycleMapper.OrderItemRow> itemRows,
+            String annualCardSuffix
+    ) {
         List<OrderItemView> items = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
             Map<String, String> attributes = attributesOf(item.attributes());
             if (!"combo".equalsIgnoreCase(attributes.get("productType"))) {
+                // 年卡赠送订单按查看者角色给商品名拼后缀（自用/购买人/赠送人），其余商品名保持原样。
+                String displayName = annualCardSuffix != null && isAnnualCardItem(item)
+                        ? item.itemName() + annualCardSuffix
+                        : item.itemName();
                 items.add(new OrderItemView(
                         item.lineNo(),
                         item.itemId(),
                         item.itemType(),
-                        item.itemName(),
+                        displayName,
                         item.categoryId(),
                         item.brandId(),
                         item.unitPriceCent(),
