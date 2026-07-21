@@ -3351,6 +3351,78 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldCompleteRefundWhenIssueFailurePayRefundBecomesSuccessAfterProcessing() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                mock(OrderCatalogMapper.class),
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 21, 11, 30, 48, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAYING", "NOT_STARTED", "NONE", paidAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-SUMMER-FAM-SAME",
+                "TICKET",
+                "当日暑期家庭票(1日升级2日)",
+                "ticket",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"visitDate\":\"2026-07-21\",\"productType\":\"combo\",\"zhiyoubaoGoodsCode\":\"PFT202605201166740\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(eq("TKT202606220001"), any(), any(), any())).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of()));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR-PROCESSING-1",
+                "refundStatus", "PROCESSING",
+                "refundNo", "RF-PROCESSING-1"
+        )));
+        when(payClient.queryRefund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR-PROCESSING-1",
+                "refundStatus", "SUCCESS",
+                "refundNo", "RF-PROCESSING-1"
+        )));
+        when(thirdPartyService.sendZhiyoubaoCode(any()))
+                .thenReturn(new ZhiyoubaoGatewayResponse("sendCode", "6", "游玩人证件信息不能为空", "", Map.of()));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY202606220001",
+                "TKT202606220001",
+                "WECHAT",
+                "CHANNEL-1",
+                13600L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(payClient).queryRefund(any());
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202606220001"),
+                any(),
+                eq("REFUNDED"),
+                eq("FAILED"),
+                eq("REFUNDED"),
+                eq(null)
+        );
+        verify(thirdPartyService).sendChuanglanTicketIssueFailedSms(any());
+    }
+
+    @Test
     void handlePaymentPaidShouldRefundMixedTicketOrderWhenZhiyoubaoFailsAfterLocalFulfillment() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

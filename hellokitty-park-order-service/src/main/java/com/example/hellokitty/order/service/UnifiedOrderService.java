@@ -154,7 +154,8 @@ public class UnifiedOrderService {
     private static final List<String> TICKET_ISSUE_FAILURE_ACTIVE_STATUSES = List.of(
             "PAID",
             "FULFILLING",
-            "WAIT_USE"
+            "WAIT_USE",
+            "REFUNDING"
     );
 
     private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
@@ -1275,14 +1276,28 @@ public class UnifiedOrderService {
     }
 
     private Map<String, Object> confirmPayRefundIfProcessing(String refundNo, Map<String, Object> payRefund) {
+        return confirmPayRefundIfProcessing(refundNo, payRefund, 3, 1000L);
+    }
+
+    /**
+     * 微信支付退款常先返回 PROCESSING，短轮询等待终态。
+     * 出票失败自动退款场景应拉长等待，避免订单长期卡在 REFUNDING。
+     */
+    private Map<String, Object> confirmPayRefundIfProcessing(
+            String refundNo,
+            Map<String, Object> payRefund,
+            int maxAttempts,
+            long sleepMillis
+    ) {
         String refundStatus = payRefundStatus(payRefund);
         if (payRefundSucceeded(refundStatus) || payRefundFailed(refundStatus)) {
             return payRefund;
         }
         Map<String, Object> latest = payRefund;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        int attempts = Math.max(maxAttempts, 0);
+        long sleepMs = Math.max(sleepMillis, 0L);
+        for (int attempt = 0; attempt < attempts; attempt++) {
             try {
-                Thread.sleep(1000L);
                 Map<String, Object> queried = requireOk(payClient.queryRefund(refundNo), "PAY_REFUND_QUERY_FAILED");
                 if (queried != null) {
                     latest = queried;
@@ -1290,6 +1305,9 @@ public class UnifiedOrderService {
                 String latestStatus = payRefundStatus(latest);
                 if (payRefundSucceeded(latestStatus) || payRefundFailed(latestStatus)) {
                     return latest;
+                }
+                if (sleepMs > 0L && attempt + 1 < attempts) {
+                    Thread.sleep(sleepMs);
                 }
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
@@ -5236,7 +5254,8 @@ public class UnifiedOrderService {
                     "amountCent", row.payableAmountCent(),
                     "reason", "ZHIYOUBAO_ISSUE_FAILED"
             )), "PAY_REFUND_FAILED");
-            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund);
+            // 出票失败自动退款：同步多等一会；仍 PROCESSING 则提交后继续异步收尾，避免卡在退款中。
+            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund, 20, 1500L);
             Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
             String payRefundStatus = payRefundStatus(payRefund);
             if (!payRefundSucceeded(payRefundStatus)) {
@@ -5256,6 +5275,7 @@ public class UnifiedOrderService {
                             "PROCESSING",
                             null
                     );
+                    scheduleTicketIssueFailureRefundFollowUp(row.orderNo(), refundNo, thirdpartyPayload);
                 }
                 lifecycleMapper.insertStatusEvent(
                         row.orderNo(),
@@ -5278,40 +5298,7 @@ public class UnifiedOrderService {
                 }
                 return;
             }
-            lifecycleMapper.updateRefund(
-                    refundNo,
-                    "SUCCESS",
-                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                    toJson(refundPayload),
-                    null
-            );
-            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
-                    "ZHIYOUBAO_ISSUE_FAILED");
-            lifecycleMapper.updateStatus(
-                    row.orderNo(),
-                    TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
-                    "REFUNDED",
-                    "FAILED",
-                    "REFUNDED",
-                    null
-            );
-            refundReturnPromotionQuietly(
-                    row.userId(),
-                    row.orderNo(),
-                    refundNo,
-                    row.payableAmountCent(),
-                    "ZHIYOUBAO_ISSUE_FAILED"
-            );
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
-                    "FULFILLING",
-                    "REFUNDED",
-                    "SYSTEM",
-                    "order-service",
-                    toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
-            );
-            publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
+            completeTicketIssueFailureRefund(row, refundNo, thirdpartyPayload, payRefund, issueError);
         } catch (RuntimeException exception) {
             String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
             lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
@@ -5327,6 +5314,104 @@ public class UnifiedOrderService {
             log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
                     row.orderNo(), refundNo, errorMessage, exception);
         }
+    }
+
+    private void completeTicketIssueFailureRefund(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            Map<String, Object> thirdpartyPayload,
+            Map<String, Object> payRefund,
+            String issueError
+    ) {
+        Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
+        lifecycleMapper.updateRefund(
+                refundNo,
+                "SUCCESS",
+                textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                toJson(refundPayload),
+                null
+        );
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
+                "ZHIYOUBAO_ISSUE_FAILED");
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
+                "REFUNDED",
+                "FAILED",
+                "REFUNDED",
+                null
+        );
+        refundReturnPromotionQuietly(
+                row.userId(),
+                row.orderNo(),
+                refundNo,
+                row.payableAmountCent(),
+                "ZHIYOUBAO_ISSUE_FAILED"
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
+                row.orderStatus(),
+                "REFUNDED",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
+        );
+        publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
+    }
+
+    private void scheduleTicketIssueFailureRefundFollowUp(
+            String orderNo,
+            String refundNo,
+            Map<String, Object> thirdpartyPayload
+    ) {
+        Runnable followUp = () -> {
+            try {
+                Map<String, Object> seed = new LinkedHashMap<>();
+                seed.put("refundNo", refundNo);
+                seed.put("refundStatus", "PROCESSING");
+                Map<String, Object> payRefund = confirmPayRefundIfProcessing(refundNo, seed, 60, 2000L);
+                if (!payRefundSucceeded(payRefundStatus(payRefund))) {
+                    log.error("order.ticket.issue.failed.refund.followup.timeout orderNo={} refundNo={} status={}",
+                            orderNo, refundNo, payRefundStatus(payRefund));
+                    return;
+                }
+                OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+                if (row == null) {
+                    return;
+                }
+                if (isRefundingOrRefunded(row) && "REFUNDED".equalsIgnoreCase(row.orderStatus())) {
+                    return;
+                }
+                completeTicketIssueFailureRefund(
+                        row,
+                        refundNo,
+                        thirdpartyPayload == null ? Map.of() : thirdpartyPayload,
+                        payRefund,
+                        textValue(thirdpartyPayload == null ? null : thirdpartyPayload.get("error"))
+                );
+                log.info("order.ticket.issue.failed.refund.followup.completed orderNo={} refundNo={}",
+                        orderNo, refundNo);
+            } catch (RuntimeException exception) {
+                log.error("order.ticket.issue.failed.refund.followup.failed orderNo={} refundNo={} error={}",
+                        orderNo, refundNo, exception.getMessage(), exception);
+            }
+        };
+        Runnable starter = () -> {
+            Thread worker = new Thread(followUp, "ticket-issue-refund-" + refundNo);
+            worker.setDaemon(true);
+            worker.start();
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    starter.run();
+                }
+            });
+            return;
+        }
+        starter.run();
     }
 
     private boolean isPaymentBypassed(OrderLifecycleMapper.OrderRow row) {
