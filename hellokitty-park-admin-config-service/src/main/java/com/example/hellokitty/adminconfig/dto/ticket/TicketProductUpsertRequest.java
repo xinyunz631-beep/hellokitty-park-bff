@@ -17,7 +17,6 @@ public record TicketProductUpsertRequest(
         String productType,
         @NotBlank(message = "categorySection 不能为空")
         String categorySection,
-        @NotBlank(message = "classifyName 不能为空")
         String classifyName,
         @NotBlank(message = "admissionMode 不能为空")
         String admissionMode,

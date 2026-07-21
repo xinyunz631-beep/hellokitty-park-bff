@@ -320,7 +320,7 @@ public class TicketRuntimeRepository {
                 trimToNull(request.subtitle()),
                 productType,
                 categorySection,
-                requireText(request.classifyName(), "classifyName"),
+                resolveClassifyName(request.classifyName(), existing == null ? null : existing.classifyName(), productType, categorySection),
                 defaultText(request.admissionMode(), "dateOnly"),
                 defaultText(request.capacityMode(), "limited"),
                 fulfillmentType,
@@ -807,14 +807,16 @@ public class TicketRuntimeRepository {
         String operator = normalizeOperator(text(payload.get("operator")));
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         Map<String, Object> cardRule = mapValue(before.get("cardRuleSnapshot"));
-        OffsetDateTime validTo = annualCardValidTo(now, cardRule);
+        // 年卡有效期按自然日计算：从激活当天 00:00:00 起，至有效截止日 23:59:59
+        OffsetDateTime validFrom = now.toLocalDate().atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime validTo = annualCardValidTo(validFrom, cardRule);
         int affected = ticketAdminMapper.activateAnnualCard(
                 identity,
                 trimToNull(text(payload.get("physicalCardNo"))),
                 trimToNull(text(payload.get("activationStoreId"))),
                 trimToNull(text(payload.get("activationStoreName"))),
                 operator,
-                now,
+                validFrom,
                 validTo,
                 trimToNull(text(payload.get("remark"))),
                 now
@@ -1713,15 +1715,9 @@ public class TicketRuntimeRepository {
     }
 
     private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
-        return "TICKET_VOUCHER".equals(fulfillmentType)
-                && !isAnnualPass(productType, categorySection)
+        // 年卡下单也要推送智游宝出票，与普通门票一样要求维护智游宝商品编码；仅快速通走本地票码豁免。
+        return ("TICKET_VOUCHER".equals(fulfillmentType) || "ANNUAL_CARD_ASSET".equals(fulfillmentType))
                 && !isFastPass(productType, categorySection);
-    }
-
-    private boolean isAnnualPass(String productType, String categorySection) {
-        return "annualPass".equals(productType)
-                || "annualPass".equals(categorySection)
-                || "annualCard".equals(categorySection);
     }
 
     private boolean isFastPass(String productType, String categorySection) {
@@ -1791,43 +1787,24 @@ public class TicketRuntimeRepository {
     }
 
     private Integer normalizePackagePersonCount(String productType, Integer packagePersonCount) {
-        if (!"combo".equals(productType)) {
-            return packagePersonCount == null || packagePersonCount <= 0 ? null : packagePersonCount;
-        }
-        if (packagePersonCount == null || packagePersonCount < 2) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID",
-                    "套票 packagePersonCount 必填，且必须为 ≥2 的正整数"
-            );
+        // combo 不再强制 packagePersonCount；有值时仅保留正整数。
+        if (packagePersonCount == null || packagePersonCount <= 0) {
+            return null;
         }
         return packagePersonCount;
     }
 
     private String normalizePackageComposition(String productType, String packageComposition) {
-        String normalized = trimToNull(packageComposition);
-        if (!"combo".equals(productType)) {
-            return normalized;
-        }
-        if (normalized == null) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_PACKAGE_COMPOSITION_INVALID",
-                    "套票 packageComposition 必填，例如：成人×1,儿童×1"
-            );
-        }
-        return normalized;
+        // combo 不再强制 packageComposition。
+        return trimToNull(packageComposition);
     }
 
     private String normalizeComboDayMode(String productType, String dayMode) {
         String normalized = trimToNull(dayMode);
-        if (!"combo".equals(productType)) {
-            return normalized;
-        }
         if (normalized == null) {
-            throw new BizException(
-                    "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
-                    "套票 dayMode 必填，仅支持 sameDay 或 doubleDay"
-            );
+            return null;
         }
+        // 有值时仍限制枚举；combo 不再强制必填。
         if (!Set.of("sameDay", "doubleDay").contains(normalized)) {
             throw new BizException(
                     "ADMIN_TICKET_COMBO_DAY_MODE_INVALID",
@@ -2210,16 +2187,24 @@ public class TicketRuntimeRepository {
         return counts;
     }
 
+    /**
+     * 按年卡规则计算有效期截止时刻：有效期按自然日计，截止日为起始日加有效天数/月数/年后的前一天，
+     * 返回该截止日的 23:59:59（如 2026-07-20 激活、默认一年，则有效期至 2027-07-19 23:59:59）。
+     */
     private OffsetDateTime annualCardValidTo(OffsetDateTime validFrom, Map<String, Object> cardRule) {
         int validDays = intValue(cardRule.get("validDays"));
         if (validDays > 0) {
-            return validFrom.plusDays(validDays);
+            return endOfDay(validFrom.plusDays(validDays - 1L));
         }
         int validMonths = intValue(cardRule.get("validMonths"));
         if (validMonths > 0) {
-            return validFrom.plusMonths(validMonths);
+            return endOfDay(validFrom.plusMonths(validMonths).minusDays(1));
         }
-        return validFrom.plusYears(1);
+        return endOfDay(validFrom.plusYears(1).minusDays(1));
+    }
+
+    private OffsetDateTime endOfDay(OffsetDateTime dateTime) {
+        return dateTime.withHour(23).withMinute(59).withSecond(59).withNano(0);
     }
 
     private Map<String, Object> mapValue(Object value) {
@@ -2355,6 +2340,34 @@ public class TicketRuntimeRepository {
             return request.operatorName().trim();
         }
         return deviceOperatorName(deviceNo);
+    }
+
+
+    /**
+     * 管理端旧版表单尚未提交 classifyName 时：更新保留原值，新建按分区种子；
+     * 发布前仍由 publish 校验强制非空。
+     */
+    private String resolveClassifyName(String requested, String existingClassifyName, String productType, String categorySection) {
+        if (StringUtils.hasText(requested)) {
+            return requested.trim();
+        }
+        if (StringUtils.hasText(existingClassifyName)) {
+            return existingClassifyName.trim();
+        }
+        String section = categorySection == null ? "" : categorySection.trim();
+        String type = productType == null ? "" : productType.trim();
+        if ("combo".equalsIgnoreCase(type) || "combo".equalsIgnoreCase(section)) {
+            return "套票";
+        }
+        if ("annualPass".equalsIgnoreCase(type)
+                || "annualPass".equalsIgnoreCase(section)
+                || "annualCard".equalsIgnoreCase(section)) {
+            return "年卡";
+        }
+        if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
+            return "快速通";
+        }
+        return "标准门票";
     }
 
     private String requireText(String value, String field) {

@@ -60,6 +60,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("orderNo") String orderNo
     );
@@ -99,6 +100,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("startAt") OffsetDateTime startAt,
@@ -109,6 +111,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("startAt") OffsetDateTime startAt,
@@ -121,6 +124,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("status") String status,
@@ -132,6 +136,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("status") String status,
@@ -145,6 +150,7 @@ public interface OrderLifecycleMapper {
             @Param("userId") String userId,
             @Param("memberNo") String memberNo,
             @Param("phone") String phone,
+            @Param("idCard") String idCard,
             @Param("includeNonMemberOrders") boolean includeNonMemberOrders,
             @Param("sceneType") String sceneType,
             @Param("startAt") OffsetDateTime startAt,
@@ -409,6 +415,12 @@ public interface OrderLifecycleMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int failAnnualCardAssetFulfillments(
+            @Param("orderNo") String orderNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertRefund(
             @Param("refundNo") String refundNo,
             @Param("orderNo") String orderNo,
@@ -515,6 +527,7 @@ public interface OrderLifecycleMapper {
             String status,
             String holderName,
             String holderMobile,
+            String holderIdCard,
             String holderIdCardMasked,
             OffsetDateTime validFrom,
             OffsetDateTime validTo,

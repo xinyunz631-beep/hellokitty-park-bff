@@ -14,6 +14,7 @@ import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.thirdparty.mq.PosOrderSyncPublisher;
+import com.example.hellokitty.thirdparty.repository.PosGoodsCatalogRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileApiSessionRepository;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRecord;
 import com.example.hellokitty.thirdparty.repository.PosMobileOrderRepository;
@@ -1797,7 +1798,8 @@ class PosMobileApiServiceTest {
                 callLogRepository,
                 new PosMobileRequestMapper(),
                 new PosMemberClientExceptionTranslator(JsonMapper.builder().findAndAddModules().build()),
-                posOrderSyncPublisher
+                posOrderSyncPublisher,
+                mock(PosGoodsCatalogRepository.class)
         );
     }
 

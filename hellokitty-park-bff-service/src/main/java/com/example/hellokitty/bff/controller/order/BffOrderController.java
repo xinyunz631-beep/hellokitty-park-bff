@@ -369,6 +369,7 @@ public class BffOrderController {
                     user.externalUserId(),
                     orderScope.memberNo(),
                     orderScope.memberPhone(),
+                    orderScope.idCardNo(),
                     orderScope.includeNonMemberOrders()
             );
             ApiResponse<OrderView> response = refreshZhiyoubaoTicketOrder(
@@ -539,7 +540,7 @@ public class BffOrderController {
             if (!StringUtils.hasText(profile.memberNo()) || !StringUtils.hasText(profile.phone())) {
                 return MemberOrderScope.nonMember();
             }
-            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), true);
+            return new MemberOrderScope(firstText(profile.memberNo()), firstText(profile.phone()), firstText(profile.idCardNo()), true);
         } catch (RuntimeException exception) {
             log.warn("bff.order.member-scope.resolve-failed externalUserId={} message={}", user.externalUserId(), exception.getMessage());
             return MemberOrderScope.nonMember();
@@ -863,6 +864,7 @@ public class BffOrderController {
                 userId,
                 resolvedScope.memberNo(),
                 resolvedScope.memberPhone(),
+                resolvedScope.idCardNo(),
                 resolvedScope.includeNonMemberOrders(),
                 sceneType,
                 startAt,
@@ -887,6 +889,7 @@ public class BffOrderController {
                 userId,
                 resolvedScope.memberNo(),
                 resolvedScope.memberPhone(),
+                resolvedScope.idCardNo(),
                 resolvedScope.includeNonMemberOrders(),
                 sceneType,
                 status,
@@ -909,6 +912,7 @@ public class BffOrderController {
                 userId,
                 resolvedScope.memberNo(),
                 resolvedScope.memberPhone(),
+                resolvedScope.idCardNo(),
                 resolvedScope.includeNonMemberOrders(),
                 sceneType,
                 startAt,
@@ -1340,10 +1344,10 @@ public class BffOrderController {
         return "";
     }
 
-    private record MemberOrderScope(String memberNo, String memberPhone, boolean includeNonMemberOrders) {
+    private record MemberOrderScope(String memberNo, String memberPhone, String idCardNo, boolean includeNonMemberOrders) {
 
         private static MemberOrderScope nonMember() {
-            return new MemberOrderScope("", "", true);
+            return new MemberOrderScope("", "", "", true);
         }
     }
 

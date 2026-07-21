@@ -1,6 +1,7 @@
 package com.example.hellokitty.thirdparty.client.zhiyoubao;
 
 import com.example.hellokitty.thirdparty.config.zhiyoubao.ZhiyoubaoApiProperties;
+import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoCredential;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayRequest;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
@@ -433,6 +434,7 @@ public class ZhiyoubaoGatewayClient {
     private String ticketOrderXml(ZhiyoubaoTicketOrder ticketOrder) {
         return tags("ticketOrder",
                 tag("orderCode", requireText(ticketOrder.orderCode(), "智游宝子订单缺少编码"))
+                        + credentialsXml(ticketOrder.credentials())
                         + tag("price", money(ticketOrder.price()))
                         + tag("quantity", positive(ticketOrder.quantity(), "智游宝票数量必须大于 0"))
                         + tag("totalPrice", money(ticketOrder.totalPrice()))
@@ -442,6 +444,24 @@ public class ZhiyoubaoGatewayClient {
                         + tag("goodsName", requireText(ticketOrder.goodsName(), "智游宝子订单缺少商品名称"))
                         + tag("remark", ticketOrder.remark())
         );
+    }
+
+    private String credentialsXml(List<ZhiyoubaoCredential> credentials) {
+        if (credentials == null || credentials.isEmpty()) {
+            return "";
+        }
+        String body = credentials.stream()
+                .filter(credential -> credential != null && StringUtils.hasText(credential.id()))
+                .map(credential -> tags("credential",
+                        tag("name", requireText(credential.name(), "智游宝实名游玩人姓名不能为空"))
+                                + tag("idType", defaultText(credential.idType(), "id"))
+                                + tag("id", requireText(credential.id(), "智游宝实名游玩人证件号不能为空"))
+                ))
+                .collect(Collectors.joining());
+        if (!StringUtils.hasText(body)) {
+            return "";
+        }
+        return tags("credentials", body);
     }
 
     private String orderCodePayload(String orderCode) {

@@ -108,6 +108,7 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId,
             @RequestParam(value = "memberNo", required = false) String memberNo,
             @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "idCard", required = false) String idCard,
             @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders
     );
 
@@ -140,6 +141,7 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId,
             @RequestParam(value = "memberNo", required = false) String memberNo,
             @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "idCard", required = false) String idCard,
             @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
             @RequestParam(value = "sceneType", required = false) String sceneType,
             @RequestParam(value = "startAt", required = false) String startAt,
@@ -153,6 +155,7 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId,
             @RequestParam(value = "memberNo", required = false) String memberNo,
             @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "idCard", required = false) String idCard,
             @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
             @RequestParam(value = "sceneType", required = false) String sceneType,
             @RequestParam(value = "status", required = false) String status,
@@ -167,6 +170,7 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId,
             @RequestParam(value = "memberNo", required = false) String memberNo,
             @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "idCard", required = false) String idCard,
             @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders,
             @RequestParam(value = "sceneType", required = false) String sceneType,
             @RequestParam(value = "startAt", required = false) String startAt,

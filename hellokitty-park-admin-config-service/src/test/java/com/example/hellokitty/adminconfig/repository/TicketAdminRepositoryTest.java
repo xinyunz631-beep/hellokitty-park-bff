@@ -41,11 +41,35 @@ class TicketAdminRepositoryTest {
     );
 
     @Test
-    void upsertProductShouldRejectComboWithoutPackagePersonCount() {
-        assertThatThrownBy(() -> repository.upsertProduct(comboProductRequest(null, "成人×1,儿童×1", "sameDay")))
-                .isInstanceOf(BizException.class)
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_TICKET_COMBO_PACKAGE_PERSON_COUNT_INVALID");
+    void upsertProductShouldAcceptComboWithoutPackagePersonCount() {
+        TicketProductRow savedProduct = productRow(
+                "HKP-PKG-SUMMER-PC-SAME",
+                "combo",
+                "combo",
+                "TICKET_VOUCHER",
+                """
+                [{"id":"HKP-PKG-SUMMER-PC-SAME_standard","productId":"HKP-PKG-SUMMER-PC-SAME","variantCode":"HKP-PKG-SUMMER-PC-SAME_standard","name":"暑期亲子票(当日)","audience":"亲子","basePrice":29900,"marketPrice":47000,"minQuantity":1,"maxQuantity":4,"travelerSlotMode":"singleTraveler","travelerRoles":["adult","child"],"requiredFields":["travelerName","travelerIdCard","travelerPhone"],"mobileRequired":true,"certificateRequired":true,"qualificationRule":"按票务规则购买","verificationMethod":"idCard","zhiyoubaoGoodsCode":"PST20240911970231","offlineIdentityRequired":true,"refundRule":"按乐园票务退改规则处理"}]
+                """
+        );
+        int[] lookupCount = {0};
+        String[] persistedSkuRules = {null};
+        TicketAdminMapper upsertMapper = mock(TicketAdminMapper.class, invocation -> {
+            if ("findProductRowByIdentity".equals(invocation.getMethod().getName())) {
+                return lookupCount[0]++ == 0 ? null : savedProduct;
+            }
+            if ("upsertProduct".equals(invocation.getMethod().getName())) {
+                persistedSkuRules[0] = invocation.getArgument(43, String.class);
+                return 1;
+            }
+            return RETURNS_DEFAULTS.answer(invocation);
+        });
+        TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
+
+        var response = upsertRepository.upsertProduct(comboProductRequest(null, null, null));
+
+        assertThat(response.productType()).isEqualTo("combo");
+        assertThat(persistedSkuRules[0]).doesNotContain("\"packagePersonCount\":2");
+        assertThat(persistedSkuRules[0]).doesNotContain("\"dayMode\":\"sameDay\"");
     }
 
     @Test
@@ -419,7 +443,7 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
-    void statusUpdateShouldAllowAnnualCardWithoutZhiyoubaoGoodsCode() {
+    void statusUpdateShouldRejectAnnualCardWithoutZhiyoubaoGoodsCode() {
         TicketProductRow product = productRow(
                 "ANNUAL_001",
                 "annualPass",
@@ -427,21 +451,20 @@ class TicketAdminRepositoryTest {
                 "TICKET_VOUCHER",
                 skuRulesJson("ANNUAL_001", 39900L)
         );
-        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product, product);
-        when(mapper.updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any()))
-                .thenReturn(1);
+        when(mapper.findProductRowByIdentity("ANNUAL_001")).thenReturn(product);
 
-        var response = repository.updateProductStatus(
+        assertThatThrownBy(() -> repository.updateProductStatus(
                 "ANNUAL_001",
                 new TicketProductStatusUpdateRequest(
                         "pendingReview",
                         "tester",
                         "提交审核"
                 )
-        );
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING");
 
-        assertThat(response.productType()).isEqualTo("annualPass");
-        verify(mapper).updateProductStatus(eq("ANNUAL_001"), eq("pendingReview"), anyString(), eq("tester"), any());
+        verify(mapper, never()).updateProductStatus(anyString(), anyString(), anyString(), anyString(), any());
     }
 
     @Test
@@ -471,7 +494,7 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
-    void auditChecksShouldSkipZhiyoubaoForAnnualCard() {
+    void auditChecksShouldRequireZhiyoubaoForAnnualCard() {
         TicketProductRow product = productRow(
                 "ANNUAL_001",
                 "annualPass",
@@ -489,8 +512,8 @@ class TicketAdminRepositoryTest {
                 .filteredOn(check -> "zhiyoubao".equals(check.code()))
                 .singleElement()
                 .satisfies(check -> {
-                    assertThat(check.status()).isEqualTo("passed");
-                    assertThat(check.message()).isEqualTo("当前履约类型无需智游宝商品编码");
+                    assertThat(check.status()).isEqualTo("failed");
+                    assertThat(check.message()).isEqualTo("存在票种缺少智游宝商品编码");
                 });
     }
 

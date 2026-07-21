@@ -34,9 +34,11 @@ import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
 import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCredential;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoSendCodeRequest;
@@ -154,7 +156,8 @@ public class UnifiedOrderService {
     private static final List<String> TICKET_ISSUE_FAILURE_ACTIVE_STATUSES = List.of(
             "PAID",
             "FULFILLING",
-            "WAIT_USE"
+            "WAIT_USE",
+            "REFUNDING"
     );
 
     private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
@@ -357,6 +360,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String orderNo
     ) {
@@ -364,17 +368,19 @@ public class UnifiedOrderService {
         String normalizedOrderNo = required(orderNo, "orderNo");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findScopedOrder(
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedOrderNo
         );
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        return loadOrder(row, true);
+        return loadOrder(row, true, viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard));
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
@@ -414,6 +420,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String startAt,
@@ -424,6 +431,7 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         int resolvedPage = resolvePage(page);
@@ -433,6 +441,7 @@ public class UnifiedOrderService {
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 timeWindow.startAt(),
@@ -442,6 +451,7 @@ public class UnifiedOrderService {
                         normalizedUserId,
                         normalizedMemberNo,
                         normalizedPhone,
+                        normalizedIdCard,
                         includeNonMemberOrders,
                         normalizedSceneType,
                         timeWindow.startAt(),
@@ -451,8 +461,9 @@ public class UnifiedOrderService {
                 )
                 .stream()
                 .toList();
+        ViewerIdentity viewer = viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard);
         List<OrderView> orders = orderNos.stream()
-                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false, viewer))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
@@ -461,6 +472,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String status,
@@ -472,6 +484,7 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         String normalizedStatus = normalizeOrderListStatus(status);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
@@ -482,6 +495,7 @@ public class UnifiedOrderService {
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 normalizedStatus,
@@ -492,6 +506,7 @@ public class UnifiedOrderService {
                         normalizedUserId,
                         normalizedMemberNo,
                         normalizedPhone,
+                        normalizedIdCard,
                         includeNonMemberOrders,
                         normalizedSceneType,
                         normalizedStatus,
@@ -502,8 +517,9 @@ public class UnifiedOrderService {
                 )
                 .stream()
                 .toList();
+        ViewerIdentity viewer = viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard);
         List<OrderView> orders = orderNos.stream()
-                .map(orderNo -> loadOrderByOrderNo(orderNo, false))
+                .map(orderNo -> loadOrderByOrderNo(orderNo, false, viewer))
                 .toList();
         return new OrderPageResult<>(total, orders, resolvedPage, resolvedSize);
     }
@@ -512,6 +528,7 @@ public class UnifiedOrderService {
             String userId,
             String memberNo,
             String phone,
+            String idCard,
             boolean includeNonMemberOrders,
             String sceneType,
             String startAt,
@@ -520,12 +537,14 @@ public class UnifiedOrderService {
         String normalizedUserId = required(userId, "userId");
         String normalizedMemberNo = normalizeText(memberNo);
         String normalizedPhone = normalizeText(phone);
+        String normalizedIdCard = normalizeText(idCard);
         String normalizedSceneType = normalizeListSceneType(sceneType);
         OrderListTimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         List<OrderLifecycleMapper.OrderAggregateCountRow> rows = lifecycleMapper.aggregateScopedOrderCounts(
                 normalizedUserId,
                 normalizedMemberNo,
                 normalizedPhone,
+                normalizedIdCard,
                 includeNonMemberOrders,
                 normalizedSceneType,
                 timeWindow.startAt(),
@@ -1275,14 +1294,28 @@ public class UnifiedOrderService {
     }
 
     private Map<String, Object> confirmPayRefundIfProcessing(String refundNo, Map<String, Object> payRefund) {
+        return confirmPayRefundIfProcessing(refundNo, payRefund, 3, 1000L);
+    }
+
+    /**
+     * 微信支付退款常先返回 PROCESSING，短轮询等待终态。
+     * 出票失败自动退款场景应拉长等待，避免订单长期卡在 REFUNDING。
+     */
+    private Map<String, Object> confirmPayRefundIfProcessing(
+            String refundNo,
+            Map<String, Object> payRefund,
+            int maxAttempts,
+            long sleepMillis
+    ) {
         String refundStatus = payRefundStatus(payRefund);
         if (payRefundSucceeded(refundStatus) || payRefundFailed(refundStatus)) {
             return payRefund;
         }
         Map<String, Object> latest = payRefund;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        int attempts = Math.max(maxAttempts, 0);
+        long sleepMs = Math.max(sleepMillis, 0L);
+        for (int attempt = 0; attempt < attempts; attempt++) {
             try {
-                Thread.sleep(1000L);
                 Map<String, Object> queried = requireOk(payClient.queryRefund(refundNo), "PAY_REFUND_QUERY_FAILED");
                 if (queried != null) {
                     latest = queried;
@@ -1290,6 +1323,9 @@ public class UnifiedOrderService {
                 String latestStatus = payRefundStatus(latest);
                 if (payRefundSucceeded(latestStatus) || payRefundFailed(latestStatus)) {
                     return latest;
+                }
+                if (sleepMs > 0L && attempt + 1 < attempts) {
+                    Thread.sleep(sleepMs);
                 }
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
@@ -1909,7 +1945,9 @@ public class UnifiedOrderService {
                     ))
             );
         }
-        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN) {
+        // 主动查询 QUERY_ORDER 的 returnNum 不能当作退票成功依据，只有智游宝真实推送回调才自动退款。
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && !isZhiyoubaoActiveQuery(callbackFields)) {
             return autoApproveAndRefundZhiyoubaoReturn(
                     row,
                     callbackFields,
@@ -1931,7 +1969,9 @@ public class UnifiedOrderService {
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
                 orderTransition.orderStatus(),
                 callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
-                        ? "智游宝退票状态已同步"
+                        ? (isZhiyoubaoActiveQuery(callbackFields)
+                        ? "智游宝主动查询仅同步退票状态，不自动退款"
+                        : "智游宝退票状态已同步")
                         : "智游宝订单状态已同步",
                 jsonPayload(
                         "fulfillmentNo", fulfillment.fulfillmentNo(),
@@ -1940,7 +1980,9 @@ public class UnifiedOrderService {
                         "totalNum", totalNum,
                         "returnNum", returnNum,
                         "callbackType", callbackType.code(),
-                        "callbackTypeDisplay", callbackType.displayName()
+                        "callbackTypeDisplay", callbackType.displayName(),
+                        "autoRefundSkipped", isZhiyoubaoActiveQuery(callbackFields)
+                                && callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ),
                 OffsetDateTime.now()
         );
@@ -2188,7 +2230,9 @@ public class UnifiedOrderService {
                     ))
             );
         }
+        // 主动查询 QUERY_ORDER 的 returnNum 不能当作退票成功依据，只有智游宝真实推送回调才自动退款。
         if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
+                && !isZhiyoubaoActiveQuery(callbackFields)
                 && resolvedUsedNum == 0
                 && resolvedReturnNum >= aggregateQuantity) {
             List<String> returnedLineNos = fulfillments.stream()
@@ -2219,7 +2263,9 @@ public class UnifiedOrderService {
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
                 orderTransition.orderStatus(),
                 callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
-                        ? "智游宝退票状态已同步"
+                        ? (isZhiyoubaoActiveQuery(callbackFields)
+                        ? "智游宝主动查询仅同步退票状态，不自动退款"
+                        : "智游宝退票状态已同步")
                         : "智游宝订单状态已同步",
                 jsonPayload(
                         "fulfillmentNo", anchor.fulfillmentNo(),
@@ -2229,7 +2275,9 @@ public class UnifiedOrderService {
                         "returnNum", returnNum,
                         "aggregateQuantity", aggregateQuantity,
                         "callbackType", callbackType.code(),
-                        "callbackTypeDisplay", callbackType.displayName()
+                        "callbackTypeDisplay", callbackType.displayName(),
+                        "autoRefundSkipped", isZhiyoubaoActiveQuery(callbackFields)
+                                && callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ),
                 OffsetDateTime.now()
         );
@@ -3213,7 +3261,8 @@ public class UnifiedOrderService {
     }
 
     /**
-     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称。
+     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称；
+     * 主数据仍缺失时按商品编码实时查询深大并补录，避免明细展示成编码本身。
      */
     private String resolvePosItemName(String itemId, String itemName) {
         String normalizedId = itemId == null ? "" : itemId.trim();
@@ -3225,7 +3274,99 @@ public class UnifiedOrderService {
             return firstNonBlank(normalizedName, normalizedId);
         }
         String catalogName = catalogMapper.findPosCatalogItemName(normalizedId);
-        return firstNonBlank(catalogName, normalizedName, normalizedId);
+        if (StringUtils.hasText(catalogName) && !catalogName.equals(normalizedId)) {
+            return catalogName;
+        }
+        String hydratedName = hydratePosItemNameFromShenda(normalizedId);
+        return firstNonBlank(hydratedName, catalogName, normalizedName, normalizedId);
+    }
+
+    private String hydratePosItemNameFromShenda(String goodsCode) {
+        try {
+            ShendaMobileApiResponse response = thirdPartyService.callShendaMethod(new ShendaMethodCallRequest(
+                    "getJxcGoodsInfoByGoodsCode",
+                    Map.of("v_sGoodsCode", goodsCode)
+            ));
+            Map<String, Object> row = firstShendaGoodsRow(response);
+            if (row == null) {
+                return null;
+            }
+            String goodsName = firstNonBlank(
+                    textValue(row.get("GOODSNAME")),
+                    textValue(row.get("goodsName")),
+                    textValue(row.get("productName")),
+                    textValue(row.get("name"))
+            );
+            if (!StringUtils.hasText(goodsName) || goodsName.equals(goodsCode)) {
+                return null;
+            }
+            Long sellPriceCent = yuanToCent(firstNonBlank(
+                    textValue(row.get("SELLPRICE")),
+                    textValue(row.get("sellPrice")),
+                    textValue(row.get("price"))
+            ));
+            catalogMapper.upsertPosShendaGoodsMaster(
+                    goodsCode,
+                    goodsName,
+                    firstNonBlank(textValue(row.get("GOODSTYPE")), textValue(row.get("goodsType"))),
+                    firstNonBlank(textValue(row.get("FID")), textValue(row.get("fid")), textValue(row.get("externalFid"))),
+                    firstNonBlank(textValue(row.get("MODEL")), textValue(row.get("model"))),
+                    sellPriceCent,
+                    firstNonBlank(textValue(row.get("BRAND")), textValue(row.get("brandName")), textValue(row.get("brand"))),
+                    "MALL",
+                    "getJxcGoodsInfoByGoodsCode",
+                    toJson(row)
+            );
+            log.info("order.pos.sale.sync.item-name-hydrated goodsCode={} goodsName={}", goodsCode, goodsName);
+            return goodsName;
+        } catch (RuntimeException exception) {
+            log.warn("order.pos.sale.sync.item-name-hydrate-failed goodsCode={} errorType={} error={}",
+                    goodsCode, exception.getClass().getSimpleName(), exception.getMessage());
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> firstShendaGoodsRow(ShendaMobileApiResponse response) {
+        if (response == null || response.fields() == null) {
+            return null;
+        }
+        Object dataNode = response.fields().get("DATA");
+        if (dataNode == null) {
+            dataNode = response.fields().get("data");
+        }
+        if (!(dataNode instanceof Map<?, ?> dataMap)) {
+            return null;
+        }
+        Object rowsNode = dataMap.get("DATA");
+        if (rowsNode == null) {
+            rowsNode = dataMap.get("data");
+        }
+        if (rowsNode instanceof List<?> rows) {
+            for (Object row : rows) {
+                if (row instanceof Map<?, ?> map && !map.isEmpty()) {
+                    return (Map<String, Object>) map;
+                }
+            }
+        }
+        if (rowsNode instanceof Map<?, ?> single && !single.isEmpty()) {
+            return (Map<String, Object>) single;
+        }
+        return null;
+    }
+
+    private Long yuanToCent(String yuanText) {
+        if (!StringUtils.hasText(yuanText)) {
+            return null;
+        }
+        try {
+            return new BigDecimal(yuanText.trim())
+                    .movePointRight(2)
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValueExact();
+        } catch (RuntimeException exception) {
+            return null;
+        }
     }
 
     /**
@@ -3258,8 +3399,9 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> localFastPassItems = items.stream()
                 .filter(this::isLocalFastPassItem)
                 .toList();
+        // 年卡除本地年卡资产履约外也要推送智游宝出票，仅快速通完全走本地票码。
         List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
-                .filter(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item))
+                .filter(item -> !isLocalFastPassItem(item))
                 .toList();
         if (!annualCardItems.isEmpty()) {
             fulfillAnnualCardTicket(row, annualCardItems);
@@ -3504,16 +3646,11 @@ public class UnifiedOrderService {
                 );
             }
             int purchaseQuantity = positiveQuantity(item.quantity());
-            int packagePersonCount = comboPackagePersonCount(attributes);
-            int issueQuantity = Math.multiplyExact(purchaseQuantity, packagePersonCount);
+            // 套票不再按 packagePersonCount 放大；智游宝出票 quantity 等于购买份数。
+            int issueQuantity = purchaseQuantity;
             BigDecimal packageUnitPrice = yuan(item.unitPriceCent());
             BigDecimal lineTotalPrice = packageUnitPrice.multiply(BigDecimal.valueOf(purchaseQuantity));
-            // 套票按人数放大 quantity 时，单价按行应付均分到每人，保证 totalPrice 与订单行金额一致。
-            BigDecimal issueUnitPrice = lineTotalPrice.divide(
-                    BigDecimal.valueOf(issueQuantity),
-                    2,
-                    RoundingMode.HALF_UP
-            );
+            BigDecimal issueUnitPrice = packageUnitPrice;
             String subOrderCode = zhiyoubaoSubOrderCode(row.orderNo(), item.lineNo());
             for (int index = 1; index <= issueQuantity; index++) {
                 units.add(new ZhiyoubaoTicketIssueUnit(
@@ -4407,7 +4544,8 @@ public class UnifiedOrderService {
                             unit.visitDate(),
                             unit.goodsCode(),
                             unit.item().itemName(),
-                            row.remark()
+                            row.remark(),
+                            zhiyoubaoCredentials(row, unit.item(), quantity)
                     );
                 })
                 .toList();
@@ -4422,6 +4560,79 @@ public class UnifiedOrderService {
                 normalizeBlank(zhiyoubaoOrderStatusCallbackUrl),
                 ticketOrders
         );
+    }
+
+    /**
+     * 仅套票（productType=combo）向智游宝传 credentials；
+     * 年卡/单日票/双日票/快速通等其它票型一律不传，避免非实名票被拒。
+     */
+    private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.OrderItemRow item,
+            int quantity
+    ) {
+        Map<String, String> attributes = attributesOf(item.attributes());
+        boolean comboPackage = "combo".equalsIgnoreCase(firstNonBlank(
+                attributes.get("productType"),
+                item.categoryId(),
+                ""
+        ));
+        if (!comboPackage) {
+            return List.of();
+        }
+        List<ZhiyoubaoCredential> credentials =
+                new ArrayList<>(zhiyoubaoCredentialsFromTravelers(attributes.get("travelers")));
+        if (credentials.isEmpty()) {
+            String certificateNo = zhiyoubaoCertificateNo(row, List.of(item));
+            String name = firstNonBlank(
+                    row.contactName(),
+                    valueFromContext(row, "contactName", null),
+                    "游客"
+            );
+            if (StringUtils.hasText(certificateNo)) {
+                credentials.add(new ZhiyoubaoCredential(name, "id", certificateNo));
+            }
+        }
+        if (credentials.isEmpty()) {
+            throw new BizException("ORDER_TICKET_CERTIFICATE_NO_MISSING", "实名票务履约缺少游玩人证件信息");
+        }
+        // 实名制按出票数量补齐证件条数；当前小程序套餐常只采一张证件，复用已有证件。
+        if (quantity > credentials.size()) {
+            ZhiyoubaoCredential seed = credentials.get(credentials.size() - 1);
+            while (credentials.size() < quantity) {
+                credentials.add(seed);
+            }
+        }
+        return List.copyOf(credentials);
+    }
+
+    private List<ZhiyoubaoCredential> zhiyoubaoCredentialsFromTravelers(String travelersJson) {
+        if (!StringUtils.hasText(travelersJson)) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> travelers = objectMapper.readValue(travelersJson, OBJECT_MAP_LIST_TYPE);
+            List<ZhiyoubaoCredential> credentials = new ArrayList<>();
+            for (Map<String, Object> traveler : travelers) {
+                Map<String, String> fields = toTextMap(traveler);
+                String certificateNo = firstNonBlank(
+                        fields.get("certificateNo"),
+                        fields.get("idCard"),
+                        fields.get("idNo"),
+                        fields.get("cardNo")
+                );
+                if (!StringUtils.hasText(certificateNo)) {
+                    continue;
+                }
+                String name = firstNonBlank(fields.get("name"), fields.get("travelerName"), "游客");
+                String idType = firstNonBlank(fields.get("idType"), fields.get("certificateType"), "id");
+                credentials.add(new ZhiyoubaoCredential(name, idType, certificateNo));
+            }
+            return credentials;
+        } catch (JacksonException exception) {
+            // travelers 可能因历史脏数据不可解析；回退到订单级证件，避免阻断出票。
+            return List.of();
+        }
     }
 
     private String zhiyoubaoCertificateNo(
@@ -4527,8 +4738,9 @@ public class UnifiedOrderService {
         if (!"TICKET".equals(row.sceneType())) {
             return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
         }
+        // 年卡已推送智游宝出票，退款时与普通门票一样需要先退智游宝票；仅快速通无智游宝票可退。
         List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
-                .filter(item -> !isLocalFastPassItem(item) && !isAnnualCardItem(item))
+                .filter(item -> !isLocalFastPassItem(item))
                 .toList();
         if (zhiyoubaoItems.isEmpty()) {
             return jsonPayload(
@@ -5174,12 +5386,28 @@ public class UnifiedOrderService {
         );
     }
 
+    /**
+     * 年卡订单推送智游宝失败触发整单退款时，同步关闭已生成的本地年卡资产，
+     * 避免出现"订单已退款但年卡资产仍待激活"的悬挂数据。
+     * 非年卡订单两个 UPDATE 都是 0 行，对普通门票/快速通无副作用。
+     */
+    private void refundAnnualCardAssetsAfterIssueFailure(String orderNo) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int refundedAssets = lifecycleMapper.updateAnnualCardsRefunded(orderNo, "order-service", now);
+        int failedFulfillments = lifecycleMapper.failAnnualCardAssetFulfillments(orderNo, "order-service", now);
+        if (refundedAssets > 0 || failedFulfillments > 0) {
+            log.info("order.ticket.issue.failed.annual-card.refunded orderNo={} refundedAssets={} failedFulfillments={}",
+                    orderNo, refundedAssets, failedFulfillments);
+        }
+    }
+
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
                 "error", firstNonBlank(issueError, "智游宝出票失败")
         );
+        refundAnnualCardAssetsAfterIssueFailure(row.orderNo());
         if (isPaymentBypassed(row)) {
             lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "RELEASED",
                     "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
@@ -5229,7 +5457,8 @@ public class UnifiedOrderService {
                     "amountCent", row.payableAmountCent(),
                     "reason", "ZHIYOUBAO_ISSUE_FAILED"
             )), "PAY_REFUND_FAILED");
-            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund);
+            // 出票失败自动退款：同步多等一会；仍 PROCESSING 则提交后继续异步收尾，避免卡在退款中。
+            payRefund = confirmPayRefundIfProcessing(refundNo, payRefund, 20, 1500L);
             Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
             String payRefundStatus = payRefundStatus(payRefund);
             if (!payRefundSucceeded(payRefundStatus)) {
@@ -5249,6 +5478,7 @@ public class UnifiedOrderService {
                             "PROCESSING",
                             null
                     );
+                    scheduleTicketIssueFailureRefundFollowUp(row.orderNo(), refundNo, thirdpartyPayload);
                 }
                 lifecycleMapper.insertStatusEvent(
                         row.orderNo(),
@@ -5271,40 +5501,7 @@ public class UnifiedOrderService {
                 }
                 return;
             }
-            lifecycleMapper.updateRefund(
-                    refundNo,
-                    "SUCCESS",
-                    textOptional(payRefund, "payRefundNo").orElse(refundNo),
-                    toJson(refundPayload),
-                    null
-            );
-            lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
-                    "ZHIYOUBAO_ISSUE_FAILED");
-            lifecycleMapper.updateStatus(
-                    row.orderNo(),
-                    TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
-                    "REFUNDED",
-                    "FAILED",
-                    "REFUNDED",
-                    null
-            );
-            refundReturnPromotionQuietly(
-                    row.userId(),
-                    row.orderNo(),
-                    refundNo,
-                    row.payableAmountCent(),
-                    "ZHIYOUBAO_ISSUE_FAILED"
-            );
-            lifecycleMapper.insertStatusEvent(
-                    row.orderNo(),
-                    "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
-                    "FULFILLING",
-                    "REFUNDED",
-                    "SYSTEM",
-                    "order-service",
-                    toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
-            );
-            publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
+            completeTicketIssueFailureRefund(row, refundNo, thirdpartyPayload, payRefund, issueError);
         } catch (RuntimeException exception) {
             String errorMessage = firstNonBlank(exception.getMessage(), "支付退款失败");
             lifecycleMapper.updateRefund(refundNo, "FAILED", null, toJson(thirdpartyPayload), errorMessage);
@@ -5320,6 +5517,104 @@ public class UnifiedOrderService {
             log.error("order.ticket.issue.failed.refund.compensation.required orderNo={} refundNo={} error={}",
                     row.orderNo(), refundNo, errorMessage, exception);
         }
+    }
+
+    private void completeTicketIssueFailureRefund(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            Map<String, Object> thirdpartyPayload,
+            Map<String, Object> payRefund,
+            String issueError
+    ) {
+        Map<String, Object> refundPayload = Map.of("thirdparty", thirdpartyPayload, "pay", payRefund);
+        lifecycleMapper.updateRefund(
+                refundNo,
+                "SUCCESS",
+                textOptional(payRefund, "payRefundNo").orElse(refundNo),
+                toJson(refundPayload),
+                null
+        );
+        lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "REFUNDED",
+                "ZHIYOUBAO_ISSUE_FAILED");
+        lifecycleMapper.updateStatus(
+                row.orderNo(),
+                TICKET_ISSUE_FAILURE_ACTIVE_STATUSES,
+                "REFUNDED",
+                "FAILED",
+                "REFUNDED",
+                null
+        );
+        refundReturnPromotionQuietly(
+                row.userId(),
+                row.orderNo(),
+                refundNo,
+                row.payableAmountCent(),
+                "ZHIYOUBAO_ISSUE_FAILED"
+        );
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED",
+                row.orderStatus(),
+                "REFUNDED",
+                "SYSTEM",
+                "order-service",
+                toJson(Map.of("refundNo", refundNo, "issueError", firstNonBlank(issueError, "")))
+        );
+        publishRefundSucceededAfterCommit(row, refundNo, row.payableAmountCent(), "REFUNDED", refundPayload);
+    }
+
+    private void scheduleTicketIssueFailureRefundFollowUp(
+            String orderNo,
+            String refundNo,
+            Map<String, Object> thirdpartyPayload
+    ) {
+        Runnable followUp = () -> {
+            try {
+                Map<String, Object> seed = new LinkedHashMap<>();
+                seed.put("refundNo", refundNo);
+                seed.put("refundStatus", "PROCESSING");
+                Map<String, Object> payRefund = confirmPayRefundIfProcessing(refundNo, seed, 60, 2000L);
+                if (!payRefundSucceeded(payRefundStatus(payRefund))) {
+                    log.error("order.ticket.issue.failed.refund.followup.timeout orderNo={} refundNo={} status={}",
+                            orderNo, refundNo, payRefundStatus(payRefund));
+                    return;
+                }
+                OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+                if (row == null) {
+                    return;
+                }
+                if (isRefundingOrRefunded(row) && "REFUNDED".equalsIgnoreCase(row.orderStatus())) {
+                    return;
+                }
+                completeTicketIssueFailureRefund(
+                        row,
+                        refundNo,
+                        thirdpartyPayload == null ? Map.of() : thirdpartyPayload,
+                        payRefund,
+                        textValue(thirdpartyPayload == null ? null : thirdpartyPayload.get("error"))
+                );
+                log.info("order.ticket.issue.failed.refund.followup.completed orderNo={} refundNo={}",
+                        orderNo, refundNo);
+            } catch (RuntimeException exception) {
+                log.error("order.ticket.issue.failed.refund.followup.failed orderNo={} refundNo={} error={}",
+                        orderNo, refundNo, exception.getMessage(), exception);
+            }
+        };
+        Runnable starter = () -> {
+            Thread worker = new Thread(followUp, "ticket-issue-refund-" + refundNo);
+            worker.setDaemon(true);
+            worker.start();
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    starter.run();
+                }
+            });
+            return;
+        }
+        starter.run();
     }
 
     private boolean isPaymentBypassed(OrderLifecycleMapper.OrderRow row) {
@@ -5628,7 +5923,8 @@ public class UnifiedOrderService {
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             if (isAnnualCardFulfillment(fulfillment)
                     || isFailedTicketFulfillment(fulfillment)
-                    || isDoubleDayVoucherFulfillment(fulfillment, items)) {
+                    || isDoubleDayVoucherFulfillment(fulfillment, items)
+                    || isAnnualPassVoucherFulfillment(fulfillment, items)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
@@ -5719,6 +6015,25 @@ public class UnifiedOrderService {
                 .anyMatch(this::isDoubleDayItem);
     }
 
+    /**
+     * 年卡除本地年卡资产外，还会推智游宝 TICKET_CODE；订单详情仍只展示年卡入口，不返回二维码。
+     */
+    private boolean isAnnualPassVoucherFulfillment(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (fulfillment == null || items == null || items.isEmpty()) {
+            return false;
+        }
+        String lineNo = normalizeBlank(fulfillment.lineNo());
+        if (lineNo == null) {
+            return false;
+        }
+        return items.stream()
+                .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
+                .anyMatch(this::isAnnualCardItem);
+    }
+
     private boolean isDoubleDayItem(OrderLifecycleMapper.OrderItemRow item) {
         if (item == null) {
             return false;
@@ -5727,13 +6042,12 @@ public class UnifiedOrderService {
         if ("doubleDay".equalsIgnoreCase(attributes.get("productType"))) {
             return true;
         }
-        // combo 套餐通过下单快照 dayMode=doubleDay 沿用双日票短信凭证/藏二维码规则。
-        return "combo".equalsIgnoreCase(attributes.get("productType"))
-                && "doubleDay".equalsIgnoreCase(attributes.get("dayMode"));
+        // 套票（含当日/双日）全部沿用双日票短信凭证/藏二维码规则，订单详情不返回对应二维码。
+        return "combo".equalsIgnoreCase(attributes.get("productType"));
     }
 
     /**
-     * combo 套餐且快照含 packagePersonCount 时，智游宝出票数量 = 购买份数 × 套餐人数；否则保持购买份数。
+     * 套餐组成人数，仅用于展示拆条等；智游宝出票不再按该值放大 quantity。
      */
     private int comboPackagePersonCount(Map<String, String> attributes) {
         if (attributes == null || !"combo".equalsIgnoreCase(attributes.get("productType"))) {
@@ -5745,21 +6059,22 @@ public class UnifiedOrderService {
         }
         try {
             int personCount = Integer.parseInt(raw.trim());
-            return personCount >= 2 ? personCount : 1;
+            return personCount >= 1 ? personCount : 1;
         } catch (NumberFormatException exception) {
             return 1;
         }
     }
 
-    private List<Map<String, Object>> annualCards(OrderLifecycleMapper.OrderRow row) {
-        if (!"TICKET".equals(row.sceneType())) {
-            return List.of();
-        }
-        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
-        if (cards == null || cards.isEmpty()) {
+    private List<Map<String, Object>> annualCards(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.AnnualCardAssetRow> cards,
+            String viewerRole
+    ) {
+        if (!"TICKET".equals(row.sceneType()) || cards.isEmpty()) {
             return List.of();
         }
         List<Map<String, Object>> views = new ArrayList<>();
+        String viewerRoleLabel = annualCardRoleLabel(viewerRole);
         for (OrderLifecycleMapper.AnnualCardAssetRow card : cards) {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("cardId", card.cardId());
@@ -5775,6 +6090,10 @@ public class UnifiedOrderService {
             view.put("holderName", card.holderName());
             view.put("holderMobileMasked", maskedMobile(card.holderMobile()));
             view.put("holderIdCardMasked", firstNonBlank(card.holderIdCardMasked()));
+            if (viewerRole != null) {
+                view.put("viewerRole", viewerRole);
+                view.put("viewerRoleText", viewerRoleLabel);
+            }
             view.put("validFrom", card.validFrom());
             view.put("validTo", card.validTo());
             view.put("activatedAt", card.activatedAt());
@@ -6706,31 +7025,28 @@ public class UnifiedOrderService {
     }
 
     private OrderView loadOrderByOrderNo(String orderNo, boolean requireTicketVoucherImage) {
+        return loadOrderByOrderNo(orderNo, requireTicketVoucherImage, null);
+    }
+
+    private OrderView loadOrderByOrderNo(String orderNo, boolean requireTicketVoucherImage, ViewerIdentity viewer) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderByOrderNo(required(orderNo, "orderNo"));
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        return loadOrder(row, requireTicketVoucherImage);
+        return loadOrder(row, requireTicketVoucherImage, viewer);
     }
 
     private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage) {
+        return loadOrder(row, requireTicketVoucherImage, null);
+    }
+
+    private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage, ViewerIdentity viewer) {
         row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.OrderRow resolvedRow = row;
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
-        List<OrderItemView> items = itemRows.stream()
-                .map(item -> new OrderItemView(
-                        item.lineNo(),
-                        item.itemId(),
-                        item.itemType(),
-                        item.itemName(),
-                        item.categoryId(),
-                        item.brandId(),
-                        item.unitPriceCent(),
-                        item.quantity(),
-                        item.amountCent(),
-                        enrichOrderItemImage(resolvedRow.sceneType(), item, attributesOf(item.attributes()))
-                ))
-                .toList();
+        List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
+        String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
+        List<OrderItemView> items = toDisplayOrderItems(resolvedRow.sceneType(), itemRows, annualCardRoleSuffix(annualCardRole));
         Map<String, String> context = enrichAftersaleFailureContext(
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
@@ -6760,12 +7076,88 @@ public class UnifiedOrderService {
                 context,
                 items,
                 ticketVouchers(row, requireTicketVoucherImage, itemRows),
-                annualCards(row),
+                annualCards(row, annualCardRows, annualCardRole),
                 row.paidAt(),
                 payExpireAt(row),
                 row.createdAt(),
                 row.updatedAt()
         );
+    }
+
+    /**
+     * 年卡赠送订单的查看者身份：scope 查询带入的会员手机号/身份证，
+     * 用于可见性匹配后的商品名角色后缀与年卡视图角色标注。
+     */
+    private record ViewerIdentity(String userId, String memberNo, String phone, String idCard) {
+    }
+
+    private ViewerIdentity viewerIdentity(String userId, String memberNo, String phone, String idCard) {
+        return new ViewerIdentity(normalizeText(userId), normalizeText(memberNo), normalizeText(phone), normalizeText(idCard));
+    }
+
+    private List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardAssetRows(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"TICKET".equals(row.sceneType())) {
+            return List.of();
+        }
+        List<OrderLifecycleMapper.AnnualCardAssetRow> cards = lifecycleMapper.findAnnualCardsByOrder(row.orderNo());
+        return cards == null ? List.of() : cards;
+    }
+
+    /**
+     * 年卡订单按查看者身份判定角色：下单手机号与持卡人一致为自用（SELF），
+     * 仅购买侧匹配为购买人（BUYER），仅持卡人（手机号或身份证）匹配为赠送人（GIFTEE）。
+     * 非年卡订单或无查看者身份返回 null，商品名与年卡视图保持原样。
+     */
+    private String annualCardViewerRole(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> itemRows,
+            List<OrderLifecycleMapper.AnnualCardAssetRow> cards,
+            ViewerIdentity viewer
+    ) {
+        if (viewer == null || cards.isEmpty() || itemRows.stream().noneMatch(this::isAnnualCardItem)) {
+            return null;
+        }
+        Map<String, String> orderContext = attributesOf(row.contextPayload());
+        // 购买人只按下单归属判定（账号/会员号/会员手机号）；联系人手机号在赠送场景填的是被赠送人，不能作为购买人依据。
+        boolean buyer = StringUtils.hasText(viewer.userId()) && viewer.userId().equals(row.userId());
+        if (!buyer && StringUtils.hasText(viewer.memberNo())) {
+            buyer = viewer.memberNo().equals(orderContext.get("memberNo"));
+        }
+        if (!buyer && StringUtils.hasText(viewer.phone())) {
+            buyer = viewer.phone().equals(orderContext.get("memberPhone"));
+        }
+        // 角色以手机号为准：自用=购买侧且持卡人手机号一致；身份证匹配只让被赠送人可见并显示赠送人，不升级为自用。
+        boolean holderByPhone = cards.stream().anyMatch(card ->
+                StringUtils.hasText(viewer.phone()) && viewer.phone().equals(card.holderMobile()));
+        boolean holderByIdCard = cards.stream().anyMatch(card ->
+                StringUtils.hasText(viewer.idCard()) && viewer.idCard().equals(card.holderIdCard()));
+        if (buyer && holderByPhone) {
+            return "SELF";
+        }
+        if (buyer) {
+            return "BUYER";
+        }
+        if (holderByPhone || holderByIdCard) {
+            return "GIFTEE";
+        }
+        return null;
+    }
+
+    private String annualCardRoleLabel(String role) {
+        if (role == null) {
+            return null;
+        }
+        return switch (role) {
+            case "SELF" -> "自用";
+            case "BUYER" -> "购买人";
+            case "GIFTEE" -> "赠送人";
+            default -> null;
+        };
+    }
+
+    private String annualCardRoleSuffix(String role) {
+        String label = annualCardRoleLabel(role);
+        return label == null ? null : "（" + label + "）";
     }
 
     private Map<String, String> enrichAftersaleContext(
@@ -7007,6 +7399,114 @@ public class UnifiedOrderService {
             return "paid";
         }
         return "unpaid";
+    }
+
+
+    /**
+     * 套餐订单详情按 packageComposition 拆成多条展示项（如成人/儿童标题），二维码仍不返回。
+     * 例：成人×2,儿童×1 → 标题后缀 -成人、-成人、-儿童。
+     */
+    private List<OrderItemView> toDisplayOrderItems(
+            String sceneType,
+            List<OrderLifecycleMapper.OrderItemRow> itemRows,
+            String annualCardSuffix
+    ) {
+        List<OrderItemView> items = new ArrayList<>();
+        for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
+            Map<String, String> attributes = attributesOf(item.attributes());
+            if (!"combo".equalsIgnoreCase(attributes.get("productType"))) {
+                // 年卡赠送订单按查看者角色给商品名拼后缀（自用/购买人/赠送人），其余商品名保持原样。
+                String displayName = annualCardSuffix != null && isAnnualCardItem(item)
+                        ? item.itemName() + annualCardSuffix
+                        : item.itemName();
+                items.add(new OrderItemView(
+                        item.lineNo(),
+                        item.itemId(),
+                        item.itemType(),
+                        displayName,
+                        item.categoryId(),
+                        item.brandId(),
+                        item.unitPriceCent(),
+                        item.quantity(),
+                        item.amountCent(),
+                        enrichOrderItemImage(sceneType, item, attributes)
+                ));
+                continue;
+            }
+            List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
+            int purchaseQuantity = Math.max(item.quantity(), 1);
+            if (roles.isEmpty()) {
+                int personCount = comboPackagePersonCount(attributes);
+                for (int index = 0; index < purchaseQuantity * personCount; index++) {
+                    items.add(comboDisplayItem(sceneType, item, attributes, item.itemName(), index));
+                }
+                continue;
+            }
+            int index = 0;
+            for (int copy = 0; copy < purchaseQuantity; copy++) {
+                for (String role : roles) {
+                    String title = firstNonBlank(item.itemName()) + "-" + role;
+                    items.add(comboDisplayItem(sceneType, item, attributes, title, index));
+                    index++;
+                }
+            }
+        }
+        return items;
+    }
+
+    private OrderItemView comboDisplayItem(
+            String sceneType,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes,
+            String title,
+            int index
+    ) {
+        Map<String, String> displayAttributes = new LinkedHashMap<>(attributes == null ? Map.of() : attributes);
+        displayAttributes.put("comboDisplayIndex", String.valueOf(index));
+        displayAttributes.put("comboDisplayRoleTitle", title);
+        return new OrderItemView(
+                item.lineNo() + "#" + (index + 1),
+                item.itemId(),
+                item.itemType(),
+                title,
+                item.categoryId(),
+                item.brandId(),
+                item.unitPriceCent(),
+                1,
+                index == 0 ? item.amountCent() : 0L,
+                enrichOrderItemImage(sceneType, item, displayAttributes)
+        );
+    }
+
+    /**
+     * 解析套餐组成文案为角色序列，例如 {@code 成人×2,儿童×1} → [成人, 成人, 儿童]。
+     */
+    private List<String> expandPackageCompositionRoles(String packageComposition) {
+        String raw = normalizeBlank(packageComposition);
+        if (raw == null) {
+            return List.of();
+        }
+        List<String> roles = new ArrayList<>();
+        String normalized = raw.replace('×', 'x').replace('Ｘ', 'x').replace('＊', 'x').replace('*', 'x');
+        for (String part : normalized.split("[,，、;；]+")) {
+            String token = part == null ? "" : part.trim();
+            if (!StringUtils.hasText(token)) {
+                continue;
+            }
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("^(.+?)\\s*[xX]\\s*(\\d+)$")
+                    .matcher(token);
+            if (matcher.matches()) {
+                String role = matcher.group(1).trim();
+                int count = Math.max(Integer.parseInt(matcher.group(2)), 0);
+                for (int i = 0; i < count; i++) {
+                    roles.add(role);
+                }
+                continue;
+            }
+            roles.add(token);
+        }
+        return roles;
     }
 
     private Map<String, String> enrichOrderItemImage(
@@ -7268,7 +7768,8 @@ public class UnifiedOrderService {
             return;
         }
         for (OrderSubmitItem item : items) {
-            if (isLocalFastPassItem(item) || isAnnualCardItem(item)) {
+            // 年卡也要推送智游宝出票，编码与普通门票一样必填；仅快速通走本地票码豁免。
+            if (isLocalFastPassItem(item)) {
                 continue;
             }
             Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
@@ -7478,10 +7979,27 @@ public class UnifiedOrderService {
         try {
             Map<String, Object> raw = objectMapper.readValue(json, OBJECT_MAP_TYPE);
             Map<String, String> converted = new LinkedHashMap<>();
-            raw.forEach((key, value) -> converted.put(key, value == null ? null : String.valueOf(value)));
+            raw.forEach((key, value) -> converted.put(key, attributeText(value)));
             return converted;
         } catch (JacksonException exception) {
             throw new BizException("ORDER_JSON_INVALID", "订单 JSON 字段解析失败");
+        }
+    }
+
+    private String attributeText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof String text) {
+            return text;
+        }
+        if (value instanceof Number || value instanceof Boolean) {
+            return String.valueOf(value);
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException exception) {
+            return String.valueOf(value);
         }
     }
 
