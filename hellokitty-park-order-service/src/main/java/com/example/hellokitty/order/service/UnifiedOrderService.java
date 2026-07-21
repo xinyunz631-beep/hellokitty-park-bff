@@ -34,6 +34,7 @@ import com.example.hellokitty.order.dto.OrderPaymentPaidMessage;
 import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
 import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
+import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
@@ -3260,7 +3261,8 @@ public class UnifiedOrderService {
     }
 
     /**
-     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称。
+     * POS 协议 productInfo 不带商品名，同步时若名称缺失或等于商品编码，回填商城/深大主数据名称；
+     * 主数据仍缺失时按商品编码实时查询深大并补录，避免明细展示成编码本身。
      */
     private String resolvePosItemName(String itemId, String itemName) {
         String normalizedId = itemId == null ? "" : itemId.trim();
@@ -3272,7 +3274,99 @@ public class UnifiedOrderService {
             return firstNonBlank(normalizedName, normalizedId);
         }
         String catalogName = catalogMapper.findPosCatalogItemName(normalizedId);
-        return firstNonBlank(catalogName, normalizedName, normalizedId);
+        if (StringUtils.hasText(catalogName) && !catalogName.equals(normalizedId)) {
+            return catalogName;
+        }
+        String hydratedName = hydratePosItemNameFromShenda(normalizedId);
+        return firstNonBlank(hydratedName, catalogName, normalizedName, normalizedId);
+    }
+
+    private String hydratePosItemNameFromShenda(String goodsCode) {
+        try {
+            ShendaMobileApiResponse response = thirdPartyService.callShendaMethod(new ShendaMethodCallRequest(
+                    "getJxcGoodsInfoByGoodsCode",
+                    Map.of("v_sGoodsCode", goodsCode)
+            ));
+            Map<String, Object> row = firstShendaGoodsRow(response);
+            if (row == null) {
+                return null;
+            }
+            String goodsName = firstNonBlank(
+                    textValue(row.get("GOODSNAME")),
+                    textValue(row.get("goodsName")),
+                    textValue(row.get("productName")),
+                    textValue(row.get("name"))
+            );
+            if (!StringUtils.hasText(goodsName) || goodsName.equals(goodsCode)) {
+                return null;
+            }
+            Long sellPriceCent = yuanToCent(firstNonBlank(
+                    textValue(row.get("SELLPRICE")),
+                    textValue(row.get("sellPrice")),
+                    textValue(row.get("price"))
+            ));
+            catalogMapper.upsertPosShendaGoodsMaster(
+                    goodsCode,
+                    goodsName,
+                    firstNonBlank(textValue(row.get("GOODSTYPE")), textValue(row.get("goodsType"))),
+                    firstNonBlank(textValue(row.get("FID")), textValue(row.get("fid")), textValue(row.get("externalFid"))),
+                    firstNonBlank(textValue(row.get("MODEL")), textValue(row.get("model"))),
+                    sellPriceCent,
+                    firstNonBlank(textValue(row.get("BRAND")), textValue(row.get("brandName")), textValue(row.get("brand"))),
+                    "MALL",
+                    "getJxcGoodsInfoByGoodsCode",
+                    toJson(row)
+            );
+            log.info("order.pos.sale.sync.item-name-hydrated goodsCode={} goodsName={}", goodsCode, goodsName);
+            return goodsName;
+        } catch (RuntimeException exception) {
+            log.warn("order.pos.sale.sync.item-name-hydrate-failed goodsCode={} errorType={} error={}",
+                    goodsCode, exception.getClass().getSimpleName(), exception.getMessage());
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> firstShendaGoodsRow(ShendaMobileApiResponse response) {
+        if (response == null || response.fields() == null) {
+            return null;
+        }
+        Object dataNode = response.fields().get("DATA");
+        if (dataNode == null) {
+            dataNode = response.fields().get("data");
+        }
+        if (!(dataNode instanceof Map<?, ?> dataMap)) {
+            return null;
+        }
+        Object rowsNode = dataMap.get("DATA");
+        if (rowsNode == null) {
+            rowsNode = dataMap.get("data");
+        }
+        if (rowsNode instanceof List<?> rows) {
+            for (Object row : rows) {
+                if (row instanceof Map<?, ?> map && !map.isEmpty()) {
+                    return (Map<String, Object>) map;
+                }
+            }
+        }
+        if (rowsNode instanceof Map<?, ?> single && !single.isEmpty()) {
+            return (Map<String, Object>) single;
+        }
+        return null;
+    }
+
+    private Long yuanToCent(String yuanText) {
+        if (!StringUtils.hasText(yuanText)) {
+            return null;
+        }
+        try {
+            return new BigDecimal(yuanText.trim())
+                    .movePointRight(2)
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValueExact();
+        } catch (RuntimeException exception) {
+            return null;
+        }
     }
 
     /**
