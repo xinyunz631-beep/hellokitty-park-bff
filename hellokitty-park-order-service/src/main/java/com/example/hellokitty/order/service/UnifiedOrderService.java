@@ -3288,8 +3288,9 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> localFastPassItems = items.stream()
                 .filter(this::isLocalFastPassItem)
                 .toList();
+        // 年卡除本地年卡资产履约外也要推送智游宝出票，仅快速通完全走本地票码。
         List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
-                .filter(item -> !isAnnualCardItem(item) && !isLocalFastPassItem(item))
+                .filter(item -> !isLocalFastPassItem(item))
                 .toList();
         if (!annualCardItems.isEmpty()) {
             fulfillAnnualCardTicket(row, annualCardItems);
@@ -4552,8 +4553,9 @@ public class UnifiedOrderService {
         if (!"TICKET".equals(row.sceneType())) {
             return Map.of("vendor", "ZHIYOUBAO", "status", "SKIPPED");
         }
+        // 年卡已推送智游宝出票，退款时与普通门票一样需要先退智游宝票；仅快速通无智游宝票可退。
         List<OrderLifecycleMapper.OrderItemRow> zhiyoubaoItems = items.stream()
-                .filter(item -> !isLocalFastPassItem(item) && !isAnnualCardItem(item))
+                .filter(item -> !isLocalFastPassItem(item))
                 .toList();
         if (zhiyoubaoItems.isEmpty()) {
             return jsonPayload(
@@ -5199,12 +5201,28 @@ public class UnifiedOrderService {
         );
     }
 
+    /**
+     * 年卡订单推送智游宝失败触发整单退款时，同步关闭已生成的本地年卡资产，
+     * 避免出现"订单已退款但年卡资产仍待激活"的悬挂数据。
+     * 非年卡订单两个 UPDATE 都是 0 行，对普通门票/快速通无副作用。
+     */
+    private void refundAnnualCardAssetsAfterIssueFailure(String orderNo) {
+        OffsetDateTime now = OffsetDateTime.now();
+        int refundedAssets = lifecycleMapper.updateAnnualCardsRefunded(orderNo, "order-service", now);
+        int failedFulfillments = lifecycleMapper.failAnnualCardAssetFulfillments(orderNo, "order-service", now);
+        if (refundedAssets > 0 || failedFulfillments > 0) {
+            log.info("order.ticket.issue.failed.annual-card.refunded orderNo={} refundedAssets={} failedFulfillments={}",
+                    orderNo, refundedAssets, failedFulfillments);
+        }
+    }
+
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
                 "error", firstNonBlank(issueError, "智游宝出票失败")
         );
+        refundAnnualCardAssetsAfterIssueFailure(row.orderNo());
         if (isPaymentBypassed(row)) {
             lifecycleMapper.updateInventoryLocks(row.orderNo(), List.of("LOCKED", "CONFIRMED"), "RELEASED",
                     "ZHIYOUBAO_ISSUE_FAILED_PAYMENT_BYPASSED");
@@ -7446,7 +7464,8 @@ public class UnifiedOrderService {
             return;
         }
         for (OrderSubmitItem item : items) {
-            if (isLocalFastPassItem(item) || isAnnualCardItem(item)) {
+            // 年卡也要推送智游宝出票，编码与普通门票一样必填；仅快速通走本地票码豁免。
+            if (isLocalFastPassItem(item)) {
                 continue;
             }
             Map<String, String> attributes = item.attributes() == null ? Map.of() : item.attributes();
