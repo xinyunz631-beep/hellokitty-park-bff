@@ -143,9 +143,10 @@ public record TicketProductView(
             throw new IllegalArgumentException("classifyName must be non-blank persisted classification name");
         }
         String key = normalizeDisplaySectionKey(productType, categorySection);
+        // 套餐分区优先展示（业务要求暑期套餐 Tab 在标准门票前）。
         int sortOrder = switch (key) {
-            case "ticket" -> 10;
-            case "combo" -> 20;
+            case "combo" -> 10;
+            case "ticket" -> 20;
             case "annualPass" -> 30;
             case "fastPass" -> 40;
             default -> 900;

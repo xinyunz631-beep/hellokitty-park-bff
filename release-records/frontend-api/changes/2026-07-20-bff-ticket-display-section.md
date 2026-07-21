@@ -19,7 +19,7 @@ hkp-admin `9a6e7b1` 要求小程序门票预订页 Tab 分区成为接口事实�
 | --- | --- | --- |
 | `key` | string | 稳定分区编码：`ticket` / `combo` / `annualPass` / `fastPass`；未知分区保留原 `categorySection` |
 | `title` | string | 业务标题：门票 / 套餐 / 年卡 / 快速通；未知分区暂回 key |
-| `sortOrder` | integer | Tab 顺序：10 / 20 / 30 / 40；未知分区 900 |
+| `sortOrder` | integer | Tab 顺序：combo=10、ticket=20、annualPass=30、fastPass=40；未知分区 900（2026-07-21 起套餐优先） |
 | `badge` | object/null | 本期默认 `null` |
 
 归一规则：
