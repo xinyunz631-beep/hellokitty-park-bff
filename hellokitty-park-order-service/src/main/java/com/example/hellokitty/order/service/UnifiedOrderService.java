@@ -5943,8 +5943,15 @@ public class UnifiedOrderService {
                     shortLinkItems = persistShortLinkCodeImages(fulfillment, payload, fields, response);
                 }
                 if (!shortLinkItems.isEmpty()) {
-                    for (Map<String, Object> shortLinkItem : shortLinkItems) {
-                        vouchers.add(ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem));
+                    OrderLifecycleMapper.OrderItemRow linkedItem = findOrderItemByLineNo(items, fulfillment.lineNo());
+                    for (int index = 0; index < shortLinkItems.size(); index++) {
+                        Map<String, Object> shortLinkItem = shortLinkItems.get(index);
+                        String roleTitle = comboRoleDisplayTitle(
+                                linkedItem,
+                                index,
+                                stringValue(shortLinkItem.get("title"))
+                        );
+                        vouchers.add(ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, roleTitle));
                     }
                     continue;
                 }
@@ -6230,11 +6237,22 @@ public class UnifiedOrderService {
             Map<String, String> fields,
             Map<String, Object> shortLinkItem
     ) {
+        return ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, "");
+    }
+
+    private Map<String, Object> ticketVoucherFromShortLinkItem(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields,
+            Map<String, Object> shortLinkItem,
+            String comboRoleTitle
+    ) {
         Map<String, Object> voucher = ticketVoucher(fulfillment, fields);
         String codeImage = normalizeTicketVoucherImage(stringValue(shortLinkItem.get("codeImage")));
         String assistCheckNo = firstNonBlank(stringValue(shortLinkItem.get("assistCheckNo")));
         String orderDetailId = firstNonBlank(stringValue(shortLinkItem.get("orderDetailId")));
-        String title = firstNonBlank(stringValue(shortLinkItem.get("title")));
+        String shortLinkTitle = firstNonBlank(stringValue(shortLinkItem.get("title")));
+        // 套餐优先用「商品名-成人/儿童」展示名；否则回退智游宝短链页标题。
+        String title = firstNonBlank(comboRoleTitle, shortLinkTitle);
         String checkStatus = firstNonBlank(stringValue(shortLinkItem.get("checkStatus")));
         String checkStatusStr = firstNonBlank(stringValue(shortLinkItem.get("checkStatusStr")));
         voucher.put("codeImage", codeImage);
@@ -6244,6 +6262,11 @@ public class UnifiedOrderService {
         voucher.put("ticketStatus", shortLinkTicketStatus(checkStatus, fulfillment.fulfillmentStatus()));
         voucher.put("usedNum", "checked".equalsIgnoreCase(checkStatus) ? 1 : 0);
         voucher.put("totalNum", 1);
+        if (StringUtils.hasText(title)) {
+            voucher.put("productName", title);
+            voucher.put("ticketName", title);
+            voucher.put("itemName", title);
+        }
         Map<String, String> rawFields = new LinkedHashMap<>();
         Object existingRaw = voucher.get("rawFields");
         if (existingRaw instanceof Map<?, ?> existingMap) {
@@ -6253,6 +6276,10 @@ public class UnifiedOrderService {
             rawFields.put("title", title);
             rawFields.put("productName", title);
             rawFields.put("ticketName", title);
+            rawFields.put("itemName", title);
+        }
+        if (StringUtils.hasText(shortLinkTitle) && !shortLinkTitle.equals(title)) {
+            rawFields.put("shortLinkTitle", shortLinkTitle);
         }
         if (StringUtils.hasText(assistCheckNo)) {
             rawFields.put("assistCheckNo", assistCheckNo);
@@ -6268,6 +6295,69 @@ public class UnifiedOrderService {
         }
         voucher.put("rawFields", rawFields);
         return voucher;
+    }
+
+    private OrderLifecycleMapper.OrderItemRow findOrderItemByLineNo(
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            String lineNo
+    ) {
+        if (items == null || items.isEmpty() || !StringUtils.hasText(lineNo)) {
+            return null;
+        }
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            if (item != null && lineNo.equals(item.lineNo())) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 套餐入园码展示名：优先按短链页标题识别成人/儿童，再回退 packageComposition 下标。
+     * 例：当日暑期家庭票(1日升级2日)-成人
+     */
+    private String comboRoleDisplayTitle(
+            OrderLifecycleMapper.OrderItemRow item,
+            int index,
+            String shortLinkTitle
+    ) {
+        if (item == null) {
+            return "";
+        }
+        Map<String, String> attributes = attributesOf(item.attributes());
+        if (!"combo".equalsIgnoreCase(attributes.get("productType"))) {
+            return "";
+        }
+        String baseName = firstNonBlank(item.itemName());
+        if (!StringUtils.hasText(baseName)) {
+            return "";
+        }
+        String inferredRole = inferComboRoleFromTitle(shortLinkTitle);
+        if (StringUtils.hasText(inferredRole)) {
+            return baseName + "-" + inferredRole;
+        }
+        List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
+        if (index >= 0 && index < roles.size()) {
+            return baseName + "-" + roles.get(index);
+        }
+        return "";
+    }
+
+    private String inferComboRoleFromTitle(String title) {
+        String text = firstNonBlank(title);
+        if (!StringUtils.hasText(text)) {
+            return "";
+        }
+        if (text.contains("儿童") || text.contains("小孩") || text.toLowerCase(Locale.ROOT).contains("child")) {
+            return "儿童";
+        }
+        if (text.contains("老人") || text.contains("老年")) {
+            return "老人";
+        }
+        if (text.contains("成人") || text.toLowerCase(Locale.ROOT).contains("adult")) {
+            return "成人";
+        }
+        return "";
     }
 
     private String shortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
