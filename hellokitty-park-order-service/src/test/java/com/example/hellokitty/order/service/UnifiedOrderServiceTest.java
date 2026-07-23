@@ -1904,6 +1904,51 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void listShouldOmitTicketVouchersEvenWhenShortLinkCodesPersisted() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 9, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "LINE-1",
+                "11156",
+                "暑期夜公园畅玩",
+                "singleDay",
+                "PST20141126001196"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-LIST-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"夜公园\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/TElTVA==\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+
+        when(lifecycleMapper.countUserOrders(eq("external-user-1"), eq("TICKET"), any(), any())).thenReturn(1L);
+        when(lifecycleMapper.findUserOrderNos(eq("external-user-1"), eq("TICKET"), any(), any(), eq(20), eq(0)))
+                .thenReturn(List.of("TKT202606220001"));
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderPageResult<OrderView> page = service.list("external-user-1", "TICKET", 1, 20);
+
+        assertThat(page.list()).singleElement().satisfies(order -> {
+            assertThat(order.orderNo()).isEqualTo("TKT202606220001");
+            assertThat(order.ticketVouchers()).isEmpty();
+        });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
     void statusSnapshotShouldRetainDoubleDayUsageWithoutVoucherCodes() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
