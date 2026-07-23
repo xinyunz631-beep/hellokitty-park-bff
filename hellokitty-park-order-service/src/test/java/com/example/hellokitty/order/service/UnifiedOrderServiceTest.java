@@ -1720,7 +1720,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void detailShouldCollapseComboItemsWhenShortLinkVouchersPresent() {
+    void detailShouldAlignComboItemsToShortLinkVoucherRoleTitles() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1762,10 +1762,14 @@ class UnifiedOrderServiceTest {
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.items()).hasSize(1);
-        assertThat(view.items().get(0).itemName()).isEqualTo("当日暑期家庭票(1日升级2日)");
-        assertThat(view.items().get(0).lineNo()).isEqualTo("LINE-1");
-        assertThat(view.items().get(0).quantity()).isEqualTo(3);
+        assertThat(view.items()).extracting(OrderItemView::itemName)
+                .containsExactly(
+                        "当日暑期家庭票(1日升级2日)-成人",
+                        "当日暑期家庭票(1日升级2日)-儿童",
+                        "当日暑期家庭票(1日升级2日)-成人"
+                );
+        assertThat(view.items()).extracting(OrderItemView::lineNo)
+                .containsExactly("LINE-1#1", "LINE-1#2", "LINE-1#3");
         assertThat(view.ticketVouchers()).hasSize(3);
         assertThat(view.ticketVouchers())
                 .extracting(voucher -> String.valueOf(voucher.get("productName")))
@@ -1774,7 +1778,73 @@ class UnifiedOrderServiceTest {
                         "当日暑期家庭票(1日升级2日)-儿童",
                         "当日暑期家庭票(1日升级2日)-成人"
                 );
+        assertThat(view.ticketVouchers())
+                .extracting(voucher -> String.valueOf(voucher.get("lineNo")))
+                .containsExactly("LINE-1#1", "LINE-1#2", "LINE-1#3");
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+    }
+
+    @Test
+    void detailShouldMarkTicketVoucherRefundedAndBackfillShortLinkWhenMissing() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 9, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("REFUNDED", "REFUNDED", "REFUNDED", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-SUMMER-FAM-SAME",
+                "TICKET",
+                "当日暑期家庭票(1日升级2日)",
+                "combo",
+                "brand",
+                39900L,
+                1,
+                39900L,
+                "{\"visitDate\":\"2026-07-21\",\"productCode\":\"HKP-PKG-SUMMER-FAM-SAME\",\"productType\":\"combo\",\"dayMode\":\"sameDay\",\"packagePersonCount\":\"3\",\"packageComposition\":\"成人×2,儿童×1\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-COMBO-REFUND-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "REFUNDED",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "https://t.zhiyoubao.com/s/demo",
+                        "https://ifdist.zhiyoubao.com/boss/showCheckNo.htm?demo",
+                        List.of(
+                                new ZhiyoubaoCodeImageItem("成人票", "1", "a", "a1", "un_check", "未检", "/9j/QTE="),
+                                new ZhiyoubaoCodeImageItem("儿童票", "2", "c", "c1", "un_check", "未检", "/9j/QzE="),
+                                new ZhiyoubaoCodeImageItem("成人票A", "3", "a2", "a2", "un_check", "未检", "/9j/QTI=")
+                        )
+                ));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(3);
+        assertThat(view.ticketVouchers())
+                .allSatisfy(voucher -> assertThat(voucher.get("ticketStatus")).isEqualTo("REFUNDED"));
+        assertThat(view.items()).extracting(OrderItemView::itemName)
+                .containsExactly(
+                        "当日暑期家庭票(1日升级2日)-成人",
+                        "当日暑期家庭票(1日升级2日)-儿童",
+                        "当日暑期家庭票(1日升级2日)-成人"
+                );
+        verify(thirdPartyService).queryZhiyoubaoCodeImages("TKT202606220001");
+        verify(lifecycleMapper).updateFulfillmentFromCallback(eq("FF-ZYB-COMBO-REFUND-1"), any(), any(), any(), any());
     }
 
     @Test

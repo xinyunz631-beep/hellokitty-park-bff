@@ -5931,11 +5931,15 @@ public class UnifiedOrderService {
             boolean shouldRequireImage = requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && requiresTicketVoucherImage(fulfillment);
+            // 历史单无 shortLinkCodes 时也尝试补拉落库；已退款等非强制要图场景失败不阻断详情。
+            boolean shouldBackfillShortLink = requireTicketVoucherImage
+                    && requiresTicketVoucherImage(fulfillment)
+                    && shortLinkImageBackfillAllowed(row.orderStatus());
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
             if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
                 List<Map<String, Object>> shortLinkItems = shortLinkCodeImageItems(payload);
-                if (shortLinkItems.isEmpty() && shouldRequireImage) {
+                if (shortLinkItems.isEmpty() && (shouldRequireImage || shouldBackfillShortLink)) {
                     ZhiyoubaoCodeImagesResponse response = shortLinkResponseByOrderNo.computeIfAbsent(
                             fulfillment.orderNo(),
                             this::loadZhiyoubaoCodeImages
@@ -5944,6 +5948,7 @@ public class UnifiedOrderService {
                 }
                 if (!shortLinkItems.isEmpty()) {
                     OrderLifecycleMapper.OrderItemRow linkedItem = findOrderItemByLineNo(items, fulfillment.lineNo());
+                    String baseLineNo = firstNonBlank(fulfillment.lineNo(), "1");
                     for (int index = 0; index < shortLinkItems.size(); index++) {
                         Map<String, Object> shortLinkItem = shortLinkItems.get(index);
                         String roleTitle = comboRoleDisplayTitle(
@@ -5951,7 +5956,14 @@ public class UnifiedOrderService {
                                 index,
                                 stringValue(shortLinkItem.get("title"))
                         );
-                        vouchers.add(ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, roleTitle));
+                        Map<String, Object> voucher = ticketVoucherFromShortLinkItem(
+                                fulfillment,
+                                fields,
+                                shortLinkItem,
+                                roleTitle,
+                                baseLineNo + "#" + (index + 1)
+                        );
+                        vouchers.add(applyOrderStatusToTicketVoucher(voucher, row));
                     }
                     continue;
                 }
@@ -5962,7 +5974,7 @@ public class UnifiedOrderService {
             if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
-            vouchers.add(ticketVoucher(fulfillment, fields));
+            vouchers.add(applyOrderStatusToTicketVoucher(ticketVoucher(fulfillment, fields), row));
         }
         return vouchers;
     }
@@ -6092,6 +6104,43 @@ public class UnifiedOrderService {
 
     private boolean ticketVoucherShouldBeAvailable(String orderStatus) {
         return List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED").contains(orderStatus);
+    }
+
+    /**
+     * 历史单补拉短链允许的订单状态：待使用之外，已退款/关闭等也尝试落库，便于详情仍可展示（退款码前端置灰）。
+     */
+    private boolean shortLinkImageBackfillAllowed(String orderStatus) {
+        String status = firstNonBlank(orderStatus).toUpperCase(Locale.ROOT);
+        return ticketVoucherShouldBeAvailable(status)
+                || List.of(
+                        "REFUNDED",
+                        "REFUNDING",
+                        "REFUND_PENDING",
+                        "REFUND_PROCESSING",
+                        "CLOSED",
+                        "COMPLETED"
+                ).contains(status);
+    }
+
+    private boolean isRefundedOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return false;
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        return List.of("REFUNDED", "REFUNDING", "REFUND_PENDING", "REFUND_PROCESSING").contains(orderStatus)
+                || "REFUNDED".equals(refundStatus);
+    }
+
+    private Map<String, Object> applyOrderStatusToTicketVoucher(
+            Map<String, Object> voucher,
+            OrderLifecycleMapper.OrderRow row
+    ) {
+        if (voucher == null || voucher.isEmpty() || !isRefundedOrder(row)) {
+            return voucher;
+        }
+        voucher.put("ticketStatus", "REFUNDED");
+        return voucher;
     }
 
     private Map<String, Object> ticketVoucher(
@@ -6237,7 +6286,7 @@ public class UnifiedOrderService {
             Map<String, String> fields,
             Map<String, Object> shortLinkItem
     ) {
-        return ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, "");
+        return ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, "", "");
     }
 
     private Map<String, Object> ticketVoucherFromShortLinkItem(
@@ -6245,6 +6294,16 @@ public class UnifiedOrderService {
             Map<String, String> fields,
             Map<String, Object> shortLinkItem,
             String comboRoleTitle
+    ) {
+        return ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem, comboRoleTitle, "");
+    }
+
+    private Map<String, Object> ticketVoucherFromShortLinkItem(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields,
+            Map<String, Object> shortLinkItem,
+            String comboRoleTitle,
+            String displayLineNo
     ) {
         Map<String, Object> voucher = ticketVoucher(fulfillment, fields);
         String codeImage = normalizeTicketVoucherImage(stringValue(shortLinkItem.get("codeImage")));
@@ -6262,6 +6321,9 @@ public class UnifiedOrderService {
         voucher.put("ticketStatus", shortLinkTicketStatus(checkStatus, fulfillment.fulfillmentStatus()));
         voucher.put("usedNum", "checked".equalsIgnoreCase(checkStatus) ? 1 : 0);
         voucher.put("totalNum", 1);
+        if (StringUtils.hasText(displayLineNo)) {
+            voucher.put("lineNo", displayLineNo);
+        }
         if (StringUtils.hasText(title)) {
             voucher.put("productName", title);
             voucher.put("ticketName", title);
@@ -6271,6 +6333,16 @@ public class UnifiedOrderService {
         Object existingRaw = voucher.get("rawFields");
         if (existingRaw instanceof Map<?, ?> existingMap) {
             existingMap.forEach((key, value) -> rawFields.put(String.valueOf(key), value == null ? "" : String.valueOf(value)));
+        }
+        // 去掉与套餐拆行 items 易误匹配的商品编码，保证前端按 lineNo 一对一挂码。
+        rawFields.remove("goodsCode");
+        rawFields.remove("zhiyoubaoGoodsCode");
+        rawFields.remove("skuId");
+        rawFields.remove("skuCode");
+        rawFields.remove("productCode");
+        rawFields.remove("itemId");
+        if (StringUtils.hasText(displayLineNo)) {
+            rawFields.put("lineNo", displayLineNo);
         }
         if (StringUtils.hasText(title)) {
             rawFields.put("title", title);
@@ -7269,14 +7341,13 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
         List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
         String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
-        // 先算凭证：套餐若已有可展示入园码，详情 items 不再按人数拆行，避免前端「拆行卡片 + 多码」叠成多余轮播页。
+        // 先算凭证：套餐有入园码时按凭证拆成「商品名-成人/儿童」展示行，并与 lineNo#n 一对一挂码。
         List<Map<String, Object>> vouchers = ticketVouchers(row, requireTicketVoucherImage, itemRows);
-        boolean collapseComboItems = vouchers.stream().anyMatch(this::hasDisplayableTicketVoucherImage);
         List<OrderItemView> items = toDisplayOrderItems(
                 resolvedRow.sceneType(),
                 itemRows,
                 annualCardRoleSuffix(annualCardRole),
-                collapseComboItems
+                vouchers
         );
         Map<String, String> context = enrichAftersaleFailureContext(
                 row,
@@ -7635,14 +7706,14 @@ public class UnifiedOrderService {
 
     /**
      * 套餐订单详情展示项：
-     * - 无入园码时：按 packageComposition 拆成多条（成人/儿童标题），便于无码时也能左右滑看人数位。
-     * - 已有入园码时：保持一行，quantity=购买份数×套餐人数，避免与 ticketVouchers 多码叠出「共 N 张但轮播多出空页」。
+     * - 无入园码：按 packageComposition 拆成多条（成人/儿童标题）。
+     * - 有入园码：按凭证张数拆行，标题用凭证 productName（含 -成人/-儿童），lineNo 与凭证一致，避免空页与错挂。
      */
     private List<OrderItemView> toDisplayOrderItems(
             String sceneType,
             List<OrderLifecycleMapper.OrderItemRow> itemRows,
             String annualCardSuffix,
-            boolean collapseComboWhenVoucherPresent
+            List<Map<String, Object>> vouchers
     ) {
         List<OrderItemView> items = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
@@ -7666,23 +7737,21 @@ public class UnifiedOrderService {
                 ));
                 continue;
             }
-            int purchaseQuantity = Math.max(item.quantity(), 1);
-            if (collapseComboWhenVoucherPresent) {
-                int personCount = Math.max(comboPackagePersonCount(attributes), 1);
-                items.add(new OrderItemView(
-                        item.lineNo(),
-                        item.itemId(),
-                        item.itemType(),
-                        item.itemName(),
-                        item.categoryId(),
-                        item.brandId(),
-                        item.unitPriceCent(),
-                        Math.multiplyExact(purchaseQuantity, personCount),
-                        item.amountCent(),
-                        enrichOrderItemImage(sceneType, item, attributes)
-                ));
+            List<Map<String, Object>> lineVouchers = comboVouchersForItem(item, vouchers);
+            if (!lineVouchers.isEmpty()) {
+                for (int index = 0; index < lineVouchers.size(); index++) {
+                    Map<String, Object> voucher = lineVouchers.get(index);
+                    String title = firstNonBlank(
+                            stringValue(voucher.get("productName")),
+                            stringValue(voucher.get("ticketName")),
+                            stringValue(voucher.get("itemName")),
+                            item.itemName()
+                    );
+                    items.add(comboDisplayItem(sceneType, item, attributes, title, index));
+                }
                 continue;
             }
+            int purchaseQuantity = Math.max(item.quantity(), 1);
             List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
             if (roles.isEmpty()) {
                 int personCount = comboPackagePersonCount(attributes);
@@ -7701,6 +7770,32 @@ public class UnifiedOrderService {
             }
         }
         return items;
+    }
+
+    private List<Map<String, Object>> comboVouchersForItem(
+            OrderLifecycleMapper.OrderItemRow item,
+            List<Map<String, Object>> vouchers
+    ) {
+        if (item == null || vouchers == null || vouchers.isEmpty()) {
+            return List.of();
+        }
+        String baseLineNo = firstNonBlank(item.lineNo());
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (Map<String, Object> voucher : vouchers) {
+            if (!hasDisplayableTicketVoucherImage(voucher)) {
+                continue;
+            }
+            String voucherLineNo = firstNonBlank(stringValue(voucher.get("lineNo")));
+            if (!StringUtils.hasText(voucherLineNo) && voucher.get("rawFields") instanceof Map<?, ?> raw) {
+                voucherLineNo = firstNonBlank(stringValue(raw.get("lineNo")));
+            }
+            if (!StringUtils.hasText(baseLineNo)
+                    || voucherLineNo.equals(baseLineNo)
+                    || voucherLineNo.startsWith(baseLineNo + "#")) {
+                matched.add(voucher);
+            }
+        }
+        return List.copyOf(matched);
     }
 
     private OrderItemView comboDisplayItem(
