@@ -5924,9 +5924,8 @@ public class UnifiedOrderService {
         List<Map<String, Object>> vouchers = new ArrayList<>();
         Map<String, ZhiyoubaoCodeImagesResponse> shortLinkResponseByOrderNo = new LinkedHashMap<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
-            if (isAnnualCardFulfillment(fulfillment)
-                    || isFailedTicketFulfillment(fulfillment)
-                    || isAnnualPassVoucherFulfillment(fulfillment, items)) {
+            // 仅跳过本地年卡资产履约与失败履约；智游宝票码（含年卡/双日/套票）统一返回二维码。
+            if (isAnnualCardFulfillment(fulfillment) || isFailedTicketFulfillment(fulfillment)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
@@ -6013,55 +6012,6 @@ public class UnifiedOrderService {
             return false;
         }
         return List.of("FAILED", "FAIL").contains(firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT));
-    }
-
-    /**
-     * 历史双日票/套票藏码判断保留给兼容调用；订单详情已改为短链多图展示，不再据此跳过凭证。
-     */
-    private boolean isDoubleDayVoucherFulfillment(
-            OrderLifecycleMapper.FulfillmentRow fulfillment,
-            List<OrderLifecycleMapper.OrderItemRow> items
-    ) {
-        if (fulfillment == null || items == null || items.isEmpty()) {
-            return false;
-        }
-        String lineNo = normalizeBlank(fulfillment.lineNo());
-        if (lineNo == null) {
-            return false;
-        }
-        return items.stream()
-                .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
-                .anyMatch(this::isDoubleDayItem);
-    }
-
-    /**
-     * 年卡除本地年卡资产外，还会推智游宝 TICKET_CODE；订单详情仍只展示年卡入口，不返回二维码。
-     */
-    private boolean isAnnualPassVoucherFulfillment(
-            OrderLifecycleMapper.FulfillmentRow fulfillment,
-            List<OrderLifecycleMapper.OrderItemRow> items
-    ) {
-        if (fulfillment == null || items == null || items.isEmpty()) {
-            return false;
-        }
-        String lineNo = normalizeBlank(fulfillment.lineNo());
-        if (lineNo == null) {
-            return false;
-        }
-        return items.stream()
-                .filter(item -> Objects.equals(lineNo, normalizeBlank(item.lineNo())))
-                .anyMatch(this::isAnnualCardItem);
-    }
-
-    private boolean isDoubleDayItem(OrderLifecycleMapper.OrderItemRow item) {
-        if (item == null) {
-            return false;
-        }
-        Map<String, String> attributes = attributesOf(item.attributes());
-        if ("doubleDay".equalsIgnoreCase(attributes.get("productType"))) {
-            return true;
-        }
-        return "combo".equalsIgnoreCase(attributes.get("productType"));
     }
 
     /**
