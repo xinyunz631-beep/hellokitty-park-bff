@@ -1299,7 +1299,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void detailShouldHideAnnualPassZhiyoubaoTicketCodeVoucher() {
+    void detailShouldReturnAnnualPassZhiyoubaoTicketCodeVoucherWithAnnualCard() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1369,14 +1369,23 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
                 .thenReturn(List.of(annualAsset, zhiyoubaoCode));
         when(lifecycleMapper.findAnnualCardsByOrder("TKT202606220001")).thenReturn(List.of(card));
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "",
+                        "",
+                        List.of()
+                ));
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers()).isEmpty();
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> assertThat(voucher.get("codeImage"))
+                        .isEqualTo("data:image/jpeg;base64,/9j/QU5OVUFM="));
         assertThat(view.annualCards())
                 .singleElement()
                 .satisfies(annualCard -> assertThat(annualCard.get("cardNo")).isEqualTo("HKPYP202607211314456989J223F"));
-        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
     }
 
     @Test
