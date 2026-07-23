@@ -7324,8 +7324,10 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
         List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
         String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
-        // 先算凭证：套餐有入园码时按凭证拆成「商品名-成人/儿童」展示行，并与 lineNo#n 一对一挂码。
-        List<Map<String, Object>> vouchers = ticketVouchers(row, requireTicketVoucherImage, itemRows);
+        // 详情才组装票码（含 shortLink base64）；列表等轻量视图跳过，避免把入园码图打进分页响应。
+        List<Map<String, Object>> vouchers = requireTicketVoucherImage
+                ? ticketVouchers(row, true, itemRows)
+                : List.of();
         List<OrderItemView> items = toDisplayOrderItems(
                 resolvedRow.sceneType(),
                 itemRows,
