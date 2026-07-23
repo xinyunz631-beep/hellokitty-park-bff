@@ -6402,6 +6402,14 @@ public class UnifiedOrderService {
         return text;
     }
 
+    private boolean hasDisplayableTicketVoucherImage(Map<String, Object> voucher) {
+        if (voucher == null || voucher.isEmpty()) {
+            return false;
+        }
+        return StringUtils.hasText(normalizeTicketVoucherImage(stringValue(voucher.get("codeImage"))))
+                || StringUtils.hasText(normalizeTicketVoucherImage(stringValue(voucher.get("qrImage"))));
+    }
+
     private Map<String, Object> localTicketVoucherPayload(
             OrderLifecycleMapper.OrderRow row,
             OrderLifecycleMapper.OrderItemRow item,
@@ -7171,7 +7179,15 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
         List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
         String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
-        List<OrderItemView> items = toDisplayOrderItems(resolvedRow.sceneType(), itemRows, annualCardRoleSuffix(annualCardRole));
+        // 先算凭证：套餐若已有可展示入园码，详情 items 不再按人数拆行，避免前端「拆行卡片 + 多码」叠成多余轮播页。
+        List<Map<String, Object>> vouchers = ticketVouchers(row, requireTicketVoucherImage, itemRows);
+        boolean collapseComboItems = vouchers.stream().anyMatch(this::hasDisplayableTicketVoucherImage);
+        List<OrderItemView> items = toDisplayOrderItems(
+                resolvedRow.sceneType(),
+                itemRows,
+                annualCardRoleSuffix(annualCardRole),
+                collapseComboItems
+        );
         Map<String, String> context = enrichAftersaleFailureContext(
                 row,
                 new LinkedHashMap<>(attributesOf(row.contextPayload()))
@@ -7200,7 +7216,7 @@ public class UnifiedOrderService {
                 row.remark(),
                 context,
                 items,
-                ticketVouchers(row, requireTicketVoucherImage, itemRows),
+                vouchers,
                 annualCards(row, annualCardRows, annualCardRole),
                 row.paidAt(),
                 payExpireAt(row),
@@ -7528,13 +7544,15 @@ public class UnifiedOrderService {
 
 
     /**
-     * 套餐订单详情按 packageComposition 拆成多条展示项（如成人/儿童标题），二维码仍不返回。
-     * 例：成人×2,儿童×1 → 标题后缀 -成人、-成人、-儿童。
+     * 套餐订单详情展示项：
+     * - 无入园码时：按 packageComposition 拆成多条（成人/儿童标题），便于无码时也能左右滑看人数位。
+     * - 已有入园码时：保持一行，quantity=购买份数×套餐人数，避免与 ticketVouchers 多码叠出「共 N 张但轮播多出空页」。
      */
     private List<OrderItemView> toDisplayOrderItems(
             String sceneType,
             List<OrderLifecycleMapper.OrderItemRow> itemRows,
-            String annualCardSuffix
+            String annualCardSuffix,
+            boolean collapseComboWhenVoucherPresent
     ) {
         List<OrderItemView> items = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
@@ -7558,8 +7576,24 @@ public class UnifiedOrderService {
                 ));
                 continue;
             }
-            List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
             int purchaseQuantity = Math.max(item.quantity(), 1);
+            if (collapseComboWhenVoucherPresent) {
+                int personCount = Math.max(comboPackagePersonCount(attributes), 1);
+                items.add(new OrderItemView(
+                        item.lineNo(),
+                        item.itemId(),
+                        item.itemType(),
+                        item.itemName(),
+                        item.categoryId(),
+                        item.brandId(),
+                        item.unitPriceCent(),
+                        Math.multiplyExact(purchaseQuantity, personCount),
+                        item.amountCent(),
+                        enrichOrderItemImage(sceneType, item, attributes)
+                ));
+                continue;
+            }
+            List<String> roles = expandPackageCompositionRoles(attributes.get("packageComposition"));
             if (roles.isEmpty()) {
                 int personCount = comboPackagePersonCount(attributes);
                 for (int index = 0; index < purchaseQuantity * personCount; index++) {

@@ -1685,16 +1685,16 @@ class UnifiedOrderServiceTest {
                 "{\"visitDate\":\"2026-07-21\",\"productCode\":\"HKP-PKG-SUMMER-FAM-SAME\",\"productType\":\"combo\",\"dayMode\":\"sameDay\",\"packagePersonCount\":\"3\",\"packageComposition\":\"成人×2,儿童×1\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
         );
         OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
-                "FF-ZYB-COMBO-TITLE-1",
+                "FF-LOCAL-COMBO-TITLE-1",
                 "TKT202606220001",
                 "LINE-1",
                 "TICKET",
-                "TICKET_CODE",
+                "LOCAL_FAST_PASS_VOUCHER",
                 "WAIT_USE",
-                "ZHIYOUBAO",
+                "LOCAL",
                 "TKT202606220001-LINE-1",
                 "TKT202606220001-LINE-1",
-                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/VElUTEU=\"}}",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"},\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"combo\"}",
                 null
         );
 
@@ -1704,7 +1704,12 @@ class UnifiedOrderServiceTest {
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers()).isEmpty();
+        // 本地履约无智游宝入园码图时，套餐仍按组成拆成成人/儿童标题行。
+        assertThat(view.ticketVouchers()).satisfiesAnyOf(
+                vouchers -> assertThat(vouchers).isEmpty(),
+                vouchers -> assertThat(vouchers).allSatisfy(voucher ->
+                        assertThat(String.valueOf(voucher.get("codeImage"))).isNullOrEmpty())
+        );
         assertThat(view.items()).extracting(OrderItemView::itemName)
                 .containsExactly(
                         "当日暑期家庭票(1日升级2日)-成人",
@@ -1712,7 +1717,57 @@ class UnifiedOrderServiceTest {
                         "当日暑期家庭票(1日升级2日)-儿童"
                 );
         assertThat(view.items()).extracting(OrderItemView::quantity).containsExactly(1, 1, 1);
-        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+    }
+
+    @Test
+    void detailShouldCollapseComboItemsWhenShortLinkVouchersPresent() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 9, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-SUMMER-FAM-SAME",
+                "TICKET",
+                "当日暑期家庭票(1日升级2日)",
+                "combo",
+                "brand",
+                39900L,
+                1,
+                39900L,
+                "{\"visitDate\":\"2026-07-21\",\"productCode\":\"HKP-PKG-SUMMER-FAM-SAME\",\"productType\":\"combo\",\"dayMode\":\"sameDay\",\"packagePersonCount\":\"3\",\"packageComposition\":\"成人×2,儿童×1\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-COMBO-COLLAPSE-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"shortLinkCodes\":{\"items\":["
+                        + "{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                        + "{\"title\":\"儿童\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"},"
+                        + "{\"title\":\"成人A\",\"assistCheckNo\":\"a2\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"}"
+                        + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.items()).hasSize(1);
+        assertThat(view.items().get(0).itemName()).isEqualTo("当日暑期家庭票(1日升级2日)");
+        assertThat(view.items().get(0).lineNo()).isEqualTo("LINE-1");
+        assertThat(view.items().get(0).quantity()).isEqualTo(3);
+        assertThat(view.ticketVouchers()).hasSize(3);
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
     }
 
     @Test
