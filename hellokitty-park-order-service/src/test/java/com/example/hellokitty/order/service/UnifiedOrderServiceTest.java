@@ -1749,9 +1749,9 @@ class UnifiedOrderServiceTest {
                 "TKT202606220001-LINE-1",
                 "TKT202606220001-LINE-1",
                 "{\"shortLinkCodes\":{\"items\":["
-                        + "{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
-                        + "{\"title\":\"儿童\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"},"
-                        + "{\"title\":\"成人A\",\"assistCheckNo\":\"a2\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"}"
+                        + "{\"title\":\"2026年暑期套票二日成人票\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                        + "{\"title\":\"2026年暑期套票二日儿童票\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"},"
+                        + "{\"title\":\"2026年暑期套票二日成人票A\",\"assistCheckNo\":\"a2\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"}"
                         + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
                 null
         );
@@ -1767,6 +1767,13 @@ class UnifiedOrderServiceTest {
         assertThat(view.items().get(0).lineNo()).isEqualTo("LINE-1");
         assertThat(view.items().get(0).quantity()).isEqualTo(3);
         assertThat(view.ticketVouchers()).hasSize(3);
+        assertThat(view.ticketVouchers())
+                .extracting(voucher -> String.valueOf(voucher.get("productName")))
+                .containsExactly(
+                        "当日暑期家庭票(1日升级2日)-成人",
+                        "当日暑期家庭票(1日升级2日)-儿童",
+                        "当日暑期家庭票(1日升级2日)-成人"
+                );
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
     }
 
