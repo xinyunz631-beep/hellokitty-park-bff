@@ -7,8 +7,8 @@ import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoCodeImagesRespon
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
