@@ -36,6 +36,8 @@ import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssu
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImageItem;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCredential;
@@ -5920,10 +5922,10 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_TICKET_VOUCHER_NOT_FOUND", "门票凭证不存在");
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
+        Map<String, ZhiyoubaoCodeImagesResponse> shortLinkResponseByOrderNo = new LinkedHashMap<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             if (isAnnualCardFulfillment(fulfillment)
                     || isFailedTicketFulfillment(fulfillment)
-                    || isDoubleDayVoucherFulfillment(fulfillment, items)
                     || isAnnualPassVoucherFulfillment(fulfillment, items)) {
                 continue;
             }
@@ -5932,10 +5934,24 @@ public class UnifiedOrderService {
                     && requiresTicketVoucherImage(fulfillment);
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
-            if (shouldRequireImage
-                    && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))
-                    && "ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
-                fields = ensureTicketVoucherImage(fulfillment, payload, fields);
+            if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+                List<Map<String, Object>> shortLinkItems = shortLinkCodeImageItems(payload);
+                if (shortLinkItems.isEmpty() && shouldRequireImage) {
+                    ZhiyoubaoCodeImagesResponse response = shortLinkResponseByOrderNo.computeIfAbsent(
+                            fulfillment.orderNo(),
+                            this::loadZhiyoubaoCodeImages
+                    );
+                    shortLinkItems = persistShortLinkCodeImages(fulfillment, payload, fields, response);
+                }
+                if (!shortLinkItems.isEmpty()) {
+                    for (Map<String, Object> shortLinkItem : shortLinkItems) {
+                        vouchers.add(ticketVoucherFromShortLinkItem(fulfillment, fields, shortLinkItem));
+                    }
+                    continue;
+                }
+                if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
+                    fields = ensureTicketVoucherImage(fulfillment, payload, fields);
+                }
             }
             if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
@@ -5999,6 +6015,9 @@ public class UnifiedOrderService {
         return List.of("FAILED", "FAIL").contains(firstNonBlank(fulfillment.fulfillmentStatus()).toUpperCase(Locale.ROOT));
     }
 
+    /**
+     * 历史双日票/套票藏码判断保留给兼容调用；订单详情已改为短链多图展示，不再据此跳过凭证。
+     */
     private boolean isDoubleDayVoucherFulfillment(
             OrderLifecycleMapper.FulfillmentRow fulfillment,
             List<OrderLifecycleMapper.OrderItemRow> items
@@ -6042,7 +6061,6 @@ public class UnifiedOrderService {
         if ("doubleDay".equalsIgnoreCase(attributes.get("productType"))) {
             return true;
         }
-        // 套票（含当日/双日）全部沿用双日票短信凭证/藏二维码规则，订单详情不返回对应二维码。
         return "combo".equalsIgnoreCase(attributes.get("productType"));
     }
 
@@ -6153,6 +6171,163 @@ public class UnifiedOrderService {
         voucher.put("totalNum", parseNonNegativeInt(firstField(fields, "totalNum", "quantity", "needCheckNum"), 0));
         voucher.put("rawFields", zhiyoubao ? zhiyoubaoDisplayFields(fields) : fields);
         return voucher;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> shortLinkCodeImageItems(Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return List.of();
+        }
+        Object shortLinkCodes = payload.get("shortLinkCodes");
+        if (!(shortLinkCodes instanceof Map<?, ?> shortLinkMap)) {
+            return List.of();
+        }
+        Object items = shortLinkMap.get("items");
+        if (!(items instanceof List<?> itemList) || itemList.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : itemList) {
+            if (!(item instanceof Map<?, ?> rawItem)) {
+                continue;
+            }
+            Map<String, Object> mapped = new LinkedHashMap<>();
+            rawItem.forEach((key, value) -> mapped.put(String.valueOf(key), value));
+            if (StringUtils.hasText(stringValue(mapped.get("codeImage")))) {
+                result.add(mapped);
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> ensureShortLinkCodeImages(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, Object> payload,
+            Map<String, String> fields
+    ) {
+        return persistShortLinkCodeImages(
+                fulfillment,
+                payload,
+                fields,
+                loadZhiyoubaoCodeImages(fulfillment.orderNo())
+        );
+    }
+
+    private ZhiyoubaoCodeImagesResponse loadZhiyoubaoCodeImages(String orderNo) {
+        try {
+            ZhiyoubaoCodeImagesResponse response = thirdPartyService.queryZhiyoubaoCodeImages(orderNo);
+            if (response == null || response.items() == null || response.items().isEmpty()) {
+                return new ZhiyoubaoCodeImagesResponse(orderNo, "", "", List.of());
+            }
+            return response;
+        } catch (RuntimeException exception) {
+            log.warn("order.ticket.shortlink.codes.failed orderNo={} error={}", orderNo, exception.getMessage());
+            return new ZhiyoubaoCodeImagesResponse(orderNo, "", "", List.of());
+        }
+    }
+
+    private List<Map<String, Object>> persistShortLinkCodeImages(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, Object> payload,
+            Map<String, String> fields,
+            ZhiyoubaoCodeImagesResponse response
+    ) {
+        if (response == null || response.items() == null || response.items().isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (ZhiyoubaoCodeImageItem item : response.items()) {
+            if (item == null || !StringUtils.hasText(item.codeImage())) {
+                continue;
+            }
+            Map<String, Object> mapped = new LinkedHashMap<>();
+            mapped.put("title", firstNonBlank(item.title()));
+            mapped.put("orderDetailId", firstNonBlank(item.orderDetailId()));
+            mapped.put("orderAuthId", firstNonBlank(item.orderAuthId()));
+            mapped.put("assistCheckNo", firstNonBlank(item.assistCheckNo()));
+            mapped.put("checkStatus", firstNonBlank(item.checkStatus()));
+            mapped.put("checkStatusStr", firstNonBlank(item.checkStatusStr()));
+            mapped.put("codeImage", item.codeImage());
+            items.add(mapped);
+        }
+        if (items.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Object> shortLinkCodes = new LinkedHashMap<>();
+        shortLinkCodes.put("fetchedAt", OffsetDateTime.now(clock).toString());
+        shortLinkCodes.put("orderCode", firstNonBlank(response.orderCode(), fulfillment.orderNo()));
+        shortLinkCodes.put("shortUrl", firstNonBlank(response.shortUrl()));
+        shortLinkCodes.put("pageUrl", firstNonBlank(response.pageUrl()));
+        shortLinkCodes.put("items", items);
+        Map<String, Object> updatedPayload = new LinkedHashMap<>(payload == null ? Map.of() : payload);
+        updatedPayload.put("shortLinkCodes", shortLinkCodes);
+        if (fields != null && !fields.isEmpty()) {
+            updatedPayload.put("fields", fields);
+        }
+        lifecycleMapper.updateFulfillmentFromCallback(
+                fulfillment.fulfillmentNo(),
+                fulfillment.fulfillmentStatus(),
+                normalizeBlank(firstNonBlank(fulfillment.voucherCode(),
+                        firstField(fields, "ticketCode", "voucherCode", "couponCode"))),
+                toJson(updatedPayload),
+                null
+        );
+        return items;
+    }
+
+    private Map<String, Object> ticketVoucherFromShortLinkItem(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields,
+            Map<String, Object> shortLinkItem
+    ) {
+        Map<String, Object> voucher = ticketVoucher(fulfillment, fields);
+        String codeImage = normalizeTicketVoucherImage(stringValue(shortLinkItem.get("codeImage")));
+        String assistCheckNo = firstNonBlank(stringValue(shortLinkItem.get("assistCheckNo")));
+        String orderDetailId = firstNonBlank(stringValue(shortLinkItem.get("orderDetailId")));
+        String title = firstNonBlank(stringValue(shortLinkItem.get("title")));
+        String checkStatus = firstNonBlank(stringValue(shortLinkItem.get("checkStatus")));
+        String checkStatusStr = firstNonBlank(stringValue(shortLinkItem.get("checkStatusStr")));
+        voucher.put("codeImage", codeImage);
+        voucher.put("qrImage", codeImage);
+        voucher.put("subOrderCode", firstNonBlank(assistCheckNo, orderDetailId,
+                stringValue(voucher.get("subOrderCode"))));
+        voucher.put("ticketStatus", shortLinkTicketStatus(checkStatus, fulfillment.fulfillmentStatus()));
+        voucher.put("usedNum", "checked".equalsIgnoreCase(checkStatus) ? 1 : 0);
+        voucher.put("totalNum", 1);
+        Map<String, String> rawFields = new LinkedHashMap<>();
+        Object existingRaw = voucher.get("rawFields");
+        if (existingRaw instanceof Map<?, ?> existingMap) {
+            existingMap.forEach((key, value) -> rawFields.put(String.valueOf(key), value == null ? "" : String.valueOf(value)));
+        }
+        if (StringUtils.hasText(title)) {
+            rawFields.put("title", title);
+            rawFields.put("productName", title);
+            rawFields.put("ticketName", title);
+        }
+        if (StringUtils.hasText(assistCheckNo)) {
+            rawFields.put("assistCheckNo", assistCheckNo);
+        }
+        if (StringUtils.hasText(orderDetailId)) {
+            rawFields.put("orderDetailId", orderDetailId);
+        }
+        if (StringUtils.hasText(checkStatus)) {
+            rawFields.put("checkStatus", checkStatus);
+        }
+        if (StringUtils.hasText(checkStatusStr)) {
+            rawFields.put("checkStatusStr", checkStatusStr);
+        }
+        voucher.put("rawFields", rawFields);
+        return voucher;
+    }
+
+    private String shortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
+        if ("checked".equalsIgnoreCase(checkStatus)) {
+            return "USED";
+        }
+        if ("un_check".equalsIgnoreCase(checkStatus)) {
+            return "WAIT_USE";
+        }
+        return fulfillmentStatus;
     }
 
     private Map<String, String> ensureTicketVoucherImage(
@@ -8034,6 +8209,10 @@ public class UnifiedOrderService {
             }
         }
         return "";
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
     }
 
     private String limited(String value, int maxLength) {

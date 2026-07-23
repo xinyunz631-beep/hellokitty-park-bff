@@ -24,6 +24,8 @@ import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadReques
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
 import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImageItem;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.client.OrderPayClient;
 import com.example.hellokitty.order.client.OrderPromotionClient;
@@ -1426,8 +1428,9 @@ class UnifiedOrderServiceTest {
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
     }
 
+
     @Test
-    void detailShouldHideOnlyDoubleDayVoucherInMixedZhiyoubaoOrder() {
+    void detailShouldShowDoubleDayAndStandardVouchersViaShortLinkOrImage() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1478,20 +1481,33 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(doubleDayItem, standardItem));
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
                 .thenReturn(List.of(doubleDayFulfillment, standardFulfillment));
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "https://t.zhiyoubao.com/s/demo",
+                        "https://ifdist.zhiyoubao.com/boss/showCheckNo.htm?demo",
+                        List.of(new ZhiyoubaoCodeImageItem(
+                                "成人票（1日升级2日）",
+                                "1001",
+                                "auth-1",
+                                "assist-1",
+                                "un_check",
+                                "未检票",
+                                "/9j/RE9VQkxF="
+                        ))
+                ));
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers())
-                .singleElement()
-                .satisfies(voucher -> {
-                    assertThat(voucher.get("subOrderCode")).isEqualTo("TKT202606220001-LINE-2");
-                    assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/U1RBTkRBUkQ=");
-                });
-        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers().get(0).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF=");
+        assertThat(view.ticketVouchers().get(1).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF=");
+        verify(thirdPartyService, times(1)).queryZhiyoubaoCodeImages("TKT202606220001");
     }
 
+
     @Test
-    void detailShouldReturnNoVoucherForPureDoubleDayOrder() {
+    void detailShouldReturnShortLinkVoucherForPureDoubleDayOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1521,15 +1537,34 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "https://t.zhiyoubao.com/s/demo",
+                        "https://ifdist.zhiyoubao.com/boss/showCheckNo.htm?demo",
+                        List.of(new ZhiyoubaoCodeImageItem(
+                                "成人票（1日升级2日）",
+                                "1001",
+                                "auth-1",
+                                "assist-1",
+                                "un_check",
+                                "未检票",
+                                "/9j/RE9VQkxF="
+                        ))
+                ));
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers()).isEmpty();
-        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> assertThat(voucher.get("codeImage"))
+                        .isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF="));
+        verify(thirdPartyService).queryZhiyoubaoCodeImages("TKT202606220001");
     }
 
+
     @Test
-    void detailShouldHideComboDoubleDayVoucherByDayModeSnapshot() {
+    void detailShouldShowComboDoubleDayVoucherFromShortLinkCodes() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1557,7 +1592,7 @@ class UnifiedOrderServiceTest {
                 "ZHIYOUBAO",
                 "TKT202606220001-LINE-1",
                 "TKT202606220001-LINE-1",
-                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/Q09NQk8=\"}}",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/Q09NQk8=\"},{\"title\":\"儿童\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/Q0hJTEQ=\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
                 null
         );
 
@@ -1567,12 +1602,16 @@ class UnifiedOrderServiceTest {
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers()).isEmpty();
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers().get(0).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/Q09NQk8=");
+        assertThat(view.ticketVouchers().get(1).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/Q0hJTEQ=");
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
     }
 
+
     @Test
-    void detailShouldHideComboSameDayVoucherLikeDoubleDay() {
+    void detailShouldShowComboSameDayVoucherFromPersistedShortLinkCodes() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1600,7 +1639,7 @@ class UnifiedOrderServiceTest {
                 "ZHIYOUBAO",
                 "TKT202606220001-LINE-1",
                 "TKT202606220001-LINE-1",
-                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/Q09NQk9TQU1F=\"}}",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"成人票\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/Q09NQk9TQU1F=\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
                 null
         );
 
@@ -1610,8 +1649,11 @@ class UnifiedOrderServiceTest {
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
-        assertThat(view.ticketVouchers()).isEmpty();
-        verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+        assertThat(view.ticketVouchers())
+                .singleElement()
+                .satisfies(voucher -> assertThat(voucher.get("codeImage"))
+                        .isEqualTo("data:image/jpeg;base64,/9j/Q09NQk9TQU1F="));
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
     }
 
     @Test

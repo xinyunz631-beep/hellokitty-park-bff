@@ -8,6 +8,7 @@ import com.example.hellokitty.order.service.UnifiedOrderService;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoOrderStatusCallbackRequest;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
@@ -162,6 +163,21 @@ public class OrderThirdPartyController {
     ) {
         log.info("order.thirdparty.http.zhiyoubao.code-image orderCode={}", orderCode);
         return ApiResponse.ok(orderThirdPartyService.queryZhiyoubaoCodeImage(orderCode));
+    }
+
+    /**
+     * 解析智游宝短链/长链展示页，返回订单下全部入园二维码图片。
+     */
+    @GetMapping("/zhiyoubao/orders/{orderCode}/code-images")
+    @Operation(
+            summary = "查询智游宝全部入园二维码图片",
+            description = "按主订单号解析短链/长链展示页，返回全部入园码图片供订单详情展示。"
+    )
+    public ApiResponse<ZhiyoubaoCodeImagesResponse> queryZhiyoubaoCodeImages(
+            @PathVariable("orderCode") String orderCode
+    ) {
+        log.info("order.thirdparty.http.zhiyoubao.code-images orderCode={}", orderCode);
+        return ApiResponse.ok(orderThirdPartyService.queryZhiyoubaoCodeImages(orderCode));
     }
 
     /**

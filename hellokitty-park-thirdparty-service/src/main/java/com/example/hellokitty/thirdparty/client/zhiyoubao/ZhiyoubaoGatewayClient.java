@@ -68,6 +68,10 @@ public class ZhiyoubaoGatewayClient {
 
     public static final String SEND_CODE_IMG_REQ = "SEND_CODE_IMG_REQ";
 
+    public static final String QUERY_IMG_URL_REQ = "QUERY_IMG_URL_REQ";
+
+    public static final String QUERY_SHORT_IMG_URL_REQ = "QUERY_SHORT_IMG_URL_REQ";
+
     public static final String SEND_SM_REQ = "SEND_SM_REQ";
 
     public static final String SEND_MMS_REQ = "SEND_MMS_REQ";
@@ -280,6 +284,14 @@ public class ZhiyoubaoGatewayClient {
 
     public ZhiyoubaoGatewayResponse queryCodeImage(String orderCode) {
         return send(new ZhiyoubaoGatewayRequest(SEND_CODE_IMG_REQ, orderCodePayload(orderCode)));
+    }
+
+    public ZhiyoubaoGatewayResponse queryImgUrl(String orderCode) {
+        return send(new ZhiyoubaoGatewayRequest(QUERY_IMG_URL_REQ, orderCodePayload(orderCode)));
+    }
+
+    public ZhiyoubaoGatewayResponse queryShortImgUrl(String orderCode) {
+        return send(new ZhiyoubaoGatewayRequest(QUERY_SHORT_IMG_URL_REQ, orderCodePayload(orderCode)));
     }
 
     public ZhiyoubaoGatewayResponse sendSms(String orderCode, String templateCode) {
