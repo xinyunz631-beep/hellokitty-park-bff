@@ -5931,10 +5931,9 @@ public class UnifiedOrderService {
             boolean shouldRequireImage = requireTicketVoucherImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && requiresTicketVoucherImage(fulfillment);
-            // 历史单无 shortLinkCodes 时也尝试补拉落库；已退款等非强制要图场景失败不阻断详情。
+            // 门票智游宝履约：库中无 shortLinkCodes 时一律补拉落库，不按订单状态限制；非强制要图场景失败不阻断详情。
             boolean shouldBackfillShortLink = requireTicketVoucherImage
-                    && requiresTicketVoucherImage(fulfillment)
-                    && shortLinkImageBackfillAllowed(row.orderStatus());
+                    && requiresTicketVoucherImage(fulfillment);
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
             if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
@@ -6104,22 +6103,6 @@ public class UnifiedOrderService {
 
     private boolean ticketVoucherShouldBeAvailable(String orderStatus) {
         return List.of("WAIT_USE", "PART_USED", "USED", "FULFILLED").contains(orderStatus);
-    }
-
-    /**
-     * 历史单补拉短链允许的订单状态：待使用之外，已退款/关闭等也尝试落库，便于详情仍可展示（退款码前端置灰）。
-     */
-    private boolean shortLinkImageBackfillAllowed(String orderStatus) {
-        String status = firstNonBlank(orderStatus).toUpperCase(Locale.ROOT);
-        return ticketVoucherShouldBeAvailable(status)
-                || List.of(
-                        "REFUNDED",
-                        "REFUNDING",
-                        "REFUND_PENDING",
-                        "REFUND_PROCESSING",
-                        "CLOSED",
-                        "COMPLETED"
-                ).contains(status);
     }
 
     private boolean isRefundedOrder(OrderLifecycleMapper.OrderRow row) {
