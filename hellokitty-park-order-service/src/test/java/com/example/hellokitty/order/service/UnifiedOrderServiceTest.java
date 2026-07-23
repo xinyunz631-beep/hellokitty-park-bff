@@ -1910,12 +1910,22 @@ class UnifiedOrderServiceTest {
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
         OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 21, 9, 40, 0, 0, ZoneOffset.ofHours(8));
         OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
-        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
                 "LINE-1",
                 "11156",
+                "TICKET",
                 "暑期夜公园畅玩",
-                "singleDay",
-                "PST20141126001196"
+                "ticket",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"visitDate\":\"2026-07-14\",\"productCode\":\"11156\",\"productType\":\"singleDay\","
+                        + "\"imageUrl\":\"https://cdn.example/night.jpg\","
+                        + "\"usageInstructionHtml\":\"<p>很长的入园须知</p>\","
+                        + "\"travelers\":\"[{\\\"name\\\":\\\"张三\\\"}]\","
+                        + "\"ticketBenefitsJson\":\"[{\\\"title\\\":\\\"权益\\\"}]\","
+                        + "\"zhiyoubaoGoodsCode\":\"PST20141126001196\"}"
         );
         OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
                 "FF-ZYB-LIST-1",
@@ -1943,9 +1953,16 @@ class UnifiedOrderServiceTest {
         assertThat(page.list()).singleElement().satisfies(order -> {
             assertThat(order.orderNo()).isEqualTo("TKT202606220001");
             assertThat(order.ticketVouchers()).isEmpty();
+            assertThat(order.annualCards()).isEmpty();
+            assertThat(order.items()).isNotEmpty();
+            assertThat(order.items().get(0).attributes())
+                    .containsEntry("imageUrl", "https://cdn.example/night.jpg")
+                    .containsEntry("visitDate", "2026-07-14")
+                    .doesNotContainKeys("usageInstructionHtml", "travelers", "ticketBenefitsJson", "zhiyoubaoGoodsCode");
         });
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImage(any());
+        verify(lifecycleMapper, never()).findAnnualCardsByOrder(any());
     }
 
     @Test
