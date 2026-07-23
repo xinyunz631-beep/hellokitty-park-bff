@@ -471,7 +471,7 @@ public class BffOrderController {
             );
             return ApiResponse.ok(new BffOrderPageResponse(
                     pageOrders,
-                    pageOrders,
+                    List.of(),
                     result == null ? 0L : result.total(),
                     normalizedPage,
                     normalizedPage,

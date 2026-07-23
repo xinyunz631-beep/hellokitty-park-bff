@@ -7319,11 +7319,13 @@ public class UnifiedOrderService {
     }
 
     private OrderView loadOrder(OrderLifecycleMapper.OrderRow row, boolean requireTicketVoucherImage, ViewerIdentity viewer) {
+        boolean listView = !requireTicketVoucherImage;
         row = syncProcessingRefundStatus(row);
         OrderLifecycleMapper.OrderRow resolvedRow = row;
         List<OrderLifecycleMapper.OrderItemRow> itemRows = lifecycleMapper.findOrderItems(row.orderNo());
-        List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = annualCardAssetRows(row);
-        String annualCardRole = annualCardViewerRole(row, itemRows, annualCardRows, viewer);
+        // 列表不查年卡资产，避免额外 SQL；详情再按角色拼年卡视图。
+        List<OrderLifecycleMapper.AnnualCardAssetRow> annualCardRows = listView ? List.of() : annualCardAssetRows(row);
+        String annualCardRole = listView ? null : annualCardViewerRole(row, itemRows, annualCardRows, viewer);
         // 详情才组装票码（含 shortLink base64）；列表等轻量视图跳过，避免把入园码图打进分页响应。
         List<Map<String, Object>> vouchers = requireTicketVoucherImage
                 ? ticketVouchers(row, true, itemRows)
@@ -7332,14 +7334,16 @@ public class UnifiedOrderService {
                 resolvedRow.sceneType(),
                 itemRows,
                 annualCardRoleSuffix(annualCardRole),
-                vouchers
+                vouchers,
+                listView
         );
-        Map<String, String> context = enrichAftersaleFailureContext(
-                row,
-                new LinkedHashMap<>(attributesOf(row.contextPayload()))
-        );
+        Map<String, String> context = new LinkedHashMap<>(attributesOf(row.contextPayload()));
+        if (!listView) {
+            // 失败原因解析会扫履约/事件/退款，列表不需要。
+            context = enrichAftersaleFailureContext(row, context);
+        }
         context = enrichAftersaleContext(row, context);
-        context = enrichLogisticsContext(row, context);
+        context = enrichLogisticsContext(row, context, listView);
         return new OrderView(
                 row.orderNo(),
                 row.userId(),
@@ -7363,7 +7367,7 @@ public class UnifiedOrderService {
                 context,
                 items,
                 vouchers,
-                annualCards(row, annualCardRows, annualCardRole),
+                listView ? List.of() : annualCards(row, annualCardRows, annualCardRole),
                 row.paidAt(),
                 payExpireAt(row),
                 row.createdAt(),
@@ -7485,6 +7489,14 @@ public class UnifiedOrderService {
             OrderLifecycleMapper.OrderRow row,
             Map<String, String> context
     ) {
+        return enrichLogisticsContext(row, context, false);
+    }
+
+    private Map<String, String> enrichLogisticsContext(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> context,
+            boolean listView
+    ) {
         Map<String, String> enriched = new LinkedHashMap<>(context == null ? Map.of() : context);
         if (row == null || !"MALL".equalsIgnoreCase(row.sceneType())) {
             return enriched;
@@ -7541,7 +7553,8 @@ public class UnifiedOrderService {
         if (logistics.updatedAt() != null) {
             enriched.put("logisticsUpdatedAt", logistics.updatedAt().toString());
         }
-        if (payload.get("traces") != null) {
+        // 物流轨迹只在详情需要；列表保留运单号即可判断「查看物流」。
+        if (!listView && payload.get("traces") != null) {
             enriched.put("logisticsTraces", toJson(payload.get("traces")));
         }
         return enriched;
@@ -7700,6 +7713,16 @@ public class UnifiedOrderService {
             String annualCardSuffix,
             List<Map<String, Object>> vouchers
     ) {
+        return toDisplayOrderItems(sceneType, itemRows, annualCardSuffix, vouchers, false);
+    }
+
+    private List<OrderItemView> toDisplayOrderItems(
+            String sceneType,
+            List<OrderLifecycleMapper.OrderItemRow> itemRows,
+            String annualCardSuffix,
+            List<Map<String, Object>> vouchers,
+            boolean listView
+    ) {
         List<OrderItemView> items = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : itemRows) {
             Map<String, String> attributes = attributesOf(item.attributes());
@@ -7708,6 +7731,10 @@ public class UnifiedOrderService {
                 String displayName = annualCardSuffix != null && isAnnualCardItem(item)
                         ? item.itemName() + annualCardSuffix
                         : item.itemName();
+                Map<String, String> displayAttributes = enrichOrderItemImage(sceneType, item, attributes);
+                if (listView) {
+                    displayAttributes = slimListItemAttributes(displayAttributes);
+                }
                 items.add(new OrderItemView(
                         item.lineNo(),
                         item.itemId(),
@@ -7718,7 +7745,7 @@ public class UnifiedOrderService {
                         item.unitPriceCent(),
                         item.quantity(),
                         item.amountCent(),
-                        enrichOrderItemImage(sceneType, item, attributes)
+                        displayAttributes
                 ));
                 continue;
             }
@@ -7732,7 +7759,7 @@ public class UnifiedOrderService {
                             stringValue(voucher.get("itemName")),
                             item.itemName()
                     );
-                    items.add(comboDisplayItem(sceneType, item, attributes, title, index));
+                    items.add(comboDisplayItem(sceneType, item, attributes, title, index, listView));
                 }
                 continue;
             }
@@ -7741,7 +7768,7 @@ public class UnifiedOrderService {
             if (roles.isEmpty()) {
                 int personCount = comboPackagePersonCount(attributes);
                 for (int index = 0; index < purchaseQuantity * personCount; index++) {
-                    items.add(comboDisplayItem(sceneType, item, attributes, item.itemName(), index));
+                    items.add(comboDisplayItem(sceneType, item, attributes, item.itemName(), index, listView));
                 }
                 continue;
             }
@@ -7749,7 +7776,7 @@ public class UnifiedOrderService {
             for (int copy = 0; copy < purchaseQuantity; copy++) {
                 for (String role : roles) {
                     String title = firstNonBlank(item.itemName()) + "-" + role;
-                    items.add(comboDisplayItem(sceneType, item, attributes, title, index));
+                    items.add(comboDisplayItem(sceneType, item, attributes, title, index, listView));
                     index++;
                 }
             }
@@ -7790,9 +7817,24 @@ public class UnifiedOrderService {
             String title,
             int index
     ) {
+        return comboDisplayItem(sceneType, item, attributes, title, index, false);
+    }
+
+    private OrderItemView comboDisplayItem(
+            String sceneType,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes,
+            String title,
+            int index,
+            boolean listView
+    ) {
         Map<String, String> displayAttributes = new LinkedHashMap<>(attributes == null ? Map.of() : attributes);
         displayAttributes.put("comboDisplayIndex", String.valueOf(index));
         displayAttributes.put("comboDisplayRoleTitle", title);
+        displayAttributes = enrichOrderItemImage(sceneType, item, displayAttributes);
+        if (listView) {
+            displayAttributes = slimListItemAttributes(displayAttributes);
+        }
         return new OrderItemView(
                 item.lineNo() + "#" + (index + 1),
                 item.itemId(),
@@ -7803,9 +7845,52 @@ public class UnifiedOrderService {
                 item.unitPriceCent(),
                 1,
                 index == 0 ? item.amountCent() : 0L,
-                enrichOrderItemImage(sceneType, item, displayAttributes)
+                displayAttributes
         );
     }
+
+    /**
+     * 列表只保留首页卡片需要的商品属性，去掉说明 HTML、出行人、规则等大字段。
+     */
+    private Map<String, String> slimListItemAttributes(Map<String, String> attributes) {
+        if (attributes == null || attributes.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> slim = new LinkedHashMap<>();
+        for (String key : LIST_ITEM_ATTRIBUTE_KEYS) {
+            putIfText(slim, key, attributes.get(key));
+        }
+        return slim;
+    }
+
+    private static final Set<String> LIST_ITEM_ATTRIBUTE_KEYS = Set.of(
+            "imageUrl",
+            "imageSrc",
+            "mainImageUrl",
+            "visitDate",
+            "skuId",
+            "skuName",
+            "specName",
+            "merchantName",
+            "shopName",
+            "trackingNumber",
+            "waybillNo",
+            "expressNo",
+            "roomTitle",
+            "ratePlanTitle",
+            "productType",
+            "fulfillmentType",
+            "categorySection",
+            "itemType",
+            "categoryId",
+            "categoryCode",
+            "checkInDate",
+            "checkOutDate",
+            "comboDisplayIndex",
+            "comboDisplayRoleTitle",
+            "packageComposition",
+            "packagePersonCount"
+    );
 
     /**
      * 解析套餐组成文案为角色序列，例如 {@code 成人×2,儿童×1} → [成人, 成人, 儿童]。
