@@ -371,6 +371,43 @@
         END
     </sql>
 
+    <sql id="ActiveRefundAftersaleExistsExpression">
+        EXISTS (
+            SELECT 1
+              FROM admin_order_aftersale active_refund_aftersale
+             WHERE active_refund_aftersale.order_no = o.order_no
+               AND active_refund_aftersale.deleted = FALSE
+               AND active_refund_aftersale.aftersale_type = 'refund'
+               AND active_refund_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')
+        )
+    </sql>
+
+    <sql id="ActiveOrderRiskExistsExpression">
+        EXISTS (
+            SELECT 1
+              FROM admin_order_risk active_order_risk
+             WHERE active_order_risk.order_no = o.order_no
+               AND active_order_risk.deleted = FALSE
+               AND active_order_risk.risk_status IN ('pending', 'processing')
+        )
+    </sql>
+
+    <sql id="FrontendOrderStatusExpression">
+        CASE
+            WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
+            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'refunding'
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+            WHEN o.order_status = 'PAID' THEN 'paid'
+            WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
+            WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
+            WHEN o.order_status = 'CANCELED' THEN 'cancelled'
+            WHEN o.order_status = 'CLOSED' THEN 'closed'
+            ELSE 'paid'
+        END
+    </sql>
+
     <sql id="FrontendPaymentStatusExpression">
         CASE
             WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
@@ -410,26 +447,8 @@
             ELSE 'ticket'
         END AS business_type,
         o.order_status,
-        CASE
-            WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
-            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
-            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
-            WHEN o.order_status = 'PAID' THEN 'paid'
-            WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
-            WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
-            WHEN o.order_status = 'CANCELED' THEN 'cancelled'
-            WHEN o.order_status = 'CLOSED' THEN 'closed'
-            ELSE 'paid'
-        END AS frontend_order_status,
-        CASE
-            WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
-            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
-            WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
-            WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
-            ELSE 'unpaid'
-        END AS payment_status,
+        <include refid="FrontendOrderStatusExpression"/> AS frontend_order_status,
+        <include refid="FrontendPaymentStatusExpression"/> AS payment_status,
         CASE
             WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN 'exception'
             WHEN o.scene_type = 'TICKET' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'ticketReady'
@@ -565,18 +584,7 @@
             </choose>
         </if>
         <if test="orderStatus != null">
-            AND CASE
-                    WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
-                    WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                        OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
-                    WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
-                    WHEN o.order_status = 'PAID' THEN 'paid'
-                    WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
-                    WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
-                    WHEN o.order_status = 'CANCELED' THEN 'cancelled'
-                    WHEN o.order_status = 'CLOSED' THEN 'closed'
-                    ELSE 'paid'
-                END = #{orderStatus}
+            AND <include refid="FrontendOrderStatusExpression"/> = #{orderStatus}
         </if>
         <if test="channel != null">
             AND CASE
@@ -605,39 +613,12 @@
         SELECT COUNT(1) AS order_count,
                COALESCE(SUM(CASE WHEN summary_rows.payment_status IN ('paid', 'refunding', 'refunded') THEN summary_rows.payable_amount_cent ELSE 0 END), 0) AS paid_amount_cent,
                COALESCE(SUM(CASE WHEN summary_rows.frontend_order_status = 'refunding' THEN 1 ELSE 0 END), 0) AS refunding_count,
-               COALESCE(SUM(CASE
-                   WHEN summary_rows.fulfillment_status = 'exception'
-                        OR summary_rows.frontend_order_status IN ('pendingPayment', 'closed', 'cancelled', 'refunding', 'refunded') THEN 1
-                   ELSE 0
-               END), 0) AS risk_count,
+               COALESCE(SUM(CASE WHEN summary_rows.has_active_risk THEN 1 ELSE 0 END), 0) AS risk_count,
                COALESCE(SUM(CASE WHEN summary_rows.frontend_order_status = 'fulfilled' THEN 1 ELSE 0 END), 0) AS fulfilled_count
           FROM (
-              SELECT CASE
-                         WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
-                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                             OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
-                         WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
-                         WHEN o.order_status = 'PAID' THEN 'paid'
-                         WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
-                         WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
-                         WHEN o.order_status = 'CANCELED' THEN 'cancelled'
-                         WHEN o.order_status = 'CLOSED' THEN 'closed'
-                         ELSE 'paid'
-                     END AS frontend_order_status,
+              SELECT <include refid="FrontendOrderStatusExpression"/> AS frontend_order_status,
                      <include refid="FrontendPaymentStatusExpression"/> AS payment_status,
-                     CASE
-                         WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN 'exception'
-                         WHEN o.scene_type = 'TICKET' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'ticketReady'
-                         WHEN o.scene_type = 'TICKET' AND o.order_status = 'PART_USED' THEN 'partlyUsed'
-                         WHEN o.scene_type = 'TICKET' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'used'
-                         WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'shipping'
-                         WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'received'
-                         WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'reserved'
-                         WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
-                         WHEN o.scene_type = 'DINING' AND o.order_status IN ('PAID', 'FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
-                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE') THEN 'exception'
-                         ELSE 'pending'
-                     END AS fulfillment_status,
+                     (<include refid="ActiveOrderRiskExistsExpression"/>) AS has_active_risk,
                      o.payable_amount_cent
                 FROM park_order o
                 <include refid="OrderFilters"/>
@@ -2039,6 +2020,34 @@
           FROM admin_order_risk r
          WHERE (r.risk_id = #{identity} OR r.id::text = #{identity})
            AND r.deleted = FALSE
+    </select>
+
+    <select id="findActiveOrderRiskByOrderNo" resultMap="OrderRiskRowMap">
+        SELECT <include refid="OrderRiskColumns"/>
+          FROM admin_order_risk r
+         WHERE r.deleted = FALSE
+           AND r.order_no = #{orderNo}
+           AND r.risk_status IN ('pending', 'processing')
+         ORDER BY CASE r.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                  r.updated_at DESC,
+                  r.id DESC
+         LIMIT 1
+    </select>
+
+    <select id="findActiveOrderRisksByOrderNos" resultMap="OrderRiskRowMap">
+        SELECT DISTINCT ON (r.order_no)
+               <include refid="OrderRiskColumns"/>
+          FROM admin_order_risk r
+         WHERE r.deleted = FALSE
+           AND r.risk_status IN ('pending', 'processing')
+           AND r.order_no IN
+        <foreach collection="orderNos" item="orderNo" open="(" separator="," close=")">
+            #{orderNo}
+        </foreach>
+         ORDER BY r.order_no,
+                  CASE r.risk_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                  r.updated_at DESC,
+                  r.id DESC
     </select>
 
     <insert id="upsertOrderRiskCandidates">

@@ -317,6 +317,10 @@ public interface OrderAdminMapper {
 
     OrderRiskRow findOrderRiskByIdentity(@Param("identity") String identity);
 
+    OrderRiskRow findActiveOrderRiskByOrderNo(@Param("orderNo") String orderNo);
+
+    List<OrderRiskRow> findActiveOrderRisksByOrderNos(@Param("orderNos") List<String> orderNos);
+
     int upsertOrderRiskCandidates(
             @Param("businessType") String businessType,
             @Param("startAt") OffsetDateTime startAt,

@@ -105,6 +105,27 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void orderShouldPreferActiveRiskFlagsFromRiskTable() {
+        when(mapper.findOrderByIdentity("ORD-RISK")).thenReturn(orderRow(
+                "WAIT_USE",
+                "fulfilling",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+        when(mapper.findActiveOrderRiskByOrderNo("ORD-1")).thenReturn(orderRiskRow("pending"));
+
+        Map<String, Object> response = repository.order("ORD-RISK");
+
+        @SuppressWarnings("unchecked")
+        List<String> riskFlags = (List<String>) response.get("riskFlags");
+        assertThat(riskFlags).contains("高风险", "高额退款风险");
+    }
+
+    @Test
     void orderMapsMemberProfilePhoneSeparatelyFromContactPhone() {
         when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
                 "PAID",
