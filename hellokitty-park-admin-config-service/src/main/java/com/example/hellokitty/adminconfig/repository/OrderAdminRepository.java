@@ -990,6 +990,26 @@ public class OrderAdminRepository {
         }
         String reason = requireText(payload.get("reason"), "ADMIN_ORDER_REFUND_REASON_REQUIRED", "退款原因不能为空");
         String operator = operator(payload);
+        // 门票退单申请走订单服务：登记售后并同步申请智游宝退票。
+        if ("ticket".equalsIgnoreCase(order.businessType())) {
+            ApiResponse<Map<String, Object>> response;
+            try {
+                response = orderClient.createRefundApplication(
+                        order.orderNo(),
+                        order.userId(),
+                        "admin-manual-refund",
+                        new OrderRefundRequest(amountCent, null, reason)
+                );
+            } catch (FeignException exception) {
+                throw new BizException("ADMIN_ORDER_REFUND_APPLICATION_FAILED", orderRefundFailureMessage(exception));
+            }
+            Map<String, Object> operation = requireOk(response, "ADMIN_ORDER_REFUND_APPLICATION_FAILED");
+            String recordId = aftersaleRecordIdFromRefundApplication(operation);
+            if (!StringUtils.hasText(recordId)) {
+                throw new BizException("ADMIN_ORDER_REFUND_APPLICATION_FAILED", "门票退款申请未返回售后单号");
+            }
+            return toAftersale(resolveAftersale(recordId));
+        }
         String recordId = "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
@@ -1006,6 +1026,25 @@ public class OrderAdminRepository {
         payload.put("updatedAt", formatTime(now));
         orderAdminMapper.insertAftersale(recordId, order.orderNo(), order.businessType(), "refund", "pendingReview", writeJson(payload), operator, now);
         return toAftersale(resolveAftersale(recordId));
+    }
+
+    private String aftersaleRecordIdFromRefundApplication(Map<String, Object> operation) {
+        if (operation == null || operation.isEmpty()) {
+            return "";
+        }
+        Object data = operation.get("data");
+        if (!(data instanceof Map<?, ?> dataMap)) {
+            return firstText(text(operation.get("recordId")), text(operation.get("aftersaleNo")));
+        }
+        Object aftersale = dataMap.get("aftersale");
+        if (aftersale instanceof Map<?, ?> aftersaleMap) {
+            return firstText(
+                    text(aftersaleMap.get("recordId")),
+                    text(aftersaleMap.get("aftersaleNo")),
+                    text(aftersaleMap.get("id"))
+            );
+        }
+        return firstText(text(dataMap.get("recordId")), text(dataMap.get("aftersaleNo")));
     }
 
     public Map<String, Object> orderCoupons(String identity) {
