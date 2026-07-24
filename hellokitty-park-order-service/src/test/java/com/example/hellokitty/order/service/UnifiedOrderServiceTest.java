@@ -3623,6 +3623,73 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void createRefundApplicationShouldPreferVendorOrderNoOverNumericVoucherCode() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 24, 12, 51, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "1",
+                "HKP-PKG-SUMMER-PC-SAME",
+                "当日暑期亲子票(1日升级2日)",
+                "combo",
+                "PFT202511271135969"
+        );
+        String subOrderCode = "TKT202606220001-1";
+        String numericVoucherCode = "20260724101700721993";
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-NUMERIC-VOUCHER",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                subOrderCode,
+                numericVoucherCode,
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"voucherCode\":\"" + numericVoucherCode
+                        + "\",\"ticketCode\":\"" + numericVoucherCode + "\",\"usedNum\":\"0\",\"totalNum\":\"1\"}}",
+                null
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(fulfillment));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "<PWBResponse><returnNum>0</returnNum><alreadyCheckNum>0</alreadyCheckNum></PWBResponse>",
+                Map.of("returnNum", "0", "alreadyCheckNum", "0")
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-VENDOR-ORDER-NO")
+        ));
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT202606220001",
+                new OrderRefundRequest(null, List.of(), "小程序申请退款"),
+                "mini-program-order-refund"
+        );
+
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
+                subOrderCode.equals(request.orderCode()) && request.returnNum() == 1
+        ));
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(argThat(request ->
+                numericVoucherCode.equals(request.orderCode())
+        ));
+    }
+
+    @Test
     void createRefundApplicationShouldRemainPendingWhenZhiyoubaoReturnFails() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPayClient payClient = mock(OrderPayClient.class);

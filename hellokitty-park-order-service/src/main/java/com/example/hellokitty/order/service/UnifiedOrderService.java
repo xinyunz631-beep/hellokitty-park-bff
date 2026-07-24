@@ -874,15 +874,21 @@ public class UnifiedOrderService {
     ) {
         OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(required(orderNo, "orderNo"));
         ensureOwned(row, userId);
+        OrderRefundSource refundSource = resolveRefundApplicationSource(source);
+        String operatorType = refundSource == OrderRefundSource.ADMIN ? "ADMIN" : "USER";
+        String operator = refundSource == OrderRefundSource.ADMIN ? "admin" : "mini-program";
         OrderLifecycleMapper.AftersaleApplicationRow existing = lifecycleMapper.findLatestRefundApplication(row.orderNo());
         if (isActiveRefundApplication(existing)) {
+            // 已有待审申请时仍补调智游宝退票（已退则幂等跳过），修复历史误传凭证号失败的场景。
+            List<OrderLifecycleMapper.OrderItemRow> existingItems = lifecycleMapper.findOrderItems(row.orderNo());
+            returnZhiyoubaoAfterRefundApplicationCommit(row, existingItems, existing.recordId(), refundSource);
             return refundApplicationResponse(row, existing, refundApplicationAmount(row, request, existing), OffsetDateTime.now(DEFAULT_ZONE));
         }
-        if (!isRefundableOrderStatus(row.orderStatus(), "USER") || isRefundingOrRefunded(row)) {
+        if (!isRefundableOrderStatus(row.orderStatus(), operatorType) || isRefundingOrRefunded(row)) {
             throw new BizException("ORDER_REFUND_APPLICATION_NOT_ALLOWED", "当前订单状态不允许申请退款");
         }
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
-        if (shouldBlockAnnualCardRefund("USER") && containsAnnualCardRefundBlockedItem(row, items)) {
+        if (shouldBlockAnnualCardRefund(operatorType) && containsAnnualCardRefundBlockedItem(row, items)) {
             throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
         long amountCent = refundApplicationAmount(row, request, null);
@@ -891,9 +897,7 @@ public class UnifiedOrderService {
         }
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String recordId = nextAftersaleRecordId();
-        String operator = "mini-program";
         String businessType = businessType(row.sceneType());
-        OrderRefundSource refundSource = OrderRefundSource.MINI_PROGRAM;
         Map<String, Object> payload = refundApplicationPayload(
                 recordId,
                 row,
@@ -902,6 +906,7 @@ public class UnifiedOrderService {
                 request,
                 source,
                 operator,
+                refundSource,
                 now
         );
         lifecycleMapper.insertAftersaleApplication(
@@ -919,8 +924,8 @@ public class UnifiedOrderService {
                 "REFUND_APPLY",
                 row.orderStatus(),
                 row.orderStatus(),
-                "USER",
-                row.userId(),
+                operatorType,
+                firstNonBlank(userId, row.userId()),
                 toJson(jsonPayload(
                         "recordId", recordId,
                         "aftersaleStatus", "pendingReview",
@@ -979,6 +984,14 @@ public class UnifiedOrderService {
         return row.payableAmountCent();
     }
 
+    private OrderRefundSource resolveRefundApplicationSource(String source) {
+        String normalized = firstNonBlank(source).toLowerCase(Locale.ROOT);
+        if (normalized.contains("admin")) {
+            return OrderRefundSource.ADMIN;
+        }
+        return OrderRefundSource.MINI_PROGRAM;
+    }
+
     private Map<String, Object> refundApplicationPayload(
             String recordId,
             OrderLifecycleMapper.OrderRow row,
@@ -987,6 +1000,7 @@ public class UnifiedOrderService {
             OrderRefundRequest request,
             String source,
             String operator,
+            OrderRefundSource refundSource,
             OffsetDateTime now
     ) {
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -997,12 +1011,18 @@ public class UnifiedOrderService {
         payload.put("aftersaleStatus", "pendingReview");
         payload.put("requestedAmount", amountCent);
         payload.put("approvedAmount", 0);
-        payload.put("reason", firstNonBlank(request == null ? null : request.reason(), "小程序提交退款申请"));
-        payload.put("refundMethod", "mini-program");
+        payload.put("reason", firstNonBlank(
+                request == null ? null : request.reason(),
+                refundSource == OrderRefundSource.ADMIN ? "后台提交退款申请" : "小程序提交退款申请"
+        ));
+        payload.put("refundMethod", refundSource == OrderRefundSource.ADMIN ? "manual" : "mini-program");
         payload.put("operator", operator);
-        payload.put("source", firstNonBlank(source, "mini-program-order-refund"));
-        payload.put("refundSource", OrderRefundSource.MINI_PROGRAM.code());
-        payload.put("refundSourceDisplay", OrderRefundSource.MINI_PROGRAM.displayName());
+        payload.put("source", firstNonBlank(
+                source,
+                refundSource == OrderRefundSource.ADMIN ? "admin-manual-refund" : "mini-program-order-refund"
+        ));
+        payload.put("refundSource", refundSource.code());
+        payload.put("refundSourceDisplay", refundSource.displayName());
         payload.put("userId", row.userId());
         payload.put("externalUserId", row.externalUserId());
         payload.put("appId", row.appId());
@@ -4921,14 +4941,8 @@ public class UnifiedOrderService {
                 continue;
             }
             Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
-            String orderCode = firstNonBlank(
-                    firstField(fields, "scenicThirdCode", "subOrderCode", "subOrderNo"),
-                    firstField(fields, "ticketCode", "voucherCode", "couponCode"),
-                    fulfillment.voucherCode(),
-                    fulfillment.vendorOrderNo(),
-                    fulfillment.lineNo(),
-                    firstField(fields, "orderCode", "orderNo")
-            );
+            // 优先子单号/履约 vendorOrderNo；智游宝内部纯数字凭证号不能作为退票 orderCode。
+            String orderCode = zhiyoubaoReturnOrderCode(fulfillment, fields);
             if (StringUtils.hasText(orderCode)) {
                 returnItemMap.merge(orderCode, returnNum, Integer::sum);
                 int aggregateQuantity = parseNonNegativeInt(firstField(fields, "aggregateQuantity"), 0);
@@ -4957,6 +4971,44 @@ public class UnifiedOrderService {
                     .toList();
         }
         return List.of(new ZhiyoubaoReturnTicketItem(row.orderNo(), Math.max(totalQuantity, 1)));
+    }
+
+    /**
+     * 智游宝退票 orderCode：优先业务子单号，避免把纯数字凭证号（voucherCode）误当成订单号。
+     */
+    private String zhiyoubaoReturnOrderCode(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields
+    ) {
+        String scenicOrSub = firstNonBlank(
+                firstField(fields, "scenicThirdCode", "subOrderCode", "subOrderNo", "familyThirdCode")
+        );
+        if (StringUtils.hasText(scenicOrSub) && !isLikelyZhiyoubaoInternalVoucherCode(scenicOrSub)) {
+            return scenicOrSub;
+        }
+        String vendorOrderNo = firstNonBlank(fulfillment.vendorOrderNo());
+        if (StringUtils.hasText(vendorOrderNo) && !isLikelyZhiyoubaoInternalVoucherCode(vendorOrderNo)) {
+            return vendorOrderNo;
+        }
+        String ticketOrVoucher = firstNonBlank(
+                firstField(fields, "ticketCode", "voucherCode", "couponCode"),
+                fulfillment.voucherCode()
+        );
+        if (StringUtils.hasText(ticketOrVoucher) && !isLikelyZhiyoubaoInternalVoucherCode(ticketOrVoucher)) {
+            return ticketOrVoucher;
+        }
+        return firstNonBlank(
+                scenicOrSub,
+                vendorOrderNo,
+                ticketOrVoucher,
+                fulfillment.lineNo(),
+                firstField(fields, "orderCode", "orderNo")
+        );
+    }
+
+    private boolean isLikelyZhiyoubaoInternalVoucherCode(String orderCode) {
+        String text = firstNonBlank(orderCode).trim();
+        return text.matches("\\d{12,}");
     }
 
     private boolean zhiyoubaoReturnedEnough(String orderNo, int expectedReturnNum) {

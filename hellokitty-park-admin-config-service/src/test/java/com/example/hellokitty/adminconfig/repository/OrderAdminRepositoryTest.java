@@ -20,6 +20,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
@@ -573,6 +574,60 @@ class OrderAdminRepositoryTest {
                 });
 
         verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void manualRefundForTicketShouldCreateApplicationViaOrderService() {
+        when(mapper.findOrderByIdentity("TKT-MANUAL-1")).thenReturn(ticketOrderRow(
+                "TKT-MANUAL-1",
+                "{}",
+                "13800000000",
+                "13800000000",
+                ""
+        ));
+        when(orderClient.createRefundApplication(
+                eq("TKT-MANUAL-1"),
+                eq("member-openid-ticket-001"),
+                eq("admin-manual-refund"),
+                any(OrderRefundRequest.class)
+        )).thenReturn(ApiResponse.ok(Map.of(
+                "orderNo", "TKT-MANUAL-1",
+                "operation", "REFUND_APPLY",
+                "status", "PENDING_REVIEW",
+                "message", "退款申请已提交，等待后台审核",
+                "data", Map.of(
+                        "refundAmountCent", 10000L,
+                        "aftersale", Map.of(
+                                "recordId", "AFTERSALE_TICKET_ADMIN_001",
+                                "aftersaleStatus", "pendingReview"
+                        )
+                )
+        )));
+        when(mapper.findAftersaleByIdentity("AFTERSALE_TICKET_ADMIN_001")).thenReturn(new AftersaleRow(
+                "AFTERSALE_TICKET_ADMIN_001",
+                "TKT-MANUAL-1",
+                "ticket",
+                "refund",
+                "pendingReview",
+                "{\"requestedAmount\":10000,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"ADMIN\"}",
+                "admin",
+                OffsetDateTime.parse("2026-07-24T13:00:00+08:00")
+        ));
+
+        Map<String, Object> response = repository.manualRefund("TKT-MANUAL-1", Map.of(
+                "amountCent", 10000,
+                "reason", "后台发起门票退单"
+        ));
+
+        assertThat(response.get("aftersaleNo")).isEqualTo("AFTERSALE_TICKET_ADMIN_001");
+        assertThat(response.get("aftersaleStatus")).isEqualTo("pendingReview");
+        verify(orderClient).createRefundApplication(
+                eq("TKT-MANUAL-1"),
+                eq("member-openid-ticket-001"),
+                eq("admin-manual-refund"),
+                any(OrderRefundRequest.class)
+        );
+        verify(mapper, never()).insertAftersale(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

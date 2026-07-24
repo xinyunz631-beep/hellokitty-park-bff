@@ -24,4 +24,12 @@ public interface AdminOrderClient {
             @RequestParam(value = "operatorId", required = false) String operatorId,
             @RequestBody OrderRefundRequest request
     );
+
+    @PostMapping("/orders/{orderNo}/refund-applications")
+    ApiResponse<Map<String, Object>> createRefundApplication(
+            @PathVariable("orderNo") String orderNo,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "source", required = false, defaultValue = "admin-manual-refund") String source,
+            @RequestBody OrderRefundRequest request
+    );
 }
