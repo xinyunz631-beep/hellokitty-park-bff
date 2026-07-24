@@ -5923,16 +5923,19 @@ public class UnifiedOrderService {
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         Map<String, ZhiyoubaoCodeImagesResponse> shortLinkResponseByOrderNo = new LinkedHashMap<>();
+        boolean hideTicketCodeImage = shouldHideTicketVoucherCodeImage(row);
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             // 仅跳过本地年卡资产履约与失败履约；智游宝票码（含年卡/双日/套票）统一返回二维码。
             if (isAnnualCardFulfillment(fulfillment) || isFailedTicketFulfillment(fulfillment)) {
                 continue;
             }
             boolean shouldRequireImage = requireTicketVoucherImage
+                    && !hideTicketCodeImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && requiresTicketVoucherImage(fulfillment);
-            // 门票智游宝履约：库中无 shortLinkCodes 时一律补拉落库，不按订单状态限制；非强制要图场景失败不阻断详情。
+            // 门票智游宝履约：库中无 shortLinkCodes 时补拉落库；退款中/售后中不补拉也不回图。
             boolean shouldBackfillShortLink = requireTicketVoucherImage
+                    && !hideTicketCodeImage
                     && requiresTicketVoucherImage(fulfillment);
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
@@ -5962,7 +5965,7 @@ public class UnifiedOrderService {
                                 roleTitle,
                                 baseLineNo + "#" + (index + 1)
                         );
-                        vouchers.add(applyOrderStatusToTicketVoucher(voucher, row));
+                        vouchers.add(applyOrderStatusToTicketVoucher(voucher, row, hideTicketCodeImage));
                     }
                     continue;
                 }
@@ -5973,7 +5976,7 @@ public class UnifiedOrderService {
             if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
-            vouchers.add(applyOrderStatusToTicketVoucher(ticketVoucher(fulfillment, fields), row));
+            vouchers.add(applyOrderStatusToTicketVoucher(ticketVoucher(fulfillment, fields), row, hideTicketCodeImage));
         }
         return vouchers;
     }
@@ -6111,18 +6114,57 @@ public class UnifiedOrderService {
         }
         String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
         String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
-        return List.of("REFUNDED", "REFUNDING", "REFUND_PENDING", "REFUND_PROCESSING").contains(orderStatus)
-                || "REFUNDED".equals(refundStatus);
+        return List.of(
+                        "REFUNDED",
+                        "REFUNDING",
+                        "REFUND_PENDING",
+                        "REFUND_PROCESSING",
+                        "REFUND_REQUESTED",
+                        "AFTER_SALE",
+                        "PART_REFUNDED"
+                ).contains(orderStatus)
+                || List.of("REFUNDED", "REQUESTED", "PROCESSING", "PART_REFUNDED").contains(refundStatus);
+    }
+
+    /**
+     * 退款申请中/退款处理中/已退款：详情不返回入园码图，避免仍可扫码入园。
+     */
+    private boolean shouldHideTicketVoucherCodeImage(OrderLifecycleMapper.OrderRow row) {
+        if (isRefundedOrder(row)) {
+            return true;
+        }
+        return isActiveRefundApplication(lifecycleMapper.findLatestRefundApplication(row.orderNo()));
     }
 
     private Map<String, Object> applyOrderStatusToTicketVoucher(
             Map<String, Object> voucher,
             OrderLifecycleMapper.OrderRow row
     ) {
-        if (voucher == null || voucher.isEmpty() || !isRefundedOrder(row)) {
+        return applyOrderStatusToTicketVoucher(voucher, row, shouldHideTicketVoucherCodeImage(row));
+    }
+
+    private Map<String, Object> applyOrderStatusToTicketVoucher(
+            Map<String, Object> voucher,
+            OrderLifecycleMapper.OrderRow row,
+            boolean hideCodeImage
+    ) {
+        if (voucher == null || voucher.isEmpty() || !hideCodeImage) {
             return voucher;
         }
         voucher.put("ticketStatus", "REFUNDED");
+        voucher.put("codeImage", "");
+        voucher.put("qrImage", "");
+        voucher.put("qrCodeUrl", "");
+        voucher.put("qrCodePayload", "");
+        if (voucher.get("rawFields") instanceof Map<?, ?> rawFields) {
+            Map<String, Object> cleaned = new LinkedHashMap<>();
+            rawFields.forEach((key, value) -> cleaned.put(String.valueOf(key), value));
+            cleaned.put("codeImage", "");
+            cleaned.put("qrImage", "");
+            cleaned.put("qrCodeUrl", "");
+            cleaned.put("img", "");
+            voucher.put("rawFields", cleaned);
+        }
         return voucher;
     }
 

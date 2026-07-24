@@ -1785,7 +1785,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void detailShouldMarkTicketVoucherRefundedAndBackfillShortLinkWhenMissing() {
+    void detailShouldHideTicketCodeImageWhenRefundedWithoutBackfill() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -1813,38 +1813,85 @@ class UnifiedOrderServiceTest {
                 "ZHIYOUBAO",
                 "TKT202606220001-LINE-1",
                 "TKT202606220001-LINE-1",
-                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                "{\"shortLinkCodes\":{\"items\":["
+                        + "{\"title\":\"成人票\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                        + "{\"title\":\"儿童票\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"},"
+                        + "{\"title\":\"成人票A\",\"assistCheckNo\":\"a2\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"}"
+                        + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
                 null
         );
 
         when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
         when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
-        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
-                .thenReturn(new ZhiyoubaoCodeImagesResponse(
-                        "TKT202606220001",
-                        "https://t.zhiyoubao.com/s/demo",
-                        "https://ifdist.zhiyoubao.com/boss/showCheckNo.htm?demo",
-                        List.of(
-                                new ZhiyoubaoCodeImageItem("成人票", "1", "a", "a1", "un_check", "未检", "/9j/QTE="),
-                                new ZhiyoubaoCodeImageItem("儿童票", "2", "c", "c1", "un_check", "未检", "/9j/QzE="),
-                                new ZhiyoubaoCodeImageItem("成人票A", "3", "a2", "a2", "un_check", "未检", "/9j/QTI=")
-                        )
-                ));
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
         assertThat(view.ticketVouchers()).hasSize(3);
         assertThat(view.ticketVouchers())
-                .allSatisfy(voucher -> assertThat(voucher.get("ticketStatus")).isEqualTo("REFUNDED"));
+                .allSatisfy(voucher -> {
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("REFUNDED");
+                    assertThat(voucher.get("codeImage")).isEqualTo("");
+                });
         assertThat(view.items()).extracting(OrderItemView::itemName)
-                .containsExactly(
+                .containsExactlyInAnyOrder(
                         "当日暑期家庭票(1日升级2日)-成人",
                         "当日暑期家庭票(1日升级2日)-儿童",
                         "当日暑期家庭票(1日升级2日)-成人"
                 );
-        verify(thirdPartyService).queryZhiyoubaoCodeImages("TKT202606220001");
-        verify(lifecycleMapper).updateFulfillmentFromCallback(eq("FF-ZYB-COMBO-REFUND-1"), any(), any(), any(), any());
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+        verify(lifecycleMapper, never()).updateFulfillmentFromCallback(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void detailShouldHideTicketCodeImageWhenRefundApplicationPending() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 24, 12, 51, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "LINE-1",
+                "11156",
+                "当日暑期亲子票",
+                "combo",
+                "PFT202511271135969"
+        );
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-PENDING-REFUND-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},{\"title\":\"儿童\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "AFTERSALE_PENDING_1",
+                "pendingReview",
+                "{\"requestedAmount\":29900,\"aftersaleStatus\":\"pendingReview\"}",
+                updatedAt,
+                updatedAt
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(fulfillment));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202606220001")).thenReturn(application);
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers())
+                .allSatisfy(voucher -> {
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("REFUNDED");
+                    assertThat(voucher.get("codeImage")).isEqualTo("");
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
     }
 
     @Test
