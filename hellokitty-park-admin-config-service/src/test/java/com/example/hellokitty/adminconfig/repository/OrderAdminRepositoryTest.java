@@ -680,7 +680,7 @@ class OrderAdminRepositoryTest {
                                 "thirdpartyRefundWarning", "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
                         )
                 )));
-        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
+        when(mapper.updateAftersale(eq("AS-1"), eq("completed"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(1);
 
         repository.auditAftersale("AS-1", Map.of(
@@ -693,12 +693,13 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateAftersale(
                 eq("AS-1"),
-                eq("approved"),
+                eq("completed"),
                 payloadCaptor.capture(),
                 eq(HKP_ADMIN_OPERATOR),
                 any()
         );
         assertThat(payloadCaptor.getValue())
+                .contains("\"aftersaleStatus\":\"completed\"")
                 .contains("\"operator\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"processor\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"reviewedBy\":\"" + HKP_ADMIN_OPERATOR + "\"")
@@ -706,7 +707,8 @@ class OrderAdminRepositoryTest {
                 .contains("\"thirdpartyRefundStatus\":\"pendingCompensation\"")
                 .contains("智游宝退票失败，支付退款已继续")
                 .contains("智游宝退票待人工处理")
-                .contains("PFR-HKP-001");
+                .contains("PFR-HKP-001")
+                .contains("审核通过");
     }
 
     @Test

@@ -2373,7 +2373,7 @@ public class UnifiedOrderService {
                         : "智游宝退票回调已自动审核，退款处理中",
                 jsonPayload(
                         "aftersaleNo", aftersaleNo,
-                        "aftersaleStatus", "approved",
+                        "aftersaleStatus", "completed",
                         "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
                         "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
                         "callback", callbackData,
@@ -2438,12 +2438,12 @@ public class UnifiedOrderService {
         payload.put("orderNo", row.orderNo());
         payload.put("businessType", businessType(row.sceneType()));
         payload.put("aftersaleType", "refund");
-        payload.put("aftersaleStatus", "approved");
+        payload.put("aftersaleStatus", "completed");
         payload.putIfAbsent("requestedAmount", refundAmount);
         payload.put("approvedAmount", refundAmount);
         payload.put("approvedQuantity", Math.max(returnNum, 1));
         payload.putIfAbsent("reason", "智游宝退票回调");
-        payload.put("remark", "智游宝退票回调自动审核通过");
+        payload.put("remark", "智游宝退票回调自动审核通过并完结");
         payload.put("refundMethod", "zhiyoubao");
         payload.put("operator", "zhiyoubao-callback");
         payload.put("processor", "zhiyoubao-callback");
@@ -2466,7 +2466,7 @@ public class UnifiedOrderService {
                     row.orderNo(),
                     businessType(row.sceneType()),
                     "refund",
-                    "approved",
+                    "completed",
                     toJson(payload),
                     "zhiyoubao-callback",
                     now
@@ -2474,7 +2474,7 @@ public class UnifiedOrderService {
         } else {
             int affected = lifecycleMapper.updateAftersaleApplication(
                     recordId,
-                    "approved",
+                    "completed",
                     toJson(payload),
                     "zhiyoubao-callback",
                     now
@@ -2492,7 +2492,7 @@ public class UnifiedOrderService {
                 "zhiyoubao",
                 toJson(jsonPayload(
                         "recordId", recordId,
-                        "aftersaleStatus", "approved",
+                        "aftersaleStatus", "completed",
                         "refundAmountCent", refundAmount,
                         "eventName", OrderRefundSource.ZHIYOUBAO.displayName(),
                         "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
