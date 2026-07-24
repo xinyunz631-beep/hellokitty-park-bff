@@ -70,6 +70,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 管理后台订单中心仓库。
@@ -234,20 +235,21 @@ public class OrderAdminRepository {
                 timeWindow.endExclusive(),
                 normalizedBusinessTypes
         );
-        List<Map<String, Object>> list = orderAdminMapper.findOrders(
-                        trimToNull(keyword),
-                        normalizedBusinessType,
-                        normalizedProductType,
-                        normalizedOrderStatus,
-                        normalizedChannel,
-                        timeWindow.startAt(),
-                        timeWindow.endExclusive(),
-                        window.limit(),
-                        window.offset(),
-                        normalizedBusinessTypes
-                )
-                .stream()
-                .map(this::toOrder)
+        List<OrderRow> orderRows = orderAdminMapper.findOrders(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedProductType,
+                normalizedOrderStatus,
+                normalizedChannel,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                window.limit(),
+                window.offset(),
+                normalizedBusinessTypes
+        );
+        Map<String, OrderRiskRow> activeRisks = activeRisksByOrderNo(orderRows);
+        List<Map<String, Object>> list = orderRows.stream()
+                .map(row -> toOrder(row, activeRisks.get(row.orderNo())))
                 .toList();
         OrderListSummaryRow summaryRow = orderAdminMapper.orderListSummary(
                 trimToNull(keyword),
@@ -1908,6 +1910,10 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> toOrder(OrderRow row) {
+        return toOrder(row, orderAdminMapper.findActiveOrderRiskByOrderNo(row.orderNo()));
+    }
+
+    private Map<String, Object> toOrder(OrderRow row, OrderRiskRow activeRisk) {
         List<OrderItemRow> itemRows = orderAdminMapper.findOrderItems(row.orderNo());
         List<Map<String, Object>> items = itemRows
                 .stream()
@@ -1959,7 +1965,7 @@ public class OrderAdminRepository {
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("operator", operatorByBusiness(row.businessType()));
-        view.put("riskFlags", riskFlags(row));
+        view.put("riskFlags", riskFlags(row, activeRisk));
         view.put("operationLogs", operationLogs(row));
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
@@ -2860,7 +2866,21 @@ public class OrderAdminRepository {
     }
 
     private List<String> riskFlags(OrderRow row) {
+        return riskFlags(row, null);
+    }
+
+    private List<String> riskFlags(OrderRow row, OrderRiskRow activeRisk) {
         List<String> flags = new ArrayList<>();
+        if (activeRisk != null) {
+            flags.add(switch (firstText(activeRisk.riskLevel(), "medium").toLowerCase(Locale.ROOT)) {
+                case "high" -> "高风险";
+                case "low" -> "低风险";
+                default -> "中风险";
+            });
+            if (StringUtils.hasText(activeRisk.riskTitle()) && !flags.contains(activeRisk.riskTitle())) {
+                flags.add(activeRisk.riskTitle());
+            }
+        }
         if ("pendingPayment".equals(row.frontendOrderStatus())) {
             flags.add("待支付");
         }
@@ -2874,6 +2894,27 @@ public class OrderAdminRepository {
             flags.add("已退款");
         }
         return flags;
+    }
+
+    private Map<String, OrderRiskRow> activeRisksByOrderNo(List<OrderRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        List<String> orderNos = rows.stream()
+                .map(OrderRow::orderNo)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        if (orderNos.isEmpty()) {
+            return Map.of();
+        }
+        return orderAdminMapper.findActiveOrderRisksByOrderNos(orderNos).stream()
+                .collect(Collectors.toMap(
+                        OrderRiskRow::orderNo,
+                        row -> row,
+                        (left, right) -> left,
+                        LinkedHashMap::new
+                ));
     }
 
     private String orderRiskId(String orderNo) {

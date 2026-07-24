@@ -66,9 +66,16 @@ class OrderAdminMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
 
             assertThat(xml).contains("<select id=\"orderListSummary\" resultMap=\"OrderListSummaryRowMap\">");
+            assertThat(xml).contains("<sql id=\"FrontendOrderStatusExpression\">");
+            assertThat(xml).contains("<sql id=\"ActiveRefundAftersaleExistsExpression\">");
+            assertThat(xml).contains("<sql id=\"ActiveOrderRiskExistsExpression\">");
+            assertThat(xml).contains("active_refund_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')");
             assertThat(xml).contains("summary_rows.payment_status IN ('paid', 'refunding', 'refunded')");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'refunding'");
+            assertThat(xml).contains("summary_rows.has_active_risk");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'fulfilled'");
+            assertThat(xml).contains("<select id=\"findActiveOrderRiskByOrderNo\" resultMap=\"OrderRiskRowMap\">");
+            assertThat(xml).contains("<select id=\"findActiveOrderRisksByOrderNos\" resultMap=\"OrderRiskRowMap\">");
         }
     }
 
