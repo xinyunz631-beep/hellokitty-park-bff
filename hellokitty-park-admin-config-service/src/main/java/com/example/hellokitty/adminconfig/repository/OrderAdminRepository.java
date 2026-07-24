@@ -349,8 +349,10 @@ public class OrderAdminRepository {
         } else {
             payload.put("progress", persistedProgress);
         }
-        String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
+        String requestedStatus = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
                 "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
+        // 后台同意即视为售后完结；退款仍按 completed 触发，避免停在 approved 导致订单列表长期显示「退款中」
+        String status = "approved".equals(requestedStatus) ? "completed" : requestedStatus;
         String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
         validateApprovedAmount(payload);
         validateApprovedQuantity(payload);
@@ -370,7 +372,7 @@ public class OrderAdminRepository {
         payload.put("processor", operator);
         payload.put("reviewedBy", operator);
         payload.put("updatedAt", formatTime(now));
-        appendLog(payload, "progress", statusAction(status), operator, remark, now);
+        appendLog(payload, "progress", statusAction(requestedStatus), operator, remark, now);
         applyAftersaleRefund(row, payload, status, remark);
         int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
         if (affected <= 0) {

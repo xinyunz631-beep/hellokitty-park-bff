@@ -395,10 +395,10 @@
     <sql id="FrontendOrderStatusExpression">
         CASE
             WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
             WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                 OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                 OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'refunding'
-            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
             WHEN o.order_status = 'PAID' THEN 'paid'
             WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
             WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'

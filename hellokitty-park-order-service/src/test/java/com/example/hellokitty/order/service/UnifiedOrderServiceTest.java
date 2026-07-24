@@ -5115,7 +5115,7 @@ class UnifiedOrderServiceTest {
         when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202606220001")).thenReturn(List.of());
         when(lifecycleMapper.updateAftersaleApplication(
                 eq("AFTERSALE_20260715172000_HKP001"),
-                eq("approved"),
+                eq("completed"),
                 any(String.class),
                 eq("zhiyoubao-callback"),
                 any(OffsetDateTime.class)
@@ -5148,7 +5148,7 @@ class UnifiedOrderServiceTest {
         assertThat(response.message()).isEqualTo("智游宝退票回调已自动审核并退款");
         assertThat(response.data())
                 .containsEntry("aftersaleNo", "AFTERSALE_20260715172000_HKP001")
-                .containsEntry("aftersaleStatus", "approved")
+                .containsEntry("aftersaleStatus", "completed")
                 .containsEntry("refundSource", "ZHIYOUBAO")
                 .containsEntry("refundSourceDisplay", "智游宝退单");
         verify(lifecycleMapper, times(2)).updateFulfillmentFromCallback(
@@ -5185,8 +5185,9 @@ class UnifiedOrderServiceTest {
         ));
         verify(lifecycleMapper).updateAftersaleApplication(
                 eq("AFTERSALE_20260715172000_HKP001"),
-                eq("approved"),
+                eq("completed"),
                 argThat(payload -> payload.contains("\"approvedAmount\":13600")
+                        && payload.contains("\"aftersaleStatus\":\"completed\"")
                         && payload.contains("\"refundMethod\":\"zhiyoubao\"")
                         && payload.contains("\"refundSource\":\"ZHIYOUBAO\"")
                         && payload.contains("\"source\":\"zhiyoubao-order-status-callback\"")),
@@ -5369,7 +5370,7 @@ class UnifiedOrderServiceTest {
                 any(), any(), any(), any(), anyLong(), any(), any(), any(), any()
         );
         verify(lifecycleMapper, never()).updateAftersaleApplication(
-                any(), eq("approved"), any(), any(), any()
+                any(), eq("completed"), any(), any(), any()
         );
         verify(lifecycleMapper, never()).updateStatus(
                 eq("TKT202607210954404129J222H"),
