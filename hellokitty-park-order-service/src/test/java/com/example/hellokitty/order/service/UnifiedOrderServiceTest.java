@@ -106,6 +106,120 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void confirmShouldRejectMixedComboAndNightTicketPurchase() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, AFTER_DAILY_SALE_CLOCK);
+        LocalDate visitDate = LocalDate.parse("2026-07-27");
+        when(catalogMapper.findTicketItem("10822", "10822_standard", visitDate))
+                .thenReturn(ticketCatalogRowWithProductType("10822", "10822_standard", "night", "夜公园票"));
+        when(catalogMapper.findTicketItem("HKP-PKG-SUMMER-FAM-SAME", "HKP-PKG-SUMMER-FAM-SAME_standard", visitDate))
+                .thenReturn(ticketCatalogRowWithProductType(
+                        "HKP-PKG-SUMMER-FAM-SAME",
+                        "HKP-PKG-SUMMER-FAM-SAME_standard",
+                        "combo",
+                        "当日暑期家庭票(1日升级2日)"
+                ));
+
+        OrderUnifiedRequest request = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                "L1",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(
+                        new OrderSelectionItem(
+                                "1",
+                                "10822",
+                                "10822_standard",
+                                "TICKET",
+                                1,
+                                Map.of("visitDate", visitDate.toString())
+                        ),
+                        new OrderSelectionItem(
+                                "2",
+                                "HKP-PKG-SUMMER-FAM-SAME",
+                                "HKP-PKG-SUMMER-FAM-SAME_standard",
+                                "TICKET",
+                                1,
+                                Map.of("visitDate", visitDate.toString())
+                        )
+                ),
+                0L,
+                List.of(),
+                Map.of(),
+                "张三",
+                "13800000000",
+                ""
+        );
+
+        assertThatThrownBy(() -> service.confirm("external-user-1", request))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code(), exception -> ((BizException) exception).getMessage())
+                .containsExactly(
+                        "ORDER_TICKET_MIXED_PURCHASE_TYPES",
+                        "套餐、常规两日票、夜游票不可同时下单，请分开提交（当前包含：夜游票、套餐）"
+                );
+        verify(promotionClient, never()).quote(any());
+    }
+
+    @Test
+    void confirmShouldAllowSameExclusiveTicketGroupPurchase() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, AFTER_DAILY_SALE_CLOCK);
+        LocalDate visitDate = LocalDate.parse("2026-07-27");
+        when(catalogMapper.findTicketItem("10940", "10940_standard", visitDate))
+                .thenReturn(ticketCatalogRowWithProductType("10940", "10940_standard", "doubleDay", "成人票（1日升级2日）"));
+        when(catalogMapper.findTicketItem("10941", "10941_standard", visitDate))
+                .thenReturn(ticketCatalogRowWithProductType("10941", "10941_standard", "doubleDay", "儿童票（1日升级2日）"));
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(Map.of(
+                "originalAmountCent", 47000L,
+                "freightAmountCent", 0L,
+                "discountAmountCent", 0L,
+                "freightDiscountCent", 0L,
+                "payableAmountCent", 47000L,
+                "quoteSnapshotNo", "QS-DOUBLE-DAY"
+        )));
+
+        OrderUnifiedRequest request = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                "L1",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(
+                        new OrderSelectionItem(
+                                "1",
+                                "10940",
+                                "10940_standard",
+                                "TICKET",
+                                1,
+                                Map.of("visitDate", visitDate.toString())
+                        ),
+                        new OrderSelectionItem(
+                                "2",
+                                "10941",
+                                "10941_standard",
+                                "TICKET",
+                                1,
+                                Map.of("visitDate", visitDate.toString())
+                        )
+                ),
+                0L,
+                List.of(),
+                Map.of(),
+                "张三",
+                "13800000000",
+                ""
+        );
+
+        OrderConfirmResponse response = service.confirm("external-user-1", request);
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.payableAmountCent()).isEqualTo(47000L);
+    }
+
+    @Test
     void confirmShouldAllowFutureTicketVisitDateAfterCurrentDailySaleWindow() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
@@ -5840,6 +5954,30 @@ class UnifiedOrderServiceTest {
                 dailySaleStartTime,
                 dailySaleEndTime,
                 "{\"productCode\":\"" + productCode + "\",\"skuId\":\"" + skuId + "\",\"skuName\":\"标准票\"}"
+        );
+    }
+
+    private OrderCatalogMapper.CatalogItemRow ticketCatalogRowWithProductType(
+            String productCode,
+            String skuId,
+            String productType,
+            String itemName
+    ) {
+        return new OrderCatalogMapper.CatalogItemRow(
+                "INV-" + productCode + "-" + skuId,
+                productCode,
+                skuId,
+                itemName,
+                "TICKET",
+                "ticket",
+                "brand",
+                100L,
+                1000,
+                "00:00",
+                "23:59",
+                "{\"productCode\":\"" + productCode
+                        + "\",\"skuId\":\"" + skuId
+                        + "\",\"skuName\":\"标准票\",\"productType\":\"" + productType + "\"}"
         );
     }
 

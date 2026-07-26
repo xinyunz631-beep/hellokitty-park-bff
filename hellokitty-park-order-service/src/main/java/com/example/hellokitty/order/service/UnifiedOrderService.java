@@ -2738,6 +2738,55 @@ public class UnifiedOrderService {
             items.add(item);
             locks.add(new PreparedInventoryLock(item.lineNo(), row.itemId(), row.skuId(), row.inventoryKey(), visitDate, quantity));
         }
+        validateTicketExclusivePurchaseGroups(items);
+    }
+
+    /**
+     * 套餐 / 常规两日票 / 夜游票三类不可同单提交（智游宝合单出票会丢多人码）。
+     */
+    private void validateTicketExclusivePurchaseGroups(List<OrderSubmitItem> items) {
+        if (items == null || items.size() < 2) {
+            return;
+        }
+        LinkedHashSet<String> groups = new LinkedHashSet<>();
+        LinkedHashSet<String> groupLabels = new LinkedHashSet<>();
+        for (OrderSubmitItem item : items) {
+            String group = ticketExclusivePurchaseGroup(item == null ? null : item.attributes());
+            if (!StringUtils.hasText(group)) {
+                continue;
+            }
+            groups.add(group);
+            groupLabels.add(ticketExclusivePurchaseGroupLabel(group));
+        }
+        if (groups.size() <= 1) {
+            return;
+        }
+        throw new BizException(
+                "ORDER_TICKET_MIXED_PURCHASE_TYPES",
+                "套餐、常规两日票、夜游票不可同时下单，请分开提交（当前包含：" + String.join("、", groupLabels) + "）"
+        );
+    }
+
+    private String ticketExclusivePurchaseGroup(Map<String, String> attributes) {
+        if (attributes == null || attributes.isEmpty()) {
+            return "";
+        }
+        String productType = firstNonBlank(attributes.get("productType"), "").trim().toLowerCase(Locale.ROOT);
+        return switch (productType) {
+            case "combo" -> "combo";
+            case "doubleday" -> "doubleDay";
+            case "night" -> "night";
+            default -> "";
+        };
+    }
+
+    private String ticketExclusivePurchaseGroupLabel(String group) {
+        return switch (firstNonBlank(group)) {
+            case "combo" -> "套餐";
+            case "doubleDay" -> "常规两日票";
+            case "night" -> "夜游票";
+            default -> group;
+        };
     }
 
     private void prepareMall(
