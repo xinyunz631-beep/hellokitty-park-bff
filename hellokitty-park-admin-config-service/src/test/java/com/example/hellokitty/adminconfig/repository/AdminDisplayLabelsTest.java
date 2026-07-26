@@ -35,6 +35,10 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.businessType("MALL")).isEqualTo("商城");
         assertThat(AdminDisplayLabels.paymentStatus("refunding")).isEqualTo("退款中");
         assertThat(AdminDisplayLabels.fulfillmentStatus("shipping")).isEqualTo("配送中");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("ticketReady")).isEqualTo("待核销");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("partlyUsed")).isEqualTo("部分核销");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("used")).isEqualTo("已核销");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("reserved")).isEqualTo("已预约");
         assertThat(AdminDisplayLabels.publishStatus("pendingReview")).isEqualTo("待审核");
         assertThat(AdminDisplayLabels.taskStatus("partiallyCompleted")).isEqualTo("部分完成");
         assertThat(AdminDisplayLabels.commonStatus("ENABLED")).isEqualTo("启用");

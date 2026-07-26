@@ -176,12 +176,14 @@ final class AdminDisplayLabels {
     static String fulfillmentStatus(String value) {
         return switch (key(value)) {
             case "pending", "todo", "waituse" -> "待履约";
+            case "ticketready" -> "待核销";
             case "fulfilling" -> "履约中";
             case "shipping", "intransit" -> "配送中";
             case "fulfilled", "completed", "received" -> "已完成";
-            case "used" -> "已使用";
-            case "partused", "partlyused" -> "部分使用";
-            case "exception" -> "异常";
+            case "used" -> "已核销";
+            case "partused", "partlyused" -> "部分核销";
+            case "reserved" -> "已预约";
+            case "exception" -> "履约异常";
             case "cancelled", "canceled", "closed" -> "已关闭";
             default -> fallback(value);
         };
