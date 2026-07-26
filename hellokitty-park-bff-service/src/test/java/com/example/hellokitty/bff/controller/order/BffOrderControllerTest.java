@@ -34,10 +34,14 @@ import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
+import feign.FeignException;
+import feign.Request;
+import feign.Response;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -1403,6 +1407,78 @@ class BffOrderControllerTest {
                 eq("external-user-1"),
                 argThat(request -> "L2".equals(request.memberLevel()))
         );
+    }
+
+    @Test
+    void confirmShouldSurfaceUpstreamBizMessageWhenCircuitBreakerWrapsFeignFailure() {
+        OrderClient orderClient = mock(OrderClient.class);
+        MemberClient memberClient = mock(MemberClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                mock(PayClient.class),
+                memberClient,
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx72b9e08ce45d3e79",
+                "token-1",
+                Instant.parse("2026-07-26T10:00:00Z")
+        );
+        when(memberClient.findProfile(any())).thenReturn(ApiResponse.ok(memberProfile("L1")));
+        Request request = Request.create(
+                Request.HttpMethod.POST,
+                "/api/order/orders/confirm",
+                Map.of(),
+                null,
+                StandardCharsets.UTF_8,
+                null
+        );
+        Response responseBody = Response.builder()
+                .status(400)
+                .reason("Bad Request")
+                .request(request)
+                .body(
+                        "{\"success\":false,\"code\":\"ORDER_TICKET_MIXED_PURCHASE_TYPES\","
+                                + "\"message\":\"套餐、常规两日票、夜游票不可同时下单，请分开提交（当前包含：夜游票、套餐）\",\"data\":null}",
+                        StandardCharsets.UTF_8
+                )
+                .build();
+        FeignException feignException = FeignException.errorStatus("OrderClient#confirm", responseBody);
+        when(orderClient.confirm(eq("external-user-1"), any(OrderUnifiedRequest.class)))
+                .thenThrow(new NoFallbackAvailableException("confirm failed", feignException));
+
+        ApiResponse<OrderConfirmResponse> response = controller.confirm(
+                user,
+                new OrderUnifiedRequest(
+                        OrderSceneType.TICKET,
+                        null,
+                        "MINI_PROGRAM",
+                        "WECHAT",
+                        List.of(new OrderSelectionItem(
+                                "1",
+                                "10822",
+                                "10822_standard",
+                                "TICKET",
+                                1,
+                                Map.of("visitDate", "2026-07-27")
+                        )),
+                        0L,
+                        List.of(),
+                        Map.of("visitDate", "2026-07-27"),
+                        "张三",
+                        "13800000000",
+                        ""
+                )
+        );
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("ORDER_TICKET_MIXED_PURCHASE_TYPES");
+        assertThat(response.message()).contains("不可同时下单");
     }
 
     private OrderView buildOrder(String orderNo, String sceneType, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
