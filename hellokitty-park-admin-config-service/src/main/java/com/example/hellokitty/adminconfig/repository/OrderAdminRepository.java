@@ -1868,6 +1868,7 @@ public class OrderAdminRepository {
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("remark", row.remark());
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "frontendOrderStatus", "paymentStatus", "fulfillmentStatus", "channel");
+        applyLegacyTicketFulfillmentDisplay(view, row);
         return view;
     }
 
@@ -1971,6 +1972,7 @@ public class OrderAdminRepository {
         view.put("operationLogs", operationLogs(row));
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
+        applyLegacyTicketFulfillmentDisplay(view, row);
         if ("mall".equals(row.businessType())) {
             view.put("items", items.stream().map(MallRuntimeSanitizer::sanitizeObjectMap).toList());
         }
@@ -2009,7 +2011,27 @@ public class OrderAdminRepository {
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
         AdminDisplayLabels.addDisplayFields(view, "fulfillmentStatus");
+        applyLegacyTicketFulfillmentDisplay(view, order);
         return "mall".equals(order.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
+    }
+
+    /**
+     * 历史导入门票本地核销状态不可靠，管理端履约状态统一提示去智游宝查询。
+     */
+    private void applyLegacyTicketFulfillmentDisplay(Map<String, Object> view, OrderRow row) {
+        if (view == null || row == null || !legacyImportedTicketOrder(row)) {
+            return;
+        }
+        view.put("legacyImported", true);
+        view.put("fulfillmentStatusDisplay", "请查询智游宝核销状态");
+    }
+
+    private boolean legacyImportedTicketOrder(OrderRow row) {
+        if (row == null || !"ticket".equalsIgnoreCase(firstText(row.businessType(), ""))) {
+            return false;
+        }
+        Map<String, Object> context = payload(row.contextPayload());
+        return "true".equalsIgnoreCase(firstText(text(context.get("legacyImported")), ""));
     }
 
     private List<Map<String, Object>> amountFields(OrderRow row) {
