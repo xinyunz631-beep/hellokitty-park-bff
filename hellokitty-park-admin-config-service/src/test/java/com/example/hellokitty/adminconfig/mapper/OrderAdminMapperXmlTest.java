@@ -108,4 +108,24 @@ class OrderAdminMapperXmlTest {
             assertThat(productTypeFilter).doesNotContain("f.line_no", "item_name", "ILIKE");
         }
     }
+
+    @Test
+    void reconciliationQueryShouldAvoidCoalescePaidAtScanAndReuseAftersaleJoin() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int start = xml.indexOf("<sql id=\"ReconciliationBaseCte\">");
+            int end = xml.indexOf("</sql>", start);
+            assertThat(start).isGreaterThanOrEqualTo(0);
+            assertThat(end).isGreaterThan(start);
+            String cte = xml.substring(start, end);
+            assertThat(cte).contains("WITH active_refund_aftersale AS");
+            assertThat(cte).contains("LEFT JOIN active_refund_aftersale aa ON aa.order_no = o.order_no");
+            assertThat(cte).contains("o.paid_at IS NOT NULL");
+            assertThat(cte).contains("o.paid_at IS NULL");
+            assertThat(cte).doesNotContain("COALESCE(o.paid_at, o.created_at)");
+            assertThat(cte).contains("\"refunding\".equals(paymentStatus)");
+            assertThat(cte).contains("OR payment_status IN ('refunding', 'refunded')");
+        }
+    }
 }
