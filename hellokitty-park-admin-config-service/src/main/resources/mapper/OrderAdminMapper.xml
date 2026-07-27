@@ -411,7 +411,8 @@
     <sql id="FrontendPaymentStatusExpression">
         CASE
             WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED') THEN 'refunding'
+                OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'refunding'
             WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
             WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
             WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
@@ -426,7 +427,8 @@
                 OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'SUCCESS' THEN 'succeeded'
             WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                 OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
-                OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING') THEN 'processing'
+                OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING')
+                OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'processing'
             WHEN COALESCE(refund_summary.latest_refund_status, 'NONE') = 'REJECTED'
                 OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'FAILED'
                 OR COALESCE(o.refund_status, 'NONE') = 'REJECTED' THEN 'failed'
