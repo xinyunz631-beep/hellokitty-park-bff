@@ -75,6 +75,8 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("summary_rows.frontend_order_status = 'refunding'");
             assertThat(xml).contains("summary_rows.has_active_risk");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'fulfilled'");
+            assertThat(xml).contains("<if test=\"orderStatuses != null and orderStatuses.size() &gt; 0\">");
+            assertThat(xml).contains("collection=\"orderStatuses\"");
             assertThat(xml).contains("<select id=\"findActiveOrderRiskByOrderNo\" resultMap=\"OrderRiskRowMap\">");
             assertThat(xml).contains("<select id=\"findActiveOrderRisksByOrderNos\" resultMap=\"OrderRiskRowMap\">");
         }

@@ -222,14 +222,14 @@ public class OrderAdminRepository {
         TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedProductType = normalizeProductType(productType);
-        String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
+        List<String> normalizedOrderStatuses = normalizeOrderStatuses(orderStatus);
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         long total = orderAdminMapper.countOrders(
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedProductType,
-                normalizedOrderStatus,
+                normalizedOrderStatuses,
                 normalizedChannel,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
@@ -239,7 +239,7 @@ public class OrderAdminRepository {
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedProductType,
-                normalizedOrderStatus,
+                normalizedOrderStatuses,
                 normalizedChannel,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
@@ -255,7 +255,7 @@ public class OrderAdminRepository {
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedProductType,
-                normalizedOrderStatus,
+                normalizedOrderStatuses,
                 normalizedChannel,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
@@ -1279,8 +1279,7 @@ public class OrderAdminRepository {
         String productType = normalizeProductType(text(filters.get("productType")));
         String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
                 "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
-        String orderStatus = normalizeOptional(text(filters.get("orderStatus")), ORDER_STATUSES,
-                "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
+        List<String> orderStatuses = normalizeOrderStatuses(text(filters.get("orderStatus")));
         String paymentStatus = normalizeOptional(text(filters.get("paymentStatus")), PAYMENT_STATUSES,
                 "ADMIN_ORDER_PAYMENT_STATUS_INVALID", "支付状态不合法");
         String refundStatus = normalizeOptional(text(filters.get("refundStatus")), REFUND_STATUSES,
@@ -1295,7 +1294,7 @@ public class OrderAdminRepository {
                         trimToNull(text(filters.get("keyword"))),
                         businessType,
                         productType,
-                        orderStatus,
+                        orderStatuses,
                         channel,
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
@@ -1342,7 +1341,7 @@ public class OrderAdminRepository {
                 businessType,
                 productType,
                 channel,
-                orderStatus,
+                orderStatuses,
                 paymentStatus,
                 refundStatus,
                 reconciliationStatus,
@@ -1370,7 +1369,7 @@ public class OrderAdminRepository {
             String businessType,
             String productType,
             String channel,
-            String orderStatus,
+            List<String> orderStatuses,
             String paymentStatus,
             String refundStatus,
             String reconciliationStatus,
@@ -1386,7 +1385,7 @@ public class OrderAdminRepository {
                             trimToNull(text(filters.get("keyword"))),
                             businessType,
                             productType,
-                            orderStatus,
+                            orderStatuses,
                             channel,
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
@@ -3430,6 +3429,26 @@ public class OrderAdminRepository {
             }
         }
         return List.copyOf(normalizedValues);
+    }
+
+    private List<String> normalizeOrderStatuses(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        LinkedHashSet<String> normalizedValues = new LinkedHashSet<>();
+        for (String part : value.split(",")) {
+            String trimmed = part == null ? "" : part.trim();
+            if (!StringUtils.hasText(trimmed) || "all".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            normalizedValues.add(normalizeRequired(
+                    trimmed,
+                    ORDER_STATUSES,
+                    "ADMIN_ORDER_STATUS_INVALID",
+                    "订单状态不合法"
+            ));
+        }
+        return normalizedValues.isEmpty() ? null : List.copyOf(normalizedValues);
     }
 
     private String normalizeRequired(String value, Set<String> allowed, String code, String message) {

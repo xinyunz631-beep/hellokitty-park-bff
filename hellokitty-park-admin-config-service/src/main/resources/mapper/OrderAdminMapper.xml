@@ -583,8 +583,11 @@
                 </otherwise>
             </choose>
         </if>
-        <if test="orderStatus != null">
-            AND <include refid="FrontendOrderStatusExpression"/> = #{orderStatus}
+        <if test="orderStatuses != null and orderStatuses.size() &gt; 0">
+            AND <include refid="FrontendOrderStatusExpression"/> IN
+            <foreach collection="orderStatuses" item="status" open="(" separator="," close=")">
+                #{status}
+            </foreach>
         </if>
         <if test="channel != null">
             AND CASE
