@@ -43,6 +43,7 @@ final class AdminDisplayLabels {
             case "refundStatus" -> refundStatus(value);
             case "riskStatus" -> riskStatus(value);
             case "reconciliationStatus" -> reconciliationStatus(value);
+            case "entryType" -> entryType(value);
             case "aftersaleType" -> aftersaleType(value);
             case "aftersaleStatus" -> aftersaleStatus(value);
             case "logisticsStatus" -> logisticsStatus(value);
@@ -204,7 +205,16 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "matched", "balanced", "success" -> "已平账";
             case "pending", "waiting" -> "待对账";
+            case "refund" -> "有退款";
             case "exception", "mismatch", "failed" -> "异常";
+            default -> fallback(value);
+        };
+    }
+
+    static String entryType(String value) {
+        return switch (key(value)) {
+            case "payment", "pay", "income" -> "收款";
+            case "refund", "expense" -> "退款";
             default -> fallback(value);
         };
     }

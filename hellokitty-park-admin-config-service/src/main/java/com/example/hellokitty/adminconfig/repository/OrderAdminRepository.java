@@ -1813,6 +1813,7 @@ public class OrderAdminRepository {
         view.put("orderNo", row.orderNo());
         view.put("businessType", row.businessType());
         view.put("channel", row.channel());
+        view.put("entryType", StringUtils.hasText(row.entryType()) ? row.entryType() : "payment");
         view.put("paymentTradeNo", row.paymentTradeNo());
         view.put("refundTradeNo", row.refundTradeNo());
         view.put("paidAmountCent", row.paidAmountCent());
@@ -1826,7 +1827,7 @@ public class OrderAdminRepository {
         view.put("exceptionReason", row.exceptionReason());
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("refundedAt", formatTime(row.refundedAt()));
-        AdminDisplayLabels.addDisplayFields(view, "businessType", "channel", "paymentStatus", "refundStatus", "reconciliationStatus");
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "channel", "paymentStatus", "refundStatus", "reconciliationStatus", "entryType");
         return view;
     }
 
@@ -2630,6 +2631,7 @@ public class OrderAdminRepository {
         }
         return List.of(
                 "orderNo",
+                "entryType",
                 "businessType",
                 "channel",
                 "paymentTradeNo",
@@ -2656,6 +2658,7 @@ public class OrderAdminRepository {
         boolean orderAmountInYuan = "orders".equals(exportType);
         return switch (key) {
             case "orderNo" -> "订单号";
+            case "entryType" -> "收支类型";
             case "businessType" -> "业态";
             case "sceneType" -> "场景类型";
             case "frontendOrderStatus" -> "订单状态";
@@ -2669,7 +2672,7 @@ public class OrderAdminRepository {
             case "contactPhone" -> "联系电话";
             case "productSummary" -> "商品明细";
             case "payableAmountCent" -> orderAmountInYuan ? "应付金额(元)" : "应付金额(分)";
-            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实付金额(分)";
+            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实收金额(分)";
             case "discountAmountCent" -> orderAmountInYuan ? "优惠金额(元)" : "优惠金额(分)";
             case "refundAmountCent" -> orderAmountInYuan ? "退款金额(元)" : "退款金额(分)";
             case "freightAmountCent" -> orderAmountInYuan ? "运费金额(元)" : "运费金额(分)";
