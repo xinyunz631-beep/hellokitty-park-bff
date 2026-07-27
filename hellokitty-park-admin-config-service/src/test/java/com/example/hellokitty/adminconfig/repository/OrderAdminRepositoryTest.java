@@ -436,9 +436,9 @@ class OrderAdminRepositoryTest {
 
     @Test
     void ordersShouldReturnSummaryForWholeFilteredResult() {
-        when(mapper.countOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
-        when(mapper.findOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
-        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
+        when(mapper.findOrders(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(new OrderListSummaryRow(12L, 4800L, 2L, 5L, 3L));
 
         var response = repository.orders("HKP", "ticket", null, "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
@@ -451,7 +451,7 @@ class OrderAdminRepositoryTest {
         assertThat(response.summary().refundingCount()).isEqualTo(2L);
         assertThat(response.summary().riskCount()).isEqualTo(5L);
         assertThat(response.summary().fulfilledCount()).isEqualTo(3L);
-        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test
@@ -1073,7 +1073,7 @@ class OrderAdminRepositoryTest {
 
     @Test
     void createReconciliationExportSupportsOrderDetailType() {
-        when(mapper.countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(12L);
 
         repository.createReconciliationExport(Map.of(
@@ -1108,12 +1108,12 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 any()
         );
-        verify(mapper).countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test
     void orderDetailExportPassesProductTypeToAsyncFind() {
-        when(mapper.findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        when(mapper.findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(50000), eq(0), eq(List.of("ticket")))).thenReturn(List.of());
         when(exportFileStorage.write(eq("order-exports"), anyString(), eq("csv"), any()))
                 .thenReturn(new StoredExport(
@@ -1143,9 +1143,9 @@ class OrderAdminRepositoryTest {
         verify(exportTaskDispatcher).dispatchAfterCommit(anyString(), taskCaptor.capture());
         taskCaptor.getValue().run();
 
-        verify(mapper).countOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        verify(mapper).countOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(List.of("ticket")));
-        verify(mapper).findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        verify(mapper).findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(50000), eq(0), eq(List.of("ticket")));
     }
 
@@ -1185,7 +1185,7 @@ class OrderAdminRepositoryTest {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
-        when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
+        when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
                 .thenReturn(List.of(orderRow(
                         "PAID", "paid", "paid", "NONE", 175L, null, null,
                         "M001", "会员", "15366055126", "张三", "13800138000"
