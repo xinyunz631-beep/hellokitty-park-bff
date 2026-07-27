@@ -285,6 +285,7 @@
             <arg column="exception_reason" javaType="java.lang.String"/>
             <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
             <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="entry_type" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -2369,13 +2370,56 @@
                    paid_at,
                    refunded_at
               FROM base
+        ),
+        -- 有退款金额时拆成收款正数行 + 退款负数行，列表与导出共用
+        ledger AS (
+            SELECT CONCAT(row_id, ':pay') AS row_id,
+                   order_no,
+                   business_type,
+                   channel,
+                   payment_trade_no,
+                   CAST(NULL AS varchar) AS refund_trade_no,
+                   paid_amount_cent,
+                   0::bigint AS refund_amount_cent,
+                   paid_amount_cent AS net_amount_cent,
+                   fee_cent,
+                   coupon_amount_cent,
+                   payment_status,
+                   refund_status,
+                   reconciliation_status,
+                   exception_reason,
+                   paid_at,
+                   refunded_at,
+                   'payment' AS entry_type
+              FROM rows
+            UNION ALL
+            SELECT CONCAT(row_id, ':refund') AS row_id,
+                   order_no,
+                   business_type,
+                   channel,
+                   CAST(NULL AS varchar) AS payment_trade_no,
+                   refund_trade_no,
+                   0::bigint AS paid_amount_cent,
+                   refund_amount_cent,
+                   -refund_amount_cent AS net_amount_cent,
+                   0::bigint AS fee_cent,
+                   0::bigint AS coupon_amount_cent,
+                   payment_status,
+                   refund_status,
+                   reconciliation_status,
+                   exception_reason,
+                   paid_at,
+                   refunded_at,
+                   'refund' AS entry_type
+              FROM rows
+             WHERE refund_amount_cent &gt; 0
         )
     </sql>
 
     <select id="countReconciliationRows" resultType="long">
         <include refid="ReconciliationBaseCte"/>
         SELECT COUNT(1)
-          FROM rows
+          FROM ledger
          WHERE 1 = 1
            <if test="paymentStatus != null">
              AND payment_status = #{paymentStatus}
@@ -2406,8 +2450,9 @@
                reconciliation_status,
                exception_reason,
                paid_at,
-               refunded_at
-          FROM rows
+               refunded_at,
+               entry_type
+          FROM ledger
          WHERE 1 = 1
            <if test="paymentStatus != null">
              AND payment_status = #{paymentStatus}
@@ -2418,7 +2463,9 @@
            <if test="reconciliationStatus != null">
              AND reconciliation_status = #{reconciliationStatus}
            </if>
-         ORDER BY COALESCE(paid_at, refunded_at) DESC NULLS LAST, order_no DESC
+         ORDER BY COALESCE(paid_at, refunded_at) DESC NULLS LAST,
+                  order_no DESC,
+                  CASE entry_type WHEN 'payment' THEN 0 ELSE 1 END
          LIMIT #{limit} OFFSET #{offset}
     </select>
 

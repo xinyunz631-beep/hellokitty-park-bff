@@ -126,6 +126,10 @@ class OrderAdminMapperXmlTest {
             assertThat(cte).doesNotContain("COALESCE(o.paid_at, o.created_at)");
             assertThat(cte).contains("\"refunding\".equals(paymentStatus)");
             assertThat(cte).contains("OR payment_status IN ('refunding', 'refunded')");
+            assertThat(cte).contains("ledger AS");
+            assertThat(cte).contains("'payment' AS entry_type");
+            assertThat(cte).contains("'refund' AS entry_type");
+            assertThat(cte).contains("-refund_amount_cent AS net_amount_cent");
         }
     }
 }

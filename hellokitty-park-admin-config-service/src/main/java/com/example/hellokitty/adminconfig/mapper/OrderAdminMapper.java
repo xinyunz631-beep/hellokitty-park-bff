@@ -724,7 +724,8 @@ public interface OrderAdminMapper {
             String reconciliationStatus,
             String exceptionReason,
             OffsetDateTime paidAt,
-            OffsetDateTime refundedAt
+            OffsetDateTime refundedAt,
+            String entryType
     ) {
     }
 
