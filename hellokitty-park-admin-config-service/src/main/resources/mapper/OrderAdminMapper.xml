@@ -2209,7 +2209,14 @@
     </update>
 
     <sql id="ReconciliationBaseCte">
-        WITH base AS (
+        WITH active_refund_aftersale AS (
+            SELECT DISTINCT order_no
+              FROM admin_order_aftersale
+             WHERE deleted = FALSE
+               AND aftersale_type = 'refund'
+               AND aftersale_status IN ('pendingReview', 'processing', 'approved')
+        ),
+        base AS (
             SELECT o.id::text AS row_id,
                    o.order_no,
                    <include refid="BusinessTypeExpression"/> AS business_type,
@@ -2218,8 +2225,29 @@
                    COALESCE(refund_summary.pay_refund_no, refund_summary.refund_no) AS refund_trade_no,
                    o.payable_amount_cent,
                    o.discount_amount_cent,
-                   <include refid="FrontendPaymentStatusExpression"/> AS payment_status,
-                   <include refid="FrontendRefundStatusExpression"/> AS refund_status,
+                   CASE
+                       WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                           OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                           OR aa.order_no IS NOT NULL THEN 'refunding'
+                       WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
+                       WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
+                       WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
+                       ELSE 'unpaid'
+                   END AS payment_status,
+                   CASE
+                       WHEN o.order_status = 'REFUNDED'
+                           OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
+                           OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'SUCCESS' THEN 'succeeded'
+                       WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                           OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                           OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING')
+                           OR aa.order_no IS NOT NULL THEN 'processing'
+                       WHEN COALESCE(refund_summary.latest_refund_status, 'NONE') = 'REJECTED'
+                           OR COALESCE(refund_summary.latest_refund_status, 'NONE') = 'FAILED'
+                           OR COALESCE(o.refund_status, 'NONE') = 'REJECTED' THEN 'failed'
+                       WHEN COALESCE(refund_summary.refund_amount_cent, 0) &gt; 0 THEN 'processing'
+                       ELSE 'none'
+                   END AS refund_status,
                    COALESCE(refund_summary.refund_amount_cent, 0) AS refund_amount_cent,
                    refund_summary.error_message AS refund_error_message,
                    o.paid_at,
@@ -2227,6 +2255,7 @@
                    o.contact_name,
                    o.contact_phone
               FROM park_order o
+              LEFT JOIN active_refund_aftersale aa ON aa.order_no = o.order_no
               LEFT JOIN LATERAL (
                   SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
                          (ARRAY_AGG(r.refund_no ORDER BY r.updated_at DESC, r.id DESC))[1] AS refund_no,
@@ -2252,11 +2281,62 @@
                <if test="channel != null">
                  AND <include refid="FrontendChannelExpression"/> = #{channel}
                </if>
-               <if test="startAt != null">
-                 AND COALESCE(o.paid_at, o.created_at) &gt;= #{startAt}
+               <!-- COALESCE(paid_at, created_at) 无法走索引，拆成可 BitmapOr 的区间条件 -->
+               <if test="startAt != null or endExclusive != null">
+                 AND (
+                     (
+                         o.paid_at IS NOT NULL
+                         <if test="startAt != null">
+                           AND o.paid_at &gt;= #{startAt}
+                         </if>
+                         <if test="endExclusive != null">
+                           AND o.paid_at &lt; #{endExclusive}
+                         </if>
+                     )
+                     OR (
+                         o.paid_at IS NULL
+                         <if test="startAt != null">
+                           AND o.created_at &gt;= #{startAt}
+                         </if>
+                         <if test="endExclusive != null">
+                           AND o.created_at &lt; #{endExclusive}
+                         </if>
+                     )
+                 )
                </if>
-               <if test="endExclusive != null">
-                 AND COALESCE(o.paid_at, o.created_at) &lt; #{endExclusive}
+               <!-- 支付/退款状态提前下推，避免先扫全日订单再外层过滤 -->
+               <if test='paymentStatus != null and "refunding".equals(paymentStatus)'>
+                 AND (
+                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                     OR aa.order_no IS NOT NULL
+                 )
+               </if>
+               <if test='paymentStatus != null and "refunded".equals(paymentStatus)'>
+                 AND (o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED')
+                 AND NOT (
+                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                     OR aa.order_no IS NOT NULL
+                 )
+               </if>
+               <if test='paymentStatus != null and "paid".equals(paymentStatus)'>
+                 AND (
+                     (o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                         OR (o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL))
+                     AND o.order_status NOT IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE', 'REFUNDED')
+                     AND COALESCE(o.refund_status, 'NONE') NOT IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                     AND aa.order_no IS NULL
+                 )
+               </if>
+               <if test='paymentStatus != null and "unpaid".equals(paymentStatus)'>
+                 AND NOT (
+                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE', 'REFUNDED',
+                         'PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED')
+                     OR (o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL)
+                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                     OR aa.order_no IS NOT NULL
+                 )
                </if>
         ),
         rows AS (
@@ -2275,8 +2355,10 @@
                    refund_status,
                    CASE
                        WHEN refund_status = 'failed' OR payment_status = 'unpaid' THEN 'exception'
-                       WHEN refund_amount_cent &gt; 0 THEN 'refund'
-                       WHEN payment_status IN ('paid', 'refunding', 'refunded') THEN 'matched'
+                       WHEN refund_amount_cent &gt; 0
+                           OR payment_status IN ('refunding', 'refunded')
+                           OR refund_status IN ('processing', 'pending', 'succeeded') THEN 'refund'
+                       WHEN payment_status = 'paid' THEN 'matched'
                        ELSE 'pending'
                    END AS reconciliation_status,
                    CASE
