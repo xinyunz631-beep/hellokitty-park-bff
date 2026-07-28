@@ -8,12 +8,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * 促销规则评估器，封装各业务场景的优惠命中逻辑，供 Drools 规则与 Mock 引擎复用。
  */
 @Component
 public class PromotionRuleEvaluator {
+
+    private static final Map<String, String> MEMBER_LEVEL_DISPLAY_NAMES = Map.of(
+            "L1", "初级会员",
+            "L2", "中级会员",
+            "L3", "高级会员"
+    );
 
     public void evaluateAll(PromotionEvaluationContext context) {
         for (PromotionActivity activity : context.getActivities()) {
@@ -217,7 +225,7 @@ public class PromotionRuleEvaluator {
     ) {
         return new PromotionCandidate(
                 activity.activityNo(),
-                activity.activityName(),
+                displayDiscountName(activity.activityName()),
                 activity.discountType(),
                 discountAmountCent,
                 freightDiscount,
@@ -229,6 +237,25 @@ public class PromotionRuleEvaluator {
                 activity.priority(),
                 affectedLineNos
         );
+    }
+
+    /**
+     * 会员等级优惠展示名：历史运行态可能以 -L1/-L2/-L3 结尾，对客展示转为初级/中级/高级会员。
+     */
+    String displayDiscountName(String activityName) {
+        if (!StringUtils.hasText(activityName)) {
+            return activityName;
+        }
+        int separator = activityName.lastIndexOf('-');
+        if (separator < 0 || separator >= activityName.length() - 1) {
+            return activityName;
+        }
+        String suffix = activityName.substring(separator + 1).trim().toUpperCase(Locale.ROOT);
+        String displayLevel = MEMBER_LEVEL_DISPLAY_NAMES.get(suffix);
+        if (displayLevel == null) {
+            return activityName;
+        }
+        return activityName.substring(0, separator + 1) + displayLevel;
     }
 
     private long itemAmount(PromotionQuoteRequest request) {

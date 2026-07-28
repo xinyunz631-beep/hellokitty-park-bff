@@ -1657,6 +1657,68 @@ class MarketingAdminRepositoryTest {
         );
 
         assertThat(response.get("scenes")).isEqualTo(List.of("DINING"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rules = (List<Map<String, Object>>) response.get("memberLevelRules");
+        assertThat(rules).hasSize(1);
+        assertThat(rules.get(0).get("memberLevelName")).isEqualTo("初级会员");
+        assertThat(response.get("memberLevelDisplays")).isEqualTo(List.of("初级会员"));
+    }
+
+    @Test
+    void createPublishedMemberLevelDiscountSyncsChineseActivityName() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertPromotionActivity(
+                anyString(), anyString(), anyString(), anyString(), any(),
+                anyString(), anyInt(), anyString(), anyString(), anyBoolean(), anyString(),
+                anyLong(), anyLong(), any(), any(), anyString(), anyString(), anyString(), anyString(),
+                any(), any(), any(), any(), any(), anyString(), any()
+        )).thenReturn(1);
+
+        repository.create(
+                MarketingAdminRepository.RecordType.PROMOTION_DISCOUNT_ACTIVITY,
+                new LinkedHashMap<>(Map.of(
+                        "activityName", "会员权益-酒店折扣",
+                        "promotionType", "MEMBER_LEVEL_DISCOUNT",
+                        "scenes", List.of("HOTEL"),
+                        "publishStatus", "published",
+                        "startAt", "2026-07-01 00:00:00",
+                        "endAt", "2036-07-01 23:59:59",
+                        "memberLevelRules", List.of(
+                                Map.of("memberLevel", "L3", "memberLevelCode", "L3", "discountPercent", 88)
+                        )
+                ))
+        );
+
+        ArgumentCaptor<String> activityNameCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).upsertPromotionActivity(
+                anyString(),
+                eq("HOTEL"),
+                eq("MEMBER_DISCOUNT"),
+                activityNameCaptor.capture(),
+                any(),
+                anyString(),
+                anyInt(),
+                anyString(),
+                anyString(),
+                anyBoolean(),
+                anyString(),
+                anyLong(),
+                anyLong(),
+                any(),
+                any(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyString(),
+                any()
+        );
+        assertThat(activityNameCaptor.getValue()).isEqualTo("会员权益-酒店折扣-高级会员");
     }
 
     @Test
