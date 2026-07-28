@@ -411,10 +411,10 @@
 
     <sql id="FrontendPaymentStatusExpression">
         CASE
+            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
             WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                 OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                 OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'refunding'
-            WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
             WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
             WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
             ELSE 'unpaid'
@@ -2227,10 +2227,10 @@
                    o.payable_amount_cent,
                    o.discount_amount_cent,
                    CASE
+                       WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
                        WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                            OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                            OR aa.order_no IS NOT NULL THEN 'refunding'
-                       WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'
                        WHEN o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'FULFILLED', 'PART_USED', 'USED', 'COMPLETED') THEN 'paid'
                        WHEN o.order_status = 'CLOSED' AND o.paid_at IS NOT NULL THEN 'paid'
                        ELSE 'unpaid'
@@ -2307,6 +2307,7 @@
                </if>
                <!-- 支付/退款状态提前下推，避免先扫全日订单再外层过滤 -->
                <if test='paymentStatus != null and "refunding".equals(paymentStatus)'>
+                 AND NOT (o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED')
                  AND (
                      o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
                      OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
@@ -2315,11 +2316,6 @@
                </if>
                <if test='paymentStatus != null and "refunded".equals(paymentStatus)'>
                  AND (o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED')
-                 AND NOT (
-                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
-                     OR aa.order_no IS NOT NULL
-                 )
                </if>
                <if test='paymentStatus != null and "paid".equals(paymentStatus)'>
                  AND (
