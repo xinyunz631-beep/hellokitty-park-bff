@@ -123,6 +123,12 @@ public class MarketingAdminRepository {
 
     private static final Set<String> PROMOTION_DISCOUNT_SCENES = Set.of("TICKET", "HOTEL", "MALL", "DINING");
 
+    private static final Map<String, String> MEMBER_LEVEL_DISPLAY_NAMES = Map.of(
+            "L1", "初级会员",
+            "L2", "中级会员",
+            "L3", "高级会员"
+    );
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -2335,6 +2341,7 @@ public class MarketingAdminRepository {
             }
             payload.put("memberLevelRules", sanitizedRules);
         }
+        enrichPromotionMemberLevelDisplay(payload);
     }
 
     private void validatePromotionDiscountActivityPayload(Map<String, Object> payload) {
@@ -3400,15 +3407,18 @@ public class MarketingAdminRepository {
             OffsetDateTime endAt
     ) {
         String memberLevel = firstText(text(rule.get("memberLevel")), text(rule.get("levelCode")), text(rule.get("memberLevelCode")));
+        String memberLevelCode = memberLevel.trim().toUpperCase(Locale.ROOT);
+        String memberLevelDisplay = resolveMemberLevelDisplayName(rule, memberLevelCode);
         BigDecimal discountPercent = promotionDiscountPercentValue(rule.get("discountPercent"));
-        String suffix = "MEMBER_" + memberLevel.trim().toUpperCase(Locale.ROOT) + "_" + promotionPercentKey(discountPercent) + "_"
+        String suffix = "MEMBER_" + memberLevelCode + "_" + promotionPercentKey(discountPercent) + "_"
                 + runtimeRecordKey(recordId);
         String activityNo = runtimeActivityNo(scene, suffix, 1);
         Map<String, Object> expression = new LinkedHashMap<>();
         expression.put("sourceActivityId", recordId);
         expression.put("promotionType", "MEMBER_LEVEL_DISCOUNT");
         expression.put("sceneType", scene);
-        expression.put("memberLevel", memberLevel);
+        expression.put("memberLevel", memberLevelCode);
+        expression.put("memberLevelName", memberLevelDisplay);
         expression.put("rule", rule);
         expression.put("startAt", nullableTime(startAt));
         expression.put("endAt", nullableTime(endAt));
@@ -3416,7 +3426,7 @@ public class MarketingAdminRepository {
                 activityNo,
                 scene,
                 "MEMBER_DISCOUNT",
-                title(RecordType.PROMOTION_DISCOUNT_ACTIVITY, payload) + "-" + memberLevel,
+                title(RecordType.PROMOTION_DISCOUNT_ACTIVITY, payload) + "-" + memberLevelDisplay,
                 text(payload.get("description")),
                 Math.max(0, intValue(firstNonNull(rule.get("priority"), payload.get("priority")), 75)),
                 firstText(text(payload.get("mutualGroupCode")), scene + "_MEMBER"),
@@ -4708,7 +4718,66 @@ public class MarketingAdminRepository {
         if (type == RecordType.NEW_USER_GIFT_ACTIVITY) {
             applyNewUserGiftStats(payload, row.recordId());
         }
+        if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY) {
+            enrichPromotionMemberLevelDisplay(payload);
+        }
         return new MarketingAdminRecords.MarketingRecord(sanitizeMarketingResponse(payload));
+    }
+
+    private void enrichPromotionMemberLevelDisplay(Map<String, Object> payload) {
+        Object rawRules = payload.get("memberLevelRules");
+        if (!(rawRules instanceof List<?> rules)) {
+            return;
+        }
+        List<Map<String, Object>> enrichedRules = new ArrayList<>();
+        LinkedHashSet<String> levelCodes = new LinkedHashSet<>();
+        List<String> levelDisplays = new ArrayList<>();
+        for (Object rule : rules) {
+            if (!(rule instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> next = new LinkedHashMap<>(stringMap(map));
+            String levelCode = firstText(text(next.get("memberLevel")), text(next.get("levelCode")), text(next.get("memberLevelCode")));
+            if (StringUtils.hasText(levelCode)) {
+                String normalized = levelCode.trim().toUpperCase(Locale.ROOT);
+                String displayName = resolveMemberLevelDisplayName(next, normalized);
+                next.put("memberLevel", normalized);
+                next.put("memberLevelCode", normalized);
+                next.put("levelCode", normalized);
+                next.put("memberLevelName", displayName);
+                if (levelCodes.add(normalized)) {
+                    levelDisplays.add(displayName);
+                }
+            }
+            enrichedRules.add(next);
+        }
+        payload.put("memberLevelRules", enrichedRules);
+        if (!levelCodes.isEmpty()) {
+            payload.put("memberLevelCodes", new ArrayList<>(levelCodes));
+            payload.put("memberLevelDisplays", levelDisplays);
+        }
+    }
+
+    private String resolveMemberLevelDisplayName(Map<String, Object> rule, String levelCode) {
+        String configured = trimToNull(text(rule == null ? null : rule.get("memberLevelName")));
+        if (configured != null) {
+            String mappedConfigured = MEMBER_LEVEL_DISPLAY_NAMES.get(configured.trim().toUpperCase(Locale.ROOT));
+            if (mappedConfigured != null) {
+                return mappedConfigured;
+            }
+            if (!configured.equalsIgnoreCase(levelCode)) {
+                return configured;
+            }
+        }
+        return memberLevelDisplayName(levelCode);
+    }
+
+    private String memberLevelDisplayName(String levelCode) {
+        if (!StringUtils.hasText(levelCode)) {
+            return levelCode;
+        }
+        String normalized = levelCode.trim().toUpperCase(Locale.ROOT);
+        return MEMBER_LEVEL_DISPLAY_NAMES.getOrDefault(normalized, levelCode.trim());
     }
 
     private MarketingRow resolve(RecordType type, String identity) {
