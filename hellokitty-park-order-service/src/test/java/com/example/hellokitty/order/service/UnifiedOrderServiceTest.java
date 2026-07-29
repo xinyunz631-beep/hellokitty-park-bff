@@ -1624,7 +1624,8 @@ class UnifiedOrderServiceTest {
 
         assertThat(view.ticketVouchers()).hasSize(2);
         assertThat(view.ticketVouchers().get(0).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF=");
-        assertThat(view.ticketVouchers().get(1).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF=");
+        // 标准票行不复用双日票短链首码，回退履约字段图。
+        assertThat(view.ticketVouchers().get(1).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/U1RBTkRBUkQ=");
         verify(thirdPartyService, times(1)).queryZhiyoubaoCodeImages("TKT202606220001");
     }
 
@@ -1683,6 +1684,94 @@ class UnifiedOrderServiceTest {
                 .satisfies(voucher -> assertThat(voucher.get("codeImage"))
                         .isEqualTo("data:image/jpeg;base64,/9j/RE9VQkxF="));
         verify(thirdPartyService).queryZhiyoubaoCodeImages("TKT202606220001");
+    }
+
+
+    @Test
+    void detailShouldAssignDistinctShortLinkCodesToSameLineFulfillments() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 29, 11, 10, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PART_USED", "PART_USED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = zhiyoubaoTicketItem(
+                "1",
+                "10943",
+                "当日成人票（1日升级2日）",
+                "doubleDay",
+                "PST202607091174328"
+        );
+        // 历史缺陷：同行两张履约都只缓存了同一张首码，详情应补拉并按履约下标一对一拆分。
+        String staleShortLinkPayload = "{\"shortLinkCodes\":{\"items\":[{\"title\":\"当日成人票（1日升级2日）\","
+                + "\"assistCheckNo\":\"8254089153918\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/Q09ERTA=\"}]},"
+                + "\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-1\"}}";
+        OrderLifecycleMapper.FulfillmentRow first = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-QTY2-1",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "FULFILLED",
+                "ZHIYOUBAO",
+                "TKT202606220001-1",
+                "TKT202606220001-1-1",
+                staleShortLinkPayload,
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow second = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-QTY2-2",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-1",
+                "TKT202606220001-1-2",
+                staleShortLinkPayload,
+                null
+        );
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(first, second));
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "https://t.zhiyoubao.com/s/NE0hTS",
+                        "https://ifdist.zhiyoubao.com/boss/showCheckNo.htm?demo",
+                        List.of(
+                                new ZhiyoubaoCodeImageItem(
+                                        "当日成人票（1日升级2日）",
+                                        "4487385418",
+                                        "auth-1",
+                                        "8254089153918",
+                                        "checked",
+                                        "已检票",
+                                        "/9j/Q09ERTA="
+                                ),
+                                new ZhiyoubaoCodeImageItem(
+                                        "当日成人票（1日升级2日）",
+                                        "4487385418",
+                                        "auth-2",
+                                        "8254059494918",
+                                        "un_check",
+                                        "未检票",
+                                        "/9j/Q09ERTI="
+                                )
+                        )
+                ));
+        when(lifecycleMapper.updateFulfillmentFromCallback(any(), any(), any(), any(), any())).thenReturn(1);
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers())
+                .extracting(voucher -> String.valueOf(((Map<?, ?>) voucher.get("rawFields")).get("assistCheckNo")))
+                .containsExactly("8254089153918", "8254059494918");
+        assertThat(view.ticketVouchers().get(0).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/Q09ERTA=");
+        assertThat(view.ticketVouchers().get(1).get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/Q09ERTI=");
+        verify(thirdPartyService, times(1)).queryZhiyoubaoCodeImages("TKT202606220001");
     }
 
 

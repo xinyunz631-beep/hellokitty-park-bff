@@ -109,10 +109,13 @@ public class ZhiyoubaoShortLinkCodeImageService {
             }
             String origin = originOf(pageUrl);
             List<ZhiyoubaoCodeImageItem> parsed = new ArrayList<>();
+            // 同一 scenic 按钮下 searchData.result 可能返回多张入园码（同商品买多张）。
             for (ScenicButton button : buttons) {
-                ZhiyoubaoCodeImageItem item = fetchCodeImageItem(origin, pageUrl, button);
-                if (item != null && StringUtils.hasText(item.codeImage())) {
-                    parsed.add(item);
+                for (ZhiyoubaoCodeImageItem item : fetchCodeImageItems(origin, pageUrl, button)) {
+                    if (item != null && StringUtils.hasText(item.codeImage())
+                            && !containsAssistCheckNo(parsed, item.assistCheckNo())) {
+                        parsed.add(item);
+                    }
                 }
             }
             if (parsed.isEmpty()) {
@@ -178,7 +181,7 @@ public class ZhiyoubaoShortLinkCodeImageService {
         return blankToEmpty(response.fields() == null ? null : response.fields().get("img"));
     }
 
-    private ZhiyoubaoCodeImageItem fetchCodeImageItem(String origin, String pageUrl, ScenicButton button) {
+    private List<ZhiyoubaoCodeImageItem> fetchCodeImageItems(String origin, String pageUrl, ScenicButton button) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("orderDetailId", button.orderDetailId());
         form.add("gmCode", button.gmCode());
@@ -192,54 +195,85 @@ public class ZhiyoubaoShortLinkCodeImageService {
                 .retrieve()
                 .body(String.class);
         if (!StringUtils.hasText(body)) {
-            return null;
+            return List.of();
         }
         try {
             JsonNode root = objectMapper.readTree(body);
             if (!root.path("isSuccess").asBoolean(false)) {
-                return null;
+                return List.of();
             }
             JsonNode result = root.path("result");
             if (!result.isArray() || result.isEmpty()) {
-                return null;
+                return List.of();
             }
-            JsonNode first = result.get(0);
-            String assistCheckNo = text(first, "assistCheckNo");
-            String orderAuthId = text(first, "orderAuthId");
-            String checkStatus = text(first, "checkStatus");
-            String checkStatusStr = text(first, "checkStatusStr");
-            String gmCode = firstText(text(first, "gmCode"), button.gmCode());
-            if (!StringUtils.hasText(assistCheckNo) || !StringUtils.hasText(gmCode)) {
-                return null;
+            List<ZhiyoubaoCodeImageItem> items = new ArrayList<>();
+            for (JsonNode node : result) {
+                ZhiyoubaoCodeImageItem item = toCodeImageItem(origin, pageUrl, button, node);
+                if (item != null && StringUtils.hasText(item.codeImage())
+                        && !containsAssistCheckNo(items, item.assistCheckNo())) {
+                    items.add(item);
+                }
             }
-            String imageUrl = origin + "/boss/gmCheckCode.htm?" + gmCode + "@@" + assistCheckNo;
-            byte[] imageBytes = pageRestClient.get()
-                    .uri(URI.create(imageUrl))
-                    .header("User-Agent", "HelloKittyPark-Thirdparty/1.0")
-                    .header("Referer", pageUrl)
-                    .exchange((request, response) -> {
-                        if (response.getBody() == null) {
-                            return new byte[0];
-                        }
-                        return response.getBody().readAllBytes();
-                    });
-            if (imageBytes == null || imageBytes.length < 32) {
-                return null;
-            }
-            return new ZhiyoubaoCodeImageItem(
-                    button.title(),
-                    button.orderDetailId(),
-                    orderAuthId,
-                    assistCheckNo,
-                    checkStatus,
-                    checkStatusStr,
-                    Base64.getEncoder().encodeToString(imageBytes)
-            );
+            return List.copyOf(items);
         } catch (Exception exception) {
             log.warn("thirdparty.zhiyoubao.shortlink.item.failed orderDetailId={} error={}",
                     button.orderDetailId(), exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private ZhiyoubaoCodeImageItem toCodeImageItem(
+            String origin,
+            String pageUrl,
+            ScenicButton button,
+            JsonNode node
+    ) {
+        if (node == null || node.isNull()) {
             return null;
         }
+        String assistCheckNo = text(node, "assistCheckNo");
+        String orderAuthId = text(node, "orderAuthId");
+        String checkStatus = text(node, "checkStatus");
+        String checkStatusStr = text(node, "checkStatusStr");
+        String gmCode = firstText(text(node, "gmCode"), button.gmCode());
+        if (!StringUtils.hasText(assistCheckNo) || !StringUtils.hasText(gmCode)) {
+            return null;
+        }
+        String imageUrl = origin + "/boss/gmCheckCode.htm?" + gmCode + "@@" + assistCheckNo;
+        byte[] imageBytes = pageRestClient.get()
+                .uri(URI.create(imageUrl))
+                .header("User-Agent", "HelloKittyPark-Thirdparty/1.0")
+                .header("Referer", pageUrl)
+                .exchange((request, response) -> {
+                    if (response.getBody() == null) {
+                        return new byte[0];
+                    }
+                    return response.getBody().readAllBytes();
+                });
+        if (imageBytes == null || imageBytes.length < 32) {
+            return null;
+        }
+        return new ZhiyoubaoCodeImageItem(
+                button.title(),
+                button.orderDetailId(),
+                orderAuthId,
+                assistCheckNo,
+                checkStatus,
+                checkStatusStr,
+                Base64.getEncoder().encodeToString(imageBytes)
+        );
+    }
+
+    private static boolean containsAssistCheckNo(List<ZhiyoubaoCodeImageItem> items, String assistCheckNo) {
+        if (!StringUtils.hasText(assistCheckNo) || items == null || items.isEmpty()) {
+            return false;
+        }
+        for (ZhiyoubaoCodeImageItem item : items) {
+            if (item != null && assistCheckNo.equals(item.assistCheckNo())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static List<ScenicButton> parseScenicButtons(String html) {

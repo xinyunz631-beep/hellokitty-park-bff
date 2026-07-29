@@ -6024,6 +6024,9 @@ public class UnifiedOrderService {
         }
         List<Map<String, Object>> vouchers = new ArrayList<>();
         Map<String, ZhiyoubaoCodeImagesResponse> shortLinkResponseByOrderNo = new LinkedHashMap<>();
+        Map<String, List<OrderLifecycleMapper.FulfillmentRow>> zhiyoubaoSiblingsByLine =
+                groupZhiyoubaoTicketFulfillmentsByLine(fulfillments);
+        Set<String> emittedAssistCheckNos = new LinkedHashSet<>();
         boolean hideTicketCodeImage = shouldHideTicketVoucherCodeImage(row);
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             // 仅跳过本地年卡资产履约与失败履约；智游宝票码（含年卡/双日/套票）统一返回二维码。
@@ -6041,8 +6044,17 @@ public class UnifiedOrderService {
             Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
             Map<String, String> fields = voucherFields(payload);
             if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())) {
+                List<OrderLifecycleMapper.FulfillmentRow> lineSiblings = zhiyoubaoSiblingsByLine.getOrDefault(
+                        firstNonBlank(fulfillment.lineNo(), "_"),
+                        List.of(fulfillment)
+                );
+                int siblingIndex = Math.max(0, lineSiblings.indexOf(fulfillment));
+                int siblingCount = Math.max(1, lineSiblings.size());
                 List<Map<String, Object>> shortLinkItems = shortLinkCodeImageItems(payload);
-                if (shortLinkItems.isEmpty() && (shouldRequireImage || shouldBackfillShortLink)) {
+                boolean shouldRefreshShortLink = (shouldRequireImage || shouldBackfillShortLink)
+                        && (shortLinkItems.isEmpty()
+                        || (siblingCount > 1 && shortLinkItems.size() < siblingCount));
+                if (shouldRefreshShortLink) {
                     ZhiyoubaoCodeImagesResponse response = shortLinkResponseByOrderNo.computeIfAbsent(
                             fulfillment.orderNo(),
                             this::loadZhiyoubaoCodeImages
@@ -6052,11 +6064,21 @@ public class UnifiedOrderService {
                 if (!shortLinkItems.isEmpty()) {
                     OrderLifecycleMapper.OrderItemRow linkedItem = findOrderItemByLineNo(items, fulfillment.lineNo());
                     String baseLineNo = firstNonBlank(fulfillment.lineNo(), "1");
-                    for (int index = 0; index < shortLinkItems.size(); index++) {
-                        Map<String, Object> shortLinkItem = shortLinkItems.get(index);
+                    // 同行多履约（同商品买多张）：按履约下标一对一取码；单履约套餐：展开全部短链码。
+                    List<Map<String, Object>> assignedItems = siblingCount > 1
+                            ? List.of(shortLinkItems.get(Math.min(siblingIndex, shortLinkItems.size() - 1)))
+                            : shortLinkItems;
+                    int added = 0;
+                    for (int index = 0; index < assignedItems.size(); index++) {
+                        Map<String, Object> shortLinkItem = assignedItems.get(index);
+                        String assistCheckNo = firstNonBlank(stringValue(shortLinkItem.get("assistCheckNo")));
+                        if (StringUtils.hasText(assistCheckNo) && !emittedAssistCheckNos.add(assistCheckNo)) {
+                            continue;
+                        }
+                        int displayIndex = siblingCount > 1 ? siblingIndex : index;
                         String roleTitle = comboRoleDisplayTitle(
                                 linkedItem,
-                                index,
+                                displayIndex,
                                 stringValue(shortLinkItem.get("title"))
                         );
                         Map<String, Object> voucher = ticketVoucherFromShortLinkItem(
@@ -6064,11 +6086,15 @@ public class UnifiedOrderService {
                                 fields,
                                 shortLinkItem,
                                 roleTitle,
-                                baseLineNo + "#" + (index + 1)
+                                baseLineNo + "#" + (displayIndex + 1)
                         );
                         vouchers.add(applyOrderStatusToTicketVoucher(voucher, row, hideTicketCodeImage));
+                        added++;
                     }
-                    continue;
+                    // 短链码已被其他行消费完时，回退字段图/补拉图，避免标准票行丢凭证。
+                    if (added > 0) {
+                        continue;
+                    }
                 }
                 if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                     fields = ensureTicketVoucherImage(fulfillment, payload, fields);
@@ -6080,6 +6106,26 @@ public class UnifiedOrderService {
             vouchers.add(applyOrderStatusToTicketVoucher(ticketVoucher(fulfillment, fields), row, hideTicketCodeImage));
         }
         return vouchers;
+    }
+
+    private Map<String, List<OrderLifecycleMapper.FulfillmentRow>> groupZhiyoubaoTicketFulfillmentsByLine(
+            List<OrderLifecycleMapper.FulfillmentRow> fulfillments
+    ) {
+        Map<String, List<OrderLifecycleMapper.FulfillmentRow>> grouped = new LinkedHashMap<>();
+        if (fulfillments == null || fulfillments.isEmpty()) {
+            return grouped;
+        }
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            if (fulfillment == null
+                    || !"ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor())
+                    || isAnnualCardFulfillment(fulfillment)
+                    || isFailedTicketFulfillment(fulfillment)) {
+                continue;
+            }
+            String lineNo = firstNonBlank(fulfillment.lineNo(), "_");
+            grouped.computeIfAbsent(lineNo, ignored -> new ArrayList<>()).add(fulfillment);
+        }
+        return grouped;
     }
 
     private boolean legacyImportedOrder(OrderLifecycleMapper.OrderRow row) {
