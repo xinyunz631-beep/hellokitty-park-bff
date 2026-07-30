@@ -89,6 +89,10 @@ public class TicketRuntimeController {
         log.info("内部查询小程序票务商品 keyword={} productType={} categorySection={} visitDate={} page={} size={}",
                 keyword, productType, categorySection, visitDate, page, size);
         LocalDate targetDate = parseVisitDateOrToday(visitDate);
+        // 游玩日早于服务器今天时直接返回空列表，避免手机日期偏慢仍展示可购票种。
+        if (targetDate.isBefore(LocalDate.now(clock))) {
+            return ApiResponse.ok(new PageResult<>(0, List.of(), page, page, size));
+        }
         PageResult<TicketProductView> result = ticketRuntimeService.products(
                 keyword,
                 MINI_PROGRAM_DISPLAY_STATUSES,
@@ -145,7 +149,7 @@ public class TicketRuntimeController {
                 page,
                 size
         );
-        return ApiResponse.ok(applyDailySaleWindow(product, pageResult));
+        return ApiResponse.ok(applyDailySaleWindow(product, applyPastVisitDateRestriction(pageResult)));
     }
 
     @PostMapping("/products/calendar-batch")
@@ -160,7 +164,7 @@ public class TicketRuntimeController {
                 request == null ? null : request.endDate(),
                 request == null ? null : request.visitDate(),
                 request == null ? null : request.includeSkuInventory());
-        return ApiResponse.ok(applyDailySaleWindow(ticketRuntimeService.inventoryCalendarBatch(request)));
+        return ApiResponse.ok(applyDailySaleWindow(applyPastVisitDateRestriction(ticketRuntimeService.inventoryCalendarBatch(request))));
     }
 
     private TicketProductView requireDisplayableProduct(String productCode) {
@@ -228,6 +232,132 @@ public class TicketRuntimeController {
             } catch (DateTimeParseException ignoredAgain) {
                 return null;
             }
+        }
+    }
+
+    private static final String PAST_VISIT_DATE_REASON = "游玩日期不能早于今天";
+
+    private TicketCalendarBatchResponse applyPastVisitDateRestriction(TicketCalendarBatchResponse response) {
+        if (response == null || response.calendars() == null || response.calendars().isEmpty()) {
+            return response;
+        }
+        LocalDate today = LocalDate.now(clock);
+        List<TicketCalendarBatchResponse.ProductCalendarView> calendars = response.calendars().stream()
+                .map(calendar -> {
+                    if (calendar.days() == null || calendar.days().isEmpty()) {
+                        return calendar;
+                    }
+                    List<TicketCalendarBatchResponse.CalendarDayView> days = calendar.days().stream()
+                            .map(day -> markPastCalendarDay(day, today))
+                            .toList();
+                    boolean allPastUnsaleable = days.stream().allMatch(day -> "NOT_SALEABLE".equals(day.saleStatus())
+                            && PAST_VISIT_DATE_REASON.equals(day.restrictionReason()));
+                    if (allPastUnsaleable && days.stream().allMatch(day -> isBeforeToday(day.date(), today))) {
+                        return new TicketCalendarBatchResponse.ProductCalendarView(
+                                calendar.productCode(),
+                                "NOT_SALEABLE",
+                                PAST_VISIT_DATE_REASON,
+                                days
+                        );
+                    }
+                    return new TicketCalendarBatchResponse.ProductCalendarView(
+                            calendar.productCode(),
+                            calendar.status(),
+                            calendar.message(),
+                            days
+                    );
+                })
+                .toList();
+        return new TicketCalendarBatchResponse(response.traceId(), calendars);
+    }
+
+    private PageResult<TicketInventoryDayView> applyPastVisitDateRestriction(
+            PageResult<TicketInventoryDayView> pageResult
+    ) {
+        if (pageResult == null || pageResult.list() == null || pageResult.list().isEmpty()) {
+            return pageResult;
+        }
+        LocalDate today = LocalDate.now(clock);
+        List<TicketInventoryDayView> days = pageResult.list().stream()
+                .map(day -> markPastInventoryDay(day, today))
+                .filter(day -> ON_SALE.equals(day.saleStatus()))
+                .toList();
+        return new PageResult<>(
+                days.size(),
+                days,
+                pageResult.page(),
+                pageResult.current(),
+                pageResult.pageSize()
+        );
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView markPastCalendarDay(
+            TicketCalendarBatchResponse.CalendarDayView day,
+            LocalDate today
+    ) {
+        if (day == null || !isBeforeToday(day.date(), today)) {
+            return day;
+        }
+        List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories = null;
+        if (day.skuInventories() != null) {
+            skuInventories = day.skuInventories().stream()
+                    .map(sku -> new TicketCalendarBatchResponse.SkuInventoryView(
+                            sku.skuId(),
+                            sku.variantCode(),
+                            sku.priceCent(),
+                            sku.totalStock(),
+                            sku.soldStock(),
+                            sku.lockedStock(),
+                            0,
+                            sku.publishStatus(),
+                            "closed",
+                            PAST_VISIT_DATE_REASON,
+                            sku.timeSlot()
+                    ))
+                    .toList();
+        }
+        return new TicketCalendarBatchResponse.CalendarDayView(
+                day.date(),
+                0L,
+                0,
+                "NOT_SALEABLE",
+                PAST_VISIT_DATE_REASON,
+                skuInventories
+        );
+    }
+
+    private TicketInventoryDayView markPastInventoryDay(TicketInventoryDayView day, LocalDate today) {
+        if (day == null || !isBeforeToday(day.date(), today)) {
+            return day;
+        }
+        return new TicketInventoryDayView(
+                day.id(),
+                day.productId(),
+                day.skuId(),
+                day.date(),
+                day.price(),
+                day.totalStock(),
+                day.soldStock(),
+                day.lockedStock(),
+                0,
+                day.safetyStock(),
+                day.publishStatus(),
+                day.timeSlot(),
+                "closed",
+                PAST_VISIT_DATE_REASON,
+                day.operator(),
+                day.updatedAt()
+        );
+    }
+
+    private boolean isBeforeToday(String date, LocalDate today) {
+        if (date == null || date.isBlank()) {
+            return false;
+        }
+        try {
+            return LocalDate.parse(date.trim()).isBefore(today);
+        } catch (DateTimeParseException exception) {
+            return false;
         }
     }
 
