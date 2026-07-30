@@ -13,6 +13,14 @@ public record OrderRefundRequest(
 
         List<String> lineNos,
 
-        String reason
+        String reason,
+
+        /**
+         * 部分退所选行与数量；为空时按整单退款（兼容小程序）。
+         */
+        List<OrderRefundItemRequest> refundItems
 ) {
+    public OrderRefundRequest(Long refundAmountCent, List<String> lineNos, String reason) {
+        this(refundAmountCent, lineNos, reason, null);
+    }
 }
