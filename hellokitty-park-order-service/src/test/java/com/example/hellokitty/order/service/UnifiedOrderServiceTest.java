@@ -2047,7 +2047,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void detailShouldHideTicketCodeImageWhenRefundApplicationPending() {
+    void detailShouldHideTicketCodeImageWhenRefundApplicationPendingForTicketOnly() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
@@ -2088,13 +2088,270 @@ class UnifiedOrderServiceTest {
 
         OrderView view = service.detail("external-user-1", "TKT202606220001");
 
+        // 纯门票退款申请中：隐藏二维码（清空码图），兼容小程序不改前端。
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers())
+                .allSatisfy(voucher -> {
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("退款中");
+                    assertThat(voucher.get("codeScanEnabled")).isEqualTo(false);
+                    assertThat(voucher.get("codeImageDisabled")).isEqualTo(true);
+                    assertThat(voucher.get("codeImage")).isEqualTo("");
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+    }
+
+    @Test
+    void detailShouldKeepDisabledImagesForMixedFastPassAndTicketWhenRefundPending() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 30, 10, 17, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow ticketItem = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10940",
+                "当日成人票",
+                "doubleDay",
+                "PST202501171026761"
+        );
+        OrderLifecycleMapper.OrderItemRow fastPassItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-2",
+                "TICKET_FAST_PASS_RAFT",
+                "TICKET",
+                "欢乐漂流天使速享卡",
+                "fastPass",
+                "",
+                4800L,
+                1,
+                4800L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow ticketFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202606220001",
+                "LINE-2",
+                "TICKET",
+                "LOCAL_FAST_PASS_VOUCHER",
+                "WAIT_USE",
+                "LOCAL",
+                "TK202607300001",
+                "TK202607300001",
+                "{\"fields\":{\"ticketCode\":\"TK202607300001\",\"voucherCode\":\"TK202607300001\",\"codeImage\":\"iVBORw0KGgo=\"}}",
+                null
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "AFTERSALE_MIXED_1",
+                "pendingReview",
+                "{\"requestedAmount\":19900,\"aftersaleStatus\":\"pendingReview\"}",
+                updatedAt,
+                updatedAt
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(ticketItem, fastPassItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(ticketFulfillment, fastPassFulfillment));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202606220001")).thenReturn(application);
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers())
+                .allSatisfy(voucher -> {
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("退款中");
+                    assertThat(voucher.get("codeScanEnabled")).isEqualTo(false);
+                    assertThat(voucher.get("codeImageDisabled")).isEqualTo(true);
+                    assertThat(String.valueOf(voucher.get("codeImage"))).isNotBlank();
+                });
+        verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+    }
+
+    @Test
+    void detailShouldKeepDisabledImagesForMixedFastPassAndTicketWhenRefunded() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 30, 11, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("REFUNDED", "REFUNDED", "REFUNDED", updatedAt);
+        OrderLifecycleMapper.OrderItemRow ticketItem = zhiyoubaoTicketItem(
+                "LINE-1",
+                "10940",
+                "当日成人票",
+                "doubleDay",
+                "PST202501171026761"
+        );
+        OrderLifecycleMapper.OrderItemRow fastPassItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-2",
+                "TICKET_FAST_PASS_RAFT",
+                "TICKET",
+                "欢乐漂流天使速享卡",
+                "fastPass",
+                "",
+                4800L,
+                1,
+                4800L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow ticketFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "REFUNDED",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"shortLinkCodes\":{\"items\":[{\"title\":\"成人\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"}]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202606220001",
+                "LINE-2",
+                "TICKET",
+                "LOCAL_FAST_PASS_VOUCHER",
+                "REFUNDED",
+                "LOCAL",
+                "TK202607300001",
+                "TK202607300001",
+                "{\"fields\":{\"ticketCode\":\"TK202607300001\",\"voucherCode\":\"TK202607300001\",\"codeImage\":\"iVBORw0KGgo=\"}}",
+                null
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(ticketItem, fastPassItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(ticketFulfillment, fastPassFulfillment));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
         assertThat(view.ticketVouchers()).hasSize(2);
         assertThat(view.ticketVouchers())
                 .allSatisfy(voucher -> {
                     assertThat(voucher.get("ticketStatus")).isEqualTo("REFUNDED");
-                    assertThat(voucher.get("codeImage")).isEqualTo("");
+                    assertThat(voucher.get("codeScanEnabled")).isEqualTo(false);
+                    assertThat(voucher.get("codeImageDisabled")).isEqualTo(true);
+                    assertThat(String.valueOf(voucher.get("codeImage"))).isNotBlank();
                 });
         verify(thirdPartyService, never()).queryZhiyoubaoCodeImages(any());
+    }
+
+    @Test
+    void detailShouldKeepDisabledImagesForMixedFastPassAndAnnualCardWhenRefundPending() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 30, 12, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow annualItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "11060",
+                "TICKET",
+                "十周年限定单人年卡",
+                "annualPass",
+                "",
+                99900L,
+                1,
+                99900L,
+                "{\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"categorySection\":\"annualPass\",\"zhiyoubaoGoodsCode\":\"PST20161110078615\"}"
+        );
+        OrderLifecycleMapper.OrderItemRow fastPassItem = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-2",
+                "TICKET_FAST_PASS_RAFT",
+                "TICKET",
+                "欢乐漂流天使速享卡",
+                "fastPass",
+                "",
+                4800L,
+                1,
+                4800L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow annualAsset = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-AC-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "ANNUAL_CARD_ASSET",
+                "WAIT_USE",
+                "MEMBER",
+                "HKPYP202607300001",
+                "HKPYP202607300001",
+                "{\"cardNo\":\"HKPYP202607300001\"}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow annualZhiyoubao = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-AC-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-LINE-1",
+                "TKT202606220001-LINE-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-LINE-1\",\"img\":\"/9j/QU5OVUFM=\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202606220001",
+                "LINE-2",
+                "TICKET",
+                "LOCAL_FAST_PASS_VOUCHER",
+                "WAIT_USE",
+                "LOCAL",
+                "TK202607300002",
+                "TK202607300002",
+                "{\"fields\":{\"ticketCode\":\"TK202607300002\",\"voucherCode\":\"TK202607300002\",\"codeImage\":\"iVBORw0KGgo=\"}}",
+                null
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "AFTERSALE_ANNUAL_FAST_1",
+                "pendingReview",
+                "{\"requestedAmount\":104700,\"aftersaleStatus\":\"pendingReview\"}",
+                updatedAt,
+                updatedAt
+        );
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(annualItem, fastPassItem));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(annualAsset, annualZhiyoubao, fastPassFulfillment));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202606220001")).thenReturn(application);
+        when(thirdPartyService.queryZhiyoubaoCodeImages("TKT202606220001"))
+                .thenReturn(new ZhiyoubaoCodeImagesResponse(
+                        "TKT202606220001",
+                        "",
+                        "",
+                        List.of()
+                ));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        // 年卡智游宝码 + 快速通：退款申请中保留码图灰显，可左右滑。
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers())
+                .allSatisfy(voucher -> {
+                    assertThat(voucher.get("ticketStatus")).isEqualTo("退款中");
+                    assertThat(voucher.get("codeScanEnabled")).isEqualTo(false);
+                    assertThat(voucher.get("codeImageDisabled")).isEqualTo(true);
+                    assertThat(String.valueOf(voucher.get("codeImage"))).isNotBlank();
+                });
     }
 
     @Test

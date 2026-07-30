@@ -6027,7 +6027,11 @@ public class UnifiedOrderService {
         Map<String, List<OrderLifecycleMapper.FulfillmentRow>> zhiyoubaoSiblingsByLine =
                 groupZhiyoubaoTicketFulfillmentsByLine(fulfillments);
         Set<String> emittedAssistCheckNos = new LinkedHashSet<>();
-        boolean hideTicketCodeImage = shouldHideTicketVoucherCodeImage(row);
+        // 兼容小程序：纯门票/纯年卡退款藏码；快速通+门票/年卡混合单退款中/成功保留码图灰显。
+        boolean refundRelatedVoucher = isRefundRelatedTicketVoucher(row);
+        boolean mixedFastPassCompanion = hasFastPassCompanionMix(items, fulfillments);
+        boolean hideTicketCodeImage = refundRelatedVoucher && !mixedFastPassCompanion;
+        boolean disableTicketCodeScan = refundRelatedVoucher;
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             // 仅跳过本地年卡资产履约与失败履约；智游宝票码（含年卡/双日/套票）统一返回二维码。
             if (isAnnualCardFulfillment(fulfillment) || isFailedTicketFulfillment(fulfillment)) {
@@ -6037,7 +6041,7 @@ public class UnifiedOrderService {
                     && !hideTicketCodeImage
                     && ticketVoucherShouldBeAvailable(row.orderStatus())
                     && requiresTicketVoucherImage(fulfillment);
-            // 门票智游宝履约：库中无 shortLinkCodes 时补拉落库；退款中/售后中不补拉也不回图。
+            // 门票智游宝履约：库中无 shortLinkCodes 时补拉落库；终态已退款不补拉也不回图。
             boolean shouldBackfillShortLink = requireTicketVoucherImage
                     && !hideTicketCodeImage
                     && requiresTicketVoucherImage(fulfillment);
@@ -6088,7 +6092,12 @@ public class UnifiedOrderService {
                                 roleTitle,
                                 baseLineNo + "#" + (displayIndex + 1)
                         );
-                        vouchers.add(applyOrderStatusToTicketVoucher(voucher, row, hideTicketCodeImage));
+                        vouchers.add(applyOrderStatusToTicketVoucher(
+                                voucher,
+                                row,
+                                hideTicketCodeImage,
+                                disableTicketCodeScan
+                        ));
                         added++;
                     }
                     // 短链码已被其他行消费完时，回退字段图/补拉图，避免标准票行丢凭证。
@@ -6103,7 +6112,12 @@ public class UnifiedOrderService {
             if (shouldRequireImage && !StringUtils.hasText(ticketVoucherImage(fulfillment, fields))) {
                 throw new BizException("ORDER_TICKET_CODE_IMAGE_UNAVAILABLE", "门票二维码暂不可用");
             }
-            vouchers.add(applyOrderStatusToTicketVoucher(ticketVoucher(fulfillment, fields), row, hideTicketCodeImage));
+            vouchers.add(applyOrderStatusToTicketVoucher(
+                    ticketVoucher(fulfillment, fields),
+                    row,
+                    hideTicketCodeImage,
+                    disableTicketCodeScan
+            ));
         }
         return vouchers;
     }
@@ -6274,20 +6288,91 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 退款申请中/退款处理中/已退款：详情不返回入园码图，避免仍可扫码入园。
+     * 退款相关态：订单退款状态，或存在活跃退款申请。
      */
-    private boolean shouldHideTicketVoucherCodeImage(OrderLifecycleMapper.OrderRow row) {
+    private boolean isRefundRelatedTicketVoucher(OrderLifecycleMapper.OrderRow row) {
         if (isRefundedOrder(row)) {
             return true;
         }
-        return isActiveRefundApplication(lifecycleMapper.findLatestRefundApplication(row.orderNo()));
+        return row != null
+                && isActiveRefundApplication(lifecycleMapper.findLatestRefundApplication(row.orderNo()));
+    }
+
+    /**
+     * 是否同时包含快速通与「伴行凭证」（门票或年卡）。
+     * 混合单退款中/成功保留码图，供小程序按 statusText「退款」灰显并左右滑。
+     */
+    private boolean hasFastPassCompanionMix(
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            List<OrderLifecycleMapper.FulfillmentRow> fulfillments
+    ) {
+        boolean hasFastPass = false;
+        boolean hasCompanion = false;
+        if (items != null) {
+            for (OrderLifecycleMapper.OrderItemRow item : items) {
+                if (item == null) {
+                    continue;
+                }
+                if (isLocalFastPassItem(item)) {
+                    hasFastPass = true;
+                } else {
+                    // 门票类或年卡都算伴行侧，避免年卡+快速通被当成「仅快速通」藏码。
+                    hasCompanion = true;
+                }
+            }
+        }
+        if (fulfillments != null) {
+            for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+                if (fulfillment == null || isFailedTicketFulfillment(fulfillment)) {
+                    continue;
+                }
+                if (isLocalFastPassFulfillment(fulfillment)) {
+                    hasFastPass = true;
+                } else {
+                    // 含 ANNUAL_CARD_ASSET、年卡智游宝 TICKET_CODE、普通门票履约。
+                    hasCompanion = true;
+                }
+            }
+        }
+        return hasFastPass && hasCompanion;
+    }
+
+    /**
+     * 小程序 isDisabledTicket：statusText 含「退款」才灰显。
+     * 终态用 REFUNDED→已退款；申请中/处理中用中文「退款中」。
+     */
+    private String refundDisplayTicketStatus(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return "退款中";
+        }
+        String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
+        String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
+        if ("REFUNDED".equals(orderStatus)
+                || "PART_REFUNDED".equals(orderStatus)
+                || "REFUNDED".equals(refundStatus)
+                || "PART_REFUNDED".equals(refundStatus)) {
+            return "REFUNDED";
+        }
+        return "退款中";
     }
 
     private Map<String, Object> applyOrderStatusToTicketVoucher(
             Map<String, Object> voucher,
             OrderLifecycleMapper.OrderRow row
     ) {
-        return applyOrderStatusToTicketVoucher(voucher, row, shouldHideTicketVoucherCodeImage(row));
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                row.orderNo(),
+                "TICKET",
+                null
+        );
+        boolean refundRelated = isRefundRelatedTicketVoucher(row);
+        return applyOrderStatusToTicketVoucher(
+                voucher,
+                row,
+                refundRelated && !hasFastPassCompanionMix(items, fulfillments),
+                refundRelated
+        );
     }
 
     private Map<String, Object> applyOrderStatusToTicketVoucher(
@@ -6295,14 +6380,53 @@ public class UnifiedOrderService {
             OrderLifecycleMapper.OrderRow row,
             boolean hideCodeImage
     ) {
-        if (voucher == null || voucher.isEmpty() || !hideCodeImage) {
+        return applyOrderStatusToTicketVoucher(
+                voucher,
+                row,
+                hideCodeImage,
+                hideCodeImage || isRefundRelatedTicketVoucher(row)
+        );
+    }
+
+    private Map<String, Object> applyOrderStatusToTicketVoucher(
+            Map<String, Object> voucher,
+            OrderLifecycleMapper.OrderRow row,
+            boolean hideCodeImage,
+            boolean disableCodeScan
+    ) {
+        if (voucher == null || voucher.isEmpty()) {
             return voucher;
         }
-        voucher.put("ticketStatus", "REFUNDED");
+        if (disableCodeScan) {
+            // 中文「退款中」或 REFUNDED，兼容小程序 statusText.includes('退款') 灰显。
+            String displayStatus = refundDisplayTicketStatus(row);
+            voucher.put("ticketStatus", displayStatus);
+            voucher.put("codeScanEnabled", false);
+            voucher.put("codeImageDisabled", true);
+            if (voucher.get("rawFields") instanceof Map<?, ?> rawFields) {
+                Map<String, Object> marked = new LinkedHashMap<>();
+                rawFields.forEach((key, value) -> marked.put(String.valueOf(key), value));
+                marked.put("codeScanEnabled", false);
+                marked.put("codeImageDisabled", true);
+                marked.put("ticketStatus", displayStatus);
+                voucher.put("rawFields", marked);
+            }
+        }
+        if (!hideCodeImage) {
+            return voucher;
+        }
+        String displayStatus = refundDisplayTicketStatus(row);
+        voucher.put("ticketStatus", displayStatus);
+        voucher.put("codeScanEnabled", false);
+        voucher.put("codeImageDisabled", true);
         voucher.put("codeImage", "");
         voucher.put("qrImage", "");
         voucher.put("qrCodeUrl", "");
-        voucher.put("qrCodePayload", "");
+        // 纯门票智游宝无文本票码：清空 payload，避免小程序本地再造码；快速通保留 ticketCode。
+        if (!StringUtils.hasText(firstNonBlank(stringValue(voucher.get("ticketCode"))))) {
+            voucher.put("qrCodePayload", "");
+            voucher.put("voucherCode", "");
+        }
         if (voucher.get("rawFields") instanceof Map<?, ?> rawFields) {
             Map<String, Object> cleaned = new LinkedHashMap<>();
             rawFields.forEach((key, value) -> cleaned.put(String.valueOf(key), value));
@@ -6310,6 +6434,9 @@ public class UnifiedOrderService {
             cleaned.put("qrImage", "");
             cleaned.put("qrCodeUrl", "");
             cleaned.put("img", "");
+            cleaned.put("codeScanEnabled", false);
+            cleaned.put("codeImageDisabled", true);
+            cleaned.put("ticketStatus", displayStatus);
             voucher.put("rawFields", cleaned);
         }
         return voucher;
