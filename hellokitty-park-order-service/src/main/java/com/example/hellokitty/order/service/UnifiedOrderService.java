@@ -2832,6 +2832,7 @@ public class UnifiedOrderService {
             int quantity = positiveQuantity(selection.quantity());
             LocalDate visitDate = localDate(firstText(selection.attributes(), context, "visitDate", "useDate", "bizDate"),
                     "票务订单必须提供 visitDate");
+            ensureVisitDateNotBeforeToday(visitDate);
             OrderCatalogMapper.CatalogItemRow row = catalogMapper.findTicketItem(
                     required(selection.itemId(), "itemId"),
                     selection.skuId(),
@@ -4344,6 +4345,7 @@ public class UnifiedOrderService {
                 firstNonBlank(hotelAttributes.get("checkInDate"), valueFromContext(hotelOrder, "checkInDate", "")),
                 "酒店套票门票缺少入住日期"
         );
+        ensureVisitDateNotBeforeToday(visitDate);
         int rooms = positiveQuantity(hotelItem.quantity());
         List<Map<String, Object>> benefits = objectListOf(ticketBenefitsJson);
         List<OrderSubmitItem> ticketItems = new ArrayList<>();
@@ -9103,6 +9105,13 @@ public class UnifiedOrderService {
     private void ensureStock(OrderCatalogMapper.CatalogItemRow row, int quantity) {
         if (row.availableStock() < quantity) {
             throw new BizException("ORDER_STOCK_NOT_ENOUGH", "库存不足：" + row.itemName());
+        }
+    }
+
+    private void ensureVisitDateNotBeforeToday(LocalDate visitDate) {
+        LocalDate today = LocalDate.now(clock);
+        if (visitDate.isBefore(today)) {
+            throw new BizException("ORDER_VISIT_DATE_PASSED", "游玩日期不能早于今天，请重新选择游玩日期");
         }
     }
 

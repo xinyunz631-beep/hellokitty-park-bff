@@ -73,6 +73,12 @@ class UnifiedOrderServiceTest {
             ZoneId.of("Asia/Shanghai")
     );
 
+    /** 默认测试时钟早于用例中的游玩日，避免「过去游玩日」硬拦误伤存量用例。 */
+    private static final Clock DEFAULT_TEST_CLOCK = Clock.fixed(
+            Instant.parse("2026-06-01T02:00:00Z"),
+            ZoneId.of("Asia/Shanghai")
+    );
+
     @Test
     void detailShouldBackfillOrderItemImageWhenSnapshotMissingImageAttributes() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
@@ -104,6 +110,51 @@ class UnifiedOrderServiceTest {
         assertThat(attributes.get("imageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
         assertThat(attributes.get("imageSrc")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
         assertThat(attributes.get("mainImageUrl")).isEqualTo("https://image.hellokittypark.cn/order-item.jpg");
+    }
+
+    @Test
+    void confirmShouldRejectVisitDateBeforeServerToday() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-07-30T01:53:00Z"), ZoneId.of("Asia/Shanghai"));
+        UnifiedOrderService service = service(catalogMapper, lifecycleMapper, promotionClient, clock);
+        LocalDate visitDate = LocalDate.parse("2026-07-29");
+        when(catalogMapper.findTicketItem("HKP-PKG-SUMMER-FAM-2D", "HKP-PKG-SUMMER-FAM-2D_standard", visitDate))
+                .thenReturn(ticketCatalogRowWithProductType(
+                        "HKP-PKG-SUMMER-FAM-2D",
+                        "HKP-PKG-SUMMER-FAM-2D_standard",
+                        "combo",
+                        "暑期家庭票(1日升级2日)"
+                ));
+
+        OrderUnifiedRequest request = new OrderUnifiedRequest(
+                OrderSceneType.TICKET,
+                "L1",
+                "MINI_PROGRAM",
+                "WECHAT",
+                List.of(new OrderSelectionItem(
+                        "1",
+                        "HKP-PKG-SUMMER-FAM-2D",
+                        "HKP-PKG-SUMMER-FAM-2D_standard",
+                        "TICKET",
+                        1,
+                        Map.of("visitDate", visitDate.toString())
+                )),
+                0L,
+                List.of(),
+                Map.of("visitDate", visitDate.toString()),
+                "倪昌云",
+                "18961790898",
+                ""
+        );
+
+        assertThatThrownBy(() -> service.confirm("external-user-1", request))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code(), exception -> ((BizException) exception).getMessage())
+                .containsExactly("ORDER_VISIT_DATE_PASSED", "游玩日期不能早于今天，请重新选择游玩日期");
+        verify(catalogMapper, never()).findTicketItem(any(), any(), any());
+        verify(promotionClient, never()).quote(any());
     }
 
     @Test
@@ -6621,7 +6672,8 @@ class UnifiedOrderServiceTest {
                 "",
                 true,
                 "PARK",
-                "PARK"
+                "PARK",
+                DEFAULT_TEST_CLOCK
         );
     }
 
@@ -6642,7 +6694,8 @@ class UnifiedOrderServiceTest {
                 "",
                 true,
                 "PARK",
-                "PARK"
+                "PARK",
+                DEFAULT_TEST_CLOCK
         );
     }
 
@@ -6760,7 +6813,8 @@ class UnifiedOrderServiceTest {
                 "",
                 true,
                 "PARK",
-                "PARK"
+                "PARK",
+                DEFAULT_TEST_CLOCK
         );
     }
 
@@ -6780,7 +6834,8 @@ class UnifiedOrderServiceTest {
                 "",
                 hotelPackageTicketOrderEnabled,
                 "PARK",
-                "PARK"
+                "PARK",
+                DEFAULT_TEST_CLOCK
         );
     }
 
