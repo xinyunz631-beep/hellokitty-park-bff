@@ -746,6 +746,25 @@
          LIMIT 1
     </select>
 
+    <select id="countRefundedFulfillmentsByLine" resultType="int">
+        SELECT COUNT(1)
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           AND line_no = #{lineNo}
+           AND UPPER(COALESCE(fulfillment_status, '')) = 'REFUNDED'
+           AND COALESCE(fulfillment_type, '') &lt;&gt; 'ANNUAL_CARD_ASSET'
+    </select>
+
+    <select id="countOpenFulfillmentsByLine" resultType="int">
+        SELECT COUNT(1)
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           AND line_no = #{lineNo}
+           AND UPPER(COALESCE(fulfillment_status, '')) &lt;&gt; 'REFUNDED'
+           AND UPPER(COALESCE(fulfillment_status, '')) NOT IN ('FAILED', 'FAIL')
+           AND COALESCE(fulfillment_type, '') &lt;&gt; 'ANNUAL_CARD_ASSET'
+    </select>
+
     <select id="findOrderItems" resultMap="OrderItemRowMap">
         SELECT id::text AS id,
                line_no,

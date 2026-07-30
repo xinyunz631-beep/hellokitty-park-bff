@@ -1024,6 +1024,13 @@
          LIMIT 1
     </select>
 
+    <select id="sumSuccessfulRefundAmountCent" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(refund_amount_cent), 0)
+          FROM park_order_refund
+         WHERE order_no = #{orderNo}
+           AND UPPER(COALESCE(refund_status, '')) IN ('SUCCESS', 'REFUNDED', 'SUCCEEDED')
+    </select>
+
     <select id="findRefundByNo" resultMap="RefundRowMap">
         SELECT refund_no,
                refund_status,

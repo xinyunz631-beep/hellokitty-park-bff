@@ -51,6 +51,16 @@ public interface OrderAdminMapper {
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
 
+    int countRefundedFulfillmentsByLine(
+            @Param("orderNo") String orderNo,
+            @Param("lineNo") String lineNo
+    );
+
+    int countOpenFulfillmentsByLine(
+            @Param("orderNo") String orderNo,
+            @Param("lineNo") String lineNo
+    );
+
     String findOrderAnnualCardIdCard(@Param("orderNo") String orderNo);
 
     String findOrderMemberIdCard(@Param("orderNo") String orderNo);
