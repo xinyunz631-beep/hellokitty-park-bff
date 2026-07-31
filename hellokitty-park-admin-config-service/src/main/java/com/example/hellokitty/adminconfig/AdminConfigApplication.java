@@ -1,5 +1,6 @@
 package com.example.hellokitty.adminconfig;
 
+import com.example.hellokitty.adminconfig.client.kimi.KimiApiProperties;
 import com.example.hellokitty.adminconfig.storage.AdminFileStorageProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -18,7 +19,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableFeignClients(basePackages = "com.example.hellokitty.adminconfig.client")
 @MapperScan("com.example.hellokitty.adminconfig.mapper")
 @EnableScheduling
-@EnableConfigurationProperties(AdminFileStorageProperties.class)
+@EnableConfigurationProperties({AdminFileStorageProperties.class, KimiApiProperties.class})
 public class AdminConfigApplication {
 
     public static void main(String[] args) {

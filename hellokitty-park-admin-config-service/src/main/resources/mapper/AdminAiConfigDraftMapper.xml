@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.AdminAiConfigDraftMapper">
+
+    <resultMap id="DraftRowMap" type="com.example.hellokitty.adminconfig.mapper.AdminAiConfigDraftMapper$DraftRow">
+        <constructor>
+            <arg column="draft_id" javaType="java.lang.String"/>
+            <arg column="instruction" javaType="java.lang.String"/>
+            <arg column="summary" javaType="java.lang.String"/>
+            <arg column="items" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="applied_by" javaType="java.lang.String"/>
+            <arg column="applied_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="apply_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="DraftColumns">
+        draft_id,
+        instruction,
+        summary,
+        items::text AS items,
+        status,
+        created_by,
+        created_at,
+        applied_by,
+        applied_at,
+        apply_message
+    </sql>
+
+    <insert id="insertDraft">
+        INSERT INTO admin_ai_config_draft (
+            draft_id,
+            instruction,
+            summary,
+            items,
+            status,
+            created_by,
+            created_at
+        ) VALUES (
+            #{draftId},
+            #{instruction},
+            #{summary},
+            CAST(#{itemsJson} AS jsonb),
+            #{status},
+            #{createdBy},
+            #{createdAt}
+        )
+    </insert>
+
+    <select id="findDraftById" resultMap="DraftRowMap">
+        SELECT <include refid="DraftColumns"/>
+          FROM admin_ai_config_draft
+         WHERE draft_id = #{draftId}
+    </select>
+
+    <select id="countDrafts" resultType="long">
+        SELECT COUNT(*)
+          FROM admin_ai_config_draft
+    </select>
+
+    <select id="findDrafts" resultMap="DraftRowMap">
+        SELECT <include refid="DraftColumns"/>
+          FROM admin_ai_config_draft
+         ORDER BY created_at DESC, id DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="updateDraftApplyResult">
+        UPDATE admin_ai_config_draft
+           SET status = #{status},
+               applied_by = #{appliedBy},
+               applied_at = #{appliedAt},
+               apply_message = #{applyMessage}
+         WHERE draft_id = #{draftId}
+    </update>
+</mapper>
