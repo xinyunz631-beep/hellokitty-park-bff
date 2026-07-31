@@ -140,6 +140,58 @@ class AdminAiConfigServiceTest {
     }
 
     @Test
+    void createDraftResolvesTicketByProductWhenSkuNameHoldsProductTitle() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+                .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
+                        operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-01"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(15100L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        assertThat(captor.getValue()).hasSize(1);
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.domain()).isEqualTo("TICKET");
+        assertThat(item.priceCent()).isEqualTo(18100L);
+        assertThat(item.currentPriceCent()).isEqualTo(15100L);
+        assertThat(item.detail())
+                .containsEntry("productCode", "10734")
+                .containsEntry("skuId", "sku_hkp_standard")
+                .containsEntry("skuName", "标准票");
+    }
+
+    @Test
+    void createDraftFailsWithProductCodesWhenSameTitleTicketProductsAmbiguous() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+                .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
+                        operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(2, List.of(
+                        nightParkTicketProduct("10734"),
+                        nightParkTicketProduct("10822")
+                )));
+
+        assertThatThrownBy(() -> service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("夜公园票(编码10734)/标准票")
+                .hasMessageContaining("夜公园票(编码10822)/标准票")
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AI_PARSE_FAILED");
+    }
+
+    @Test
     void createDraftResolvesHotelRoomAndRoundsPrice() {
         when(kimiChatClient.extractPriceChanges(anyString(), any()))
                 .thenReturn(new KimiPriceChangeParse(true, "10月1日到7日大床房房价调到688", null, List.of(
@@ -377,6 +429,19 @@ class AdminAiConfigServiceTest {
     }
 
     private TicketProductView ticketProduct(String productCode, String title) {
+        return ticketProduct(productCode, title, List.of(
+                skuRule(productCode, "sku_hkp_adult", "成人票", 9900L),
+                skuRule(productCode, "sku_hkp_child", "儿童票", 6900L)
+        ));
+    }
+
+    private TicketProductView nightParkTicketProduct(String productCode) {
+        return ticketProduct(productCode, "夜公园票", List.of(
+                skuRule(productCode, "sku_hkp_standard", "标准票", 15100L)
+        ));
+    }
+
+    private TicketProductView ticketProduct(String productCode, String title, List<TicketProductView.SkuRule> skuRules) {
         return new TicketProductView(
                 "1",
                 productCode,
@@ -424,10 +489,7 @@ class AdminAiConfigServiceTest {
                 true,
                 List.of(),
                 List.of(),
-                List.of(
-                        skuRule(productCode, "sku_hkp_adult", "成人票", 9900L),
-                        skuRule(productCode, "sku_hkp_child", "儿童票", 6900L)
-                ),
+                skuRules,
                 "published",
                 List.of("miniProgram"),
                 null,

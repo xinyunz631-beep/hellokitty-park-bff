@@ -140,7 +140,8 @@ public class KimiChatClient {
                 2. 价格为调整后的人民币元金额（如 128、39.9），不是分差。
                 3. 一条指令可包含多个 operations。
                 4. 不是这三类价格变更、缺少价格或缺少必需日期时，supported 置 false，operations 置空数组，reason 说明缺少什么。
-                5. 不要臆造商品编码、ID 或价格。"""
+                5. 不要臆造商品编码、ID 或价格。
+                6. productName/skuName 只在指令明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。"""
                 .formatted(todayText);
     }
 
