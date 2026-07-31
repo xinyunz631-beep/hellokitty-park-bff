@@ -1,10 +1,13 @@
 package com.example.hellokitty.adminconfig.client.kimi;
 
 import com.example.hellokitty.common.error.BizException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class KimiChatClientTest {
@@ -31,5 +34,24 @@ class KimiChatClientTest {
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_DISABLED");
+    }
+
+    @Test
+    void readParseToleratesMarkdownCodeFence() throws Exception {
+        KimiChatClient client = new KimiChatClient(new KimiApiProperties());
+        String parseJson = "{\"supported\":true,\"summary\":\"十一期间成人票调整为128元\",\"reason\":null,"
+                + "\"operations\":[{\"domain\":\"TICKET\",\"targetName\":\"成人票\",\"priceYuan\":128,"
+                + "\"startDate\":\"2026-10-01\",\"endDate\":\"2026-10-07\"}]}";
+        String fencedContent = "```json\n" + parseJson + "\n```";
+        String responseBody = "{\"choices\":[{\"message\":{\"content\":"
+                + new ObjectMapper().writeValueAsString(fencedContent) + "}}]}";
+
+        KimiPriceChangeParse parse = client.readParse(responseBody);
+
+        assertThat(parse.supported()).isTrue();
+        assertThat(parse.summary()).isEqualTo("十一期间成人票调整为128元");
+        assertThat(parse.safeOperations()).hasSize(1);
+        assertThat(parse.safeOperations().get(0).domain()).isEqualTo("TICKET");
+        assertThat(parse.safeOperations().get(0).priceYuan()).isEqualByComparingTo(new BigDecimal("128"));
     }
 }

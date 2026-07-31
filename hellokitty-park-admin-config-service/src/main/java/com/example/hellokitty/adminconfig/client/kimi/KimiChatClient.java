@@ -86,7 +86,7 @@ public class KimiChatClient {
         return parse;
     }
 
-    private KimiPriceChangeParse readParse(String responseBody) {
+    KimiPriceChangeParse readParse(String responseBody) {
         if (!StringUtils.hasText(responseBody)) {
             throw new BizException("ADMIN_AI_REQUEST_FAILED", "Kimi 接口返回为空");
         }
@@ -96,13 +96,32 @@ public class KimiChatClient {
             if (!content.isTextual() || !StringUtils.hasText(content.asText())) {
                 throw new BizException("ADMIN_AI_REQUEST_FAILED", "Kimi 接口返回缺少 choices 内容");
             }
-            return objectMapper.readValue(content.asText(), KimiPriceChangeParse.class);
+            return objectMapper.readValue(stripCodeFence(content.asText()), KimiPriceChangeParse.class);
         } catch (BizException exception) {
             throw exception;
         } catch (Exception exception) {
             log.error("admin.ai.kimi.response.invalid error={}", exception.getMessage());
             throw new BizException("ADMIN_AI_PARSE_FAILED", "AI 返回内容无法解析，请换个说法重试");
         }
+    }
+
+    /**
+     * k3 等模型偶尔用 markdown 代码围栏包裹 JSON，解析前剥离首行围栏（``` 或 ```json）与结尾围栏。
+     */
+    private String stripCodeFence(String content) {
+        String stripped = content.trim();
+        if (!stripped.startsWith("```")) {
+            return stripped;
+        }
+        int firstLineEnd = stripped.indexOf('\n');
+        if (firstLineEnd < 0) {
+            return stripped;
+        }
+        stripped = stripped.substring(firstLineEnd + 1).trim();
+        if (stripped.endsWith("```")) {
+            stripped = stripped.substring(0, stripped.length() - 3);
+        }
+        return stripped.trim();
     }
 
     private String systemPrompt(LocalDate today) {
