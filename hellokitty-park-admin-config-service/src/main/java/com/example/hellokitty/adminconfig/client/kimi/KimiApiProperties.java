@@ -20,6 +20,11 @@ public class KimiApiProperties {
 
     private String model = "kimi-k2-0905-preview";
 
+    /**
+     * 采样温度；部分端点/模型（如 k3）仅允许 1，可用环境变量覆盖。
+     */
+    private Double temperature = 1.0;
+
     private Duration connectTimeout = Duration.ofSeconds(5);
 
     private Duration readTimeout = Duration.ofSeconds(60);
@@ -54,6 +59,14 @@ public class KimiApiProperties {
 
     public void setModel(String model) {
         this.model = model;
+    }
+
+    public Double getTemperature() {
+        return temperature;
+    }
+
+    public void setTemperature(Double temperature) {
+        this.temperature = temperature;
     }
 
     public Duration getConnectTimeout() {
