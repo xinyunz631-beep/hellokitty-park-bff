@@ -193,8 +193,12 @@ public class AdminAiConfigService {
                 continue;
             }
             boolean productMatched = productHint != null || contains(product.title(), target) || contains(product.productCode(), target);
+            boolean skuHintMatchesProduct = skuHint != null
+                    && (contains(product.title(), skuHint) || contains(product.productCode(), skuHint));
             for (TicketProductView.SkuRule sku : safeList(product.skuRules())) {
-                if (contains(sku.name(), target) || (skuHint != null && contains(sku.name(), skuHint)) || (productMatched && skuHint == null)) {
+                if (contains(sku.name(), target)
+                        || (skuHint != null && contains(sku.name(), skuHint))
+                        || (productMatched && (skuHint == null || skuHintMatchesProduct))) {
                     candidates.add(new TicketCandidate(product, sku));
                 }
             }
@@ -205,7 +209,8 @@ public class AdminAiConfigService {
         if (candidates.size() > 1) {
             throw parseFailed("找到多个匹配的票种："
                     + candidates.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(candidate -> candidate.product().title() + "/" + candidate.sku().name())
+                            .map(candidate -> candidate.product().title()
+                                    + "(编码" + candidate.product().productCode() + ")/" + candidate.sku().name())
                             .collect(Collectors.joining("、"))
                     + "，请描述得更具体");
         }
@@ -250,7 +255,8 @@ public class AdminAiConfigService {
         if (rooms.size() > 1) {
             throw parseFailed("找到多个匹配的房型："
                     + rooms.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(room -> hotelNames.getOrDefault(room.hotelId(), room.hotelId()) + "/" + room.titleTemplate())
+                            .map(room -> hotelNames.getOrDefault(room.hotelId(), room.hotelId()) + "/"
+                                    + room.titleTemplate() + "(房型ID:" + room.roomTypeId() + ")")
                             .collect(Collectors.joining("、"))
                     + "，请描述得更具体");
         }
@@ -271,7 +277,7 @@ public class AdminAiConfigService {
         } else {
             throw parseFailed("房型「" + room.titleTemplate() + "」有多个价格计划："
                     + ratePlans.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(HotelSharedRecords.RatePlan::title)
+                            .map(plan -> plan.title() + "(计划ID:" + plan.ratePlanId() + ")")
                             .collect(Collectors.joining("、"))
                     + "，请说明调价的价格计划");
         }
@@ -318,7 +324,8 @@ public class AdminAiConfigService {
         if (candidates.size() > 1) {
             throw parseFailed("找到多个匹配的商城规格："
                     + candidates.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(candidate -> candidate.product().title() + "/" + candidate.sku().skuText())
+                            .map(candidate -> candidate.product().title() + "/"
+                                    + candidate.sku().skuText() + "(SKU:" + candidate.sku().skuId() + ")")
                             .collect(Collectors.joining("、"))
                     + "，请描述得更具体");
         }
