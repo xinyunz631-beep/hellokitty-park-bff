@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClientResponseException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,15 +49,16 @@ public class KimiChatClient {
             throw new BizException("ADMIN_AI_DISABLED", "AI 智能配置未启用或未配置 Kimi API Key");
         }
         String url = StringUtils.trimTrailingWhitespace(properties.getBaseUrl()) + CHAT_COMPLETIONS_PATH;
-        Map<String, Object> payload = Map.of(
-                "model", properties.getModel(),
-                "temperature", 0.1,
-                "response_format", Map.of("type", "json_object"),
-                "messages", List.of(
-                        Map.of("role", "system", "content", systemPrompt(today)),
-                        Map.of("role", "user", "content", instruction)
-                )
-        );
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("model", properties.getModel());
+        if (properties.getTemperature() != null) {
+            payload.put("temperature", properties.getTemperature());
+        }
+        payload.put("response_format", Map.of("type", "json_object"));
+        payload.put("messages", List.of(
+                Map.of("role", "system", "content", systemPrompt(today)),
+                Map.of("role", "user", "content", instruction)
+        ));
         log.info("admin.ai.kimi.request model={} instructionSize={}", properties.getModel(), instruction.length());
         String responseBody;
         try {
