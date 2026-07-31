@@ -32,6 +32,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,12 @@ public class AdminAiConfigService {
     private static final int MAX_RANGE_DAYS = 370;
 
     private static final int MAX_CANDIDATE_HINTS = 5;
+
+    private static final int MAX_NEAR_MISS_HINTS = 3;
+
+    private static final double FUZZY_HIT_THRESHOLD = 0.5;
+
+    private static final double NEAR_MISS_THRESHOLD = 0.3;
 
     private final KimiChatClient kimiChatClient;
 
@@ -188,31 +195,46 @@ public class AdminAiConfigService {
         LocalDate end = parseDate(operation.endDate(), "门票调价缺少结束日期");
         validateRange(start, end);
         List<TicketCandidate> candidates = new ArrayList<>();
+        List<NearMiss> nearMisses = new ArrayList<>();
         for (TicketProductView product : ticketAdminRepository.findProducts(null, null, null, null, 1, 200).list()) {
-            if (productHint != null && !contains(product.title(), productHint) && !contains(product.productCode(), productHint)) {
+            if (productHint != null && !nameMatches(product.title(), productHint) && !nameMatches(product.productCode(), productHint)) {
                 continue;
             }
-            boolean productMatched = productHint != null || contains(product.title(), target) || contains(product.productCode(), target);
+            boolean productMatched = productHint != null
+                    || nameMatches(product.title(), target)
+                    || nameMatches(product.subtitle(), target)
+                    || nameMatches(product.productCode(), target);
             boolean skuHintMatchesProduct = skuHint != null
-                    && (contains(product.title(), skuHint) || contains(product.productCode(), skuHint));
+                    && (nameMatches(product.title(), skuHint) || nameMatches(product.productCode(), skuHint));
+            int sizeBefore = candidates.size();
+            double bestScore = Math.max(
+                    AdminAiNameMatcher.similarity(product.title(), target),
+                    AdminAiNameMatcher.similarity(product.subtitle(), target)
+            );
             for (TicketProductView.SkuRule sku : safeList(product.skuRules())) {
-                if (contains(sku.name(), target)
-                        || (skuHint != null && contains(sku.name(), skuHint))
+                if (nameMatches(sku.name(), target)
+                        || (skuHint != null && nameMatches(sku.name(), skuHint))
                         || (productMatched && (skuHint == null || skuHintMatchesProduct))) {
                     candidates.add(new TicketCandidate(product, sku));
                 }
+                bestScore = Math.max(bestScore, AdminAiNameMatcher.similarity(sku.name(), target));
+            }
+            if (candidates.size() == sizeBefore) {
+                collectNearMiss(nearMisses, bestScore, product.title() + "(编码" + product.productCode() + ")");
             }
         }
         if (candidates.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + target + "」的票务商品或票种，请检查名称");
+            throw parseFailed("未找到名称包含「" + target + "」的票务商品或票种，请检查名称" + nearMissHint(nearMisses));
         }
         if (candidates.size() > 1) {
+            TicketCandidate first = candidates.get(0);
             throw parseFailed("找到多个匹配的票种："
                     + candidates.stream().limit(MAX_CANDIDATE_HINTS)
                             .map(candidate -> candidate.product().title()
                                     + "(编码" + candidate.product().productCode() + ")/" + candidate.sku().name())
                             .collect(Collectors.joining("、"))
-                    + "，请描述得更具体");
+                    + "。请在指令中带上商品编码区分，例如『编码" + first.product().productCode() + "的"
+                    + first.product().title() + dateRangeText(start, end) + "改成" + fenToYuan(priceCent) + "』");
         }
         TicketCandidate candidate = candidates.get(0);
         Long currentPriceCent = currentTicketPrice(candidate.product().productCode(), candidate.sku().id(), start, end);
@@ -240,25 +262,45 @@ public class AdminAiConfigService {
         LocalDate end = parseDate(operation.endDate(), "酒店调价缺少结束日期");
         validateRange(start, end);
         Map<String, String> hotelNames = hotelNameMap();
-        List<HotelRoomView> rooms = new ArrayList<>(hotelAdminRepository.findRooms(roomHint, null, null, 1, 50).list());
         String hotelHint = trimToNull(operation.hotelName());
-        if (hotelHint != null) {
-            Set<String> hotelIds = hotelAdminRepository.findProfiles(hotelHint, null, 1, 20).list()
-                    .stream()
-                    .map(HotelProfileView::hotelId)
-                    .collect(Collectors.toSet());
-            rooms.removeIf(room -> !hotelIds.contains(room.hotelId()));
+        Set<String> hintedHotelIds = hotelHint == null
+                ? null
+                : hotelNames.entrySet().stream()
+                        .filter(entry -> nameMatches(entry.getValue(), hotelHint))
+                        .map(Map.Entry::getKey)
+                        .collect(Collectors.toSet());
+        List<HotelRoomView> rooms = new ArrayList<>();
+        List<NearMiss> nearMisses = new ArrayList<>();
+        for (HotelRoomView room : hotelAdminRepository.findRooms(null, null, null, 1, 200).list()) {
+            if (hintedHotelIds != null && !hintedHotelIds.contains(room.hotelId())) {
+                continue;
+            }
+            String hotelName = hotelNames.getOrDefault(room.hotelId(), room.hotelId());
+            double bestScore = Math.max(
+                    AdminAiNameMatcher.similarity(room.titleTemplate(), roomHint),
+                    AdminAiNameMatcher.similarity(hotelName, roomHint)
+            );
+            if (nameMatches(room.titleTemplate(), roomHint)
+                    || nameMatches(room.roomTypeId(), roomHint)
+                    || nameMatches(hotelName, roomHint)) {
+                rooms.add(room);
+            } else {
+                collectNearMiss(nearMisses, bestScore, room.titleTemplate() + "(房型ID:" + room.roomTypeId() + ")");
+            }
         }
         if (rooms.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + roomHint + "」的酒店房型，请检查名称");
+            throw parseFailed("未找到名称包含「" + roomHint + "」的酒店房型，请检查名称" + nearMissHint(nearMisses));
         }
         if (rooms.size() > 1) {
+            HotelRoomView first = rooms.get(0);
             throw parseFailed("找到多个匹配的房型："
                     + rooms.stream().limit(MAX_CANDIDATE_HINTS)
                             .map(room -> hotelNames.getOrDefault(room.hotelId(), room.hotelId()) + "/"
                                     + room.titleTemplate() + "(房型ID:" + room.roomTypeId() + ")")
                             .collect(Collectors.joining("、"))
-                    + "，请描述得更具体");
+                    + "。请在指令中带上酒店名或房型ID区分，例如『"
+                    + hotelNames.getOrDefault(first.hotelId(), first.hotelId()) + "的" + first.titleTemplate()
+                    + dateRangeText(start, end) + "房价改成" + fenToYuan(priceCent) + "』");
         }
         HotelRoomView room = rooms.get(0);
         List<HotelSharedRecords.RatePlan> ratePlans = safeList(room.ratePlans());
@@ -266,7 +308,7 @@ public class AdminAiConfigService {
         HotelSharedRecords.RatePlan ratePlan;
         if (ratePlanHint != null) {
             List<HotelSharedRecords.RatePlan> matched = ratePlans.stream()
-                    .filter(plan -> contains(plan.title(), ratePlanHint))
+                    .filter(plan -> nameMatches(plan.title(), ratePlanHint))
                     .toList();
             if (matched.size() != 1) {
                 throw parseFailed("房型「" + room.titleTemplate() + "」下未唯一匹配价格计划「" + ratePlanHint + "」");
@@ -275,11 +317,13 @@ public class AdminAiConfigService {
         } else if (ratePlans.size() == 1) {
             ratePlan = ratePlans.get(0);
         } else {
+            HotelSharedRecords.RatePlan firstPlan = ratePlans.get(0);
             throw parseFailed("房型「" + room.titleTemplate() + "」有多个价格计划："
                     + ratePlans.stream().limit(MAX_CANDIDATE_HINTS)
                             .map(plan -> plan.title() + "(计划ID:" + plan.ratePlanId() + ")")
                             .collect(Collectors.joining("、"))
-                    + "，请说明调价的价格计划");
+                    + "。请在指令中带上价格计划名区分，例如『" + room.titleTemplate() + firstPlan.title()
+                    + dateRangeText(start, end) + "房价改成" + fenToYuan(priceCent) + "』");
         }
         Long currentPriceCent = currentHotelPrice(room.hotelId(), room.roomTypeId(), ratePlan.ratePlanId(), start, end);
         String hotelName = hotelNames.getOrDefault(room.hotelId(), room.hotelId());
@@ -306,28 +350,38 @@ public class AdminAiConfigService {
         String target = requireTarget(operation.targetName());
         String skuHint = trimToNull(operation.skuName());
         List<MallCandidate> candidates = new ArrayList<>();
+        List<NearMiss> nearMisses = new ArrayList<>();
         for (MallAdminRecords.ProductView product : mallAdminRepository.findProducts(
-                target, null, null, null, null, null, null, null, null, null, null, null, 1, 50).list()) {
+                null, null, null, null, null, null, null, null, null, null, null, null, 1, 200).list()) {
+            boolean productMatched = nameMatches(product.title(), target) || nameMatches(product.productCode(), target);
             List<MallAdminRecords.Sku> skus = safeList(product.skus());
+            int sizeBefore = candidates.size();
+            double bestScore = AdminAiNameMatcher.similarity(product.title(), target);
             for (MallAdminRecords.Sku sku : skus) {
                 boolean skuMatched = skuHint != null
-                        ? contains(sku.skuText(), skuHint) || contains(sku.skuCode(), skuHint)
-                        : skus.size() == 1 || contains(sku.skuText(), target) || contains(sku.skuCode(), target);
+                        ? nameMatches(sku.skuText(), skuHint) || nameMatches(sku.skuCode(), skuHint)
+                        : productMatched && (skus.size() == 1 || nameMatches(sku.skuText(), target) || nameMatches(sku.skuCode(), target));
                 if (skuMatched) {
                     candidates.add(new MallCandidate(product, sku));
                 }
+                bestScore = Math.max(bestScore, AdminAiNameMatcher.similarity(sku.skuText(), target));
+            }
+            if (candidates.size() == sizeBefore) {
+                collectNearMiss(nearMisses, bestScore, product.title() + "(编码" + product.productCode() + ")");
             }
         }
         if (candidates.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + target + "」的商城商品或规格，请检查名称");
+            throw parseFailed("未找到名称包含「" + target + "」的商城商品或规格，请检查名称" + nearMissHint(nearMisses));
         }
         if (candidates.size() > 1) {
+            MallCandidate first = candidates.get(0);
             throw parseFailed("找到多个匹配的商城规格："
                     + candidates.stream().limit(MAX_CANDIDATE_HINTS)
                             .map(candidate -> candidate.product().title() + "/"
                                     + candidate.sku().skuText() + "(SKU:" + candidate.sku().skuId() + ")")
                             .collect(Collectors.joining("、"))
-                    + "，请描述得更具体");
+                    + "。请在指令中带上规格名区分，例如『" + first.product().title() + first.sku().skuText()
+                    + "改成" + fenToYuan(priceCent) + "』");
         }
         MallCandidate candidate = candidates.get(0);
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -588,8 +642,33 @@ public class AdminAiConfigService {
         return BigDecimal.valueOf(priceCent, 2).stripTrailingZeros().toPlainString();
     }
 
-    private boolean contains(String value, String keyword) {
-        return value != null && keyword != null && value.contains(keyword);
+    /**
+     * 先按原有子串逻辑命中，未命中再用归一化相似度兜底；宁可报候选也不自动猜。
+     */
+    private boolean nameMatches(String field, String hint) {
+        if (field == null || hint == null) {
+            return false;
+        }
+        return field.contains(hint) || AdminAiNameMatcher.similarity(field, hint) >= FUZZY_HIT_THRESHOLD;
+    }
+
+    private void collectNearMiss(List<NearMiss> nearMisses, double score, String label) {
+        if (score >= NEAR_MISS_THRESHOLD && score < FUZZY_HIT_THRESHOLD) {
+            nearMisses.add(new NearMiss(score, label));
+        }
+    }
+
+    private String nearMissHint(List<NearMiss> nearMisses) {
+        if (nearMisses.isEmpty()) {
+            return "";
+        }
+        String labels = nearMisses.stream()
+                .sorted(Comparator.comparingDouble(NearMiss::score).reversed())
+                .map(NearMiss::label)
+                .distinct()
+                .limit(MAX_NEAR_MISS_HINTS)
+                .collect(Collectors.joining("、"));
+        return "。你是不是指：" + labels + "？请到对应控制台核对准确名称后重试";
     }
 
     private <T> List<T> safeList(List<T> value) {
@@ -606,6 +685,9 @@ public class AdminAiConfigService {
 
     private BizException parseFailed(String message) {
         return new BizException("ADMIN_AI_PARSE_FAILED", message);
+    }
+
+    private record NearMiss(double score, String label) {
     }
 
     private record TicketCandidate(TicketProductView product, TicketProductView.SkuRule sku) {
