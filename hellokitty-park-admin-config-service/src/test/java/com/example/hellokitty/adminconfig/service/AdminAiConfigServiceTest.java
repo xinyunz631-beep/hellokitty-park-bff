@@ -187,6 +187,65 @@ class AdminAiConfigServiceTest {
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("夜公园票(编码10734)/标准票")
                 .hasMessageContaining("夜公园票(编码10822)/标准票")
+                .hasMessageContaining("请在指令中带上商品编码区分")
+                .hasMessageContaining("例如『编码10734的夜公园票2026-10-01改成181』")
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AI_PARSE_FAILED");
+    }
+
+    @Test
+    void createDraftFuzzyMatchesDecoratedTicketTitle() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+                .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
+                        operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(ticketProduct(
+                        "HKP-T-009",
+                        "【夏日特辑】暑期夜公园畅玩（限购3张）",
+                        List.of(skuRule("HKP-T-009", "sku_hkp_standard", "标准票", 15100L))
+                ))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("HKP-T-009"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-01"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(15100L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181"), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        assertThat(captor.getValue()).hasSize(1);
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.domain()).isEqualTo("TICKET");
+        assertThat(item.priceCent()).isEqualTo(18100L);
+        assertThat(item.currentPriceCent()).isEqualTo(15100L);
+        assertThat(item.detail())
+                .containsEntry("productCode", "HKP-T-009")
+                .containsEntry("productTitle", "【夏日特辑】暑期夜公园畅玩（限购3张）")
+                .containsEntry("skuId", "sku_hkp_standard");
+    }
+
+    @Test
+    void createDraftSuggestsNearMissWhenTicketNotFound() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+                .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
+                        operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(ticketProduct(
+                        "HKP-T-010",
+                        "夜公园门票",
+                        List.of(skuRule("HKP-T-010", "sku_hkp_standard", "标准票", 9900L))
+                ))));
+
+        assertThatThrownBy(() -> service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181"), user()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("你是不是指：夜公园门票(编码HKP-T-010)")
+                .hasMessageContaining("请到对应控制台核对准确名称后重试")
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_PARSE_FAILED");
     }
@@ -200,7 +259,7 @@ class AdminAiConfigServiceTest {
                 )));
         when(hotelAdminRepository.findProfiles(isNull(), isNull(), eq(1), eq(100)))
                 .thenReturn(new PageResult<>(1, List.of(hotelProfile())));
-        when(hotelAdminRepository.findRooms(eq("大床房"), isNull(), isNull(), eq(1), eq(50)))
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(200)))
                 .thenReturn(new PageResult<>(1, List.of(hotelRoom())));
         when(hotelAdminRepository.findInventoryDays(
                 eq("HTL-HKP-001"), eq("RT-HKP-KING"), eq("RP-HKP-STD"),
@@ -232,8 +291,8 @@ class AdminAiConfigServiceTest {
                                 null, null, null, "39.995")
                 )));
         when(mallAdminRepository.findProducts(
-                eq("保温杯"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(50)
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
         )).thenReturn(new PageResult<>(1, List.of(mallProduct(List.of(mallSku("SKU-HKP-CUP-01", "红色", 2990L))))));
         stubCreateDraftEcho();
 
