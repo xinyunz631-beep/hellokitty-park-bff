@@ -38,7 +38,7 @@ public class AdminAiConfigController {
     }
 
     @PostMapping("/config-drafts")
-    @Operation(summary = "创建 AI 调价草稿", description = "把自然语言调价指令解析为结构化调价草稿，不直接改价。")
+    @Operation(summary = "创建 AI 调价草稿", description = "把自然语言调价需求解析为结构化调价草稿，不直接改价。")
     @RateLimited(resource = "admin-config-http-ai-draft-create")
     public ApiResponse<AiConfigRecords.CreateDraftResult> createDraft(
             @Valid @RequestBody AiConfigRecords.CreateDraftRequest request,

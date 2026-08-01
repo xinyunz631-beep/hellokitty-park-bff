@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Kimi(Moonshot) 聊天补全客户端，把自然语言调价指令解析为结构化 JSON。
+ * Kimi(Moonshot) 聊天补全客户端，把自然语言调价需求解析为结构化 JSON。
  */
 @Service
 public class KimiChatClient {
@@ -44,22 +44,20 @@ public class KimiChatClient {
                 .build();
     }
 
-    public KimiPriceChangeParse extractPriceChanges(String instruction, LocalDate today, String catalogText) {
+    public KimiPriceChangeParse extractPriceChanges(
+            String instruction,
+            LocalDate today,
+            String catalogText,
+            String imageBase64,
+            String imageMediaType
+    ) {
         if (!properties.isEnabled() || !StringUtils.hasText(properties.getApiKey())) {
             throw new BizException("ADMIN_AI_DISABLED", "AI 智能配置未启用或未配置 Kimi API Key");
         }
         String url = chatCompletionsUrl();
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("model", properties.getModel());
-        if (properties.getTemperature() != null) {
-            payload.put("temperature", properties.getTemperature());
-        }
-        payload.put("response_format", Map.of("type", "json_object"));
-        payload.put("messages", List.of(
-                Map.of("role", "system", "content", systemPrompt(today, catalogText)),
-                Map.of("role", "user", "content", instruction)
-        ));
-        log.info("admin.ai.kimi.request model={} instructionSize={}", properties.getModel(), instruction.length());
+        Map<String, Object> payload = buildPayload(instruction, today, catalogText, imageBase64, imageMediaType);
+        log.info("admin.ai.kimi.request model={} instructionSize={} image={}",
+                payload.get("model"), instruction.length(), StringUtils.hasText(imageBase64));
         String responseBody;
         try {
             responseBody = restClient.post()
@@ -84,6 +82,37 @@ public class KimiChatClient {
         log.info("admin.ai.kimi.success supported={} operations={}",
                 parse.supported(), parse.safeOperations().size());
         return parse;
+    }
+
+    /**
+     * 组装聊天补全请求体；带图片时切换视觉模型，user 消息 content 为图片+文本数组。
+     */
+    Map<String, Object> buildPayload(
+            String instruction,
+            LocalDate today,
+            String catalogText,
+            String imageBase64,
+            String imageMediaType
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        boolean withImage = StringUtils.hasText(imageBase64);
+        payload.put("model", withImage ? properties.getVisionModel() : properties.getModel());
+        if (properties.getTemperature() != null) {
+            payload.put("temperature", properties.getTemperature());
+        }
+        payload.put("response_format", Map.of("type", "json_object"));
+        Object userContent = withImage
+                ? List.of(
+                        Map.of("type", "image_url",
+                                "image_url", Map.of("url", "data:" + imageMediaType + ";base64," + imageBase64)),
+                        Map.of("type", "text", "text", instruction)
+                )
+                : instruction;
+        payload.put("messages", List.of(
+                Map.of("role", "system", "content", systemPrompt(today, catalogText)),
+                Map.of("role", "user", "content", userContent)
+        ));
+        return payload;
     }
 
     /**
@@ -144,8 +173,8 @@ public class KimiChatClient {
                 ? "\n以下是你能看到的真实商品目录：\n" + catalogText.trim() + "\n"
                 : "";
         return """
-                你是安吉HelloKitty乐园管理后台的调价指令解析助手。今天是%1$s。%2$s
-                把管理员的自然语言调价指令解析成严格的 JSON，只处理以下三类价格变更：
+                你是安吉HelloKitty乐园管理后台的调价需求解析助手。今天是%1$s。%2$s
+                把管理员的自然语言调价需求解析成严格的 JSON，只处理以下三类价格变更：
                 - TICKET：门票日历价格（需要日期范围）
                 - HOTEL：酒店房价日历（需要日期范围）
                 - MALL：商城商品 SKU 售价（不需要日期）
@@ -160,7 +189,7 @@ public class KimiChatClient {
                   "operations": [
                     {
                       "domain": "TICKET 或 HOTEL 或 MALL",
-                      "targetName": "指令中的目标名称原文，如 成人票/大床房/保温杯",
+                      "targetName": "需求中的目标名称原文，如 成人票/大床房/保温杯",
                       "productName": "门票商品名或商城商品名，能确定则填，否则为 null",
                       "skuName": "票种名或商城 SKU 规格名，能确定则填，否则为 null",
                       "hotelName": "酒店名，能确定则填，否则为 null",
@@ -168,7 +197,7 @@ public class KimiChatClient {
                       "ratePlanName": "价格计划名（如标准价），能确定则填，否则为 null",
                       "startDate": "yyyy-MM-dd，TICKET/HOTEL 必填，MALL 为 null",
                       "endDate": "yyyy-MM-dd，TICKET/HOTEL 必填，MALL 为 null",
-                      "weekdays": "仅 HOTEL 可选，指令限定星期时给出 [1..7]，1 为周一，否则为 null",
+                      "weekdays": "仅 HOTEL 可选，需求限定星期时给出 [1..7]，1 为周一，否则为 null",
                       "priceYuan": "目标价格，单位元，数字，最多两位小数"
                     }
                   ]
@@ -176,13 +205,13 @@ public class KimiChatClient {
                 规则：
                 1. 日期一律解析为绝对日期；相对日期以今天为基准，例如“十一期间”指当年 10 月 1 日到 10 月 7 日，若今年已过则取明年；“今天/今晚/明天”等口语一律转为对应绝对日期填入 startDate/endDate。
                 2. 价格为调整后的人民币元金额（如 128、39.9），不是分差。
-                3. 一条指令可包含多个 operations。
+                3. 一条需求可包含多个 operations。
                 4. 不是这三类价格变更、缺少价格或缺少必需日期时，supported 置 false，operations 置空数组，reason 说明缺少什么。
                 5. 不要臆造商品编码、ID 或价格。
-                6. productName/skuName 只在指令明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。
+                6. productName/skuName 只在需求明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。
                 7. productName/skuName/hotelName/roomTypeName/ratePlanName 必须从上方目录里选原文名称填写；用户给出编码时按编码定位，并在 summary 中体现所用编码。
-                8. 指令中夹杂的查询、寒暄等无关内容直接忽略，只提取价格变更；若夹带简单查询（如“有几个”），可在 summary 里用目录信息顺带简要回答（如“目录中有2个同名商品，编码10734/10822”）。
-                9. 纯查询意图（有几个/有哪些/多少钱/现价多少/查一下，且没有改价要求）时 intent 置 QUERY，operations 置空数组，queryTargetName 填目标名称；混杂指令仍以提取 PRICE_CHANGE 为主（规则 8）。
+                8. 需求中夹杂的查询、寒暄等无关内容直接忽略，只提取价格变更；若夹带简单查询（如“有几个”），可在 summary 里用目录信息顺带简要回答（如“目录中有2个同名商品，编码10734/10822”）。
+                9. 纯查询意图（有几个/有哪些/多少钱/现价多少/查一下，且没有改价要求）时 intent 置 QUERY，operations 置空数组，queryTargetName 填目标名称；混杂需求仍以提取 PRICE_CHANGE 为主（规则 8）。
                 示例（示例日期按实际上文今天换算）：
                 输入：把保温杯售价改成39.9
                 输出：{"supported":true,"intent":"PRICE_CHANGE","summary":"把HelloKitty保温杯售价改成39.9元","reason":null,"queryTargetName":null,"queryDate":null,"operations":[{"domain":"MALL","targetName":"保温杯","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":null,"endDate":null,"weekdays":null,"priceYuan":39.9}]}

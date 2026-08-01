@@ -32,6 +32,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +43,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * 管理后台 AI 智能配置：把自然语言调价指令解析为草稿，人工确认后复用现有管理服务落价。
+ * 管理后台 AI 智能配置：把自然语言调价需求解析为草稿，人工确认后复用现有管理服务落价。
  */
 @Service
 public class AdminAiConfigService {
@@ -58,6 +59,10 @@ public class AdminAiConfigService {
     private static final int MAX_NEAR_MISS_HINTS = 3;
 
     private static final int MAX_CATALOG_LENGTH = 4000;
+
+    private static final long MAX_IMAGE_BYTES = 5L * 1024L * 1024L;
+
+    private static final Set<String> IMAGE_MEDIA_TYPES = Set.of("image/png", "image/jpeg", "image/webp");
 
     private static final double FUZZY_HIT_THRESHOLD = 0.5;
 
@@ -102,14 +107,24 @@ public class AdminAiConfigService {
     @RateLimited(resource = "admin-config-ai-draft-create")
     public AiConfigRecords.CreateDraftResult createDraft(AiConfigRecords.CreateDraftRequest request, AdminConsoleUser user) {
         String instruction = request == null ? null : trimToNull(request.instruction());
-        if (instruction == null) {
-            throw new BizException("ADMIN_AI_PARSE_FAILED", "调价指令不能为空");
+        String imageBase64 = request == null ? null : trimToNull(request.imageBase64());
+        String imageMediaType = request == null ? null : trimToNull(request.imageMediaType());
+        if (instruction == null && imageBase64 == null) {
+            throw new BizException("ADMIN_AI_PARSE_FAILED", "调价需求不能为空");
+        }
+        if (imageBase64 != null) {
+            validateImage(imageBase64);
+            imageMediaType = normalizeImageMediaType(imageMediaType);
+            if (instruction == null) {
+                instruction = "识别图片中的调价需求并解析";
+            }
         }
         String operator = AdminConsoleOperators.operatorName(user);
         String catalogText = buildCatalogText();
-        log.info("admin.ai.draft.create instructionSize={} catalogSize={} operator={}",
-                instruction.length(), catalogText.length(), operator);
-        KimiPriceChangeParse parse = kimiChatClient.extractPriceChanges(instruction, LocalDate.now(), catalogText);
+        log.info("admin.ai.draft.create instructionSize={} catalogSize={} image={} operator={}",
+                instruction.length(), catalogText.length(), imageBase64 != null, operator);
+        KimiPriceChangeParse parse = kimiChatClient.extractPriceChanges(
+                instruction, LocalDate.now(), catalogText, imageBase64, imageMediaType);
         if (parse.queryIntent() && parse.safeOperations().isEmpty()) {
             AiConfigRecords.AnswerResult answer = answerQuery(instruction, parse);
             log.info("admin.ai.query.answer instructionSize={} operator={}", instruction.length(), operator);
@@ -121,7 +136,7 @@ public class AdminAiConfigService {
                     : "仅支持门票、酒店房价和商城商品的价格变更，请换个说法");
         }
         if (parse.safeOperations().isEmpty()) {
-            throw new BizException("ADMIN_AI_PARSE_FAILED", "没有从指令中识别到调价操作，请说明调价对象、价格和日期");
+            throw new BizException("ADMIN_AI_PARSE_FAILED", "没有从需求中识别到调价操作，请说明调价对象、价格和日期");
         }
         List<AiConfigRecords.DraftItemView> items = new ArrayList<>();
         for (KimiPriceChangeParse.KimiPriceChangeOperation operation : parse.safeOperations()) {
@@ -248,7 +263,27 @@ public class AdminAiConfigService {
     ) {
         List<ResolvedCandidate> candidates = new ArrayList<>();
         List<NearMiss> nearMisses = new ArrayList<>();
-        for (TicketProductView product : ticketAdminRepository.findProducts(null, null, null, null, 1, 200).list()) {
+        List<TicketProductView> products = ticketAdminRepository.findProducts(null, null, null, null, 1, 200).list();
+        for (TicketProductView product : products) {
+            if (equalsExact(product.productCode(), target)
+                    || equalsExact(product.productCode(), productHint)
+                    || equalsExact(product.productCode(), skuHint)) {
+                for (TicketProductView.SkuRule sku : safeList(product.skuRules())) {
+                    if (skuHint == null || skuHint.equals(product.productCode()) || nameMatches(sku.name(), skuHint)) {
+                        candidates.add(ticketCandidate(product, sku, start, end, weekdays));
+                    }
+                }
+                if (candidates.isEmpty()) {
+                    for (TicketProductView.SkuRule sku : safeList(product.skuRules())) {
+                        candidates.add(ticketCandidate(product, sku, start, end, weekdays));
+                    }
+                }
+            }
+        }
+        if (!candidates.isEmpty()) {
+            return new DomainMatch(candidates, List.of());
+        }
+        for (TicketProductView product : products) {
             if (productHint != null && !nameMatches(product.title(), productHint) && !nameMatches(product.productCode(), productHint)) {
                 continue;
             }
@@ -422,8 +457,28 @@ public class AdminAiConfigService {
     private DomainMatch scanMall(String target, String skuHint) {
         List<ResolvedCandidate> candidates = new ArrayList<>();
         List<NearMiss> nearMisses = new ArrayList<>();
-        for (MallAdminRecords.ProductView product : mallAdminRepository.findProducts(
-                null, null, null, null, null, null, null, null, null, null, null, null, 1, 200).list()) {
+        List<MallAdminRecords.ProductView> products = mallAdminRepository.findProducts(
+                null, null, null, null, null, null, null, null, null, null, null, null, 1, 200).list();
+        for (MallAdminRecords.ProductView product : products) {
+            if (equalsExact(product.productCode(), target) || equalsExact(product.spuId(), target)
+                    || equalsExact(product.productCode(), skuHint) || equalsExact(product.spuId(), skuHint)) {
+                for (MallAdminRecords.Sku sku : safeList(product.skus())) {
+                    if (skuHint == null || skuHint.equals(product.productCode()) || skuHint.equals(product.spuId())
+                            || nameMatches(sku.skuText(), skuHint) || nameMatches(sku.skuCode(), skuHint)) {
+                        candidates.add(mallCandidate(product, sku));
+                    }
+                }
+                if (candidates.isEmpty()) {
+                    for (MallAdminRecords.Sku sku : safeList(product.skus())) {
+                        candidates.add(mallCandidate(product, sku));
+                    }
+                }
+            }
+        }
+        if (!candidates.isEmpty()) {
+            return new DomainMatch(candidates, List.of());
+        }
+        for (MallAdminRecords.ProductView product : products) {
             boolean productMatched = nameMatches(product.title(), target) || nameMatches(product.productCode(), target);
             List<MallAdminRecords.Sku> skus = safeList(product.skus());
             int sizeBefore = candidates.size();
@@ -563,6 +618,28 @@ public class AdminAiConfigService {
         } catch (DateTimeParseException exception) {
             return LocalDate.now();
         }
+    }
+
+    private void validateImage(String imageBase64) {
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(imageBase64);
+        } catch (IllegalArgumentException exception) {
+            throw new BizException("ADMIN_AI_PARSE_FAILED", "图片无法识别，请重新上传");
+        }
+        if (decoded.length > MAX_IMAGE_BYTES) {
+            throw new BizException("ADMIN_AI_IMAGE_TOO_LARGE", "图片超过 5MB 限制，请压缩后重新上传");
+        }
+    }
+
+    private String normalizeImageMediaType(String imageMediaType) {
+        if (imageMediaType == null) {
+            return "image/jpeg";
+        }
+        if (!IMAGE_MEDIA_TYPES.contains(imageMediaType)) {
+            throw new BizException("ADMIN_AI_PARSE_FAILED", "图片格式仅支持 png、jpeg、webp");
+        }
+        return imageMediaType;
     }
 
     private void applyItem(AiConfigRecords.DraftItemView item, String operator) {
@@ -811,7 +888,7 @@ public class AdminAiConfigService {
 
     private long toPriceCent(BigDecimal priceYuan) {
         if (priceYuan == null || priceYuan.signum() <= 0) {
-            throw parseFailed("调价指令缺少有效的目标价格");
+            throw parseFailed("调价需求缺少有效的目标价格");
         }
         return priceYuan.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValue();
     }
@@ -840,7 +917,7 @@ public class AdminAiConfigService {
     private String requireTarget(String target) {
         String normalized = trimToNull(target);
         if (normalized == null) {
-            throw parseFailed("调价指令缺少调价对象名称");
+            throw parseFailed("调价需求缺少调价对象名称");
         }
         return normalized;
     }
@@ -882,6 +959,13 @@ public class AdminAiConfigService {
             return false;
         }
         return field.contains(hint) || AdminAiNameMatcher.similarity(field, hint) >= FUZZY_HIT_THRESHOLD;
+    }
+
+    /**
+     * 编码精确判定：targetName/productName/skuName 与商品编码完全相等时直接限定该商品。
+     */
+    private boolean equalsExact(String field, String hint) {
+        return field != null && hint != null && field.equals(hint);
     }
 
     private void collectNearMiss(List<NearMiss> nearMisses, double score, String label) {

@@ -10,8 +10,10 @@ hellokitty:
         base-url: ${KIMI_BASE_URL:https://api.moonshot.cn}
         # API Key 只放 Nacos/环境变量，不写入代码仓库。
         api-key: ${KIMI_API_KEY:}
-        # 调价指令解析使用的模型。
+        # 调价需求解析使用的模型。
         model: ${KIMI_MODEL:kimi-k2-0905-preview}
+        # 带图片解析时使用的视觉模型，默认智谱 glm-4v-plus。
+        vision-model: ${KIMI_VISION_MODEL:glm-4v-plus}
         # 聊天补全接口路径，拼在 base-url 后；智谱场景配 base-url=https://open.bigmodel.cn/api/paas/v4、chat-path=/chat/completions。
         chat-path: ${KIMI_CHAT_PATH:/v1/chat/completions}
         # 采样温度；部分端点/模型（如 k3）仅允许 1，按所用模型调整。
